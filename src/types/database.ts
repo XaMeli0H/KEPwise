@@ -16,6 +16,10 @@ export type VehicleStatus =
 
 export type VehicleType = "van" | "truck_small" | "truck_large" | "other";
 
+export type EmploymentType = "full_time" | "part_time" | "mini_job" | "unknown";
+
+export type DocumentType = "contract" | "ausweis" | "drivers_license" | "other";
+
 export type HealthStatus = "green" | "yellow" | "red";
 
 export type ModuleKey =
@@ -87,7 +91,39 @@ export interface Employee {
   employee_code: string | null;
   is_driver: boolean;
   is_active: boolean;
+  employment_type: EmploymentType;
+  onboarding: Record<string, unknown>;
+  archived_at: string | null;
+  archived_by: string | null;
+  archive_reason: string | null;
   created_at: string;
+  updated_at: string;
+}
+
+export interface EmployeeDocument {
+  id: string;
+  organization_id: string;
+  employee_id: string;
+  doc_type: DocumentType;
+  provider: string | null;
+  number: string | null;
+  issued_on: string | null;
+  expires_on: string | null;
+  file_path: string | null;
+  retention_until: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SickLeave {
+  id: string;
+  organization_id: string;
+  employee_id: string;
+  starts_on: string;
+  ends_on: string | null;
+  note: string;
+  created_at: string;
+  created_by: string | null;
 }
 
 export interface Vehicle {
