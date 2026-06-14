@@ -20,6 +20,34 @@ export type EmploymentType = "full_time" | "part_time" | "mini_job" | "unknown";
 
 export type DocumentType = "contract" | "ausweis" | "drivers_license" | "other";
 
+export type LeaveType = "vacation" | "unpaid" | "other";
+
+export type LeaveStatus = "planned" | "approved";
+
+export interface Tour {
+  id: string;
+  organization_id: string;
+  tour_number: string;
+  zone: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Leave {
+  id: string;
+  organization_id: string;
+  employee_id: string;
+  leave_type: LeaveType;
+  starts_on: string;
+  ends_on: string;
+  status: LeaveStatus;
+  note: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+}
+
 export type HealthStatus = "green" | "yellow" | "red";
 
 export type ModuleKey =
@@ -143,6 +171,7 @@ export interface Vehicle {
   avg_fuel_consumption: number | null;
   assigned_employee_id: string | null;
   gls_tour_number: string | null;
+  tour_id: string | null;
   postal_code: string | null;
   geo_zone: string | null;
   warranty_expires_at: string | null;
