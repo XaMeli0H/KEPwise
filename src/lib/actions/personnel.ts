@@ -1,0 +1,261 @@
+// src/lib/actions/personnel.ts
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { recordAuditEvent } from "@/lib/audit/log";
+import type { DocumentType, EmploymentType } from "@/types/database";
+
+async function requirePersonnelAccess() {
+  const session = await getSessionContext();
+  if (!session?.membership || !session.organization) {
+    throw new Error("Unauthorized");
+  }
+  const canAccess =
+    session.membership.role === "admin" ||
+    hasModuleAccess(session, "hr") ||
+    hasModuleAccess(session, "fleet");
+  if (!canAccess) throw new Error("Forbidden");
+  return session;
+}
+
+export async function addEmployeeDocument(input: {
+  employee_id: string;
+  doc_type: DocumentType;
+  provider?: string | null;
+  number?: string | null;
+  issued_on?: string | null;
+  expires_on?: string | null;
+  file_path?: string | null;
+  retention_until?: string | null;
+}) {
+  const session = await requirePersonnelAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { data, error } = await supabase
+    .from("employee_documents")
+    .insert({
+      organization_id: orgId,
+      employee_id: input.employee_id,
+      doc_type: input.doc_type,
+      provider: input.provider ?? null,
+      number: input.number ?? null,
+      issued_on: input.issued_on ?? null,
+      expires_on: input.expires_on ?? null,
+      file_path: input.file_path ?? null,
+      retention_until: input.retention_until ?? null,
+    })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "employee_document",
+    entityId: data.id,
+    action: "created",
+    payload: { employee_id: input.employee_id, doc_type: input.doc_type },
+  });
+  revalidatePath(`/employees/${input.employee_id}`);
+}
+
+export async function deleteEmployeeDocument(input: {
+  id: string;
+  employee_id: string;
+}) {
+  const session = await requirePersonnelAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { error } = await supabase
+    .from("employee_documents")
+    .delete()
+    .eq("id", input.id)
+    .eq("organization_id", orgId);
+  if (error) throw new Error(error.message);
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "employee_document",
+    entityId: input.id,
+    action: "deleted",
+    payload: { employee_id: input.employee_id },
+  });
+  revalidatePath(`/employees/${input.employee_id}`);
+}
+
+export async function setOnboardingItem(input: {
+  employee_id: string;
+  item: string;
+  done: boolean;
+}) {
+  const session = await requirePersonnelAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  // Read-modify-write on the onboarding jsonb. Two concurrent toggles on the
+  // same employee can lose one update — acceptable for a few office users; if it
+  // ever matters, move to a jsonb_set RPC.
+  const { data: employee, error: readError } = await supabase
+    .from("employees")
+    .select("onboarding")
+    .eq("id", input.employee_id)
+    .eq("organization_id", orgId)
+    .single<{ onboarding: Record<string, unknown> }>();
+  if (readError) throw new Error(readError.message);
+
+  const onboarding: Record<string, unknown> = { ...(employee.onboarding ?? {}) };
+  if (input.done) {
+    onboarding[input.item] = new Date().toISOString();
+  } else {
+    delete onboarding[input.item];
+  }
+
+  const { error } = await supabase
+    .from("employees")
+    .update({ onboarding })
+    .eq("id", input.employee_id)
+    .eq("organization_id", orgId);
+  if (error) throw new Error(error.message);
+
+  revalidatePath(`/employees/${input.employee_id}`);
+}
+
+export async function setEmploymentType(input: {
+  employee_id: string;
+  employment_type: EmploymentType;
+}) {
+  const session = await requirePersonnelAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { error } = await supabase
+    .from("employees")
+    .update({ employment_type: input.employment_type })
+    .eq("id", input.employee_id)
+    .eq("organization_id", orgId);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/employees/${input.employee_id}`);
+}
+
+export async function addSickLeave(input: {
+  employee_id: string;
+  starts_on: string;
+  ends_on?: string | null;
+  note?: string;
+}) {
+  const session = await requirePersonnelAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { data, error } = await supabase
+    .from("sick_leaves")
+    .insert({
+      organization_id: orgId,
+      employee_id: input.employee_id,
+      starts_on: input.starts_on,
+      ends_on: input.ends_on ?? null,
+      note: input.note ?? "",
+      created_by: session.userId,
+    })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "sick_leave",
+    entityId: data.id,
+    action: "created",
+    payload: { employee_id: input.employee_id, starts_on: input.starts_on },
+  });
+  revalidatePath(`/employees/${input.employee_id}`);
+}
+
+export async function endSickLeave(input: {
+  id: string;
+  employee_id: string;
+  ends_on: string;
+}) {
+  const session = await requirePersonnelAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { error } = await supabase
+    .from("sick_leaves")
+    .update({ ends_on: input.ends_on })
+    .eq("id", input.id)
+    .eq("organization_id", orgId);
+  if (error) throw new Error(error.message);
+
+  // Closing a sick leave fixes the official return-to-work date — audit it.
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "sick_leave",
+    entityId: input.id,
+    action: "ended",
+    payload: { employee_id: input.employee_id, ends_on: input.ends_on },
+  });
+  revalidatePath(`/employees/${input.employee_id}`);
+}
+
+export async function archiveEmployee(input: {
+  id: string;
+  reason?: string;
+}) {
+  const session = await requirePersonnelAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { error } = await supabase
+    .from("employees")
+    .update({
+      archived_at: new Date().toISOString(),
+      archived_by: session.userId,
+      archive_reason: input.reason ?? null,
+    })
+    .eq("id", input.id)
+    .eq("organization_id", orgId);
+  if (error) throw new Error(error.message);
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "employee",
+    entityId: input.id,
+    action: "archived",
+    payload: { reason: input.reason ?? null },
+  });
+  revalidatePath("/employees");
+  revalidatePath(`/employees/${input.id}`);
+}
+
+export async function restoreEmployee(input: { id: string }) {
+  const session = await requirePersonnelAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { error } = await supabase
+    .from("employees")
+    .update({ archived_at: null, archived_by: null, archive_reason: null })
+    .eq("id", input.id)
+    .eq("organization_id", orgId);
+  if (error) throw new Error(error.message);
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "employee",
+    entityId: input.id,
+    action: "restored",
+    payload: {},
+  });
+  revalidatePath("/employees");
+  revalidatePath(`/employees/${input.id}`);
+}
