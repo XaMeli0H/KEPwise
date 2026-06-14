@@ -249,6 +249,79 @@ async function main() {
     console.log("Inserted 35 vehicles");
   }
 
+  // Scheduling: tours from distinct gls_tour_number, backfill vehicle tour_id, sample leaves.
+  const { count: tourCount } = await supabase
+    .from("tours")
+    .select("*", { count: "exact", head: true })
+    .eq("organization_id", orgId);
+
+  if (!tourCount) {
+    const { data: vehicleRows } = await supabase
+      .from("vehicles")
+      .select("id, gls_tour_number")
+      .eq("organization_id", orgId);
+
+    const tourNumbers = [
+      ...new Set((vehicleRows ?? []).map((v) => v.gls_tour_number).filter(Boolean)),
+    ] as string[];
+
+    if (tourNumbers.length) {
+      const { data: insertedTours, error: tourError } = await supabase
+        .from("tours")
+        .insert(
+          tourNumbers.map((n, i) => ({
+            organization_id: orgId,
+            tour_number: n,
+            zone: i % 2 === 0 ? "Berlin" : "Brandenburg",
+          })),
+        )
+        .select("id, tour_number");
+      if (tourError) throw tourError;
+
+      const tourByNumber = new Map(
+        (insertedTours ?? []).map((t) => [t.tour_number, t.id]),
+      );
+      for (const v of vehicleRows ?? []) {
+        const tourId = v.gls_tour_number ? tourByNumber.get(v.gls_tour_number) : null;
+        if (tourId) {
+          const { error } = await supabase
+            .from("vehicles")
+            .update({ tour_id: tourId })
+            .eq("id", v.id);
+          if (error) throw error;
+        }
+      }
+      console.log("Inserted", tourNumbers.length, "tours and backfilled vehicle tour_id");
+    }
+
+    // Sample leaves: a couple of approved vacations next week so the calendar has data.
+    const { data: someEmployees } = await supabase
+      .from("employees")
+      .select("id")
+      .eq("organization_id", orgId)
+      .order("employee_code")
+      .limit(2);
+
+    const today = new Date();
+    const plusDays = (n: number) =>
+      new Date(today.getTime() + n * 86400000).toISOString().slice(0, 10);
+
+    if (someEmployees?.length) {
+      const { error: leaveError } = await supabase.from("leaves").insert(
+        someEmployees.map((e, i) => ({
+          organization_id: orgId,
+          employee_id: e.id,
+          leave_type: "vacation" as const,
+          starts_on: plusDays(7 + i),
+          ends_on: plusDays(11 + i),
+          status: "approved" as const,
+        })),
+      );
+      if (leaveError) throw leaveError;
+      console.log("Inserted sample leaves");
+    }
+  }
+
   console.log("\nPilot seed complete.");
   console.log("Login: admin@kepwise.local / kepwise-demo");
 }
