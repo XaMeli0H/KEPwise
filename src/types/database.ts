@@ -148,6 +148,26 @@ export interface Notification {
   created_at: string;
 }
 
+export interface AuditLog {
+  id: string;
+  organization_id: string;
+  entity_type: string;
+  entity_id: string | null;
+  action: string;
+  actor_id: string | null;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AiUsage {
+  id: string;
+  organization_id: string;
+  period_month: string;
+  conversation_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface SessionContext {
   userId: string;
   email: string;
