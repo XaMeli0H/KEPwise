@@ -1,0 +1,104 @@
+// src/components/personnel/sick-leave-section.tsx
+import { addSickLeave, endSickLeave } from "@/lib/actions/personnel";
+import { sickLeaveStats } from "@/lib/personnel/sick-leave";
+import { Button } from "@/components/ui/button";
+import { Input, Label } from "@/components/ui/input";
+import { t, type Locale } from "@/lib/i18n/messages";
+import type { SickLeave } from "@/types/database";
+
+export function SickLeaveSection({
+  employeeId,
+  leaves,
+  today,
+  locale,
+}: {
+  employeeId: string;
+  leaves: SickLeave[];
+  today: string;
+  locale: Locale;
+}) {
+  const stats = sickLeaveStats(leaves, today);
+
+  async function add(formData: FormData) {
+    "use server";
+    await addSickLeave({
+      employee_id: employeeId,
+      starts_on: String(formData.get("starts_on") ?? "").trim(),
+      ends_on: String(formData.get("ends_on") ?? "").trim() || null,
+      note: String(formData.get("note") ?? "").trim(),
+    });
+  }
+
+  return (
+    <section className="rounded-2xl bg-white p-4 shadow-sm">
+      <div className="mb-3 flex items-center justify-between">
+        <p className="text-sm font-semibold">{t(locale, "sickLeaves")}</p>
+        <span className="text-xs text-slate-500">
+          {stats.episodes} · {stats.totalDays}d
+          {stats.currentlyOff ? ` · ${t(locale, "currentlyOff")}` : ""}
+        </span>
+      </div>
+
+      <ul className="mb-4 space-y-2">
+        {leaves.length === 0 && <li className="text-sm text-slate-400">—</li>}
+        {leaves.map((leave) => (
+          <li
+            key={leave.id}
+            className="flex items-center justify-between rounded-xl border border-slate-200 p-3 text-sm"
+          >
+            <span>
+              {t(locale, "sickFrom")} {leave.starts_on}{" "}
+              {leave.ends_on
+                ? `${t(locale, "sickUntil")} ${leave.ends_on}`
+                : `(${t(locale, "ongoing")})`}
+            </span>
+            {!leave.ends_on && (
+              <form
+                action={async () => {
+                  "use server";
+                  await endSickLeave({
+                    id: leave.id,
+                    employee_id: employeeId,
+                    // Compute now (not the render-time `today`) so a tab left
+                    // open across midnight still closes with the real date.
+                    ends_on: new Date().toISOString().slice(0, 10),
+                  });
+                }}
+              >
+                <button
+                  type="submit"
+                  className="text-xs text-blue-600 hover:underline"
+                >
+                  {t(locale, "endSickLeave")}
+                </button>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      <form action={add} className="space-y-3 border-t border-slate-100 pt-3">
+        <p className="text-xs font-semibold text-slate-500">
+          {t(locale, "addSickLeave")}
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <Label htmlFor="starts_on">{t(locale, "sickFrom")}</Label>
+            <Input id="starts_on" name="starts_on" type="date" required />
+          </div>
+          <div>
+            <Label htmlFor="ends_on">{t(locale, "sickUntil")}</Label>
+            <Input id="ends_on" name="ends_on" type="date" />
+          </div>
+        </div>
+        <div>
+          <Label htmlFor="note">{t(locale, "note")}</Label>
+          <Input id="note" name="note" />
+        </div>
+        <Button type="submit" className="w-full">
+          {t(locale, "save")}
+        </Button>
+      </form>
+    </section>
+  );
+}
