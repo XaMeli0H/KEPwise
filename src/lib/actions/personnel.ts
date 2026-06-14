@@ -139,6 +139,16 @@ export async function setEmploymentType(input: {
     .eq("id", input.employee_id)
     .eq("organization_id", orgId);
   if (error) throw new Error(error.message);
+
+  // Employment type feeds PQ-KEP head-counts by category — audit the change.
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "employee",
+    entityId: input.employee_id,
+    action: "employment_type_changed",
+    payload: { employment_type: input.employment_type },
+  });
   revalidatePath(`/employees/${input.employee_id}`);
 }
 
