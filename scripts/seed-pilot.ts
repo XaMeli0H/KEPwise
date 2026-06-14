@@ -134,6 +134,70 @@ async function main() {
     console.log("Inserted", employees.length, "employees");
   }
 
+  // Personnel: Ausweis documents + partial onboarding + one sick leave.
+  const { count: docCount } = await supabase
+    .from("employee_documents")
+    .select("*", { count: "exact", head: true })
+    .eq("organization_id", orgId);
+
+  if (!docCount) {
+    const { data: allEmployees } = await supabase
+      .from("employees")
+      .select("id")
+      .eq("organization_id", orgId)
+      .order("employee_code");
+
+    if (allEmployees?.length) {
+      const today = new Date();
+      const plusDays = (n: number) =>
+        new Date(today.getTime() + n * 86400000).toISOString().slice(0, 10);
+
+      const docs = allEmployees.map((e, i) => ({
+        organization_id: orgId,
+        employee_id: e.id,
+        doc_type: "ausweis" as const,
+        // Most are GLS Ausweis (no expiry); every 4th is a DPD Ausweis with an expiry,
+        // and one of those expires within 60 days to exercise the "expiring" status.
+        provider: i % 4 === 0 ? "DPD" : "GLS",
+        expires_on: i % 4 === 0 ? plusDays(i === 0 ? 30 : 200) : null,
+      }));
+      const { error: docError } = await supabase
+        .from("employee_documents")
+        .insert(docs);
+      if (docError) throw docError;
+
+      // First three drivers: partial onboarding (5 of 8 items done).
+      for (const e of allEmployees.slice(0, 3)) {
+        const { error: updateError } = await supabase
+          .from("employees")
+          .update({
+            employment_type: "full_time",
+            onboarding: {
+              contract: plusDays(-20),
+              id: plusDays(-20),
+              clothing: plusDays(-15),
+              scanner: plusDays(-15),
+              card: plusDays(-10),
+            },
+          })
+          .eq("id", e.id);
+        if (updateError) throw updateError;
+      }
+
+      // One closed sick leave on the first employee.
+      const { error: sickError } = await supabase.from("sick_leaves").insert({
+        organization_id: orgId,
+        employee_id: allEmployees[0].id,
+        starts_on: plusDays(-10),
+        ends_on: plusDays(-7),
+        note: "",
+      });
+      if (sickError) throw sickError;
+
+      console.log("Inserted personnel docs, onboarding and a sick leave");
+    }
+  }
+
   const { data: employeeRows } = await supabase
     .from("employees")
     .select("id")
