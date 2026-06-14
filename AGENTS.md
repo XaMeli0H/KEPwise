@@ -3,3 +3,48 @@
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
+
+# KEPwise — конвенции проекта
+
+Подробный продуктовый план и порядок работ: `docs/ROADMAP.md`. Зафиксированные
+решения по схеме (архив вместо удаления, `tours` как сущность, `vehicle_class`) — там же.
+
+## Архитектура (неизменные правила)
+
+- **Мультиарендность везде.** Каждая прикладная таблица имеет `organization_id uuid references organizations`.
+  Никаких запросов без привязки к организации.
+- **Безопасность в два слоя (defense-in-depth):**
+  1. **RLS в БД** — на каждой таблице, через хелперы из `001_organizations_and_auth.sql`:
+     `current_user_is_active_member(org_id)`, `current_user_is_org_admin(org_id)`,
+     `current_user_has_module(org_id, '<module_key>')`.
+  2. **Гард в server action** — `getSessionContext()` + `hasModuleAccess(session, '<module_key>')`
+     с bypass для роли `admin` (см. `requireFleetAccess` в `src/lib/actions/fleet.ts`).
+- **Доступ к модулям** хранится в `organization_members.module_access jsonb`. Роли:
+  `admin / operations / fleet / maintenance / claims / hr / foreman`.
+- **История — append-only.** Для аудита (HGB 10 лет) пишем события в отдельные таблицы
+  (образец: `vehicle_odometer_entries`, `vehicle_status_events`), не правим/удаляем.
+- **`updated_at`** — через триггер `set_updated_at()`, не вручную.
+
+## Новый модуль = вертикальный срез (в этом порядке)
+
+1. **Миграция** `supabase/migrations/<timestamp>_<NNN>_<name>.sql`: таблицы (+`organization_id`),
+   индексы по `organization_id`, `enable row level security`, политики через хелперы выше.
+2. **Типы** — обновить `src/types/database.ts`.
+3. **Server actions** `src/lib/actions/<module>.ts`: `"use server"`, гард `require<Module>Access()`,
+   `createClient()` из `@/lib/supabase/server`, insert с `organization_id`, `revalidatePath`.
+4. **Чистая логика** `src/lib/<module>/*.ts` — без I/O, с колокейт-тестами `*.test.ts` (Vitest).
+5. **UI** `src/app/(app)/<module>/` + компоненты `src/components/<module>/`. Mobile-first.
+6. **Seed** — расширить `scripts/seed-pilot.ts` пилотными данными.
+7. **i18n** — строки в `src/lib/i18n/messages.ts` (de/ru/ro/en/tr/pl), не хардкодить.
+
+## Локальный цикл Supabase
+
+```bash
+# Docker Desktop должен быть запущен
+npx supabase start          # поднять стек (Studio :54323, API :54321, DB :54322)
+npm run db:reset            # пересоздать БД + применить все миграции
+npm run seed                # пилотные данные (admin@kepwise.local / kepwise-demo)
+npm test                    # Vitest (watch);  npm run test:run — один прогон
+```
+
+После новой миграции — всегда `npm run db:reset`, миграции не редактируем задним числом.

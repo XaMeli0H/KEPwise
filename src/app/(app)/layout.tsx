@@ -1,0 +1,37 @@
+import { redirect } from "next/navigation";
+import { getSessionContext, isAdmin } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
+import { AppShell } from "@/components/layout/app-shell";
+import { I18nProvider } from "@/lib/i18n/context";
+import type { Locale } from "@/lib/i18n/messages";
+
+export default async function AppLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const session = await getSessionContext();
+  if (!session) redirect("/login");
+
+  const supabase = await createClient();
+  let unreadCount = 0;
+
+  if (session.organization) {
+    const { count } = await supabase
+      .from("notifications")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", session.organization.id)
+      .eq("is_read", false);
+    unreadCount = count ?? 0;
+  }
+
+  const locale = (session.profile?.locale === "ru" ? "ru" : "de") as Locale;
+
+  return (
+    <I18nProvider locale={locale}>
+      <AppShell unreadCount={unreadCount} isAdmin={isAdmin(session)}>
+        {children}
+      </AppShell>
+    </I18nProvider>
+  );
+}

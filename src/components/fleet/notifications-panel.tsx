@@ -1,0 +1,46 @@
+"use client";
+
+import { useTransition } from "react";
+import type { Notification } from "@/types/database";
+import { markNotificationRead } from "@/lib/actions/fleet";
+import { Button } from "@/components/ui/button";
+
+export function NotificationsPanel({
+  notifications,
+}: {
+  notifications: Notification[];
+}) {
+  const [pending, startTransition] = useTransition();
+
+  if (notifications.length === 0) return null;
+
+  return (
+    <div className="mb-4 space-y-2">
+      {notifications.map((n) => (
+        <div
+          key={n.id}
+          className={`rounded-2xl border p-3 text-sm ${
+            n.is_read
+              ? "border-slate-200 bg-white text-slate-600"
+              : "border-amber-200 bg-amber-50 text-amber-900"
+          }`}
+        >
+          <p className="font-medium">{n.title}</p>
+          {n.body && <p className="mt-1 text-xs">{n.body}</p>}
+          {!n.is_read && (
+            <Button
+              variant="ghost"
+              className="mt-2 px-0"
+              disabled={pending}
+              onClick={() =>
+                startTransition(() => markNotificationRead(n.id))
+              }
+            >
+              Mark read
+            </Button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}

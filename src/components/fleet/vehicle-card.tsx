@@ -1,0 +1,43 @@
+import Link from "next/link";
+import type { Vehicle, VehicleHealth } from "@/types/database";
+import { HealthBadge } from "@/components/ui/health-badge";
+
+export function VehicleCard({
+  vehicle,
+  health,
+  driverName,
+}: {
+  vehicle: Vehicle;
+  health?: VehicleHealth | null;
+  driverName?: string | null;
+}) {
+  return (
+    <Link
+      href={`/fleet/${vehicle.id}`}
+      className="block rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-blue-200"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-base font-semibold text-slate-900">
+            {vehicle.fleet_number}
+          </p>
+          <p className="text-sm text-slate-500">{vehicle.plate_number}</p>
+        </div>
+        {health && <HealthBadge status={health.health_status} />}
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-600">
+        <span>
+          {[vehicle.make, vehicle.model].filter(Boolean).join(" ") || "—"}
+        </span>
+        <span>{vehicle.current_odometer.toLocaleString()} km</span>
+        {driverName && <span className="col-span-2">👤 {driverName}</span>}
+        {vehicle.geo_zone && <span className="col-span-2">📍 {vehicle.geo_zone}</span>}
+        {health && (
+          <span className="col-span-2">
+            Service in {health.km_until_service.toLocaleString()} km
+          </span>
+        )}
+      </div>
+    </Link>
+  );
+}
