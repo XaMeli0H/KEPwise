@@ -209,6 +209,7 @@ export interface Notification {
   kind: string;
   title: string;
   body: string;
+  meta: Record<string, unknown>;
   is_read: boolean;
   created_at: string;
 }
