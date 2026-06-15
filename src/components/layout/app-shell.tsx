@@ -1,12 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { signOut } from "@/lib/actions/auth";
-import { LOCALES, LOCALE_LABELS, type Locale } from "@/lib/i18n/messages";
-import { setLocale } from "@/lib/actions/locale";
 
 export function AppShell({
   children,
@@ -18,9 +15,7 @@ export function AppShell({
   isAdmin?: boolean;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const [localePending, startLocaleChange] = useTransition();
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
 
   const nav = [
     { href: "/fleet", label: t("fleet") },
@@ -36,11 +31,20 @@ export function AppShell({
             <p className="text-lg font-semibold text-slate-900">{t("appName")}</p>
             <p className="text-xs text-slate-500">{t("tagline")}</p>
           </div>
-          {unreadCount > 0 && (
-            <span className="rounded-full bg-red-500 px-2 py-0.5 text-xs font-medium text-white">
-              {unreadCount} {t("unreadNotifications")}
-            </span>
-          )}
+          <div className="flex items-center gap-2">
+            {unreadCount > 0 && (
+              <span className="rounded-full bg-red-500 px-2 py-0.5 text-xs font-medium text-white">
+                {unreadCount} {t("unreadNotifications")}
+              </span>
+            )}
+            <Link
+              href="/settings"
+              aria-label={t("settings")}
+              className="rounded-lg px-2 py-1 text-lg leading-none text-slate-500 hover:bg-slate-100"
+            >
+              ⚙
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -64,32 +68,6 @@ export function AppShell({
               </Link>
             );
           })}
-          <select
-            aria-label={t("language")}
-            value={locale}
-            disabled={localePending}
-            onChange={(e) => {
-              const next = e.target.value as Locale;
-              startLocaleChange(async () => {
-                // value is controlled by the live locale, so a failed write
-                // simply snaps the select back. router.refresh() re-renders the
-                // server layout in the new language for the current session.
-                try {
-                  await setLocale(next);
-                  router.refresh();
-                } catch {
-                  /* keep current locale on failure */
-                }
-              });
-            }}
-            className="min-h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs disabled:opacity-50"
-          >
-            {LOCALES.map((l) => (
-              <option key={l} value={l}>
-                {LOCALE_LABELS[l]}
-              </option>
-            ))}
-          </select>
           <form action={signOut} className="min-w-[4.5rem] flex-1">
             <button
               type="submit"
