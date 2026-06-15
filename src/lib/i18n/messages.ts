@@ -126,6 +126,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     obCard: "Tankkarte",
     obTour: "Tour",
     language: "Sprache",
+    serviceIn: "Service in {km} km",
+    markRead: "Gelesen",
+    notifServiceDueTitle: "Service fällig: {fleet}",
+    notifServiceDueBody: "Fahrzeug {fleet} braucht Service in {km} km.",
   },
   ru: {
     appName: "KEPwise",
@@ -237,6 +241,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     obCard: "Топл. карта",
     obTour: "Тур",
     language: "Язык",
+    serviceIn: "Сервис через {km} км",
+    markRead: "Прочитано",
+    notifServiceDueTitle: "Нужен сервис: {fleet}",
+    notifServiceDueBody: "Авто {fleet} — сервис через {km} км.",
   },
   ro: {
     appName: "KEPwise",
@@ -348,6 +356,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     obCard: "Card combustibil",
     obTour: "Tour",
     language: "Limbă",
+    serviceIn: "Service în {km} km",
+    markRead: "Citit",
+    notifServiceDueTitle: "Service necesar: {fleet}",
+    notifServiceDueBody: "Vehiculul {fleet} necesită service în {km} km.",
   },
   en: {
     appName: "KEPwise",
@@ -459,6 +471,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     obCard: "Fuel Card",
     obTour: "Tour",
     language: "Language",
+    serviceIn: "Service in {km} km",
+    markRead: "Mark read",
+    notifServiceDueTitle: "Service due: {fleet}",
+    notifServiceDueBody: "Vehicle {fleet} needs service in {km} km.",
   },
   tr: {
     appName: "KEPwise",
@@ -570,6 +586,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     obCard: "Yakıt Kartı",
     obTour: "Tour",
     language: "Dil",
+    serviceIn: "{km} km sonra servis",
+    markRead: "Okundu",
+    notifServiceDueTitle: "Servis zamanı: {fleet}",
+    notifServiceDueBody: "{fleet} aracı {km} km sonra servise ihtiyaç duyar.",
   },
   pl: {
     appName: "KEPwise",
@@ -681,9 +701,25 @@ export const messages: Record<Locale, Record<string, string>> = {
     obCard: "Karta paliwowa",
     obTour: "Tour",
     language: "Język",
+    serviceIn: "Serwis za {km} km",
+    markRead: "Przeczytane",
+    notifServiceDueTitle: "Wymagany serwis: {fleet}",
+    notifServiceDueBody: "Pojazd {fleet} wymaga serwisu za {km} km.",
   },
 };
 
 export function t(locale: Locale, key: string): string {
   return messages[locale][key] ?? messages.de[key] ?? key;
+}
+
+export function tFormat(
+  locale: Locale,
+  key: string,
+  params: Record<string, string | number>,
+): string {
+  let out = t(locale, key);
+  for (const [k, v] of Object.entries(params)) {
+    out = out.split(`{${k}}`).join(String(v));
+  }
+  return out;
 }

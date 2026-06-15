@@ -1,6 +1,6 @@
 // src/lib/i18n/messages.test.ts
 import { describe, expect, it } from "vitest";
-import { LOCALES, LOCALE_LABELS, messages, resolveLocale } from "./messages";
+import { LOCALES, LOCALE_LABELS, messages, resolveLocale, tFormat } from "./messages";
 
 describe("locale parity", () => {
   it("defines all six interface languages", () => {
@@ -28,5 +28,14 @@ describe("resolveLocale", () => {
     expect(resolveLocale(null)).toBe("de");
     expect(resolveLocale(undefined)).toBe("de");
     expect(resolveLocale("xx")).toBe("de");
+  });
+});
+
+describe("tFormat", () => {
+  it("interpolates {placeholders}", () => {
+    expect(tFormat("en", "serviceIn", { km: "1,000" })).toBe("Service in 1,000 km");
+  });
+  it("keeps interpolation for any locale", () => {
+    expect(tFormat("ro", "notifServiceDueTitle", { fleet: "B-29" })).toContain("B-29");
   });
 });
