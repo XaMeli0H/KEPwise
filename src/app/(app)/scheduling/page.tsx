@@ -7,6 +7,7 @@ import {
   absentEmployeesInRange,
 } from "@/lib/scheduling/absence";
 import { MonthAbsenceCalendar } from "@/components/scheduling/month-absence-calendar";
+import { LeaveManager } from "@/components/scheduling/leave-manager";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import type { Employee, Leave, SickLeave } from "@/types/database";
 
@@ -95,6 +96,11 @@ export default async function SchedulingPage() {
         {weekBlock("nextWeek", nextWeek)}
       </div>
       <MonthAbsenceCalendar year={y} month={m} absences={absences} locale={locale} />
+      <LeaveManager
+        employees={empList}
+        leaves={(leaves as Leave[] | null) ?? []}
+        locale={locale}
+      />
     </div>
   );
 }

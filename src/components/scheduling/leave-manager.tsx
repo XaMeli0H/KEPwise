@@ -1,0 +1,124 @@
+// src/components/scheduling/leave-manager.tsx
+import { addLeave, deleteLeave, setLeaveStatus } from "@/lib/actions/scheduling";
+import { Button } from "@/components/ui/button";
+import { Input, Label, Select } from "@/components/ui/input";
+import { t, type Locale } from "@/lib/i18n/messages";
+import type { Employee, Leave, LeaveType } from "@/types/database";
+
+const TYPE_KEY: Record<LeaveType, string> = {
+  vacation: "vacation",
+  unpaid: "unpaid",
+  other: "otherLeave",
+};
+
+export function LeaveManager({
+  employees,
+  leaves,
+  locale,
+}: {
+  employees: Employee[];
+  leaves: Leave[];
+  locale: Locale;
+}) {
+  const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
+
+  async function add(formData: FormData) {
+    "use server";
+    await addLeave({
+      employee_id: String(formData.get("employee_id")),
+      leave_type: String(formData.get("leave_type")) as LeaveType,
+      starts_on: String(formData.get("starts_on")),
+      ends_on: String(formData.get("ends_on")),
+      status: "approved",
+    });
+  }
+
+  return (
+    <section className="rounded-2xl bg-white p-4 shadow-sm">
+      <p className="mb-3 text-sm font-semibold">{t(locale, "scheduling")}</p>
+
+      <ul className="mb-4 space-y-2">
+        {leaves.length === 0 && (
+          <li className="text-sm text-slate-400">{t(locale, "noLeaves")}</li>
+        )}
+        {leaves.map((l) => (
+          <li
+            key={l.id}
+            className="flex items-center justify-between rounded-xl border border-slate-200 p-3 text-sm"
+          >
+            <div>
+              <p className="font-medium">{nameById.get(l.employee_id) ?? l.employee_id}</p>
+              <p className="text-xs text-slate-500">
+                {t(locale, TYPE_KEY[l.leave_type])} · {l.starts_on} – {l.ends_on} ·{" "}
+                {t(locale, l.status === "approved" ? "statusApproved" : "statusPlanned")}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {l.status !== "approved" && (
+                <form
+                  action={async () => {
+                    "use server";
+                    await setLeaveStatus({ id: l.id, status: "approved" });
+                  }}
+                >
+                  <button type="submit" className="text-xs text-blue-600 hover:underline">
+                    {t(locale, "approve")}
+                  </button>
+                </form>
+              )}
+              <form
+                action={async () => {
+                  "use server";
+                  await deleteLeave({ id: l.id });
+                }}
+              >
+                <button
+                  type="submit"
+                  className="text-xs text-slate-400 hover:text-red-600"
+                  aria-label={t(locale, "delete")}
+                >
+                  ✕
+                </button>
+              </form>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <form action={add} className="space-y-3 border-t border-slate-100 pt-3">
+        <p className="text-xs font-semibold text-slate-500">{t(locale, "addLeave")}</p>
+        <div>
+          <Label htmlFor="employee_id">{t(locale, "name")}</Label>
+          <Select id="employee_id" name="employee_id" required>
+            {employees.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.full_name}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor="leave_type">{t(locale, "leaveType")}</Label>
+          <Select id="leave_type" name="leave_type" defaultValue="vacation">
+            <option value="vacation">{t(locale, "vacation")}</option>
+            <option value="unpaid">{t(locale, "unpaid")}</option>
+            <option value="other">{t(locale, "otherLeave")}</option>
+          </Select>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <Label htmlFor="starts_on">{t(locale, "leaveFrom")}</Label>
+            <Input id="starts_on" name="starts_on" type="date" required />
+          </div>
+          <div>
+            <Label htmlFor="ends_on">{t(locale, "leaveUntil")}</Label>
+            <Input id="ends_on" name="ends_on" type="date" required />
+          </div>
+        </div>
+        <Button type="submit" className="w-full">
+          {t(locale, "save")}
+        </Button>
+      </form>
+    </section>
+  );
+}
