@@ -117,6 +117,7 @@ export default async function FleetPage({
                   ? employeeMap.get(vehicle.assigned_employee_id)
                   : null
               }
+              locale={locale}
             />
           ))
         ) : (

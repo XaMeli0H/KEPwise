@@ -1,15 +1,18 @@
 import Link from "next/link";
 import type { Vehicle, VehicleHealth } from "@/types/database";
 import { HealthBadge } from "@/components/ui/health-badge";
+import { tFormat, type Locale } from "@/lib/i18n/messages";
 
 export function VehicleCard({
   vehicle,
   health,
   driverName,
+  locale,
 }: {
   vehicle: Vehicle;
   health?: VehicleHealth | null;
   driverName?: string | null;
+  locale: Locale;
 }) {
   return (
     <Link
@@ -34,7 +37,9 @@ export function VehicleCard({
         {vehicle.geo_zone && <span className="col-span-2">📍 {vehicle.geo_zone}</span>}
         {health && (
           <span className="col-span-2">
-            Service in {health.km_until_service.toLocaleString()} km
+            {tFormat(locale, "serviceIn", {
+              km: health.km_until_service.toLocaleString(),
+            })}
           </span>
         )}
       </div>

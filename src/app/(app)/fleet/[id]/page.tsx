@@ -6,7 +6,7 @@ import { VehicleForm } from "@/components/fleet/vehicle-form";
 import { HealthBadge } from "@/components/ui/health-badge";
 import { Button } from "@/components/ui/button";
 import { archiveVehicle, confirmReplacement } from "@/lib/actions/fleet";
-import { t, resolveLocale } from "@/lib/i18n/messages";
+import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, Vehicle, VehicleHealth } from "@/types/database";
 
 export default async function VehicleDetailPage({
@@ -58,8 +58,8 @@ export default async function VehicleDetailPage({
 
       {h && (
         <p className="mb-4 rounded-2xl bg-white p-4 text-sm text-slate-600">
-          Service in {h.km_until_service.toLocaleString()} km (next at{" "}
-          {h.next_service_odometer.toLocaleString()} km)
+          {tFormat(locale, "serviceIn", { km: h.km_until_service.toLocaleString() })}{" "}
+          ({h.next_service_odometer.toLocaleString()} km)
         </p>
       )}
 
