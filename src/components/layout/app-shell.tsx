@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { signOut } from "@/lib/actions/auth";
+import { LOCALES, LOCALE_LABELS, type Locale } from "@/lib/i18n/messages";
+import { setLocale } from "@/lib/actions/locale";
 
 export function AppShell({
   children,
@@ -15,7 +18,9 @@ export function AppShell({
   isAdmin?: boolean;
 }) {
   const pathname = usePathname();
-  const { t } = useI18n();
+  const router = useRouter();
+  const [localePending, startLocaleChange] = useTransition();
+  const { locale, t } = useI18n();
 
   const nav = [
     { href: "/fleet", label: t("fleet") },
@@ -59,6 +64,32 @@ export function AppShell({
               </Link>
             );
           })}
+          <select
+            aria-label={t("language")}
+            value={locale}
+            disabled={localePending}
+            onChange={(e) => {
+              const next = e.target.value as Locale;
+              startLocaleChange(async () => {
+                // value is controlled by the live locale, so a failed write
+                // simply snaps the select back. router.refresh() re-renders the
+                // server layout in the new language for the current session.
+                try {
+                  await setLocale(next);
+                  router.refresh();
+                } catch {
+                  /* keep current locale on failure */
+                }
+              });
+            }}
+            className="min-h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs disabled:opacity-50"
+          >
+            {LOCALES.map((l) => (
+              <option key={l} value={l}>
+                {LOCALE_LABELS[l]}
+              </option>
+            ))}
+          </select>
           <form action={signOut} className="min-w-[4.5rem] flex-1">
             <button
               type="submit"

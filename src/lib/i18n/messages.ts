@@ -125,6 +125,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     obVehicle: "Fahrzeug",
     obCard: "Tankkarte",
     obTour: "Tour",
+    language: "Sprache",
   },
   ru: {
     appName: "KEPwise",
@@ -235,6 +236,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     obVehicle: "Авто",
     obCard: "Топл. карта",
     obTour: "Тур",
+    language: "Язык",
   },
   ro: {
     appName: "KEPwise",
@@ -345,6 +347,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     obVehicle: "Vehicul",
     obCard: "Card combustibil",
     obTour: "Tour",
+    language: "Limbă",
   },
   en: {
     appName: "KEPwise",
@@ -455,6 +458,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     obVehicle: "Vehicle",
     obCard: "Fuel Card",
     obTour: "Tour",
+    language: "Language",
   },
   tr: {
     appName: "KEPwise",
@@ -565,6 +569,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     obVehicle: "Araç",
     obCard: "Yakıt Kartı",
     obTour: "Tour",
+    language: "Dil",
   },
   pl: {
     appName: "KEPwise",
@@ -675,6 +680,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     obVehicle: "Pojazd",
     obCard: "Karta paliwowa",
     obTour: "Tour",
+    language: "Język",
   },
 };
 
