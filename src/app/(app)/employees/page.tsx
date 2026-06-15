@@ -8,7 +8,7 @@ import { onboardingProgress } from "@/lib/personnel/onboarding";
 import { documentStatus } from "@/lib/personnel/documents";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, EmployeeDocument } from "@/types/database";
 
 export default async function EmployeesPage() {
@@ -33,7 +33,7 @@ export default async function EmployeesPage() {
       .eq("organization_id", orgId),
   ]);
 
-  const locale = (session.profile?.locale === "ru" ? "ru" : "de") as Locale;
+  const locale = resolveLocale(session.profile?.locale);
 
   // Set of employee ids that have at least one expired/expiring document.
   type DocRow = Pick<EmployeeDocument, "employee_id" | "expires_on">;

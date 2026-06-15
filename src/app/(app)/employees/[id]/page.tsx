@@ -9,7 +9,7 @@ import { DocumentsSection } from "@/components/personnel/documents-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
 import { Button } from "@/components/ui/button";
 import { Label, Select } from "@/components/ui/input";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, EmployeeDocument, EmploymentType, SickLeave } from "@/types/database";
 
 export default async function EmployeeDetailPage({
@@ -49,7 +49,7 @@ export default async function EmployeeDetailPage({
   if (!employee) notFound();
 
   const e = employee as Employee;
-  const locale = (session.profile?.locale === "ru" ? "ru" : "de") as Locale;
+  const locale = resolveLocale(session.profile?.locale);
   const today = new Date().toISOString().slice(0, 10);
 
   async function updateType(formData: FormData) {

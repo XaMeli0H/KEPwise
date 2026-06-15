@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, isAdmin } from "@/lib/auth/session";
 import { MemberAccessForm } from "@/components/team/member-access-form";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { OrganizationMember, Profile } from "@/types/database";
 
 export default async function TeamSettingsPage() {
@@ -28,7 +28,7 @@ export default async function TeamSettingsPage() {
     }),
   );
 
-  const locale = (session.profile?.locale === "ru" ? "ru" : "de") as Locale;
+  const locale = resolveLocale(session.profile?.locale);
 
   return (
     <div>

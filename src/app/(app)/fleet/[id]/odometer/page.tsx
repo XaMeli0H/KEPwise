@@ -4,7 +4,7 @@ import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { recordOdometer } from "@/lib/actions/fleet";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Vehicle } from "@/types/database";
 
 export default async function OdometerPage({
@@ -30,7 +30,7 @@ export default async function OdometerPage({
   if (!vehicle) notFound();
 
   const v = vehicle as Vehicle;
-  const locale = (session.profile?.locale === "ru" ? "ru" : "de") as Locale;
+  const locale = resolveLocale(session.profile?.locale);
 
   async function submit(formData: FormData) {
     "use server";

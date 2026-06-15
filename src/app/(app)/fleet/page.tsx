@@ -5,7 +5,7 @@ import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
 import { NotificationsPanel } from "@/components/fleet/notifications-panel";
 import { Button } from "@/components/ui/button";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, Vehicle, VehicleHealth } from "@/types/database";
 
 export default async function FleetPage({
@@ -20,7 +20,7 @@ export default async function FleetPage({
   }
 
   const params = await searchParams;
-  const locale = (session.profile?.locale === "ru" ? "ru" : "de") as Locale;
+  const locale = resolveLocale(session.profile?.locale);
   const supabase = await createClient();
   const orgId = session.organization.id;
 

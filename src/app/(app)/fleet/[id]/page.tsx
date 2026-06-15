@@ -6,7 +6,7 @@ import { VehicleForm } from "@/components/fleet/vehicle-form";
 import { HealthBadge } from "@/components/ui/health-badge";
 import { Button } from "@/components/ui/button";
 import { archiveVehicle, confirmReplacement } from "@/lib/actions/fleet";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, Vehicle, VehicleHealth } from "@/types/database";
 
 export default async function VehicleDetailPage({
@@ -42,7 +42,7 @@ export default async function VehicleDetailPage({
 
   if (!vehicle) notFound();
 
-  const locale = (session.profile?.locale === "ru" ? "ru" : "de") as Locale;
+  const locale = resolveLocale(session.profile?.locale);
   const v = vehicle as Vehicle;
   const h = health as VehicleHealth | null;
 

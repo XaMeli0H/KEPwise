@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { VehicleForm } from "@/components/fleet/vehicle-form";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee } from "@/types/database";
 
 export default async function NewVehiclePage() {
@@ -20,7 +20,7 @@ export default async function NewVehiclePage() {
     .eq("is_active", true)
     .order("full_name");
 
-  const locale = (session.profile?.locale === "ru" ? "ru" : "de") as Locale;
+  const locale = resolveLocale(session.profile?.locale);
 
   return (
     <div>

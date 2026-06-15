@@ -3,7 +3,7 @@ import { getSessionContext, isAdmin } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/layout/app-shell";
 import { I18nProvider } from "@/lib/i18n/context";
-import type { Locale } from "@/lib/i18n/messages";
+import { resolveLocale } from "@/lib/i18n/messages";
 
 export default async function AppLayout({
   children,
@@ -25,7 +25,7 @@ export default async function AppLayout({
     unreadCount = count ?? 0;
   }
 
-  const locale = (session.profile?.locale === "ru" ? "ru" : "de") as Locale;
+  const locale = resolveLocale(session.profile?.locale);
 
   return (
     <I18nProvider locale={locale}>
