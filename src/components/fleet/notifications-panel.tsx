@@ -27,7 +27,7 @@ export function NotificationsPanel({
           km != null
             ? tFormat(locale, "notifServiceDueBody", {
                 fleet: String(fleet),
-                km: Number(km).toLocaleString(),
+                km: Number(km).toLocaleString(locale),
               })
             : n.body,
       };

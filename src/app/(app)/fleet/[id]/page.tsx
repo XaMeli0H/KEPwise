@@ -58,8 +58,8 @@ export default async function VehicleDetailPage({
 
       {h && (
         <p className="mb-4 rounded-2xl bg-white p-4 text-sm text-slate-600">
-          {tFormat(locale, "serviceIn", { km: h.km_until_service.toLocaleString() })}{" "}
-          ({h.next_service_odometer.toLocaleString()} km)
+          {tFormat(locale, "serviceIn", { km: h.km_until_service.toLocaleString(locale) })}{" "}
+          ({h.next_service_odometer.toLocaleString(locale)} km)
         </p>
       )}
 

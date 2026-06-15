@@ -44,7 +44,7 @@ export default async function OdometerPage({
     <div>
       <h1 className="mb-1 text-xl font-semibold">{t(locale, "recordOdometer")}</h1>
       <p className="mb-4 text-sm text-slate-500">
-        {v.fleet_number} — current {v.current_odometer.toLocaleString()} km
+        {v.fleet_number} — current {v.current_odometer.toLocaleString(locale)} km
       </p>
       <form action={submit} className="space-y-4">
         <div>

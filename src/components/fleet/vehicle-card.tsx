@@ -32,13 +32,13 @@ export function VehicleCard({
         <span>
           {[vehicle.make, vehicle.model].filter(Boolean).join(" ") || "—"}
         </span>
-        <span>{vehicle.current_odometer.toLocaleString()} km</span>
+        <span>{vehicle.current_odometer.toLocaleString(locale)} km</span>
         {driverName && <span className="col-span-2">👤 {driverName}</span>}
         {vehicle.geo_zone && <span className="col-span-2">📍 {vehicle.geo_zone}</span>}
         {health && (
           <span className="col-span-2">
             {tFormat(locale, "serviceIn", {
-              km: health.km_until_service.toLocaleString(),
+              km: health.km_until_service.toLocaleString(locale),
             })}
           </span>
         )}
