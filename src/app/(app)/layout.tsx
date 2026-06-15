@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getSessionContext, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/layout/app-shell";
 import { I18nProvider } from "@/lib/i18n/context";
@@ -26,10 +26,11 @@ export default async function AppLayout({
   }
 
   const locale = resolveLocale(session.profile?.locale);
+  const canSchedule = isAdmin(session) || hasModuleAccess(session, "scheduling");
 
   return (
     <I18nProvider locale={locale}>
-      <AppShell unreadCount={unreadCount} isAdmin={isAdmin(session)}>
+      <AppShell unreadCount={unreadCount} isAdmin={isAdmin(session)} canSchedule={canSchedule}>
         {children}
       </AppShell>
     </I18nProvider>
