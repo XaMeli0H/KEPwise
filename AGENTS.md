@@ -35,7 +35,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
 4. **Чистая логика** `src/lib/<module>/*.ts` — без I/O, с колокейт-тестами `*.test.ts` (Vitest).
 5. **UI** `src/app/(app)/<module>/` + компоненты `src/components/<module>/`. Mobile-first.
 6. **Seed** — расширить `scripts/seed-pilot.ts` пилотными данными.
-7. **i18n** — строки в `src/lib/i18n/messages.ts` (de/ru/ro/en/tr/pl), не хардкодить.
+7. **i18n (паритет 6 языков)** — строки в `src/lib/i18n/messages.ts` для ВСЕХ 6 локалей
+   (`de, ru, ro, en, tr, pl`), не хардкодить. Каждый новый ключ добавляется во все 6 —
+   `src/lib/i18n/messages.test.ts` проверяет паритет. Локаль выводить через
+   `resolveLocale(session.profile?.locale)`, не ad-hoc тернарником. Голосовая локализация
+   отдельно (AI-трек).
 
 ## Локальный цикл Supabase
 
