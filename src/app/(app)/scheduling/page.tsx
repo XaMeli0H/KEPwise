@@ -1,0 +1,100 @@
+// src/app/(app)/scheduling/page.tsx
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import {
+  type AbsencePeriod,
+  absentEmployeesInRange,
+} from "@/lib/scheduling/absence";
+import { MonthAbsenceCalendar } from "@/components/scheduling/month-absence-calendar";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import type { Employee, Leave, SickLeave } from "@/types/database";
+
+function pad(n: number): string {
+  return String(n).padStart(2, "0");
+}
+function iso(d: Date): string {
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+}
+function addDays(d: Date, n: number): Date {
+  return new Date(d.getTime() + n * 86400000);
+}
+
+export default async function SchedulingPage() {
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+  if (!isAdmin(session) && !hasModuleAccess(session, "scheduling")) {
+    redirect("/fleet");
+  }
+
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const [{ data: employees }, { data: leaves }, { data: sick }] = await Promise.all([
+    supabase.from("employees").select("*").eq("organization_id", orgId).order("full_name"),
+    supabase.from("leaves").select("*").eq("organization_id", orgId),
+    supabase.from("sick_leaves").select("*").eq("organization_id", orgId),
+  ]);
+
+  const locale = resolveLocale(session.profile?.locale);
+
+  const empList = (employees as Employee[] | null) ?? [];
+  const nameById = new Map(empList.map((e) => [e.id, e.full_name]));
+
+  const absences: AbsencePeriod[] = [
+    ...((leaves as Leave[] | null) ?? []).map((l) => ({
+      employee_id: l.employee_id,
+      starts_on: l.starts_on,
+      ends_on: l.ends_on,
+    })),
+    ...((sick as SickLeave[] | null) ?? []).map((s) => ({
+      employee_id: s.employee_id,
+      starts_on: s.starts_on,
+      ends_on: s.ends_on,
+    })),
+  ];
+
+  const today = new Date();
+  const y = today.getUTCFullYear();
+  const m = today.getUTCMonth();
+  // Monday of the current calendar week, so "this/next week" mean Mon–Sun.
+  const monday = addDays(today, -(((today.getUTCDay() + 6) % 7)));
+
+  function weekPeople(from: Date): { id: string; name: string }[] {
+    const ids = absentEmployeesInRange(absences, iso(from), iso(addDays(from, 6)));
+    return [...ids].map((id) => ({ id, name: nameById.get(id) ?? id }));
+  }
+  const thisWeek = weekPeople(monday);
+  const nextWeek = weekPeople(addDays(monday, 7));
+
+  function weekBlock(titleKey: string, people: { id: string; name: string }[]) {
+    return (
+      <div className="flex-1 rounded-2xl bg-white p-4 shadow-sm">
+        <p className="text-sm font-semibold">{t(locale, titleKey)}</p>
+        <p className="mt-1 text-xs text-slate-500">
+          {people.length === 0
+            ? t(locale, "nobodyAbsent")
+            : tFormat(locale, "absentCount", { n: people.length })}
+        </p>
+        {people.length > 0 && (
+          <ul className="mt-2 space-y-0.5 text-sm">
+            {people.map((p) => (
+              <li key={p.id}>{p.name}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold">{t(locale, "scheduling")}</h1>
+      <div className="flex gap-3">
+        {weekBlock("thisWeek", thisWeek)}
+        {weekBlock("nextWeek", nextWeek)}
+      </div>
+      <MonthAbsenceCalendar year={y} month={m} absences={absences} locale={locale} />
+    </div>
+  );
+}
