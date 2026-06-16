@@ -63,12 +63,20 @@ export function InstallPrompt() {
 
   const install = async () => {
     if (!deferred) return;
-    await deferred.prompt();
+    try {
+      await deferred.prompt();
+    } catch {
+      // prompt() can reject (already consumed / outside user gesture) — non-fatal
+    }
     setDismissed(true);
   };
 
   return (
-    <div className="fixed inset-x-3 bottom-3 z-50 flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-lg sm:left-auto sm:right-3 sm:max-w-sm">
+    <div
+      role="alert"
+      aria-live="polite"
+      className="fixed inset-x-3 bottom-3 z-50 flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-lg sm:left-auto sm:right-3 sm:max-w-sm"
+    >
       <div className="flex-1 text-sm text-slate-700">
         {ios ? (
           <p>{t("pwaInstallIosHint")}</p>

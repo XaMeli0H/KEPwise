@@ -1,19 +1,13 @@
-"use client";
+import { headers } from "next/headers";
+import { resolveLocale, t } from "@/lib/i18n/messages";
 
-import { useSyncExternalStore } from "react";
-import { resolveLocale, t, type Locale } from "@/lib/i18n/messages";
-
-// Locale comes from the browser language (works offline, no server/session).
-// useSyncExternalStore returns "de" during SSR and the real locale after hydration,
-// avoiding both a hydration mismatch and setState-in-effect.
-const emptySubscribe = () => () => {};
-
-export default function OfflinePage() {
-  const locale = useSyncExternalStore<Locale>(
-    emptySubscribe,
-    () => resolveLocale(navigator.language?.slice(0, 2)),
-    () => "de",
-  );
+// Server Component: pick locale from the Accept-Language header. This renders
+// correctly when online, and the SW precaches /offline at install time (in the
+// user's browser context, so with their Accept-Language) — so the cached copy
+// served offline is already in the right language. No client JS needed.
+export default async function OfflinePage() {
+  const acceptLanguage = (await headers()).get("accept-language") ?? "";
+  const locale = resolveLocale(acceptLanguage.slice(0, 2).toLowerCase());
 
   return (
     <main className="min-h-screen flex flex-col items-center justify-center gap-3 p-6 text-center">
