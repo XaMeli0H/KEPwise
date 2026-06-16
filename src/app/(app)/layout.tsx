@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/layout/app-shell";
 import { I18nProvider } from "@/lib/i18n/context";
 import { resolveLocale } from "@/lib/i18n/messages";
+import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 
 export default async function AppLayout({
   children,
@@ -33,6 +34,7 @@ export default async function AppLayout({
       <AppShell unreadCount={unreadCount} isAdmin={isAdmin(session)} canSchedule={canSchedule}>
         {children}
       </AppShell>
+      <InstallPrompt />
     </I18nProvider>
   );
 }

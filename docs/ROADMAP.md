@@ -87,7 +87,13 @@
 - **Голос на 6 языках — НЕ здесь:** это Whisper+Claude, идёт в AI-треке в конце.
 - **DoD:** переключатель меняет язык всего UI; все 6 локалей имеют одинаковый набор ключей.
 
-### T2.5 — PWA-обвязка (кросс-трек, перед T3)
+### T2.5 — PWA-обвязка (кросс-трек, перед T3) ✅
+> **Сделано** (ветка `t2.5-pwa`): `manifest.webmanifest`, плейсхолдер-иконки через `next/og`
+> (192/512/maskable + apple-icon), минимальный app-shell service worker (только навигации →
+> `/offline`), локализованный install-баннер (Android + iOS-подсказка), iOS-мета/viewport.
+> Без web-push и агрессивного кэша данных. Spec/plan: `docs/superpowers/{specs,plans}/2026-06-16-t2.5-pwa*`.
+> Осталось ручное: Lighthouse PWA-аудит + «Add to Home Screen» на реальных iPhone/Android.
+
 **Почему здесь:** платформа = **веб mobile-first** (по спеке: «React + Tailwind», нет нативных iOS/Android).
 Перед полевым модулем T3 (камера, использование на телефоне) приложение должно ставиться «на экран».
 - `manifest.webmanifest` (имя, иконки, theme/background, `display: standalone`) + набор иконок (192/512/maskable).

@@ -1,7 +1,18 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 
-const PUBLIC_PATHS = ["/login", "/auth/callback"];
+const PUBLIC_PATHS = [
+  "/login",
+  "/auth/callback",
+  // PWA assets must be reachable without a session (SW precache at install,
+  // browser manifest/icon fetches).
+  "/offline",
+  "/manifest.webmanifest",
+  "/icon-192",
+  "/icon-512",
+  "/icon-maskable",
+  "/apple-icon",
+];
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
