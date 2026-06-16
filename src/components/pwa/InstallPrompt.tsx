@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { isIosSafari, isStandalone, shouldShowPrompt } from "@/lib/pwa/install";
 
@@ -11,48 +11,60 @@ type BeforeInstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 };
 
+const emptySubscribe = () => () => {};
+
 export function InstallPrompt() {
   const { t } = useI18n();
-  const [visible, setVisible] = useState(false);
-  const [ios, setIos] = useState(false);
+
+  // Browser-only facts read at mount. useSyncExternalStore returns the server
+  // snapshot (false) during SSR and the real value after hydration — no hydration
+  // mismatch and no setState-in-effect.
+  const eligible = useSyncExternalStore(
+    emptySubscribe,
+    () =>
+      shouldShowPrompt({
+        standalone: isStandalone(
+          window.matchMedia("(display-mode: standalone)").matches,
+          (navigator as Navigator & { standalone?: boolean }).standalone,
+        ),
+        dismissed: localStorage.getItem(DISMISS_KEY) === "1",
+      }),
+    () => false,
+  );
+  const ios = useSyncExternalStore(
+    emptySubscribe,
+    () => isIosSafari(navigator.userAgent),
+    () => false,
+  );
+
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
+  const [dismissed, setDismissed] = useState(false);
 
+  // Android/Chrome: capture the install prompt event (fires asynchronously).
+  // iOS Safari never fires it, so skip the listener there.
   useEffect(() => {
-    const dismissed = localStorage.getItem(DISMISS_KEY) === "1";
-    const standalone = isStandalone(
-      window.matchMedia("(display-mode: standalone)").matches,
-      (navigator as Navigator & { standalone?: boolean }).standalone,
-    );
-    if (!shouldShowPrompt({ standalone, dismissed })) return;
-
-    const isIos = isIosSafari(navigator.userAgent);
-    setIos(isIos);
-    if (isIos) {
-      setVisible(true);
-      return;
-    }
-
+    if (!eligible || ios) return;
     const onBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
       setDeferred(e as BeforeInstallPromptEvent);
-      setVisible(true);
     };
     window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
     return () =>
       window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-  }, []);
+  }, [eligible, ios]);
 
+  const visible = eligible && !dismissed && (ios || deferred !== null);
   if (!visible) return null;
 
   const dismiss = () => {
     localStorage.setItem(DISMISS_KEY, "1");
-    setVisible(false);
+    setDismissed(true);
   };
 
   const install = async () => {
     if (!deferred) return;
     await deferred.prompt();
-    setVisible(false);
+    setDismissed(true);
   };
 
   return (
