@@ -16,12 +16,19 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "KEPwise",
   description: "Smarte Logistik. Bessere Kontrolle.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "KEPwise",
+  },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
+  viewportFit: "cover",
+  themeColor: "#0f172a",
 };
 
 export default function RootLayout({
