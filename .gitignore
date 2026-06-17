@@ -43,3 +43,6 @@ next-env.d.ts
 # Verification artifacts
 .playwright-mcp/
 /*.png
+
+# Superpowers brainstorm mockups
+.superpowers/
