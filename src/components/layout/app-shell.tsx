@@ -56,15 +56,15 @@ export function AppShell({
 
       <main className="flex-1 px-4 py-4">{children}</main>
 
-      <nav className="sticky bottom-0 border-t border-border bg-card px-2 py-2">
-        <div className="flex gap-1 overflow-x-auto">
+      <nav className="sticky bottom-0 border-t border-border bg-card px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+        <div className="flex gap-0.5">
           {nav.map((item) => {
             const active = pathname.startsWith(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`min-w-[4.5rem] flex-1 rounded-xl px-2 py-3 text-center text-xs font-medium ${
+                className={`min-w-0 flex-1 rounded-lg px-1 py-2 text-center text-[11px] font-medium leading-tight ${
                   active
                     ? "bg-accent/15 text-accent"
                     : "text-muted-foreground hover:bg-background"
@@ -74,10 +74,10 @@ export function AppShell({
               </Link>
             );
           })}
-          <form action={signOut} className="min-w-[4.5rem] flex-1">
+          <form action={signOut} className="min-w-0 flex-1">
             <button
               type="submit"
-              className="w-full rounded-xl px-2 py-3 text-center text-xs font-medium text-muted-foreground hover:bg-background"
+              className="w-full rounded-lg px-1 py-2 text-center text-[11px] font-medium leading-tight text-muted-foreground hover:bg-background"
             >
               {t("logout")}
             </button>

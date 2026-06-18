@@ -75,7 +75,7 @@ export function InstallPrompt() {
     <div
       role="alert"
       aria-live="polite"
-      className="fixed inset-x-3 bottom-3 z-50 flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-lg sm:left-auto sm:right-3 sm:max-w-sm"
+      className="fixed inset-x-3 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-50 flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-lg sm:left-auto sm:right-3 sm:max-w-sm"
     >
       <div className="flex-1 text-sm text-foreground">
         {ios ? (
