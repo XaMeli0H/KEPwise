@@ -1,0 +1,26 @@
+import { notFound, redirect } from "next/navigation";
+import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { resolveLocale, t } from "@/lib/i18n/messages";
+import { getRepair } from "@/lib/maintenance/query";
+import { RepairForm } from "@/components/maintenance/repair-form";
+
+export default async function EditRepairPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+  if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect("/fleet");
+  const locale = resolveLocale(session.profile?.locale);
+  const data = await getRepair(session.organization.id, id);
+  if (!data) notFound();
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold">{t(locale, "edit")}</h1>
+      <RepairForm repair={data.repair} vehicleLabel={data.vehicle?.fleet_number ?? ""} />
+    </div>
+  );
+}

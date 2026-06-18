@@ -1,0 +1,118 @@
+// src/components/fuel/fuel-history-row.tsx
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useI18n } from "@/lib/i18n/context";
+import { updateFuelEntry, deleteFuelEntry } from "@/lib/actions/fuel";
+import type { FuelMonthRow } from "@/lib/fuel/query";
+
+// Deterministic thousands grouping (locale-independent) to avoid SSR/CSR
+// hydration mismatch from Number.toLocaleString().
+const grp = (n: number) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+
+export function FuelHistoryRow({ row }: { row: FuelMonthRow }) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [editing, setEditing] = useState(false);
+  const [odometer, setOdometer] = useState(String(row.odometer));
+  const [liters, setLiters] = useState(String(row.liters));
+
+  const dir = row.trend?.direction;
+  const trendClass =
+    dir === "up" ? "text-danger" : dir === "down" ? "text-success" : "text-muted-foreground";
+
+  const save = () => {
+    start(async () => {
+      try {
+        await updateFuelEntry({
+          id: row.id,
+          odometer: Number(odometer) || 0,
+          liters: Number(liters) || 0,
+        });
+        setEditing(false);
+        router.refresh();
+      } catch {
+        /* no-op */
+      }
+    });
+  };
+
+  const remove = () => {
+    start(async () => {
+      try {
+        await deleteFuelEntry(row.id);
+        router.refresh();
+      } catch {
+        /* no-op */
+      }
+    });
+  };
+
+  const field = "min-h-10 w-full rounded-lg border border-border bg-card px-2 text-sm";
+
+  if (editing) {
+    return (
+      <div className="space-y-2 border-b border-border pb-3 last:border-0 last:pb-0">
+        <p className="text-xs font-medium">{row.periodMonth.slice(0, 7)}</p>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="space-y-1 text-xs text-muted-foreground">
+            {t("fuelOdometer")}
+            <input type="number" value={odometer} onChange={(e) => setOdometer(e.target.value)} className={field} />
+          </label>
+          <label className="space-y-1 text-xs text-muted-foreground">
+            {t("fuelLiters")}
+            <input type="number" step="0.01" value={liters} onChange={(e) => setLiters(e.target.value)} className={field} />
+          </label>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={save} disabled={pending} className="min-h-9 flex-1 rounded-lg bg-accent px-2 text-sm font-medium text-accent-foreground disabled:opacity-50">
+            {t("save")}
+          </button>
+          <button type="button" onClick={() => setEditing(false)} disabled={pending} className="min-h-9 rounded-lg border border-border px-3 text-sm">
+            {t("cancel")}
+          </button>
+          <button type="button" onClick={remove} disabled={pending} className="min-h-9 rounded-lg border border-danger px-3 text-sm text-danger disabled:opacity-50">
+            {t("delete")}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => setEditing(true)}
+      className="flex w-full items-center justify-between border-b border-border pb-2 text-left text-sm last:border-0 last:pb-0"
+    >
+      <div>
+        <p className="font-medium">{row.periodMonth.slice(0, 7)}</p>
+        <p className="text-xs text-muted-foreground">
+          {grp(row.odometer)} · {row.liters.toFixed(0)} {t("fuelLiters")}
+          {row.km != null ? ` · ${grp(row.km)} ${t("fuelKmMonth")}` : ""}
+        </p>
+      </div>
+      <div className="text-right">
+        {row.lPer100 != null ? (
+          <>
+            <p className="font-semibold">
+              {row.lPer100.toFixed(1)}{" "}
+              <span className="text-xs font-normal text-muted-foreground">{t("fuelPer100")}</span>
+            </p>
+            {row.trend && (
+              <p className={`text-xs ${trendClass}`}>
+                {row.trend.deltaPct > 0 ? "+" : ""}
+                {row.trend.deltaPct.toFixed(1)}%
+              </p>
+            )}
+            {row.anomaly && <p className="text-xs text-danger">⚠ {t("fuelAnomaly")}</p>}
+          </>
+        ) : (
+          <p className="text-xs text-muted-foreground">{t("fuelBaseline")}</p>
+        )}
+      </div>
+    </button>
+  );
+}

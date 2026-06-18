@@ -4,34 +4,43 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
-import { addRepair } from "@/lib/actions/maintenance";
+import { addRepair, updateRepair, deleteRepair } from "@/lib/actions/maintenance";
 import { isUnderWarranty } from "@/lib/maintenance/calc";
-import type { RepairSeverity, RepairStatus } from "@/types/database";
+import type { Repair, RepairSeverity, RepairStatus } from "@/types/database";
 import type { VehicleOption } from "@/lib/maintenance/query";
 
 function todayISO(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function RepairForm({ vehicles }: { vehicles: VehicleOption[] }) {
+export function RepairForm({
+  vehicles,
+  repair,
+  vehicleLabel,
+}: {
+  vehicles?: VehicleOption[];
+  repair?: Repair;
+  vehicleLabel?: string;
+}) {
   const { t } = useI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
+  const editing = Boolean(repair);
 
-  const [vehicleId, setVehicleId] = useState(vehicles[0]?.id ?? "");
-  const [date, setDate] = useState(todayISO);
-  const [description, setDescription] = useState("");
-  const [severity, setSeverity] = useState<RepairSeverity>("minor");
-  const [isExternal, setIsExternal] = useState(false);
-  const [serviceName, setServiceName] = useState("");
-  const [underWarranty, setUnderWarranty] = useState(false);
-  const [status, setStatus] = useState<RepairStatus>("open");
-  const [laborCost, setLaborCost] = useState("");
-  const [invoice, setInvoice] = useState("");
+  const [vehicleId, setVehicleId] = useState(repair?.vehicle_id ?? vehicles?.[0]?.id ?? "");
+  const [date, setDate] = useState(repair?.occurred_on ?? todayISO());
+  const [description, setDescription] = useState(repair?.description ?? "");
+  const [severity, setSeverity] = useState<RepairSeverity>(repair?.severity ?? "minor");
+  const [isExternal, setIsExternal] = useState(repair?.is_external ?? false);
+  const [serviceName, setServiceName] = useState(repair?.service_name ?? "");
+  const [underWarranty, setUnderWarranty] = useState(repair?.under_warranty ?? false);
+  const [status, setStatus] = useState<RepairStatus>(repair?.status ?? "open");
+  const [laborCost, setLaborCost] = useState(repair ? String(repair.labor_cost) : "");
+  const [invoice, setInvoice] = useState(repair?.invoice_number ?? "");
   const [error, setError] = useState(false);
 
   const today = todayISO();
-  const vehicle = vehicles.find((v) => v.id === vehicleId);
+  const vehicle = vehicles?.find((v) => v.id === vehicleId);
   const warranty = vehicle ? isUnderWarranty(vehicle.warranty_expires_at, today) : false;
 
   const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
@@ -43,8 +52,7 @@ export function RepairForm({ vehicles }: { vehicles: VehicleOption[] }) {
     setError(false);
     start(async () => {
       try {
-        const id = await addRepair({
-          vehicleId,
+        const payload = {
           occurredOn: date,
           severity,
           description: description.trim(),
@@ -54,8 +62,26 @@ export function RepairForm({ vehicles }: { vehicles: VehicleOption[] }) {
           status,
           laborCost: Number(laborCost) || 0,
           invoiceNumber: invoice,
-        });
-        router.push(`/maintenance/${id}`);
+        };
+        if (repair) {
+          await updateRepair({ id: repair.id, ...payload });
+          router.push(`/maintenance/${repair.id}`);
+        } else {
+          const id = await addRepair({ vehicleId, ...payload });
+          router.push(`/maintenance/${id}`);
+        }
+      } catch {
+        setError(true);
+      }
+    });
+  };
+
+  const remove = () => {
+    if (!repair) return;
+    start(async () => {
+      try {
+        await deleteRepair(repair.id);
+        router.push("/maintenance");
       } catch {
         setError(true);
       }
@@ -77,13 +103,15 @@ export function RepairForm({ vehicles }: { vehicles: VehicleOption[] }) {
       )}
       <label className={label}>
         {t("repairVehicle")}
-        <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} className={field} required>
-          {vehicles.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.fleet_number}
-            </option>
-          ))}
-        </select>
+        {editing ? (
+          <input type="text" value={vehicleLabel ?? ""} className={`${field} opacity-70`} disabled />
+        ) : (
+          <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} className={field} required>
+            {(vehicles ?? []).map((v) => (
+              <option key={v.id} value={v.id}>{v.fleet_number}</option>
+            ))}
+          </select>
+        )}
       </label>
       <div className="grid grid-cols-2 gap-3">
         <label className={label}>
@@ -136,6 +164,11 @@ export function RepairForm({ vehicles }: { vehicles: VehicleOption[] }) {
       <button type="submit" disabled={pending} className="min-h-11 w-full rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50">
         {t("save")}
       </button>
+      {editing && (
+        <button type="button" onClick={remove} disabled={pending} className="min-h-11 w-full rounded-xl border border-danger px-3 text-sm font-medium text-danger disabled:opacity-50">
+          {t("delete")}
+        </button>
+      )}
     </form>
   );
 }
