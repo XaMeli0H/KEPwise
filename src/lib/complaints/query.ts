@@ -1,0 +1,71 @@
+// src/lib/complaints/query.ts
+import { createClient } from "@/lib/supabase/server";
+import type { Complaint } from "@/types/database";
+import { isResolved, isOverdue } from "./calc";
+
+export type ComplaintListItem = Complaint & {
+  driverName: string;
+  overdue: boolean;
+};
+
+export type DriverOption = { id: string; full_name: string };
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+async function loadDrivers(orgId: string): Promise<Map<string, string>> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("employees")
+    .select("id, full_name")
+    .eq("organization_id", orgId);
+  return new Map((data ?? []).map((d) => [d.id, d.full_name]));
+}
+
+export async function getComplaints(orgId: string): Promise<ComplaintListItem[]> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("complaints")
+    .select("*")
+    .eq("organization_id", orgId)
+    .order("occurred_on", { ascending: false });
+  const drivers = await loadDrivers(orgId);
+  const now = nowIso();
+  return ((data ?? []) as Complaint[]).map((c) => ({
+    ...c,
+    value: Number(c.value),
+    driverName: c.driver_id ? (drivers.get(c.driver_id) ?? "—") : "—",
+    overdue: isOverdue(c.updated_at, now, isResolved(c.internal_status)),
+  }));
+}
+
+export async function getComplaint(orgId: string, id: string) {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("complaints")
+    .select("*")
+    .eq("organization_id", orgId)
+    .eq("id", id)
+    .maybeSingle();
+  if (!data) return null;
+  const drivers = await loadDrivers(orgId);
+  const c = data as Complaint;
+  return {
+    complaint: { ...c, value: Number(c.value) },
+    driverName: c.driver_id ? (drivers.get(c.driver_id) ?? "—") : "—",
+    overdue: isOverdue(c.updated_at, nowIso(), isResolved(c.internal_status)),
+  };
+}
+
+export async function getComplaintDrivers(orgId: string): Promise<DriverOption[]> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("employees")
+    .select("id, full_name")
+    .eq("organization_id", orgId)
+    .eq("is_driver", true)
+    .eq("is_active", true)
+    .order("full_name");
+  return (data ?? []) as DriverOption[];
+}

@@ -151,6 +151,27 @@ export interface RepairPart {
   created_at: string;
 }
 
+export type ComplaintType = "damage" | "loss" | "delay" | "other";
+export type ComplaintGlsStatus = "open" | "submitted" | "accepted" | "rejected";
+export type ComplaintInternalStatus = "open" | "in_progress" | "resolved";
+
+export interface Complaint {
+  id: string;
+  organization_id: string;
+  parcel_number: string;
+  driver_id: string | null;
+  occurred_on: string;
+  type: ComplaintType;
+  description: string;
+  gls_status: ComplaintGlsStatus;
+  internal_status: ComplaintInternalStatus;
+  value: number;
+  comment: string;
+  recorded_by: string;
+  recorded_at: string;
+  updated_at: string;
+}
+
 export interface OrganizationMember {
   id: string;
   organization_id: string;

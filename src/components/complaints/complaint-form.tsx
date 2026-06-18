@@ -1,0 +1,123 @@
+// src/components/complaints/complaint-form.tsx
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useI18n } from "@/lib/i18n/context";
+import { addComplaint } from "@/lib/actions/complaints";
+import type {
+  ComplaintType,
+  ComplaintGlsStatus,
+  ComplaintInternalStatus,
+} from "@/types/database";
+import type { DriverOption } from "@/lib/complaints/query";
+
+function todayISO() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function ComplaintForm({ drivers }: { drivers: DriverOption[] }) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const [pending, start] = useTransition();
+
+  const [parcel, setParcel] = useState("");
+  const [driverId, setDriverId] = useState("");
+  const [date, setDate] = useState(todayISO);
+  const [type, setType] = useState<ComplaintType>("damage");
+  const [description, setDescription] = useState("");
+  const [gls, setGls] = useState<ComplaintGlsStatus>("open");
+  const [internal, setInternal] = useState<ComplaintInternalStatus>("open");
+  const [value, setValue] = useState("");
+  const [error, setError] = useState(false);
+
+  const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
+  const label = "space-y-1 text-xs text-muted-foreground";
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!date || !description.trim()) return;
+    setError(false);
+    start(async () => {
+      try {
+        const id = await addComplaint({
+          parcelNumber: parcel,
+          driverId: driverId || null,
+          occurredOn: date,
+          type,
+          description: description.trim(),
+          glsStatus: gls,
+          internalStatus: internal,
+          value: Number(value) || 0,
+        });
+        router.push(`/complaints/${id}`);
+      } catch {
+        setError(true);
+      }
+    });
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+      <div className="grid grid-cols-2 gap-3">
+        <label className={label}>
+          {t("complaintParcel")}
+          <input type="text" value={parcel} onChange={(e) => setParcel(e.target.value)} className={field} />
+        </label>
+        <label className={label}>
+          {t("repairDate")}
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} required />
+        </label>
+      </div>
+      <label className={label}>
+        {t("complaintDriver")}
+        <select value={driverId} onChange={(e) => setDriverId(e.target.value)} className={field}>
+          <option value="">—</option>
+          {drivers.map((d) => (
+            <option key={d.id} value={d.id}>{d.full_name}</option>
+          ))}
+        </select>
+      </label>
+      <label className={label}>
+        {t("complaintType")}
+        <select value={type} onChange={(e) => setType(e.target.value as ComplaintType)} className={field}>
+          <option value="damage">{t("complaintDamage")}</option>
+          <option value="loss">{t("complaintLoss")}</option>
+          <option value="delay">{t("complaintDelay")}</option>
+          <option value="other">{t("complaintOther")}</option>
+        </select>
+      </label>
+      <label className={label}>
+        {t("complaintDesc")}
+        <textarea value={description} onChange={(e) => setDescription(e.target.value)} className="w-full rounded-xl border border-border bg-card p-3 text-sm" rows={2} required />
+      </label>
+      <div className="grid grid-cols-2 gap-3">
+        <label className={label}>
+          {t("complaintGls")}
+          <select value={gls} onChange={(e) => setGls(e.target.value as ComplaintGlsStatus)} className={field}>
+            <option value="open">{t("glsOpen")}</option>
+            <option value="submitted">{t("glsSubmitted")}</option>
+            <option value="accepted">{t("glsAccepted")}</option>
+            <option value="rejected">{t("glsRejected")}</option>
+          </select>
+        </label>
+        <label className={label}>
+          {t("complaintInternal")}
+          <select value={internal} onChange={(e) => setInternal(e.target.value as ComplaintInternalStatus)} className={field}>
+            <option value="open">{t("repairOpen")}</option>
+            <option value="in_progress">{t("repairInProgress")}</option>
+            <option value="resolved">{t("repairDone")}</option>
+          </select>
+        </label>
+      </div>
+      <label className={label}>
+        {t("complaintValue")} €
+        <input type="number" inputMode="decimal" step="0.01" value={value} onChange={(e) => setValue(e.target.value)} className={field} />
+      </label>
+      {error && <p className="text-xs text-danger">{t("complaintNone")}</p>}
+      <button type="submit" disabled={pending} className="min-h-11 w-full rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50">
+        {t("save")}
+      </button>
+    </form>
+  );
+}
