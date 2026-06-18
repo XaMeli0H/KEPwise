@@ -64,18 +64,18 @@ export default async function EmployeesPage() {
       <Link
         key={e.id}
         href={`/employees/${e.id}`}
-        className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 text-sm hover:border-blue-300"
+        className="flex items-center justify-between rounded-2xl border border-border bg-card p-4 text-sm hover:border-blue-300"
       >
         <div>
           <p className="font-medium">{e.full_name}</p>
-          {e.employee_code && <p className="text-slate-500">{e.employee_code}</p>}
+          {e.employee_code && <p className="text-muted-foreground">{e.employee_code}</p>}
           {!e.is_active && <p className="text-xs text-red-500">{t(locale, "inactive")}</p>}
         </div>
         <div className="flex items-center gap-2">
           {docWarning && (
             <span className="size-2 rounded-full bg-amber-500" title={t(locale, "docExpiring")} />
           )}
-          <span className="text-xs text-slate-400">{progress.percent}%</span>
+          <span className="text-xs text-muted-foreground">{progress.percent}%</span>
         </div>
       </Link>
     );
@@ -85,7 +85,7 @@ export default async function EmployeesPage() {
     <div>
       <h1 className="mb-4 text-xl font-semibold">{t(locale, "employees")}</h1>
 
-      <form action={addEmployee} className="mb-6 space-y-3 rounded-2xl bg-white p-4 shadow-sm">
+      <form action={addEmployee} className="mb-6 space-y-3 rounded-2xl bg-card p-4 shadow-sm">
         <p className="text-sm font-semibold">{t(locale, "addEmployee")}</p>
         <div>
           <Label htmlFor="full_name">{t(locale, "name")}</Label>
@@ -104,7 +104,7 @@ export default async function EmployeesPage() {
         {active.length ? (
           active.map(row)
         ) : (
-          <p className="rounded-2xl bg-white p-6 text-center text-sm text-slate-500">
+          <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
             {t(locale, "noEmployees")}
           </p>
         )}
@@ -112,7 +112,7 @@ export default async function EmployeesPage() {
 
       {archived.length > 0 && (
         <details className="mt-6">
-          <summary className="cursor-pointer text-sm text-slate-500">
+          <summary className="cursor-pointer text-sm text-muted-foreground">
             {t(locale, "showArchived")} ({archived.length})
           </summary>
           <div className="mt-2 space-y-2 opacity-60">{archived.map(row)}</div>

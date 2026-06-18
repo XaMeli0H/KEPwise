@@ -31,14 +31,14 @@ export function OnboardingChecklist({
   const progress = onboardingProgress(onboarding);
 
   return (
-    <section className="rounded-2xl bg-white p-4 shadow-sm">
+    <section className="rounded-2xl bg-card p-4 shadow-sm">
       <div className="mb-3 flex items-center justify-between">
         <p className="text-sm font-semibold">{t(locale, "onboarding")}</p>
-        <span className="text-xs text-slate-500">
+        <span className="text-xs text-muted-foreground">
           {progress.done}/{progress.total} · {progress.percent}%
         </span>
       </div>
-      <div className="mb-3 h-2 rounded-full bg-slate-100">
+      <div className="mb-3 h-2 rounded-full bg-muted">
         <div
           className="h-2 rounded-full bg-emerald-500 transition-all"
           style={{ width: `${progress.percent}%` }}
@@ -61,18 +61,18 @@ export function OnboardingChecklist({
               >
                 <button
                   type="submit"
-                  className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left text-sm hover:bg-slate-50"
+                  className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left text-sm hover:bg-background"
                 >
                   <span
                     className={`flex size-5 items-center justify-center rounded-full border text-xs ${
                       done
                         ? "border-emerald-500 bg-emerald-500 text-white"
-                        : "border-slate-300 text-transparent"
+                        : "border-border text-transparent"
                     }`}
                   >
                     ✓
                   </span>
-                  <span className={done ? "text-slate-900" : "text-slate-500"}>
+                  <span className={done ? "text-foreground" : "text-muted-foreground"}>
                     {t(locale, ITEM_LABEL_KEY[item])}
                   </span>
                 </button>

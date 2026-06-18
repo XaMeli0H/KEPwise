@@ -88,10 +88,10 @@ export default async function FleetPage({
           <Link
             key={status}
             href={`/fleet?health=${status}`}
-            className="rounded-xl bg-white p-3 shadow-sm"
+            className="rounded-xl bg-card p-3 shadow-sm"
           >
             <p className="font-semibold">{counts[status]}</p>
-            <p className="text-slate-500">{t(locale, status)}</p>
+            <p className="text-muted-foreground">{t(locale, status)}</p>
           </Link>
         ))}
       </div>
@@ -101,7 +101,7 @@ export default async function FleetPage({
           name="q"
           defaultValue={params.q ?? ""}
           placeholder={t(locale, "search")}
-          className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+          className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm"
         />
       </form>
 
@@ -121,7 +121,7 @@ export default async function FleetPage({
             />
           ))
         ) : (
-          <p className="rounded-2xl bg-white p-6 text-center text-sm text-slate-500">
+          <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
             {t(locale, "noVehicles")}
           </p>
         )}

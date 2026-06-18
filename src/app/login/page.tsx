@@ -10,10 +10,10 @@ export default async function LoginPage({
   const params = await searchParams;
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-slate-50 px-4 py-8">
-      <div className="rounded-3xl bg-white p-6 shadow-sm">
-        <h1 className="text-2xl font-semibold text-slate-900">KEPwise</h1>
-        <p className="mt-1 text-sm text-slate-500">
+    <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
+      <div className="rounded-3xl bg-card p-6 shadow-sm">
+        <h1 className="text-2xl font-semibold text-foreground">KEPwise</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
           Smarte Logistik. Bessere Kontrolle.
         </p>
 

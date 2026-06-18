@@ -150,6 +150,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     pwaInstallDismiss: "Ausblenden",
     offlineTitle: "Keine Verbindung",
     offlineBody: "Du bist offline. Bitte prüfe deine Internetverbindung und versuche es erneut.",
+    theme: "Erscheinungsbild",
+    themeDark: "Dunkel",
+    themeLight: "Hell",
   },
   ru: {
     appName: "KEPwise",
@@ -285,6 +288,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     pwaInstallDismiss: "Скрыть",
     offlineTitle: "Нет соединения",
     offlineBody: "Вы офлайн. Проверьте подключение к интернету и повторите попытку.",
+    theme: "Тема",
+    themeDark: "Тёмная",
+    themeLight: "Светлая",
   },
   ro: {
     appName: "KEPwise",
@@ -420,6 +426,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     pwaInstallDismiss: "Ascunde",
     offlineTitle: "Fără conexiune",
     offlineBody: "Ești offline. Verifică conexiunea la internet și încearcă din nou.",
+    theme: "Temă",
+    themeDark: "Întunecat",
+    themeLight: "Luminos",
   },
   en: {
     appName: "KEPwise",
@@ -555,6 +564,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     pwaInstallDismiss: "Dismiss",
     offlineTitle: "No connection",
     offlineBody: "You are offline. Please check your internet connection and try again.",
+    theme: "Theme",
+    themeDark: "Dark",
+    themeLight: "Light",
   },
   tr: {
     appName: "KEPwise",
@@ -690,6 +702,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     pwaInstallDismiss: "Gizle",
     offlineTitle: "Bağlantı yok",
     offlineBody: "Çevrimdışısınız. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.",
+    theme: "Tema",
+    themeDark: "Koyu",
+    themeLight: "Açık",
   },
   pl: {
     appName: "KEPwise",
@@ -825,6 +840,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     pwaInstallDismiss: "Ukryj",
     offlineTitle: "Brak połączenia",
     offlineBody: "Jesteś offline. Sprawdź połączenie z internetem i spróbuj ponownie.",
+    theme: "Motyw",
+    themeDark: "Ciemny",
+    themeLight: "Jasny",
   },
 };
 

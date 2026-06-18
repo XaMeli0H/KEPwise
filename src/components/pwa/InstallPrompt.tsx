@@ -75,16 +75,16 @@ export function InstallPrompt() {
     <div
       role="alert"
       aria-live="polite"
-      className="fixed inset-x-3 bottom-3 z-50 flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-lg sm:left-auto sm:right-3 sm:max-w-sm"
+      className="fixed inset-x-3 bottom-3 z-50 flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-lg sm:left-auto sm:right-3 sm:max-w-sm"
     >
-      <div className="flex-1 text-sm text-slate-700">
+      <div className="flex-1 text-sm text-foreground">
         {ios ? (
           <p>{t("pwaInstallIosHint")}</p>
         ) : (
           <button
             type="button"
             onClick={install}
-            className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white"
+            className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white"
           >
             {t("pwaInstall")}
           </button>
@@ -93,7 +93,7 @@ export function InstallPrompt() {
       <button
         type="button"
         onClick={dismiss}
-        className="shrink-0 text-xs text-slate-400 hover:text-slate-600"
+        className="shrink-0 text-xs text-muted-foreground hover:text-muted-foreground"
       >
         {t("pwaInstallDismiss")}
       </button>

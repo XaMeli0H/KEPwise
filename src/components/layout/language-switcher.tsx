@@ -28,7 +28,7 @@ export function LanguageSwitcher() {
           }
         });
       }}
-      className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm disabled:opacity-50"
+      className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm disabled:opacity-50"
     >
       {LOCALES.map((l) => (
         <option key={l} value={l}>

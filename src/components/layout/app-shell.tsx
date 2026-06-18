@@ -27,12 +27,12 @@ export function AppShell({
   ];
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-lg flex-col bg-slate-50">
-      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur">
+    <div className="mx-auto flex min-h-full w-full max-w-lg flex-col bg-background">
+      <header className="sticky top-0 z-10 border-b border-border bg-card/95 px-4 py-3 backdrop-blur">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-lg font-semibold text-slate-900">{t("appName")}</p>
-            <p className="text-xs text-slate-500">{t("tagline")}</p>
+            <p className="text-lg font-semibold text-foreground">{t("appName")}</p>
+            <p className="text-xs text-muted-foreground">{t("tagline")}</p>
           </div>
           <div className="flex items-center gap-2">
             {unreadCount > 0 && (
@@ -43,7 +43,7 @@ export function AppShell({
             <Link
               href="/settings"
               aria-label={t("settings")}
-              className="rounded-lg px-2 py-1 text-lg leading-none text-slate-500 hover:bg-slate-100"
+              className="rounded-lg px-2 py-1 text-lg leading-none text-muted-foreground hover:bg-muted"
             >
               ⚙
             </Link>
@@ -53,7 +53,7 @@ export function AppShell({
 
       <main className="flex-1 px-4 py-4">{children}</main>
 
-      <nav className="sticky bottom-0 border-t border-slate-200 bg-white px-2 py-2">
+      <nav className="sticky bottom-0 border-t border-border bg-card px-2 py-2">
         <div className="flex gap-1 overflow-x-auto">
           {nav.map((item) => {
             const active = pathname.startsWith(item.href);
@@ -63,8 +63,8 @@ export function AppShell({
                 href={item.href}
                 className={`min-w-[4.5rem] flex-1 rounded-xl px-2 py-3 text-center text-xs font-medium ${
                   active
-                    ? "bg-blue-50 text-blue-700"
-                    : "text-slate-600 hover:bg-slate-50"
+                    ? "bg-accent/15 text-accent"
+                    : "text-muted-foreground hover:bg-background"
                 }`}
               >
                 {item.label}
@@ -74,7 +74,7 @@ export function AppShell({
           <form action={signOut} className="min-w-[4.5rem] flex-1">
             <button
               type="submit"
-              className="w-full rounded-xl px-2 py-3 text-center text-xs font-medium text-slate-600 hover:bg-slate-50"
+              className="w-full rounded-xl px-2 py-3 text-center text-xs font-medium text-muted-foreground hover:bg-background"
             >
               {t("logout")}
             </button>

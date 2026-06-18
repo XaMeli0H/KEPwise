@@ -70,9 +70,9 @@ export default async function SchedulingPage() {
 
   function weekBlock(titleKey: string, people: { id: string; name: string }[]) {
     return (
-      <div className="flex-1 rounded-2xl bg-white p-4 shadow-sm">
+      <div className="flex-1 rounded-2xl bg-card p-4 shadow-sm">
         <p className="text-sm font-semibold">{t(locale, titleKey)}</p>
-        <p className="mt-1 text-xs text-slate-500">
+        <p className="mt-1 text-xs text-muted-foreground">
           {people.length === 0
             ? t(locale, "nobodyAbsent")
             : tFormat(locale, "absentCount", { n: people.length })}

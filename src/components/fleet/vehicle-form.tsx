@@ -149,7 +149,7 @@ export function VehicleForm({
           <Label htmlFor="geo_zone">{t("geoZone")}</Label>
           <Input id="geo_zone" name="geo_zone" defaultValue={vehicle?.geo_zone ?? ""} placeholder="Auto or manual" />
         </div>
-        <div className="rounded-2xl border border-slate-200 p-4">
+        <div className="rounded-2xl border border-border p-4">
           <p className="mb-3 text-sm font-semibold">{t("equipment")}</p>
           <div className="space-y-2">
             <Checkbox name="has_scanner" label={t("scanner")} defaultChecked={vehicle?.has_scanner} />
@@ -158,7 +158,7 @@ export function VehicleForm({
             <Checkbox name="has_blaue_mappe" label={t("blaueMappe")} defaultChecked={vehicle?.has_blaue_mappe} />
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 p-4">
+        <div className="rounded-2xl border border-border p-4">
           <p className="mb-3 text-sm font-semibold">{t("warranty")}</p>
           <div className="space-y-3">
             <div>

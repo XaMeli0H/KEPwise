@@ -17,18 +17,18 @@ export function VehicleCard({
   return (
     <Link
       href={`/fleet/${vehicle.id}`}
-      className="block rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-blue-200"
+      className="block rounded-2xl border border-border bg-card p-4 shadow-sm transition hover:border-blue-200"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-base font-semibold text-slate-900">
+          <p className="text-base font-semibold text-foreground">
             {vehicle.fleet_number}
           </p>
-          <p className="text-sm text-slate-500">{vehicle.plate_number}</p>
+          <p className="text-sm text-muted-foreground">{vehicle.plate_number}</p>
         </div>
         {health && <HealthBadge status={health.health_status} />}
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-600">
+      <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-muted-foreground">
         <span>
           {[vehicle.make, vehicle.model].filter(Boolean).join(" ") || "—"}
         </span>

@@ -98,6 +98,7 @@ export interface Profile {
   id: string;
   full_name: string;
   locale: string;
+  theme: "dark" | "light";
   created_at: string;
   updated_at: string;
 }

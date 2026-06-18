@@ -52,11 +52,11 @@ export function MonthAbsenceCalendar({
   }
 
   return (
-    <section className="rounded-2xl bg-white p-4 shadow-sm">
+    <section className="rounded-2xl bg-card p-4 shadow-sm">
       <p className="mb-3 text-sm font-semibold capitalize">{monthLabel}</p>
       <div className="grid grid-cols-7 gap-1 text-center text-xs">
         {weekdays.map((w) => (
-          <div key={w} className="py-1 font-medium text-slate-400">
+          <div key={w} className="py-1 font-medium text-muted-foreground">
             {w}
           </div>
         ))}
@@ -68,7 +68,7 @@ export function MonthAbsenceCalendar({
               key={c.iso}
               className={`flex min-h-9 flex-col items-center justify-center rounded-lg ${
                 c.count === 0
-                  ? "bg-slate-50 text-slate-600"
+                  ? "bg-background text-muted-foreground"
                   : STATUS_CELL[dayAbsenceStatus(c.count)]
               }`}
             >

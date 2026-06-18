@@ -62,7 +62,7 @@ export default async function EmployeeDetailPage({
 
   return (
     <div className="space-y-4">
-      <Link href="/employees" className="text-sm text-slate-500 hover:underline">
+      <Link href="/employees" className="text-sm text-muted-foreground hover:underline">
         ← {t(locale, "back")}
       </Link>
 
@@ -70,17 +70,17 @@ export default async function EmployeeDetailPage({
         <div>
           <h1 className="text-xl font-semibold">{e.full_name}</h1>
           {e.employee_code && (
-            <p className="text-sm text-slate-500">{e.employee_code}</p>
+            <p className="text-sm text-muted-foreground">{e.employee_code}</p>
           )}
         </div>
         {e.archived_at && (
-          <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs text-slate-600">
+          <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
             {t(locale, "archivedLabel")}
           </span>
         )}
       </div>
 
-      <section className="rounded-2xl bg-white p-4 shadow-sm">
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
         <form action={updateType} className="space-y-2">
           <Label htmlFor="employment_type">{t(locale, "employmentType")}</Label>
           <div className="flex gap-2">
@@ -118,7 +118,7 @@ export default async function EmployeeDetailPage({
         locale={locale}
       />
 
-      <section className="rounded-2xl bg-white p-4 shadow-sm">
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
         {e.archived_at ? (
           <form
             action={async () => {

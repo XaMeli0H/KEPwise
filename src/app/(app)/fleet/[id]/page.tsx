@@ -51,13 +51,13 @@ export default async function VehicleDetailPage({
       <div className="mb-4 flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold">{v.fleet_number}</h1>
-          <p className="text-sm text-slate-500">{v.plate_number}</p>
+          <p className="text-sm text-muted-foreground">{v.plate_number}</p>
         </div>
         {h && <HealthBadge status={h.health_status} />}
       </div>
 
       {h && (
-        <p className="mb-4 rounded-2xl bg-white p-4 text-sm text-slate-600">
+        <p className="mb-4 rounded-2xl bg-card p-4 text-sm text-muted-foreground">
           {tFormat(locale, "serviceIn", { km: h.km_until_service.toLocaleString(locale) })}{" "}
           ({h.next_service_odometer.toLocaleString(locale)} km)
         </p>

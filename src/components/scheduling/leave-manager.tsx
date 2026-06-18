@@ -34,21 +34,21 @@ export function LeaveManager({
   }
 
   return (
-    <section className="rounded-2xl bg-white p-4 shadow-sm">
+    <section className="rounded-2xl bg-card p-4 shadow-sm">
       <p className="mb-3 text-sm font-semibold">{t(locale, "scheduling")}</p>
 
       <ul className="mb-4 space-y-2">
         {leaves.length === 0 && (
-          <li className="text-sm text-slate-400">{t(locale, "noLeaves")}</li>
+          <li className="text-sm text-muted-foreground">{t(locale, "noLeaves")}</li>
         )}
         {leaves.map((l) => (
           <li
             key={l.id}
-            className="flex items-center justify-between rounded-xl border border-slate-200 p-3 text-sm"
+            className="flex items-center justify-between rounded-xl border border-border p-3 text-sm"
           >
             <div>
               <p className="font-medium">{nameById.get(l.employee_id) ?? l.employee_id}</p>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 {t(locale, TYPE_KEY[l.leave_type])} · {l.starts_on} – {l.ends_on} ·{" "}
                 {t(locale, l.status === "approved" ? "statusApproved" : "statusPlanned")}
               </p>
@@ -74,7 +74,7 @@ export function LeaveManager({
               >
                 <button
                   type="submit"
-                  className="text-xs text-slate-400 hover:text-red-600"
+                  className="text-xs text-muted-foreground hover:text-red-600"
                   aria-label={t(locale, "delete")}
                 >
                   ✕
@@ -85,8 +85,8 @@ export function LeaveManager({
         ))}
       </ul>
 
-      <form action={add} className="space-y-3 border-t border-slate-100 pt-3">
-        <p className="text-xs font-semibold text-slate-500">{t(locale, "addLeave")}</p>
+      <form action={add} className="space-y-3 border-t border-border pt-3">
+        <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addLeave")}</p>
         <div>
           <Label htmlFor="employee_id">{t(locale, "name")}</Label>
           <Select id="employee_id" name="employee_id" required>

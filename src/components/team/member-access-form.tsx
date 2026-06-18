@@ -16,7 +16,7 @@ export function MemberAccessForm({ member }: { member: OrganizationMember }) {
   }
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+    <div className="rounded-2xl border border-border bg-card p-4">
       <p className="mb-3 text-sm font-semibold">{member.role}</p>
       <div className="space-y-2">
         {MODULE_KEYS.map((module) => (

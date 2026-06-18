@@ -30,21 +30,21 @@ export function SickLeaveSection({
   }
 
   return (
-    <section className="rounded-2xl bg-white p-4 shadow-sm">
+    <section className="rounded-2xl bg-card p-4 shadow-sm">
       <div className="mb-3 flex items-center justify-between">
         <p className="text-sm font-semibold">{t(locale, "sickLeaves")}</p>
-        <span className="text-xs text-slate-500">
+        <span className="text-xs text-muted-foreground">
           {stats.episodes} · {stats.totalDays}d
           {stats.currentlyOff ? ` · ${t(locale, "currentlyOff")}` : ""}
         </span>
       </div>
 
       <ul className="mb-4 space-y-2">
-        {leaves.length === 0 && <li className="text-sm text-slate-400">—</li>}
+        {leaves.length === 0 && <li className="text-sm text-muted-foreground">—</li>}
         {leaves.map((leave) => (
           <li
             key={leave.id}
-            className="flex items-center justify-between rounded-xl border border-slate-200 p-3 text-sm"
+            className="flex items-center justify-between rounded-xl border border-border p-3 text-sm"
           >
             <span>
               {t(locale, "sickFrom")} {leave.starts_on}{" "}
@@ -77,8 +77,8 @@ export function SickLeaveSection({
         ))}
       </ul>
 
-      <form action={add} className="space-y-3 border-t border-slate-100 pt-3">
-        <p className="text-xs font-semibold text-slate-500">
+      <form action={add} className="space-y-3 border-t border-border pt-3">
+        <p className="text-xs font-semibold text-muted-foreground">
           {t(locale, "addSickLeave")}
         </p>
         <div className="grid grid-cols-2 gap-2">

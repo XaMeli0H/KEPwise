@@ -24,7 +24,7 @@ const STATUS_BADGE: Record<DocumentStatus, string> = {
   ok: "bg-emerald-100 text-emerald-700",
   expiring: "bg-amber-100 text-amber-700",
   expired: "bg-red-100 text-red-700",
-  no_expiry: "bg-slate-100 text-slate-600",
+  no_expiry: "bg-muted text-muted-foreground",
 };
 
 export function DocumentsSection({
@@ -53,26 +53,26 @@ export function DocumentsSection({
   }
 
   return (
-    <section className="rounded-2xl bg-white p-4 shadow-sm">
+    <section className="rounded-2xl bg-card p-4 shadow-sm">
       <p className="mb-3 text-sm font-semibold">{t(locale, "documents")}</p>
 
       <ul className="mb-4 space-y-2">
         {documents.length === 0 && (
-          <li className="text-sm text-slate-400">—</li>
+          <li className="text-sm text-muted-foreground">—</li>
         )}
         {documents.map((doc) => {
           const status = documentStatus(doc.expires_on, today);
           return (
             <li
               key={doc.id}
-              className="flex items-center justify-between rounded-xl border border-slate-200 p-3 text-sm"
+              className="flex items-center justify-between rounded-xl border border-border p-3 text-sm"
             >
               <div>
                 <p className="font-medium">
                   {t(locale, DOC_TYPE_KEY[doc.doc_type] ?? "otherDoc")}
                   {doc.provider ? ` · ${doc.provider}` : ""}
                 </p>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   {doc.expires_on ?? t(locale, "noExpiry")}
                 </p>
               </div>
@@ -90,7 +90,7 @@ export function DocumentsSection({
                 >
                   <button
                     type="submit"
-                    className="text-xs text-slate-400 hover:text-red-600"
+                    className="text-xs text-muted-foreground hover:text-red-600"
                     aria-label={t(locale, "delete")}
                   >
                     ✕
@@ -102,8 +102,8 @@ export function DocumentsSection({
         })}
       </ul>
 
-      <form action={addDoc} className="space-y-3 border-t border-slate-100 pt-3">
-        <p className="text-xs font-semibold text-slate-500">
+      <form action={addDoc} className="space-y-3 border-t border-border pt-3">
+        <p className="text-xs font-semibold text-muted-foreground">
           {t(locale, "addDocument")}
         </p>
         <div>

@@ -44,7 +44,7 @@ export function NotificationsPanel({
             key={n.id}
             className={`rounded-2xl border p-3 text-sm ${
               n.is_read
-                ? "border-slate-200 bg-white text-slate-600"
+                ? "border-border bg-card text-muted-foreground"
                 : "border-amber-200 bg-amber-50 text-amber-900"
             }`}
           >
