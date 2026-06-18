@@ -7,8 +7,8 @@
 
 ## Контекст и переиспользование
 - `vehicles` уже содержит `current_odometer` и `assigned_employee_id` (водитель).
-- Поле `vehicles.avg_fuel_consumption` существует, но **в T4 не используется**: сравниваем не
-  с «нормой», а месяц-к-месяцу (фактический расход самой машины).
+- Поле `vehicles.avg_fuel_consumption` используется для **флага аномалии** (факт vs теория
+  км×расход > 10%, правило ТЗ). Основной индикатор тренда — месяц-к-месяцу.
 - Паттерн append-only `vehicle_odometer_entries` — образец стиля, но топливо **редактируемое**
   (см. ниже), это не аудит-данные.
 - Модульный доступ — через `organization_members.module_access` + RLS-хелпер
@@ -20,6 +20,9 @@
 - Вводятся только **одометр** (на конец месяца) и **литры** за месяц. **Без € и без топливных карт.**
 - **Основной показатель — л/100км.** **Второстепенный — %Δ к прошлому месяцу** (🔴 если расход
   вырос, 🟢 если снизился). У первого месяца %Δ нет.
+- **Флаг аномалии (правило ТЗ):** теор. литры = `км/100 × avg_fuel_consumption`; если факт
+  превышает теорию более чем на **10%** (порог) → ⚠️ ВНИМАНИЕ. (Если у авто нет
+  `avg_fuel_consumption` — флаг не считаем.)
 - Экспорт — **CSV** (открывается в Excel; настоящий `.xlsx` потребовал бы библиотеку — отложено).
 - Записи **редактируемые** (исправить опечатку одометра/литров).
 
@@ -59,6 +62,10 @@ RLS (`enable row level security`), ключ модуля **`fuel`**:
 - `consumptionTrend(current: number | null, previous: number | null): { deltaPct: number; direction: "up" | "down" | "flat" } | null`
   — `null` если нет одного из значений; `deltaPct = (current - previous) / previous * 100`;
   `direction`: `up` (🔴) если `current > previous`, `down` (🟢) если меньше, иначе `flat`.
+- `theoreticalLiters(km: number, consumption: number | null): number | null` — `km/100 * consumption`,
+  `null` если `consumption` пуст или `km <= 0`.
+- `isOverConsumption(actualLiters: number, theoreticalLiters: number | null, thresholdPct = 10): boolean`
+  — `theoreticalLiters != null && actualLiters > theoreticalLiters * (1 + thresholdPct/100)`.
 
 ### 3. Server actions `src/lib/actions/fuel.ts`
 `"use server"`, `requireFuelAccess(session)` (module `fuel` + admin bypass), `createClient()`:
