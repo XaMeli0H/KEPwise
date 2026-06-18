@@ -208,6 +208,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     complaintValue: "Wert",
     complaintOverdue: "Überfällig",
     complaintNone: "Keine Reklamationen",
+    edit: "Bearbeiten",
     repairNone: "Keine Reparaturen",
   },
   ru: {
@@ -402,6 +403,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     complaintValue: "Стоимость",
     complaintOverdue: "Просрочено",
     complaintNone: "Нет жалоб",
+    edit: "Изменить",
     repairNone: "Нет ремонтов",
   },
   ro: {
@@ -596,6 +598,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     complaintValue: "Valoare",
     complaintOverdue: "Întârziat",
     complaintNone: "Fără reclamații",
+    edit: "Editează",
     repairNone: "Fără reparații",
   },
   en: {
@@ -790,6 +793,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     complaintValue: "Value",
     complaintOverdue: "Overdue",
     complaintNone: "No complaints",
+    edit: "Edit",
     repairNone: "No repairs",
   },
   tr: {
@@ -984,6 +988,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     complaintValue: "Tutar",
     complaintOverdue: "Gecikmiş",
     complaintNone: "Şikayet yok",
+    edit: "Düzenle",
     repairNone: "Onarım yok",
   },
   pl: {
@@ -1178,6 +1183,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     complaintValue: "Wartość",
     complaintOverdue: "Zaległe",
     complaintNone: "Brak reklamacji",
+    edit: "Edytuj",
     repairNone: "Brak napraw",
   },
 };

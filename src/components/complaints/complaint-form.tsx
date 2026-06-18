@@ -4,8 +4,9 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
-import { addComplaint } from "@/lib/actions/complaints";
+import { addComplaint, updateComplaint, deleteComplaint } from "@/lib/actions/complaints";
 import type {
+  Complaint,
   ComplaintType,
   ComplaintGlsStatus,
   ComplaintInternalStatus,
@@ -16,19 +17,28 @@ function todayISO() {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function ComplaintForm({ drivers }: { drivers: DriverOption[] }) {
+export function ComplaintForm({
+  drivers,
+  complaint,
+}: {
+  drivers: DriverOption[];
+  complaint?: Complaint;
+}) {
   const { t } = useI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
+  const editing = Boolean(complaint);
 
-  const [parcel, setParcel] = useState("");
-  const [driverId, setDriverId] = useState("");
-  const [date, setDate] = useState(todayISO);
-  const [type, setType] = useState<ComplaintType>("damage");
-  const [description, setDescription] = useState("");
-  const [gls, setGls] = useState<ComplaintGlsStatus>("open");
-  const [internal, setInternal] = useState<ComplaintInternalStatus>("open");
-  const [value, setValue] = useState("");
+  const [parcel, setParcel] = useState(complaint?.parcel_number ?? "");
+  const [driverId, setDriverId] = useState(complaint?.driver_id ?? "");
+  const [date, setDate] = useState(complaint?.occurred_on ?? todayISO());
+  const [type, setType] = useState<ComplaintType>(complaint?.type ?? "damage");
+  const [description, setDescription] = useState(complaint?.description ?? "");
+  const [gls, setGls] = useState<ComplaintGlsStatus>(complaint?.gls_status ?? "open");
+  const [internal, setInternal] = useState<ComplaintInternalStatus>(
+    complaint?.internal_status ?? "open",
+  );
+  const [value, setValue] = useState(complaint ? String(complaint.value) : "");
   const [error, setError] = useState(false);
 
   const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
@@ -40,7 +50,7 @@ export function ComplaintForm({ drivers }: { drivers: DriverOption[] }) {
     setError(false);
     start(async () => {
       try {
-        const id = await addComplaint({
+        const payload = {
           parcelNumber: parcel,
           driverId: driverId || null,
           occurredOn: date,
@@ -49,8 +59,26 @@ export function ComplaintForm({ drivers }: { drivers: DriverOption[] }) {
           glsStatus: gls,
           internalStatus: internal,
           value: Number(value) || 0,
-        });
-        router.push(`/complaints/${id}`);
+        };
+        if (complaint) {
+          await updateComplaint({ id: complaint.id, ...payload });
+          router.push(`/complaints/${complaint.id}`);
+        } else {
+          const id = await addComplaint(payload);
+          router.push(`/complaints/${id}`);
+        }
+      } catch {
+        setError(true);
+      }
+    });
+  };
+
+  const remove = () => {
+    if (!complaint) return;
+    start(async () => {
+      try {
+        await deleteComplaint(complaint.id);
+        router.push("/complaints");
       } catch {
         setError(true);
       }
@@ -118,6 +146,11 @@ export function ComplaintForm({ drivers }: { drivers: DriverOption[] }) {
       <button type="submit" disabled={pending} className="min-h-11 w-full rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50">
         {t("save")}
       </button>
+      {editing && (
+        <button type="button" onClick={remove} disabled={pending} className="min-h-11 w-full rounded-xl border border-danger px-3 text-sm font-medium text-danger disabled:opacity-50">
+          {t("delete")}
+        </button>
+      )}
     </form>
   );
 }
