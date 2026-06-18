@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { signOut } from "@/lib/actions/auth";
+
+const MAX_PRIMARY = 4;
 
 export function AppShell({
   children,
@@ -20,14 +23,30 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const { t } = useI18n();
+  const [moreOpen, setMoreOpen] = useState(false);
 
-  const nav = [
-    { href: "/fleet", label: t("fleet") },
-    { href: "/employees", label: t("employees") },
-    ...(canFuel ? [{ href: "/fuel", label: t("fuel") }] : []),
-    ...(canSchedule ? [{ href: "/scheduling", label: t("scheduling") }] : []),
-    ...(isAdmin ? [{ href: "/settings/team", label: t("team") }] : []),
-  ];
+  // Ordered modules; only the accessible ones are shown. First MAX_PRIMARY go to
+  // the bottom bar, the rest fall into the "More" sheet — so the bar never overflows.
+  const modules = [
+    { href: "/fleet", label: t("fleet"), show: true },
+    { href: "/fuel", label: t("fuel"), show: canFuel },
+    { href: "/scheduling", label: t("scheduling"), show: canSchedule },
+    { href: "/employees", label: t("employees"), show: true },
+    { href: "/settings/team", label: t("team"), show: isAdmin },
+  ].filter((m) => m.show);
+
+  const primary = modules.slice(0, MAX_PRIMARY);
+  const overflow = modules.slice(MAX_PRIMARY);
+
+  const moreActive =
+    pathname.startsWith("/settings") || overflow.some((m) => pathname.startsWith(m.href));
+
+  const tabBase =
+    "min-w-0 flex-1 rounded-lg px-1 py-2 text-center text-[11px] font-medium leading-tight";
+  const tabActive = "bg-accent/15 text-accent";
+  const tabIdle = "text-muted-foreground hover:bg-background";
+
+  const closeMore = () => setMoreOpen(false);
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col bg-background">
@@ -37,20 +56,11 @@ export function AppShell({
             <p className="text-lg font-semibold text-foreground">{t("appName")}</p>
             <p className="text-xs text-muted-foreground">{t("tagline")}</p>
           </div>
-          <div className="flex items-center gap-2">
-            {unreadCount > 0 && (
-              <span className="rounded-full bg-red-500 px-2 py-0.5 text-xs font-medium text-white">
-                {unreadCount} {t("unreadNotifications")}
-              </span>
-            )}
-            <Link
-              href="/settings"
-              aria-label={t("settings")}
-              className="rounded-lg px-2 py-1 text-lg leading-none text-muted-foreground hover:bg-muted"
-            >
-              ⚙
-            </Link>
-          </div>
+          {unreadCount > 0 && (
+            <span className="rounded-full bg-danger px-2 py-0.5 text-xs font-medium text-white">
+              {unreadCount} {t("unreadNotifications")}
+            </span>
+          )}
         </div>
       </header>
 
@@ -58,32 +68,73 @@ export function AppShell({
 
       <nav className="sticky bottom-0 border-t border-border bg-card px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
         <div className="flex gap-0.5">
-          {nav.map((item) => {
+          {primary.map((item) => {
             const active = pathname.startsWith(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`min-w-0 flex-1 rounded-lg px-1 py-2 text-center text-[11px] font-medium leading-tight ${
-                  active
-                    ? "bg-accent/15 text-accent"
-                    : "text-muted-foreground hover:bg-background"
-                }`}
+                className={`${tabBase} ${active ? tabActive : tabIdle}`}
               >
                 {item.label}
               </Link>
             );
           })}
-          <form action={signOut} className="min-w-0 flex-1">
-            <button
-              type="submit"
-              className="w-full rounded-lg px-1 py-2 text-center text-[11px] font-medium leading-tight text-muted-foreground hover:bg-background"
-            >
-              {t("logout")}
-            </button>
-          </form>
+          <button
+            type="button"
+            onClick={() => setMoreOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={moreOpen}
+            className={`${tabBase} ${moreActive ? tabActive : tabIdle}`}
+          >
+            ⋯ {t("more")}
+          </button>
         </div>
       </nav>
+
+      {moreOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-[55] bg-black/40"
+            onClick={closeMore}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-label={t("more")}
+            className="fixed inset-x-0 bottom-0 z-[60] mx-auto w-full max-w-lg rounded-t-2xl border-t border-border bg-card p-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg"
+          >
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" />
+            <div className="space-y-1">
+              {overflow.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={closeMore}
+                  className="block rounded-xl px-3 py-3 text-sm font-medium text-foreground hover:bg-muted"
+                >
+                  {item.label}
+                </Link>
+              ))}
+              <Link
+                href="/settings"
+                onClick={closeMore}
+                className="block rounded-xl px-3 py-3 text-sm font-medium text-foreground hover:bg-muted"
+              >
+                {t("settings")}
+              </Link>
+              <form action={signOut}>
+                <button
+                  type="submit"
+                  className="w-full rounded-xl px-3 py-3 text-left text-sm font-medium text-muted-foreground hover:bg-muted"
+                >
+                  {t("logout")}
+                </button>
+              </form>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

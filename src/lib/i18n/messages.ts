@@ -166,6 +166,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     fuelComment: "Kommentar",
     fuelHistory: "Monatsverlauf",
     fuelExportCsv: "CSV-Export",
+    more: "Mehr",
   },
   ru: {
     appName: "KEPwise",
@@ -317,6 +318,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     fuelComment: "Комментарий",
     fuelHistory: "История по месяцам",
     fuelExportCsv: "Экспорт CSV",
+    more: "Ещё",
   },
   ro: {
     appName: "KEPwise",
@@ -468,6 +470,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     fuelComment: "Comentariu",
     fuelHistory: "Istoric lunar",
     fuelExportCsv: "Export CSV",
+    more: "Mai mult",
   },
   en: {
     appName: "KEPwise",
@@ -619,6 +622,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     fuelComment: "Comment",
     fuelHistory: "Monthly history",
     fuelExportCsv: "Export CSV",
+    more: "More",
   },
   tr: {
     appName: "KEPwise",
@@ -770,6 +774,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     fuelComment: "Yorum",
     fuelHistory: "Aylık geçmiş",
     fuelExportCsv: "CSV dışa aktar",
+    more: "Daha fazla",
   },
   pl: {
     appName: "KEPwise",
@@ -921,6 +926,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     fuelComment: "Komentarz",
     fuelHistory: "Historia miesięczna",
     fuelExportCsv: "Eksport CSV",
+    more: "Więcej",
   },
 };
 
