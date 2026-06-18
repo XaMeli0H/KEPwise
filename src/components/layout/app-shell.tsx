@@ -14,12 +14,14 @@ export function AppShell({
   isAdmin = false,
   canSchedule = false,
   canFuel = false,
+  canMaintenance = false,
 }: {
   children: React.ReactNode;
   unreadCount?: number;
   isAdmin?: boolean;
   canSchedule?: boolean;
   canFuel?: boolean;
+  canMaintenance?: boolean;
 }) {
   const pathname = usePathname();
   const { t } = useI18n();
@@ -32,6 +34,7 @@ export function AppShell({
     { href: "/fuel", label: t("fuel"), show: canFuel },
     { href: "/scheduling", label: t("scheduling"), show: canSchedule },
     { href: "/employees", label: t("employees"), show: true },
+    { href: "/maintenance", label: t("maintenance"), show: canMaintenance },
     { href: "/settings/team", label: t("team"), show: isAdmin },
   ].filter((m) => m.show);
 
@@ -64,7 +67,8 @@ export function AppShell({
         </div>
       </header>
 
-      <main className="flex-1 px-4 py-4">{children}</main>
+      {/* pb leaves room so the floating install banner never covers content/buttons */}
+      <main className="flex-1 px-4 pt-4 pb-24">{children}</main>
 
       <nav className="sticky bottom-0 border-t border-border bg-card px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
         <div className="flex gap-0.5">

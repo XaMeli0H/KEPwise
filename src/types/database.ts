@@ -116,6 +116,41 @@ export interface FuelEntry {
   updated_at: string;
 }
 
+export type RepairSeverity = "minor" | "major";
+export type RepairStatus = "open" | "in_progress" | "done";
+
+export interface Repair {
+  id: string;
+  organization_id: string;
+  vehicle_id: string;
+  occurred_on: string;
+  severity: RepairSeverity;
+  description: string;
+  is_external: boolean;
+  service_name: string;
+  under_warranty: boolean;
+  status: RepairStatus;
+  labor_cost: number;
+  invoice_number: string;
+  odometer: number | null;
+  comment: string;
+  recorded_by: string;
+  recorded_at: string;
+  updated_at: string;
+}
+
+export interface RepairPart {
+  id: string;
+  organization_id: string;
+  repair_id: string;
+  name: string;
+  part_number: string;
+  supplier: string;
+  cost: number;
+  install_odometer: number | null;
+  created_at: string;
+}
+
 export interface OrganizationMember {
   id: string;
   organization_id: string;
