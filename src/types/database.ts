@@ -103,6 +103,19 @@ export interface Profile {
   updated_at: string;
 }
 
+export interface FuelEntry {
+  id: string;
+  organization_id: string;
+  vehicle_id: string;
+  period_month: string; // ISO date, normalized to first of month
+  odometer: number;
+  liters: number;
+  recorded_by: string;
+  recorded_at: string;
+  comment: string;
+  updated_at: string;
+}
+
 export interface OrganizationMember {
   id: string;
   organization_id: string;

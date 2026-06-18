@@ -10,11 +10,13 @@ export function AppShell({
   unreadCount = 0,
   isAdmin = false,
   canSchedule = false,
+  canFuel = false,
 }: {
   children: React.ReactNode;
   unreadCount?: number;
   isAdmin?: boolean;
   canSchedule?: boolean;
+  canFuel?: boolean;
 }) {
   const pathname = usePathname();
   const { t } = useI18n();
@@ -22,6 +24,7 @@ export function AppShell({
   const nav = [
     { href: "/fleet", label: t("fleet") },
     { href: "/employees", label: t("employees") },
+    ...(canFuel ? [{ href: "/fuel", label: t("fuel") }] : []),
     ...(canSchedule ? [{ href: "/scheduling", label: t("scheduling") }] : []),
     ...(isAdmin ? [{ href: "/settings/team", label: t("team") }] : []),
   ];

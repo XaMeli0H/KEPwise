@@ -1,0 +1,159 @@
+// src/lib/fuel/query.ts
+// Server-side reads + aggregation for the fuel module. Imported by server
+// components. RLS scopes rows to the caller's organization.
+import { createClient } from "@/lib/supabase/server";
+import {
+  kmDriven,
+  litersPer100,
+  consumptionTrend,
+  theoreticalLiters,
+  isOverConsumption,
+  type TrendDirection,
+} from "./calc";
+
+export type FuelMonthRow = {
+  id: string;
+  periodMonth: string; // YYYY-MM-01
+  odometer: number;
+  liters: number;
+  comment: string;
+  km: number | null;
+  lPer100: number | null;
+  trend: { deltaPct: number; direction: TrendDirection } | null;
+  anomaly: boolean;
+  isBaseline: boolean; // first month for the vehicle — no metrics yet
+};
+
+export type VehicleFuel = {
+  vehicleId: string;
+  fleetNumber: string;
+  plateNumber: string;
+  consumption: number | null;
+  latest: FuelMonthRow | null;
+};
+
+type VehicleRow = {
+  id: string;
+  fleet_number: string;
+  plate_number: string;
+  current_odometer: number;
+  avg_fuel_consumption: number | null;
+};
+
+type EntryRow = {
+  id: string;
+  vehicle_id: string;
+  period_month: string;
+  odometer: number;
+  liters: number;
+  comment: string;
+};
+
+// Compute per-month rows for one vehicle from entries sorted ascending by month.
+// First month is a baseline (no km/consumption); metrics start from the 2nd month.
+export function computeRows(
+  vehicle: { avg_fuel_consumption: number | null },
+  entries: EntryRow[],
+): FuelMonthRow[] {
+  const rows: FuelMonthRow[] = [];
+  let prevOdo: number | null = null;
+  let prevL: number | null = null;
+
+  for (const e of entries) {
+    const km = kmDriven(e.odometer, prevOdo);
+    const lPer100 = litersPer100(e.liters, km);
+    const trend = consumptionTrend(lPer100, prevL);
+    const theo = theoreticalLiters(km, vehicle.avg_fuel_consumption);
+    rows.push({
+      id: e.id,
+      periodMonth: e.period_month,
+      odometer: e.odometer,
+      liters: Number(e.liters),
+      comment: e.comment,
+      km,
+      lPer100,
+      trend,
+      anomaly: isOverConsumption(Number(e.liters), theo),
+      isBaseline: prevOdo === null,
+    });
+    prevOdo = e.odometer;
+    if (lPer100 != null) prevL = lPer100;
+  }
+  return rows;
+}
+
+async function loadOrg(orgId: string) {
+  const supabase = await createClient();
+  const [{ data: vehicles }, { data: entries }] = await Promise.all([
+    supabase
+      .from("vehicles")
+      .select("id, fleet_number, plate_number, current_odometer, avg_fuel_consumption")
+      .eq("organization_id", orgId)
+      .eq("is_archived", false)
+      .order("fleet_number"),
+    supabase
+      .from("fuel_entries")
+      .select("id, vehicle_id, period_month, odometer, liters, comment")
+      .eq("organization_id", orgId)
+      .order("period_month", { ascending: true }),
+  ]);
+  return {
+    vehicles: (vehicles ?? []) as VehicleRow[],
+    entries: (entries ?? []) as EntryRow[],
+  };
+}
+
+function groupByVehicle(entries: EntryRow[]): Map<string, EntryRow[]> {
+  const map = new Map<string, EntryRow[]>();
+  for (const e of entries) {
+    const list = map.get(e.vehicle_id) ?? [];
+    list.push(e);
+    map.set(e.vehicle_id, list);
+  }
+  return map;
+}
+
+/** One row per active vehicle with its latest month's metrics — for the list page. */
+export async function getFuelOverview(orgId: string): Promise<VehicleFuel[]> {
+  const { vehicles, entries } = await loadOrg(orgId);
+  const byVehicle = groupByVehicle(entries);
+  return vehicles.map((v) => {
+    const rows = computeRows(v, byVehicle.get(v.id) ?? []);
+    return {
+      vehicleId: v.id,
+      fleetNumber: v.fleet_number,
+      plateNumber: v.plate_number,
+      consumption: v.avg_fuel_consumption,
+      latest: rows.length ? rows[rows.length - 1] : null,
+    };
+  });
+}
+
+/** Flat per-month rows across all vehicles — for the CSV export. */
+export async function getFuelReport(orgId: string) {
+  const { vehicles, entries } = await loadOrg(orgId);
+  const byVehicle = groupByVehicle(entries);
+  const out: (FuelMonthRow & { fleetNumber: string; plateNumber: string })[] = [];
+  for (const v of vehicles) {
+    for (const r of computeRows(v, byVehicle.get(v.id) ?? [])) {
+      out.push({ ...r, fleetNumber: v.fleet_number, plateNumber: v.plate_number });
+    }
+  }
+  return out;
+}
+
+/** Full monthly history (newest first) for one vehicle — for the detail page. */
+export async function getVehicleFuelHistory(orgId: string, vehicleId: string) {
+  const { vehicles, entries } = await loadOrg(orgId);
+  const vehicle = vehicles.find((v) => v.id === vehicleId) ?? null;
+  if (!vehicle) return null;
+  const rows = computeRows(
+    vehicle,
+    entries.filter((e) => e.vehicle_id === vehicleId),
+  );
+  return {
+    vehicle,
+    previousOdometer: rows.length ? rows[rows.length - 1].odometer : vehicle.current_odometer,
+    rows: rows.reverse(), // newest first for display
+  };
+}

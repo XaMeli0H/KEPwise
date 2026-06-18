@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import {
+  kmDriven,
+  litersPer100,
+  consumptionTrend,
+  theoreticalLiters,
+  isOverConsumption,
+} from "./calc";
+
+describe("kmDriven", () => {
+  it("returns the difference for a valid base", () => {
+    expect(kmDriven(12000, 10000)).toBe(2000);
+  });
+  it("null when no previous reading (first month)", () => {
+    expect(kmDriven(12000, null)).toBeNull();
+  });
+  it("null for non-positive distance (odometer not advanced / typo)", () => {
+    expect(kmDriven(10000, 10000)).toBeNull();
+    expect(kmDriven(9000, 10000)).toBeNull();
+  });
+});
+
+describe("litersPer100", () => {
+  it("computes l/100km", () => {
+    expect(litersPer100(200, 2000)).toBe(10);
+  });
+  it("null when distance unknown or zero", () => {
+    expect(litersPer100(200, null)).toBeNull();
+    expect(litersPer100(200, 0)).toBeNull();
+  });
+});
+
+describe("consumptionTrend", () => {
+  it("up (🔴) when consumption increased", () => {
+    expect(consumptionTrend(11, 10)).toEqual({ deltaPct: 10, direction: "up" });
+  });
+  it("down (🟢) when consumption decreased", () => {
+    const t = consumptionTrend(9, 10);
+    expect(t?.direction).toBe("down");
+    expect(t?.deltaPct).toBeCloseTo(-10);
+  });
+  it("flat when equal", () => {
+    expect(consumptionTrend(10, 10)).toEqual({ deltaPct: 0, direction: "flat" });
+  });
+  it("null when a value is missing (first month)", () => {
+    expect(consumptionTrend(10, null)).toBeNull();
+    expect(consumptionTrend(null, 10)).toBeNull();
+  });
+});
+
+describe("theoreticalLiters", () => {
+  it("computes theory from km and rated consumption", () => {
+    expect(theoreticalLiters(2000, 10)).toBe(200);
+  });
+  it("null without km or consumption", () => {
+    expect(theoreticalLiters(null, 10)).toBeNull();
+    expect(theoreticalLiters(2000, null)).toBeNull();
+    expect(theoreticalLiters(0, 10)).toBeNull();
+  });
+});
+
+describe("isOverConsumption", () => {
+  it("flags when actual exceeds theory by > threshold", () => {
+    expect(isOverConsumption(221, 200, 10)).toBe(true); // +10.5%
+  });
+  it("does not flag within threshold", () => {
+    expect(isOverConsumption(220, 200, 10)).toBe(false); // exactly +10%
+    expect(isOverConsumption(210, 200, 10)).toBe(false);
+  });
+  it("false when theory is unknown", () => {
+    expect(isOverConsumption(300, null)).toBe(false);
+  });
+});

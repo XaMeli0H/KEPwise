@@ -1,0 +1,100 @@
+// src/components/fuel/fuel-entry-form.tsx
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useI18n } from "@/lib/i18n/context";
+import { addFuelEntry } from "@/lib/actions/fuel";
+
+function currentMonth(): string {
+  // YYYY-MM for <input type="month"> default. Computed on the client.
+  const now = new Date();
+  const m = `${now.getMonth() + 1}`.padStart(2, "0");
+  return `${now.getFullYear()}-${m}`;
+}
+
+export function FuelEntryForm({
+  vehicleId,
+  previousOdometer,
+}: {
+  vehicleId: string;
+  previousOdometer: number;
+}) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [month, setMonth] = useState(currentMonth);
+  const [odometer, setOdometer] = useState("");
+  const [liters, setLiters] = useState("");
+  const [comment, setComment] = useState("");
+  const [error, setError] = useState(false);
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const odo = Number(odometer);
+    const l = Number(liters);
+    if (!month || !Number.isFinite(odo) || !Number.isFinite(l)) return;
+    setError(false);
+    start(async () => {
+      try {
+        await addFuelEntry({ vehicleId, periodMonth: month, odometer: odo, liters: l, comment });
+        setOdometer("");
+        setLiters("");
+        setComment("");
+        router.refresh();
+      } catch {
+        setError(true);
+      }
+    });
+  };
+
+  const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
+
+  return (
+    <form onSubmit={submit} className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+      <p className="text-sm font-medium">{t("fuelAddMonth")}</p>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="space-y-1 text-xs text-muted-foreground">
+          {t("fuelMonth")}
+          <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className={field} required />
+        </label>
+        <label className="space-y-1 text-xs text-muted-foreground">
+          {t("fuelOdometer")}
+          <input
+            type="number"
+            inputMode="numeric"
+            value={odometer}
+            onChange={(e) => setOdometer(e.target.value)}
+            placeholder={`${t("fuelPrevOdometer")}: ${previousOdometer.toLocaleString()}`}
+            className={field}
+            required
+          />
+        </label>
+        <label className="space-y-1 text-xs text-muted-foreground">
+          {t("fuelLiters")}
+          <input
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            value={liters}
+            onChange={(e) => setLiters(e.target.value)}
+            className={field}
+            required
+          />
+        </label>
+        <label className="space-y-1 text-xs text-muted-foreground">
+          {t("fuelComment")}
+          <input type="text" value={comment} onChange={(e) => setComment(e.target.value)} className={field} />
+        </label>
+      </div>
+      {error && <p className="text-xs text-danger">{t("fuelNoData")}</p>}
+      <button
+        type="submit"
+        disabled={pending}
+        className="min-h-11 w-full rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
+      >
+        {t("save")}
+      </button>
+    </form>
+  );
+}
