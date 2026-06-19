@@ -1,4 +1,5 @@
-// src/app/(app)/employees/page.tsx
+// src/app/(app)/employees/page.tsx — "Team" operational overview:
+// today's availability + attention items, then a rich roster of cards.
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -6,80 +7,178 @@ import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session"
 import { AddEmployeeForm } from "@/components/personnel/add-employee-form";
 import { onboardingProgress } from "@/lib/personnel/onboarding";
 import { documentStatus } from "@/lib/personnel/documents";
+import { absentEmployeesInRange, type AbsencePeriod } from "@/lib/scheduling/absence";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, EmployeeDocument } from "@/types/database";
+
+function initials(name: string): string {
+  const p = name.trim().split(/\s+/);
+  return ((p[0]?.[0] ?? "") + (p[1]?.[0] ?? "")).toUpperCase() || "?";
+}
+
+type Status = "available" | "vacation" | "sick";
 
 export default async function EmployeesPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
 
   const canAccess =
-    isAdmin(session) ||
-    hasModuleAccess(session, "fleet") ||
-    hasModuleAccess(session, "hr");
+    isAdmin(session) || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "hr");
   if (!canAccess) redirect("/fleet");
 
   const supabase = await createClient();
   const orgId = session.organization.id;
   const today = new Date().toISOString().slice(0, 10);
 
-  const [{ data: employees }, { data: documents }] = await Promise.all([
+  const [
+    { data: employees },
+    { data: documents },
+    { data: leaves },
+    { data: sick },
+    { data: vehicles },
+  ] = await Promise.all([
     supabase.from("employees").select("*").eq("organization_id", orgId).order("full_name"),
-    supabase
-      .from("employee_documents")
-      .select("employee_id, expires_on")
-      .eq("organization_id", orgId),
+    supabase.from("employee_documents").select("employee_id, expires_on").eq("organization_id", orgId),
+    supabase.from("leaves").select("employee_id, starts_on, ends_on").eq("organization_id", orgId),
+    supabase.from("sick_leaves").select("employee_id, starts_on, ends_on").eq("organization_id", orgId),
+    supabase.from("vehicles").select("fleet_number, assigned_employee_id").eq("organization_id", orgId),
   ]);
 
   const locale = resolveLocale(session.profile?.locale);
-
-  // Set of employee ids that have at least one expired/expiring document.
-  type DocRow = Pick<EmployeeDocument, "employee_id" | "expires_on">;
-  const employeesWithDocWarning = new Set<string>();
-  for (const doc of (documents as DocRow[] | null) ?? []) {
-    const status = documentStatus(doc.expires_on, today);
-    if (status === "expired" || status === "expiring") {
-      employeesWithDocWarning.add(doc.employee_id);
-    }
-  }
-
   const all = (employees as Employee[] | null) ?? [];
   const active = all.filter((e) => !e.archived_at);
   const archived = all.filter((e) => e.archived_at);
 
-  function row(e: Employee) {
-    const progress = onboardingProgress(e.onboarding);
-    const docWarning = employeesWithDocWarning.has(e.id);
+  // Who is absent today (separate vacation vs sick).
+  const onVacation = absentEmployeesInRange((leaves as AbsencePeriod[] | null) ?? [], today, today);
+  const onSick = absentEmployeesInRange((sick as AbsencePeriod[] | null) ?? [], today, today);
+  const statusOf = (id: string): Status =>
+    onSick.has(id) ? "sick" : onVacation.has(id) ? "vacation" : "available";
+
+  // Employees with at least one expired/expiring document.
+  type DocRow = Pick<EmployeeDocument, "employee_id" | "expires_on">;
+  const docWarn = new Set<string>();
+  for (const d of (documents as DocRow[] | null) ?? []) {
+    const st = documentStatus(d.expires_on, today);
+    if (st === "expired" || st === "expiring") docWarn.add(d.employee_id);
+  }
+
+  // Assigned vehicle per employee.
+  const vehByEmp = new Map<string, string>();
+  for (const v of (vehicles as { fleet_number: string; assigned_employee_id: string | null }[] | null) ?? []) {
+    if (v.assigned_employee_id) vehByEmp.set(v.assigned_employee_id, v.fleet_number);
+  }
+
+  let availN = 0, vacN = 0, sickN = 0;
+  for (const e of active) {
+    const s = statusOf(e.id);
+    if (s === "sick") sickN++;
+    else if (s === "vacation") vacN++;
+    else availN++;
+  }
+
+  const docList = active.filter((e) => docWarn.has(e.id));
+  const obList = active.filter((e) => onboardingProgress(e.onboarding).percent < 100);
+
+  const CHIP: Record<Status, { key: string; cls: string }> = {
+    available: { key: "available", cls: "bg-success/15 text-success" },
+    vacation: { key: "vacation", cls: "bg-accent/15 text-accent" },
+    sick: { key: "onSick", cls: "bg-warning/15 text-warning" },
+  };
+
+  const summary: { n: number; key: string; cls: string }[] = [
+    { n: availN, key: "available", cls: "text-success" },
+    { n: vacN, key: "vacation", cls: "text-accent" },
+    { n: sickN, key: "onSick", cls: "text-warning" },
+  ];
+
+  function names(list: Employee[], max = 4) {
+    const shown = list.slice(0, max);
+    return (
+      <>
+        {shown.map((e, i) => (
+          <span key={e.id}>
+            <Link href={`/employees/${e.id}`} className="underline-offset-2 hover:underline">
+              {e.full_name}
+            </Link>
+            {i < shown.length - 1 ? ", " : ""}
+          </span>
+        ))}
+        {list.length > max ? ` +${list.length - max}` : ""}
+      </>
+    );
+  }
+
+  function card(e: Employee) {
+    const prog = onboardingProgress(e.onboarding);
+    const chip = CHIP[statusOf(e.id)];
+    const veh = vehByEmp.get(e.id);
+    const sub = [e.is_driver ? t(locale, "driver") : null, veh, e.employee_code]
+      .filter(Boolean)
+      .join(" · ");
     return (
       <Link
         key={e.id}
         href={`/employees/${e.id}`}
-        className="flex items-center justify-between rounded-2xl border border-border bg-card p-4 text-sm hover:border-blue-300"
+        className="flex items-center gap-3 rounded-2xl bg-card p-3 shadow-sm"
       >
-        <div>
-          <p className="font-medium">{e.full_name}</p>
-          {e.employee_code && <p className="text-muted-foreground">{e.employee_code}</p>}
-          {!e.is_active && <p className="text-xs text-red-500">{t(locale, "inactive")}</p>}
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
+          {initials(e.full_name)}
         </div>
-        <div className="flex items-center gap-2">
-          {docWarning && (
-            <span className="size-2 rounded-full bg-amber-500" title={t(locale, "docExpiring")} />
-          )}
-          <span className="text-xs text-muted-foreground">{progress.percent}%</span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium">{e.full_name}</p>
+          {sub && <p className="truncate text-xs text-muted-foreground">{sub}</p>}
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${chip.cls}`}>
+            {t(locale, chip.key)}
+          </span>
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            {docWarn.has(e.id) && (
+              <span className="size-2 rounded-full bg-amber-500" title={t(locale, "docExpiring")} />
+            )}
+            {prog.percent < 100 && <span>{prog.percent}%</span>}
+          </div>
         </div>
       </Link>
     );
   }
 
   return (
-    <div>
-      <h1 className="mb-4 text-xl font-semibold">{t(locale, "employees")}</h1>
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold">{t(locale, "employees")}</h1>
 
-      <AddEmployeeForm />
+      {/* Today's availability */}
+      <div className="grid grid-cols-3 gap-2">
+        {summary.map((s) => (
+          <div key={s.key} className="rounded-2xl bg-card p-3 text-center shadow-sm">
+            <p className={`text-2xl font-semibold ${s.cls}`}>{s.n}</p>
+            <p className="text-xs text-muted-foreground">{t(locale, s.key)}</p>
+          </div>
+        ))}
+      </div>
 
+      {/* Attention */}
+      {(docList.length > 0 || obList.length > 0) && (
+        <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+          <p className="text-sm font-semibold">⚠ {t(locale, "attention")}</p>
+          {docList.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {t(locale, "docExpiring")} ({docList.length}): {names(docList)}
+            </p>
+          )}
+          {obList.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {t(locale, "onboardingIncomplete")} ({obList.length}): {names(obList)}
+            </p>
+          )}
+        </section>
+      )}
+
+      {/* Roster */}
       <div className="space-y-2">
         {active.length ? (
-          active.map(row)
+          active.map(card)
         ) : (
           <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
             {t(locale, "noEmployees")}
@@ -88,13 +187,15 @@ export default async function EmployeesPage() {
       </div>
 
       {archived.length > 0 && (
-        <details className="mt-6">
+        <details className="mt-2">
           <summary className="cursor-pointer text-sm text-muted-foreground">
             {t(locale, "showArchived")} ({archived.length})
           </summary>
-          <div className="mt-2 space-y-2 opacity-60">{archived.map(row)}</div>
+          <div className="mt-2 space-y-2 opacity-60">{archived.map(card)}</div>
         </details>
       )}
+
+      <AddEmployeeForm />
     </div>
   );
 }
