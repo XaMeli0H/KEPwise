@@ -17,7 +17,7 @@ export default async function SettingsPage() {
   // renders from — so the highlighted button always matches what's on screen.
   const store = await cookies();
   const theme: Theme = store.get("kepwise-theme")?.value === "light" ? "light" : "dark";
-  const sc = store.get("kepwise-style")?.value;
+  const sc = store.get("kepwise-style2")?.value;
   const uiStyle: UiStyle = sc === "liquid" || sc === "classic" ? sc : "liquid_black";
 
   return (

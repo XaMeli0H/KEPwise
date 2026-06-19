@@ -55,7 +55,7 @@ export async function setStyle(style: UiStyle) {
   // Cookie mirrors the choice so the root layout paints the right style on first
   // render without a DB read; profile stays the durable cross-device record.
   const store = await cookies();
-  store.set("kepwise-style", style, {
+  store.set("kepwise-style2", style, {
     path: "/",
     maxAge: 60 * 60 * 24 * 365,
     sameSite: "lax",

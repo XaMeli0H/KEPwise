@@ -41,7 +41,7 @@ export default async function RootLayout({
   // dark theme + black glass; an explicit prior choice (liquid/classic) wins.
   const store = await cookies();
   const theme = store.get("kepwise-theme")?.value === "light" ? "light" : "dark";
-  const styleCookie = store.get("kepwise-style")?.value;
+  const styleCookie = store.get("kepwise-style2")?.value;
   const style =
     styleCookie === "liquid" || styleCookie === "classic" ? styleCookie : "liquid_black";
 
