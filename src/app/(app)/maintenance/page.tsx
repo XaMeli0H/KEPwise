@@ -29,7 +29,7 @@ export default async function MaintenancePage() {
         <h1 className="text-xl font-semibold">{t(locale, "maintenance")}</h1>
         <div className="flex gap-2">
           <a href="/api/maintenance/export" className="rounded-xl border border-border bg-card px-3 py-2 text-sm">
-            {t(locale, "fuelExportCsv")}
+            {t(locale, "exportExcel")}
           </a>
           <Link href="/maintenance/new" className="rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground">
             {t(locale, "repairAdd")}

@@ -1,5 +1,8 @@
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { getRepairs } from "@/lib/maintenance/query";
+import { severityLabel, statusLabel } from "@/lib/maintenance/labels";
+import { buildWorkbook, xlsxResponse } from "@/lib/export/workbook";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 
 export async function GET() {
   const session = await getSessionContext();
@@ -10,45 +13,43 @@ export async function GET() {
     return new Response("Forbidden", { status: 403 });
   }
 
+  const locale = resolveLocale(session.profile?.locale);
   const repairs = await getRepairs(session.organization.id);
-  const header = [
-    "Fahrzeug",
-    "Datum",
-    "Defekt",
-    "Schwere",
-    "Extern",
-    "Werkstatt",
-    "Garantie",
-    "Status",
-    "Arbeit",
-    "Teile",
-    "Gesamt",
-    "Rechnungsnr.",
+
+  const headers = [
+    t(locale, "repairVehicle"),
+    t(locale, "repairDate"),
+    t(locale, "repairDefect"),
+    t(locale, "repairSeverity"),
+    t(locale, "repairExternal"),
+    t(locale, "repairServiceName"),
+    t(locale, "repairWarranty"),
+    t(locale, "repairStatus"),
+    t(locale, "repairLabor"),
+    t(locale, "repairParts"),
+    t(locale, "repairTotalLabel"),
+    t(locale, "repairInvoice"),
   ];
-  const lines = [header.join(";")];
-  for (const r of repairs) {
-    lines.push(
-      [
-        r.fleetNumber,
-        r.occurred_on,
-        r.description.replace(/[\r\n;]+/g, " "),
-        r.severity,
-        r.is_external ? "1" : "0",
-        r.service_name,
-        r.under_warranty ? "1" : "0",
-        r.status,
-        r.labor_cost.toFixed(2),
-        r.partsCost.toFixed(2),
-        r.total.toFixed(2),
-        r.invoice_number,
-      ].join(";"),
-    );
-  }
-  const csv = "﻿" + lines.join("\r\n");
-  return new Response(csv, {
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": 'attachment; filename="maintenance-report.csv"',
-    },
+
+  const data = repairs.map((r) => [
+    r.fleetNumber,
+    r.occurred_on,
+    r.description.replace(/[\r\n]+/g, " "),
+    severityLabel(r.severity, locale),
+    r.is_external ? t(locale, "yes") : t(locale, "no"),
+    r.service_name,
+    r.under_warranty ? t(locale, "yes") : t(locale, "no"),
+    statusLabel(r.status, locale),
+    Number(r.labor_cost.toFixed(2)),
+    Number(r.partsCost.toFixed(2)),
+    Number(r.total.toFixed(2)),
+    r.invoice_number,
+  ]);
+
+  const buffer = await buildWorkbook({
+    sheetName: t(locale, "maintenance"),
+    headers,
+    rows: data,
   });
+  return xlsxResponse(buffer, "maintenance-report.xlsx");
 }

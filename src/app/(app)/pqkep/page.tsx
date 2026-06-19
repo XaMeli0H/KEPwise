@@ -30,7 +30,7 @@ export default async function PqKepPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">PQ-KEP</h1>
         <a href="/api/pqkep/export" className="rounded-xl border border-border bg-card px-3 py-2 text-sm">
-          {t(locale, "fuelExportCsv")}
+          {t(locale, "exportExcel")}
         </a>
       </div>
 

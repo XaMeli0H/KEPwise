@@ -44,7 +44,7 @@ export default async function FuelPage() {
           href="/api/fuel/export"
           className="rounded-xl border border-border bg-card px-3 py-2 text-sm"
         >
-          {t(locale, "fuelExportCsv")}
+          {t(locale, "exportExcel")}
         </a>
       </div>
       <div className="space-y-2">

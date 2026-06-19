@@ -18,7 +18,7 @@ export default async function ComplaintsPage() {
         <h1 className="text-xl font-semibold">{t(locale, "claims")}</h1>
         <div className="flex gap-2">
           <a href="/api/complaints/export" className="rounded-xl border border-border bg-card px-3 py-2 text-sm">
-            {t(locale, "fuelExportCsv")}
+            {t(locale, "exportExcel")}
           </a>
           <Link href="/complaints/new" className="rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground">
             {t(locale, "complaintAdd")}
