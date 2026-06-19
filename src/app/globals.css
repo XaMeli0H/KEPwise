@@ -91,9 +91,10 @@ body {
   border-color: color-mix(in srgb, var(--foreground) 12%, transparent);
 }
 
-/* Bottom bar floats as a rounded glass pill. */
+/* Bottom bar floats as a rounded glass pill. Keep mx-auto centering (only add a
+   bottom lift + side inset via width); never override the horizontal margins. */
 [data-style="liquid"] .app-nav {
-  margin: 0 0.5rem 0.5rem;
+  margin-bottom: 0.5rem;
   width: calc(100% - 1rem);
   max-width: calc(32rem - 1rem);
   border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent);
