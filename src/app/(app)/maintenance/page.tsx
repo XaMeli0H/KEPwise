@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getRepairs } from "@/lib/maintenance/query";
+import { PeriodFilter } from "@/components/ui/period-filter";
+import { isPeriod, periodRange, DEFAULT_PERIOD } from "@/lib/period";
 import type { Locale } from "@/lib/i18n/messages";
 import type { RepairStatus, RepairSeverity } from "@/types/database";
 
@@ -16,12 +18,20 @@ function severityLabel(s: RepairSeverity, locale: Locale) {
   return t(locale, s === "major" ? "repairMajor" : "repairMinor");
 }
 
-export default async function MaintenancePage() {
+export default async function MaintenancePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ period?: string }>;
+}) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect("/fleet");
   const locale = resolveLocale(session.profile?.locale);
-  const repairs = await getRepairs(session.organization.id);
+
+  const sp = await searchParams;
+  const period = isPeriod(sp.period) ? sp.period : DEFAULT_PERIOD;
+  const today = new Date().toISOString().slice(0, 10);
+  const repairs = await getRepairs(session.organization.id, periodRange(period, today));
 
   return (
     <div className="space-y-4">
@@ -36,6 +46,8 @@ export default async function MaintenancePage() {
           </Link>
         </div>
       </div>
+
+      <PeriodFilter basePath="/maintenance" current={period} locale={locale} />
 
       {repairs.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t(locale, "repairNone")}</p>

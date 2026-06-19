@@ -1,6 +1,7 @@
 // src/lib/complaints/query.ts
 import { createClient } from "@/lib/supabase/server";
 import type { Complaint } from "@/types/database";
+import type { DateRange } from "@/lib/period";
 import { isResolved, isOverdue } from "./calc";
 
 export type ComplaintListItem = Complaint & {
@@ -23,13 +24,14 @@ async function loadDrivers(orgId: string): Promise<Map<string, string>> {
   return new Map((data ?? []).map((d) => [d.id, d.full_name]));
 }
 
-export async function getComplaints(orgId: string): Promise<ComplaintListItem[]> {
+export async function getComplaints(
+  orgId: string,
+  range?: DateRange | null,
+): Promise<ComplaintListItem[]> {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("complaints")
-    .select("*")
-    .eq("organization_id", orgId)
-    .order("occurred_on", { ascending: false });
+  let query = supabase.from("complaints").select("*").eq("organization_id", orgId);
+  if (range) query = query.gte("occurred_on", range.from).lte("occurred_on", range.to);
+  const { data } = await query.order("occurred_on", { ascending: false });
   const drivers = await loadDrivers(orgId);
   const now = nowIso();
   return ((data ?? []) as Complaint[]).map((c) => ({

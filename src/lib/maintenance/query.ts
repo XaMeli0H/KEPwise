@@ -2,6 +2,7 @@
 // Server-side reads for the maintenance module. RLS scopes to the org.
 import { createClient } from "@/lib/supabase/server";
 import type { Repair, RepairPart } from "@/types/database";
+import type { DateRange } from "@/lib/period";
 import { repairTotal } from "./calc";
 
 export type RepairListItem = Repair & {
@@ -18,13 +19,14 @@ export type VehicleOption = {
   warranty_dealer_name: string | null;
 };
 
-export async function getRepairs(orgId: string): Promise<RepairListItem[]> {
+export async function getRepairs(
+  orgId: string,
+  range?: DateRange | null,
+): Promise<RepairListItem[]> {
   const supabase = await createClient();
-  const { data: repairs } = await supabase
-    .from("repairs")
-    .select("*")
-    .eq("organization_id", orgId)
-    .order("occurred_on", { ascending: false });
+  let query = supabase.from("repairs").select("*").eq("organization_id", orgId);
+  if (range) query = query.gte("occurred_on", range.from).lte("occurred_on", range.to);
+  const { data: repairs } = await query.order("occurred_on", { ascending: false });
   const { data: parts } = await supabase
     .from("repair_parts")
     .select("repair_id, cost")
