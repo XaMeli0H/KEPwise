@@ -16,6 +16,7 @@ export function AppShell({
   canFuel = false,
   canMaintenance = false,
   canClaims = false,
+  canCompliance = false,
 }: {
   children: React.ReactNode;
   unreadCount?: number;
@@ -24,6 +25,7 @@ export function AppShell({
   canFuel?: boolean;
   canMaintenance?: boolean;
   canClaims?: boolean;
+  canCompliance?: boolean;
 }) {
   const pathname = usePathname();
   const { t } = useI18n();
@@ -38,6 +40,7 @@ export function AppShell({
     { href: "/employees", label: t("employees"), show: true },
     { href: "/maintenance", label: t("maintenance"), show: canMaintenance },
     { href: "/complaints", label: t("claims"), show: canClaims },
+    { href: "/pqkep", label: t("compliance"), show: canCompliance },
     { href: "/settings/team", label: t("team"), show: isAdmin },
   ].filter((m) => m.show);
 

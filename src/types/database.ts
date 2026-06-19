@@ -16,6 +16,8 @@ export type VehicleStatus =
 
 export type VehicleType = "van" | "truck_small" | "truck_large" | "other";
 
+export type VehicleClass = "N1" | "N2" | "N3" | "M1" | "other";
+
 export type EmploymentType = "full_time" | "part_time" | "mini_job" | "unknown";
 
 export type DocumentType = "contract" | "ausweis" | "drivers_license" | "other";
