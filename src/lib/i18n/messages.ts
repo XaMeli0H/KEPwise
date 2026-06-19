@@ -222,6 +222,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     remService: "Service",
     remNone: "Alles erledigt",
     vehicleClass: "Fahrzeugklasse",
+    codeTaken: "Code bereits vergeben",
+    addFailed: "Speichern fehlgeschlagen",
     repairNone: "Keine Reparaturen",
   },
   ru: {
@@ -430,6 +432,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     remService: "Сервис",
     remNone: "Всё спокойно",
     vehicleClass: "Класс (вес)",
+    codeTaken: "Код уже занят",
+    addFailed: "Не удалось сохранить",
     repairNone: "Нет ремонтов",
   },
   ro: {
@@ -638,6 +642,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     remService: "Service",
     remNone: "Totul în regulă",
     vehicleClass: "Clasă vehicul",
+    codeTaken: "Cod deja folosit",
+    addFailed: "Salvarea a eșuat",
     repairNone: "Fără reparații",
   },
   en: {
@@ -846,6 +852,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     remService: "Service",
     remNone: "All clear",
     vehicleClass: "Vehicle class",
+    codeTaken: "Code already in use",
+    addFailed: "Save failed",
     repairNone: "No repairs",
   },
   tr: {
@@ -1054,6 +1062,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     remService: "Servis",
     remNone: "Her şey yolunda",
     vehicleClass: "Araç sınıfı",
+    codeTaken: "Kod zaten kullanılıyor",
+    addFailed: "Kaydedilemedi",
     repairNone: "Onarım yok",
   },
   pl: {
@@ -1262,6 +1272,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     remService: "Serwis",
     remNone: "Wszystko w porządku",
     vehicleClass: "Klasa pojazdu",
+    codeTaken: "Kod już zajęty",
+    addFailed: "Zapis nie powiódł się",
     repairNone: "Brak napraw",
   },
 };

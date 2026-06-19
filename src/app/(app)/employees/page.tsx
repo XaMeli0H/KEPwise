@@ -3,11 +3,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
-import { createEmployee } from "@/lib/actions/employees";
+import { AddEmployeeForm } from "@/components/personnel/add-employee-form";
 import { onboardingProgress } from "@/lib/personnel/onboarding";
 import { documentStatus } from "@/lib/personnel/documents";
-import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, EmployeeDocument } from "@/types/database";
 
@@ -49,14 +47,6 @@ export default async function EmployeesPage() {
   const active = all.filter((e) => !e.archived_at);
   const archived = all.filter((e) => e.archived_at);
 
-  async function addEmployee(formData: FormData) {
-    "use server";
-    await createEmployee({
-      full_name: String(formData.get("full_name")),
-      employee_code: String(formData.get("employee_code") ?? "") || undefined,
-    });
-  }
-
   function row(e: Employee) {
     const progress = onboardingProgress(e.onboarding);
     const docWarning = employeesWithDocWarning.has(e.id);
@@ -85,20 +75,7 @@ export default async function EmployeesPage() {
     <div>
       <h1 className="mb-4 text-xl font-semibold">{t(locale, "employees")}</h1>
 
-      <form action={addEmployee} className="mb-6 space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-        <p className="text-sm font-semibold">{t(locale, "addEmployee")}</p>
-        <div>
-          <Label htmlFor="full_name">{t(locale, "name")}</Label>
-          <Input id="full_name" name="full_name" required />
-        </div>
-        <div>
-          <Label htmlFor="employee_code">Code</Label>
-          <Input id="employee_code" name="employee_code" />
-        </div>
-        <Button type="submit" className="w-full">
-          {t(locale, "save")}
-        </Button>
-      </form>
+      <AddEmployeeForm />
 
       <div className="space-y-2">
         {active.length ? (
