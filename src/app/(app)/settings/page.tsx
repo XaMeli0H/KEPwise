@@ -1,4 +1,5 @@
 // src/app/(app)/settings/page.tsx
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -11,10 +12,13 @@ export default async function SettingsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
-  const theme: Theme = session.profile?.theme === "light" ? "light" : "dark";
-  const ps = session.profile?.ui_style;
-  const uiStyle: UiStyle =
-    ps === "liquid" || ps === "liquid_black" ? ps : "classic";
+
+  // Read the active theme/style from cookies — the same source the root layout
+  // renders from — so the highlighted button always matches what's on screen.
+  const store = await cookies();
+  const theme: Theme = store.get("kepwise-theme")?.value === "light" ? "light" : "dark";
+  const sc = store.get("kepwise-style")?.value;
+  const uiStyle: UiStyle = sc === "liquid" || sc === "liquid_black" ? sc : "classic";
 
   return (
     <div className="space-y-4">
