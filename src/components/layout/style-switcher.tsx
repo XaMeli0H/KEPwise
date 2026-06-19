@@ -26,10 +26,11 @@ export function StyleSwitcher({ current }: { current: UiStyle }) {
   const options: { key: UiStyle; label: string }[] = [
     { key: "classic", label: t("styleClassic") },
     { key: "liquid", label: t("styleLiquid") },
+    { key: "liquid_black", label: t("styleLiquidBlack") },
   ];
 
   return (
-    <div className="flex gap-2" role="group" aria-label={t("interfaceStyle")}>
+    <div className="flex flex-wrap gap-2" role="group" aria-label={t("interfaceStyle")}>
       {options.map((o) => (
         <button
           key={o.key}

@@ -35,7 +35,7 @@ export async function setTheme(theme: Theme) {
   revalidatePath("/", "layout");
 }
 
-const STYLES = ["classic", "liquid"] as const;
+const STYLES = ["classic", "liquid", "liquid_black"] as const;
 export type UiStyle = (typeof STYLES)[number];
 
 export async function setStyle(style: UiStyle) {

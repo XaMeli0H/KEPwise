@@ -55,10 +55,51 @@ body {
   font-family: var(--font-sans), system-ui, sans-serif;
 }
 
-/* ─── Liquid glass style (data-style="liquid") ───────────────────────────────
-   Frosted, translucent surfaces floating over a soft gradient. Theme-agnostic:
-   colors derive from the existing --card/--accent/--foreground tokens, so it
-   works in both light and dark. Toggled per-user in Settings. */
+/* ─── Liquid glass styles ────────────────────────────────────────────────────
+   Two variants share the same frosted treatment via the [data-style^="liquid"]
+   prefix selector: "liquid" (over the navy/light theme) and "liquid_black"
+   (true-black iPhone look). Per-user choice in Settings. */
+
+/* Let the gradient show through the app column. */
+[data-style^="liquid"] .app-root {
+  background: transparent;
+}
+
+/* All glass surfaces: frosted blur + soft top sheen + bright edge. */
+[data-style^="liquid"] .bg-card,
+[data-style^="liquid"] .app-header,
+[data-style^="liquid"] .app-nav,
+[data-style^="liquid"] .app-sheet {
+  background:
+    linear-gradient(to bottom,
+      color-mix(in srgb, #fff 14%, transparent),
+      color-mix(in srgb, #fff 3%, transparent) 45%,
+      transparent),
+    color-mix(in srgb, var(--card) 48%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid color-mix(in srgb, #fff 16%, transparent);
+  box-shadow: 0 8px 30px rgba(2, 6, 23, 0.22);
+}
+
+/* Header spans full width — keep only the bottom divider. */
+[data-style^="liquid"] .app-header {
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+}
+
+/* Bottom bar is a compact rounded glass pill. It is in normal flow inside the
+   centered column, so symmetric side margins keep it centered. Safe-area goes
+   below the pill (margin), not inside it, so the pill stays compact. */
+[data-style^="liquid"] .app-nav {
+  margin: 0.25rem 0.5rem max(0.4rem, env(safe-area-inset-bottom));
+  padding-bottom: 0.375rem;
+  border-radius: 1.5rem;
+  box-shadow: 0 12px 34px rgba(2, 6, 23, 0.34);
+}
+
+/* Variant backgrounds. */
 [data-style="liquid"] body {
   background:
     radial-gradient(120% 80% at 8% 0%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 60%),
@@ -67,37 +108,22 @@ body {
   background-attachment: fixed;
 }
 
-/* Let the gradient show through the app column. */
-[data-style="liquid"] .app-root {
-  background: transparent;
+/* True-black iPhone variant: near-black base with accent glow; darker glass. */
+[data-style="liquid_black"] body {
+  background:
+    radial-gradient(120% 70% at 12% 0%, color-mix(in srgb, var(--accent) 28%, transparent), transparent 52%),
+    radial-gradient(120% 70% at 88% 100%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 48%),
+    #05070c;
+  background-attachment: fixed;
 }
-
-/* All card surfaces become frosted glass. */
-[data-style="liquid"] .bg-card {
-  background: color-mix(in srgb, var(--card) 58%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-  backdrop-filter: blur(18px) saturate(180%);
-  border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
-  box-shadow: 0 8px 30px rgba(2, 6, 23, 0.18);
-}
-
-/* Header + bottom bar + sheet: heavier blur, lighter fill. */
-[data-style="liquid"] .app-header,
-[data-style="liquid"] .app-nav,
-[data-style="liquid"] .app-sheet {
-  background: color-mix(in srgb, var(--card) 55%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  backdrop-filter: blur(22px) saturate(180%);
-  border-color: color-mix(in srgb, var(--foreground) 12%, transparent);
-}
-
-/* Bottom bar floats as a rounded glass pill. Keep mx-auto centering (only add a
-   bottom lift + side inset via width); never override the horizontal margins. */
-[data-style="liquid"] .app-nav {
-  margin-bottom: 0.5rem;
-  width: calc(100% - 1rem);
-  max-width: calc(32rem - 1rem);
-  border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent);
-  border-radius: 1.5rem;
-  box-shadow: 0 12px 34px rgba(2, 6, 23, 0.32);
+[data-style="liquid_black"] .bg-card,
+[data-style="liquid_black"] .app-header,
+[data-style="liquid_black"] .app-nav,
+[data-style="liquid_black"] .app-sheet {
+  background:
+    linear-gradient(to bottom,
+      color-mix(in srgb, #fff 12%, transparent),
+      color-mix(in srgb, #fff 2%, transparent) 45%,
+      transparent),
+    color-mix(in srgb, #141a26 62%, transparent);
 }

@@ -40,7 +40,9 @@ export default async function RootLayout({
   // Theme + style from cookies for flash-free first paint; default = dark + classic.
   const store = await cookies();
   const theme = store.get("kepwise-theme")?.value === "light" ? "light" : "dark";
-  const style = store.get("kepwise-style")?.value === "liquid" ? "liquid" : "classic";
+  const styleCookie = store.get("kepwise-style")?.value;
+  const style =
+    styleCookie === "liquid" || styleCookie === "liquid_black" ? styleCookie : "classic";
 
   return (
     <html
