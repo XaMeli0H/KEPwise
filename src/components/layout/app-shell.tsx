@@ -41,6 +41,7 @@ export function AppShell({
     { href: "/maintenance", label: t("maintenance"), show: canMaintenance },
     { href: "/complaints", label: t("claims"), show: canClaims },
     { href: "/pqkep", label: t("compliance"), show: canCompliance },
+    { href: "/reminders", label: t("notifications"), show: true },
     { href: "/settings/team", label: t("team"), show: isAdmin },
   ].filter((m) => m.show);
 
@@ -65,11 +66,18 @@ export function AppShell({
             <p className="text-lg font-semibold text-foreground">{t("appName")}</p>
             <p className="text-xs text-muted-foreground">{t("tagline")}</p>
           </div>
-          {unreadCount > 0 && (
-            <span className="rounded-full bg-danger px-2 py-0.5 text-xs font-medium text-white">
-              {unreadCount} {t("unreadNotifications")}
-            </span>
-          )}
+          <Link
+            href="/reminders"
+            aria-label={t("notifications")}
+            className="relative rounded-lg px-2 py-1 text-lg leading-none text-muted-foreground hover:bg-muted"
+          >
+            🔔
+            {unreadCount > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 rounded-full bg-danger px-1 text-[10px] font-medium text-white">
+                {unreadCount}
+              </span>
+            )}
+          </Link>
         </div>
       </header>
 

@@ -219,6 +219,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     pqMiniJob: "Minijob",
     pqUnknown: "Unbekannt",
     pqWarning: "Vor der Prüfung klären",
+    remService: "Service",
+    remNone: "Alles erledigt",
     repairNone: "Keine Reparaturen",
   },
   ru: {
@@ -424,6 +426,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     pqMiniJob: "Mini-job",
     pqUnknown: "Не указано",
     pqWarning: "Реши до проверки",
+    remService: "Сервис",
+    remNone: "Всё спокойно",
     repairNone: "Нет ремонтов",
   },
   ro: {
@@ -629,6 +633,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     pqMiniJob: "Mini-job",
     pqUnknown: "Necunoscut",
     pqWarning: "Rezolvă înainte de control",
+    remService: "Service",
+    remNone: "Totul în regulă",
     repairNone: "Fără reparații",
   },
   en: {
@@ -834,6 +840,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     pqMiniJob: "Mini-job",
     pqUnknown: "Unknown",
     pqWarning: "Fix before inspection",
+    remService: "Service",
+    remNone: "All clear",
     repairNone: "No repairs",
   },
   tr: {
@@ -1039,6 +1047,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     pqMiniJob: "Mini-job",
     pqUnknown: "Bilinmiyor",
     pqWarning: "Denetimden önce çöz",
+    remService: "Servis",
+    remNone: "Her şey yolunda",
     repairNone: "Onarım yok",
   },
   pl: {
@@ -1244,6 +1254,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     pqMiniJob: "Mini-job",
     pqUnknown: "Nieznany",
     pqWarning: "Rozwiąż przed kontrolą",
+    remService: "Serwis",
+    remNone: "Wszystko w porządku",
     repairNone: "Brak napraw",
   },
 };
