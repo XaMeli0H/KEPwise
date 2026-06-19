@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { resolvePostalZone } from "@/lib/fleet/geozone";
-import type { VehicleStatus, VehicleType } from "@/types/database";
+import type { VehicleStatus, VehicleType, VehicleClass } from "@/types/database";
 
 async function requireFleetAccess() {
   const session = await getSessionContext();
@@ -21,6 +21,7 @@ export type VehicleFormInput = {
   fleet_number: string;
   plate_number: string;
   vehicle_type: VehicleType;
+  vehicle_class: VehicleClass;
   make: string;
   model: string;
   year?: number | null;

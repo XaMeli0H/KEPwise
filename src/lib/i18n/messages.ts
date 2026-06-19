@@ -221,6 +221,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     pqWarning: "Vor der Prüfung klären",
     remService: "Service",
     remNone: "Alles erledigt",
+    vehicleClass: "Fahrzeugklasse",
     repairNone: "Keine Reparaturen",
   },
   ru: {
@@ -428,6 +429,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     pqWarning: "Реши до проверки",
     remService: "Сервис",
     remNone: "Всё спокойно",
+    vehicleClass: "Класс (вес)",
     repairNone: "Нет ремонтов",
   },
   ro: {
@@ -635,6 +637,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     pqWarning: "Rezolvă înainte de control",
     remService: "Service",
     remNone: "Totul în regulă",
+    vehicleClass: "Clasă vehicul",
     repairNone: "Fără reparații",
   },
   en: {
@@ -842,6 +845,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     pqWarning: "Fix before inspection",
     remService: "Service",
     remNone: "All clear",
+    vehicleClass: "Vehicle class",
     repairNone: "No repairs",
   },
   tr: {
@@ -1049,6 +1053,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     pqWarning: "Denetimden önce çöz",
     remService: "Servis",
     remNone: "Her şey yolunda",
+    vehicleClass: "Araç sınıfı",
     repairNone: "Onarım yok",
   },
   pl: {
@@ -1256,6 +1261,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     pqWarning: "Rozwiąż przed kontrolą",
     remService: "Serwis",
     remNone: "Wszystko w porządku",
+    vehicleClass: "Klasa pojazdu",
     repairNone: "Brak napraw",
   },
 };

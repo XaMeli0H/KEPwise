@@ -28,6 +28,7 @@ export function VehicleForm({
       fleet_number: String(formData.get("fleet_number")),
       plate_number: String(formData.get("plate_number")),
       vehicle_type: String(formData.get("vehicle_type")) as VehicleFormInput["vehicle_type"],
+      vehicle_class: String(formData.get("vehicle_class")) as VehicleFormInput["vehicle_class"],
       make: String(formData.get("make") ?? ""),
       model: String(formData.get("model") ?? ""),
       year: formData.get("year") ? Number(formData.get("year")) : null,
@@ -97,6 +98,16 @@ export function VehicleForm({
               <option value="other">Other</option>
             </Select>
           </div>
+        </div>
+        <div>
+          <Label htmlFor="vehicle_class">{t("vehicleClass")}</Label>
+          <Select id="vehicle_class" name="vehicle_class" defaultValue={vehicle?.vehicle_class ?? "N1"}>
+            <option value="N1">N1 (≤ 3.5 t)</option>
+            <option value="N2">N2 (3.5–12 t)</option>
+            <option value="N3">N3 (&gt; 12 t)</option>
+            <option value="M1">M1</option>
+            <option value="other">Other</option>
+          </Select>
         </div>
         <div>
           <Label htmlFor="status">{t("status")}</Label>

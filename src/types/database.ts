@@ -232,6 +232,7 @@ export interface Vehicle {
   fleet_number: string;
   plate_number: string;
   vehicle_type: VehicleType;
+  vehicle_class: VehicleClass;
   make: string;
   model: string;
   year: number | null;
