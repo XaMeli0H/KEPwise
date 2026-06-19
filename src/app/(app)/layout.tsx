@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
-import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/layout/app-shell";
 import { I18nProvider } from "@/lib/i18n/context";
 import { resolveLocale } from "@/lib/i18n/messages";
@@ -14,18 +13,6 @@ export default async function AppLayout({
   const session = await getSessionContext();
   if (!session) redirect("/login");
 
-  const supabase = await createClient();
-  let unreadCount = 0;
-
-  if (session.organization) {
-    const { count } = await supabase
-      .from("notifications")
-      .select("*", { count: "exact", head: true })
-      .eq("organization_id", session.organization.id)
-      .eq("is_read", false);
-    unreadCount = count ?? 0;
-  }
-
   const locale = resolveLocale(session.profile?.locale);
   const canSchedule = isAdmin(session) || hasModuleAccess(session, "scheduling");
   const canFuel = isAdmin(session) || hasModuleAccess(session, "fuel");
@@ -36,7 +23,6 @@ export default async function AppLayout({
   return (
     <I18nProvider locale={locale}>
       <AppShell
-        unreadCount={unreadCount}
         isAdmin={isAdmin(session)}
         canSchedule={canSchedule}
         canFuel={canFuel}

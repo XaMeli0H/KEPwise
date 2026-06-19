@@ -10,7 +10,6 @@ const MAX_PRIMARY = 4;
 
 export function AppShell({
   children,
-  unreadCount = 0,
   isAdmin = false,
   canSchedule = false,
   canFuel = false,
@@ -19,7 +18,6 @@ export function AppShell({
   canCompliance = false,
 }: {
   children: React.ReactNode;
-  unreadCount?: number;
   isAdmin?: boolean;
   canSchedule?: boolean;
   canFuel?: boolean;
@@ -69,14 +67,9 @@ export function AppShell({
           <Link
             href="/reminders"
             aria-label={t("notifications")}
-            className="relative rounded-lg px-2 py-1 text-lg leading-none text-muted-foreground hover:bg-muted"
+            className="rounded-lg px-2 py-1 text-lg leading-none text-muted-foreground hover:bg-muted"
           >
             🔔
-            {unreadCount > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 rounded-full bg-danger px-1 text-[10px] font-medium text-white">
-                {unreadCount}
-              </span>
-            )}
           </Link>
         </div>
       </header>

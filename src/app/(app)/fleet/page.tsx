@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
-import { NotificationsPanel } from "@/components/fleet/notifications-panel";
 import { Button } from "@/components/ui/button";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, Vehicle, VehicleHealth } from "@/types/database";
@@ -37,21 +36,10 @@ export default async function FleetPage({
     );
   }
 
-  const [
-    { data: vehicles },
-    { data: healthRows },
-    { data: employees },
-    { data: notifications },
-  ] = await Promise.all([
+  const [{ data: vehicles }, { data: healthRows }, { data: employees }] = await Promise.all([
     vehiclesQuery,
     supabase.from("vehicle_health").select("*").eq("organization_id", orgId),
     supabase.from("employees").select("*").eq("organization_id", orgId).eq("is_active", true),
-    supabase
-      .from("notifications")
-      .select("*")
-      .eq("organization_id", orgId)
-      .order("created_at", { ascending: false })
-      .limit(10),
   ]);
 
   const healthMap = new Map(
@@ -80,8 +68,6 @@ export default async function FleetPage({
           <Button>{t(locale, "addVehicle")}</Button>
         </Link>
       </div>
-
-      <NotificationsPanel notifications={notifications ?? []} />
 
       <div className="mb-4 grid grid-cols-3 gap-2 text-center text-xs">
         {(["green", "yellow", "red"] as const).map((status) => (
