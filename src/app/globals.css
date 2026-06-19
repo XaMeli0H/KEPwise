@@ -65,21 +65,16 @@ body {
   background: transparent;
 }
 
-/* All glass surfaces: frosted blur + soft top sheen + bright edge. */
+/* All glass surfaces: clean frosted blur + subtle edge (no white sheen). */
 [data-style^="liquid"] .bg-card,
 [data-style^="liquid"] .app-header,
 [data-style^="liquid"] .app-nav,
 [data-style^="liquid"] .app-sheet {
-  background:
-    linear-gradient(to bottom,
-      color-mix(in srgb, #fff 14%, transparent),
-      color-mix(in srgb, #fff 3%, transparent) 45%,
-      transparent),
-    color-mix(in srgb, var(--card) 48%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
-  border: 1px solid color-mix(in srgb, #fff 16%, transparent);
-  box-shadow: 0 8px 30px rgba(2, 6, 23, 0.22);
+  background: color-mix(in srgb, var(--card) 58%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent);
+  box-shadow: 0 8px 30px rgba(2, 6, 23, 0.18);
 }
 
 /* Header spans full width — keep only the bottom divider. */
@@ -108,7 +103,18 @@ body {
   background-attachment: fixed;
 }
 
-/* True-black iPhone variant: near-black base with accent glow; darker glass. */
+/* True-black iPhone variant. Self-contained: it forces a readable dark palette
+   regardless of the light/dark theme, so "light theme + black glass" is never a
+   broken (unreadable) combo — no need to bounce the user to another style. */
+[data-style="liquid_black"] {
+  --background: #05070c;
+  --card: #141a26;
+  --muted: #1a2233;
+  --foreground: #e7edf7;
+  --card-foreground: #e7edf7;
+  --muted-foreground: #9aa7bd;
+  --border: #2a3550;
+}
 [data-style="liquid_black"] body {
   background:
     radial-gradient(120% 70% at 12% 0%, color-mix(in srgb, var(--accent) 28%, transparent), transparent 52%),
@@ -120,10 +126,5 @@ body {
 [data-style="liquid_black"] .app-header,
 [data-style="liquid_black"] .app-nav,
 [data-style="liquid_black"] .app-sheet {
-  background:
-    linear-gradient(to bottom,
-      color-mix(in srgb, #fff 12%, transparent),
-      color-mix(in srgb, #fff 2%, transparent) 45%,
-      transparent),
-    color-mix(in srgb, #141a26 62%, transparent);
+  background: color-mix(in srgb, #141a26 64%, transparent);
 }
