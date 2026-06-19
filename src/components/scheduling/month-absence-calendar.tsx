@@ -1,9 +1,13 @@
 // src/components/scheduling/month-absence-calendar.tsx
+"use client";
+
+import { useState } from "react";
 import {
   type AbsencePeriod,
   countAbsentOnDate,
   dayAbsenceStatus,
 } from "@/lib/scheduling/absence";
+import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/messages";
 
 const STATUS_CELL: Record<"green" | "yellow" | "red", string> = {
@@ -17,16 +21,30 @@ function pad(n: number): string {
 }
 
 export function MonthAbsenceCalendar({
-  year,
-  month,
+  initialYear,
+  initialMonth,
   absences,
   locale,
 }: {
-  year: number;
-  month: number;
+  initialYear: number;
+  initialMonth: number;
   absences: AbsencePeriod[];
   locale: Locale;
 }) {
+  const { t } = useI18n();
+  // Viewed month is client-controlled; all absences are already loaded, so prev/
+  // next/today navigate instantly without a server round-trip.
+  const [view, setView] = useState({ year: initialYear, month: initialMonth });
+  const { year, month } = view;
+
+  function shift(delta: number) {
+    setView((v) => {
+      const total = v.year * 12 + v.month + delta;
+      return { year: Math.floor(total / 12), month: ((total % 12) + 12) % 12 };
+    });
+  }
+  const isCurrent = year === initialYear && month === initialMonth;
+
   const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const firstDow = new Date(Date.UTC(year, month, 1)).getUTCDay();
   const leading = (firstDow + 6) % 7;
@@ -44,6 +62,8 @@ export function MonthAbsenceCalendar({
     }),
   );
 
+  const todayIso = `${initialYear}-${pad(initialMonth + 1)}-${pad(new Date().getUTCDate())}`;
+
   const cells: ({ day: number; iso: string; count: number } | null)[] = [];
   for (let i = 0; i < leading; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) {
@@ -53,7 +73,36 @@ export function MonthAbsenceCalendar({
 
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
-      <p className="mb-3 text-sm font-semibold capitalize">{monthLabel}</p>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => shift(-1)}
+          aria-label="←"
+          className="flex size-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted"
+        >
+          ‹
+        </button>
+        <div className="flex items-center gap-2">
+          <p className="text-sm font-semibold capitalize">{monthLabel}</p>
+          {!isCurrent && (
+            <button
+              type="button"
+              onClick={() => setView({ year: initialYear, month: initialMonth })}
+              className="rounded-lg border border-border px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted"
+            >
+              {t("today")}
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => shift(1)}
+          aria-label="→"
+          className="flex size-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted"
+        >
+          ›
+        </button>
+      </div>
       <div className="grid grid-cols-7 gap-1 text-center text-xs">
         {weekdays.map((w) => (
           <div key={w} className="py-1 font-medium text-muted-foreground">
@@ -67,6 +116,8 @@ export function MonthAbsenceCalendar({
             <div
               key={c.iso}
               className={`flex min-h-9 flex-col items-center justify-center rounded-lg ${
+                c.iso === todayIso ? "ring-1 ring-accent" : ""
+              } ${
                 c.count === 0
                   ? "bg-background text-muted-foreground"
                   : STATUS_CELL[dayAbsenceStatus(c.count)]

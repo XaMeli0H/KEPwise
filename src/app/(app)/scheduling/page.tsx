@@ -95,7 +95,12 @@ export default async function SchedulingPage() {
         {weekBlock("thisWeek", thisWeek)}
         {weekBlock("nextWeek", nextWeek)}
       </div>
-      <MonthAbsenceCalendar year={y} month={m} absences={absences} locale={locale} />
+      <MonthAbsenceCalendar
+        initialYear={y}
+        initialMonth={m}
+        absences={absences}
+        locale={locale}
+      />
       <LeaveManager
         employees={empList}
         leaves={(leaves as Leave[] | null) ?? []}
