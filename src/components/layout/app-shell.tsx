@@ -58,8 +58,8 @@ export function AppShell({
   const closeMore = () => setMoreOpen(false);
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-lg flex-col bg-background">
-      <header className="sticky top-0 z-10 border-b border-border bg-card/95 px-4 py-3 backdrop-blur">
+    <div className="app-root mx-auto flex min-h-full w-full max-w-lg flex-col bg-background">
+      <header className="app-header sticky top-0 z-10 border-b border-border bg-card/95 px-4 py-3 backdrop-blur">
         <div className="flex items-center justify-between">
           <div>
             <p className="text-lg font-semibold text-foreground">{t("appName")}</p>
@@ -78,7 +78,7 @@ export function AppShell({
       {/* pb leaves room so the floating install banner never covers content/buttons */}
       <main className="flex-1 px-4 pt-4 pb-24">{children}</main>
 
-      <nav className="sticky bottom-0 border-t border-border bg-card px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+      <nav className="app-nav fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg border-t border-border bg-card px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
         <div className="flex gap-0.5">
           {primary.map((item) => {
             const active = pathname.startsWith(item.href);
@@ -114,7 +114,7 @@ export function AppShell({
           <div
             role="dialog"
             aria-label={t("more")}
-            className="fixed inset-x-0 bottom-0 z-[60] mx-auto w-full max-w-lg rounded-t-2xl border-t border-border bg-card p-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg"
+            className="app-sheet fixed inset-x-0 bottom-0 z-[60] mx-auto w-full max-w-lg rounded-t-2xl border-t border-border bg-card p-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg"
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" />
             <div className="space-y-1">

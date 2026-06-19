@@ -54,3 +54,49 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans), system-ui, sans-serif;
 }
+
+/* ─── Liquid glass style (data-style="liquid") ───────────────────────────────
+   Frosted, translucent surfaces floating over a soft gradient. Theme-agnostic:
+   colors derive from the existing --card/--accent/--foreground tokens, so it
+   works in both light and dark. Toggled per-user in Settings. */
+[data-style="liquid"] body {
+  background:
+    radial-gradient(120% 80% at 8% 0%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 60%),
+    radial-gradient(120% 80% at 92% 100%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 55%),
+    var(--background);
+  background-attachment: fixed;
+}
+
+/* Let the gradient show through the app column. */
+[data-style="liquid"] .app-root {
+  background: transparent;
+}
+
+/* All card surfaces become frosted glass. */
+[data-style="liquid"] .bg-card {
+  background: color-mix(in srgb, var(--card) 58%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+  box-shadow: 0 8px 30px rgba(2, 6, 23, 0.18);
+}
+
+/* Header + bottom bar + sheet: heavier blur, lighter fill. */
+[data-style="liquid"] .app-header,
+[data-style="liquid"] .app-nav,
+[data-style="liquid"] .app-sheet {
+  background: color-mix(in srgb, var(--card) 55%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  border-color: color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+
+/* Bottom bar floats as a rounded glass pill. */
+[data-style="liquid"] .app-nav {
+  margin: 0 0.5rem 0.5rem;
+  width: calc(100% - 1rem);
+  max-width: calc(32rem - 1rem);
+  border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent);
+  border-radius: 1.5rem;
+  box-shadow: 0 12px 34px rgba(2, 6, 23, 0.32);
+}

@@ -37,12 +37,15 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // Theme from cookie for flash-free first paint; default = dark (brand navy).
-  const theme = (await cookies()).get("kepwise-theme")?.value === "light" ? "light" : "dark";
+  // Theme + style from cookies for flash-free first paint; default = dark + classic.
+  const store = await cookies();
+  const theme = store.get("kepwise-theme")?.value === "light" ? "light" : "dark";
+  const style = store.get("kepwise-style")?.value === "liquid" ? "liquid" : "classic";
 
   return (
     <html
       lang="de"
+      data-style={style}
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased ${
         theme === "dark" ? "dark" : ""
       }`}

@@ -101,6 +101,7 @@ export interface Profile {
   full_name: string;
   locale: string;
   theme: "dark" | "light";
+  ui_style: "classic" | "liquid";
   created_at: string;
   updated_at: string;
 }
