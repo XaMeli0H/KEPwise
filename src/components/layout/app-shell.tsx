@@ -40,6 +40,7 @@ export function AppShell({
     { href: "/complaints", label: t("claims"), show: canClaims },
     { href: "/pqkep", label: t("compliance"), show: canCompliance },
     { href: "/reminders", label: t("notifications"), show: true },
+    { href: "/import", label: t("importNav"), show: isAdmin || canFuel },
     { href: "/settings/team", label: t("team"), show: isAdmin },
   ].filter((m) => m.show);
 

@@ -1,0 +1,33 @@
+// src/app/(app)/import/page.tsx
+import { redirect } from "next/navigation";
+import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { resolveLocale, t } from "@/lib/i18n/messages";
+import { ImportWizard } from "@/components/import/import-wizard";
+
+export default async function ImportPage() {
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+
+  const canAccess =
+    isAdmin(session) ||
+    hasModuleAccess(session, "fleet") ||
+    hasModuleAccess(session, "fuel");
+  if (!canAccess) redirect("/fleet");
+
+  const locale = resolveLocale(session.profile?.locale);
+  const configured = Boolean(process.env.ANTHROPIC_API_KEY);
+
+  return (
+    <div>
+      <h1 className="mb-1 text-xl font-semibold">{t(locale, "importTitle")}</h1>
+      <p className="mb-4 text-sm text-muted-foreground">{t(locale, "importDesc")}</p>
+      {configured ? (
+        <ImportWizard />
+      ) : (
+        <p className="rounded-2xl bg-card p-6 text-sm text-warning">
+          {t(locale, "importNotConfigured")}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -14,11 +14,13 @@
     "test:smoke": "tsx scripts/smoke-health.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.105.0",
     "@hookform/resolvers": "^5.4.0",
     "@supabase/ssr": "^0.10.3",
     "@supabase/supabase-js": "^2.107.0",
     "exceljs": "^4.4.0",
     "i18next": "^26.3.1",
+    "mammoth": "^1.12.0",
     "next": "16.2.7",
     "react": "19.2.4",
     "react-dom": "19.2.4",
