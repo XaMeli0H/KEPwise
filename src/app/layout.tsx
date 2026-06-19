@@ -37,12 +37,13 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // Theme + style from cookies for flash-free first paint; default = dark + classic.
+  // Theme + style from cookies for flash-free first paint. Standard default =
+  // dark theme + black glass; an explicit prior choice (liquid/classic) wins.
   const store = await cookies();
   const theme = store.get("kepwise-theme")?.value === "light" ? "light" : "dark";
   const styleCookie = store.get("kepwise-style")?.value;
   const style =
-    styleCookie === "liquid" || styleCookie === "liquid_black" ? styleCookie : "classic";
+    styleCookie === "liquid" || styleCookie === "classic" ? styleCookie : "liquid_black";
 
   return (
     <html

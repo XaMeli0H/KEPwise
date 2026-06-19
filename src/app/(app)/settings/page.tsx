@@ -18,7 +18,7 @@ export default async function SettingsPage() {
   const store = await cookies();
   const theme: Theme = store.get("kepwise-theme")?.value === "light" ? "light" : "dark";
   const sc = store.get("kepwise-style")?.value;
-  const uiStyle: UiStyle = sc === "liquid" || sc === "liquid_black" ? sc : "classic";
+  const uiStyle: UiStyle = sc === "liquid" || sc === "classic" ? sc : "liquid_black";
 
   return (
     <div className="space-y-4">
