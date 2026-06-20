@@ -65,16 +65,27 @@ body {
   background: transparent;
 }
 
-/* All glass surfaces: clean frosted blur + subtle edge (no white sheen). */
+/* All glass surfaces: translucent fill + subtle edge. NOTE: no backdrop-filter
+   on cards — they can number in the dozens per list and per-element GPU blur
+   kills scroll performance on phones. Cards sit on the smooth body gradient, so
+   a translucent tint reads as glass without the blur. */
 [data-style^="liquid"] .bg-card,
 [data-style^="liquid"] .app-header,
 [data-style^="liquid"] .app-nav,
 [data-style^="liquid"] .app-sheet {
   background: color-mix(in srgb, var(--card) 58%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-  backdrop-filter: blur(18px) saturate(180%);
   border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent);
   box-shadow: 0 8px 30px rgba(2, 6, 23, 0.18);
+}
+
+/* Real frosted blur ONLY on the 3 fixed chrome surfaces that overlap scrolling
+   content (header, bottom nav, more-sheet) — cheap because there are just three. */
+[data-style^="liquid"] .app-header,
+[data-style^="liquid"] .app-nav,
+[data-style^="liquid"] .app-sheet {
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
 }
 
 /* Header spans full width — keep only the bottom divider. */
