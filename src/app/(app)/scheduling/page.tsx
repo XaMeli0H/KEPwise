@@ -7,6 +7,7 @@ import {
   absentEmployeesInRange,
 } from "@/lib/scheduling/absence";
 import { MonthAbsenceCalendar } from "@/components/scheduling/month-absence-calendar";
+import { YearPlanGrid } from "@/components/scheduling/year-plan-grid";
 import { LeaveManager } from "@/components/scheduling/leave-manager";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import type { Employee, Leave, SickLeave } from "@/types/database";
@@ -90,7 +91,15 @@ export default async function SchedulingPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{t(locale, "scheduling")}</h1>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">{t(locale, "scheduling")}</h1>
+        <a
+          href="/api/scheduling/export"
+          className="rounded-xl border border-border bg-card px-3 py-2 text-sm"
+        >
+          {t(locale, "exportExcel")}
+        </a>
+      </div>
       <div className="flex gap-3">
         {weekBlock("thisWeek", thisWeek)}
         {weekBlock("nextWeek", nextWeek)}
@@ -100,6 +109,12 @@ export default async function SchedulingPage() {
         initialMonth={m}
         absences={absences}
         locale={locale}
+      />
+      <YearPlanGrid
+        employees={empList}
+        absences={absences}
+        locale={locale}
+        initialYear={y}
       />
       <LeaveManager
         employees={empList}
