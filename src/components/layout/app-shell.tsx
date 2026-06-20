@@ -32,16 +32,16 @@ export function AppShell({
   // Ordered modules; only the accessible ones are shown. First MAX_PRIMARY go to
   // the bottom bar, the rest fall into the "More" sheet — so the bar never overflows.
   const modules = [
-    { href: "/fleet", label: t("fleet"), show: true },
-    { href: "/fuel", label: t("fuel"), show: canFuel },
-    { href: "/scheduling", label: t("scheduling"), show: canSchedule },
-    { href: "/employees", label: t("employees"), show: true },
-    { href: "/maintenance", label: t("maintenance"), show: canMaintenance },
-    { href: "/complaints", label: t("claims"), show: canClaims },
-    { href: "/pqkep", label: t("compliance"), show: canCompliance },
-    { href: "/reminders", label: t("notifications"), show: true },
-    { href: "/import", label: t("importNav"), show: isAdmin || canFuel },
-    { href: "/settings/team", label: t("team"), show: isAdmin },
+    { href: "/fleet", label: t("fleet"), icon: "🚚", show: true },
+    { href: "/fuel", label: t("fuel"), icon: "⛽", show: canFuel },
+    { href: "/scheduling", label: t("scheduling"), icon: "🗓️", show: canSchedule },
+    { href: "/employees", label: t("employees"), icon: "👥", show: true },
+    { href: "/maintenance", label: t("maintenance"), icon: "🔧", show: canMaintenance },
+    { href: "/complaints", label: t("claims"), icon: "📦", show: canClaims },
+    { href: "/pqkep", label: t("compliance"), icon: "📋", show: canCompliance },
+    { href: "/reminders", label: t("notifications"), icon: "🔔", show: true },
+    { href: "/import", label: t("importNav"), icon: "📥", show: isAdmin || canFuel },
+    { href: "/settings/team", label: t("team"), icon: "🛡️", show: isAdmin },
   ].filter((m) => m.show);
 
   const primary = modules.slice(0, MAX_PRIMARY);
@@ -51,7 +51,7 @@ export function AppShell({
     pathname.startsWith("/settings") || overflow.some((m) => pathname.startsWith(m.href));
 
   const tabBase =
-    "min-w-0 flex-1 rounded-lg px-1 py-2 text-center text-[11px] font-medium leading-tight";
+    "flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-medium leading-tight";
   const tabActive = "bg-accent/15 text-accent";
   const tabIdle = "text-muted-foreground hover:bg-background";
 
@@ -79,7 +79,7 @@ export function AppShell({
           pb leaves room so the floating install banner never covers buttons. */}
       <main className="flex-1 overflow-y-auto px-4 pt-4 pb-20">{children}</main>
 
-      <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+      <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <div className="flex gap-0.5">
           {primary.map((item) => {
             const active = pathname.startsWith(item.href);
@@ -89,7 +89,8 @@ export function AppShell({
                 href={item.href}
                 className={`${tabBase} ${active ? tabActive : tabIdle}`}
               >
-                {item.label}
+                <span className="text-xl leading-none">{item.icon}</span>
+                <span className="w-full truncate text-center">{item.label}</span>
               </Link>
             );
           })}
@@ -100,7 +101,8 @@ export function AppShell({
             aria-expanded={moreOpen}
             className={`${tabBase} ${moreActive ? tabActive : tabIdle}`}
           >
-            ⋯ {t("more")}
+            <span className="text-xl leading-none">⋯</span>
+            <span className="w-full truncate text-center">{t("more")}</span>
           </button>
         </div>
       </nav>
@@ -124,23 +126,26 @@ export function AppShell({
                   key={item.href}
                   href={item.href}
                   onClick={closeMore}
-                  className="block rounded-xl px-3 py-3 text-sm font-medium text-foreground hover:bg-muted"
+                  className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-foreground hover:bg-muted"
                 >
+                  <span className="text-lg leading-none">{item.icon}</span>
                   {item.label}
                 </Link>
               ))}
               <Link
                 href="/settings"
                 onClick={closeMore}
-                className="block rounded-xl px-3 py-3 text-sm font-medium text-foreground hover:bg-muted"
+                className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-foreground hover:bg-muted"
               >
+                <span className="text-lg leading-none">⚙️</span>
                 {t("settings")}
               </Link>
               <form action={signOut}>
                 <button
                   type="submit"
-                  className="w-full rounded-xl px-3 py-3 text-left text-sm font-medium text-muted-foreground hover:bg-muted"
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium text-muted-foreground hover:bg-muted"
                 >
+                  <span className="text-lg leading-none">🚪</span>
                   {t("logout")}
                 </button>
               </form>
