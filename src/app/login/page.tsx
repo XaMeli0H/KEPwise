@@ -1,6 +1,8 @@
+import { cookies, headers } from "next/headers";
 import { signIn } from "@/lib/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { t, resolveRequestLocale } from "@/lib/i18n/messages";
 
 export default async function LoginPage({
   searchParams,
@@ -9,13 +11,18 @@ export default async function LoginPage({
 }) {
   const params = await searchParams;
 
+  // No profile yet — use the explicit cookie choice, else the browser language.
+  const store = await cookies();
+  const locale = resolveRequestLocale({
+    cookieLocale: store.get("kepwise-locale")?.value,
+    acceptLanguage: (await headers()).get("accept-language"),
+  });
+
   return (
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
       <div className="rounded-3xl bg-card p-6 shadow-sm">
-        <h1 className="text-2xl font-semibold text-foreground">KEPwise</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Smarte Logistik. Bessere Kontrolle.
-        </p>
+        <h1 className="text-2xl font-semibold text-foreground">{t(locale, "appName")}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{t(locale, "tagline")}</p>
 
         {params.error && (
           <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -26,11 +33,11 @@ export default async function LoginPage({
         <form action={signIn} className="mt-6 space-y-4">
           <input type="hidden" name="next" value={params.next ?? "/fleet"} />
           <div>
-            <Label htmlFor="email">E-Mail</Label>
+            <Label htmlFor="email">{t(locale, "email")}</Label>
             <Input id="email" name="email" type="email" required autoComplete="email" />
           </div>
           <div>
-            <Label htmlFor="password">Passwort</Label>
+            <Label htmlFor="password">{t(locale, "password")}</Label>
             <Input
               id="password"
               name="password"
@@ -40,7 +47,7 @@ export default async function LoginPage({
             />
           </div>
           <Button type="submit" className="w-full">
-            Anmelden
+            {t(locale, "login")}
           </Button>
         </form>
       </div>
