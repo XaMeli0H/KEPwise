@@ -27,7 +27,7 @@ export function AddEmployeeForm() {
         <Input id="full_name" name="full_name" required />
       </div>
       <div>
-        <Label htmlFor="employee_code">Code</Label>
+        <Label htmlFor="employee_code">{t("employeeCode")}</Label>
         <Input id="employee_code" name="employee_code" />
       </div>
       {state.error && <p className="text-sm text-danger">{t(state.error)}</p>}

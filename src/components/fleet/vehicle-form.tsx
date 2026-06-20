@@ -90,12 +90,12 @@ export function VehicleForm({
             <Input id="year" name="year" type="number" defaultValue={vehicle?.year ?? ""} />
           </div>
           <div>
-            <Label htmlFor="vehicle_type">{t("status")}</Label>
+            <Label htmlFor="vehicle_type">{t("vehicleType")}</Label>
             <Select id="vehicle_type" name="vehicle_type" defaultValue={vehicle?.vehicle_type ?? "van"}>
-              <option value="van">Van</option>
-              <option value="truck_small">Truck &lt;3.5t</option>
-              <option value="truck_large">Truck &gt;3.5t</option>
-              <option value="other">Other</option>
+              <option value="van">{t("typeVan")}</option>
+              <option value="truck_small">{t("typeTruckSmall")}</option>
+              <option value="truck_large">{t("typeTruckLarge")}</option>
+              <option value="other">{t("optionOther")}</option>
             </Select>
           </div>
         </div>
@@ -106,7 +106,7 @@ export function VehicleForm({
             <option value="N2">N2 (3.5–12 t)</option>
             <option value="N3">N3 (&gt; 12 t)</option>
             <option value="M1">M1</option>
-            <option value="other">Other</option>
+            <option value="other">{t("optionOther")}</option>
           </Select>
         </div>
         <div>
@@ -125,7 +125,7 @@ export function VehicleForm({
             <Input id="current_odometer" name="current_odometer" type="number" defaultValue={vehicle?.current_odometer ?? 0} />
           </div>
           <div>
-            <Label htmlFor="last_service_odometer">Last service km</Label>
+            <Label htmlFor="last_service_odometer">{t("lastServiceKm")}</Label>
             <Input id="last_service_odometer" name="last_service_odometer" type="number" defaultValue={vehicle?.last_service_odometer ?? 0} />
           </div>
         </div>
@@ -158,7 +158,7 @@ export function VehicleForm({
         </div>
         <div>
           <Label htmlFor="geo_zone">{t("geoZone")}</Label>
-          <Input id="geo_zone" name="geo_zone" defaultValue={vehicle?.geo_zone ?? ""} placeholder="Auto or manual" />
+          <Input id="geo_zone" name="geo_zone" defaultValue={vehicle?.geo_zone ?? ""} placeholder={t("geoZoneAuto")} />
         </div>
         <div className="rounded-2xl border border-border p-4">
           <p className="mb-3 text-sm font-semibold">{t("equipment")}</p>
@@ -173,11 +173,11 @@ export function VehicleForm({
           <p className="mb-3 text-sm font-semibold">{t("warranty")}</p>
           <div className="space-y-3">
             <div>
-              <Label htmlFor="warranty_expires_at">Expires</Label>
+              <Label htmlFor="warranty_expires_at">{t("warrantyExpires")}</Label>
               <Input id="warranty_expires_at" name="warranty_expires_at" type="date" defaultValue={vehicle?.warranty_expires_at ?? ""} />
             </div>
             <div>
-              <Label htmlFor="warranty_dealer_name">Dealer</Label>
+              <Label htmlFor="warranty_dealer_name">{t("warrantyDealer")}</Label>
               <Input id="warranty_dealer_name" name="warranty_dealer_name" defaultValue={vehicle?.warranty_dealer_name ?? ""} />
             </div>
           </div>

@@ -23,7 +23,7 @@ export function PeriodFilter({
   locale: Locale;
 }) {
   return (
-    <div className="flex gap-1.5 overflow-x-auto">
+    <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
       {PERIODS.map((p) => {
         const href = p === DEFAULT_PERIOD ? basePath : `${basePath}?period=${p}`;
         const active = current === p;

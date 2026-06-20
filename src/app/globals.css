@@ -144,3 +144,15 @@ body {
 [data-style="liquid_black"] .app-sheet {
   background: color-mix(in srgb, #141a26 64%, transparent);
 }
+
+/* Hide the in-app scroll bars (still scrollable) — the overlay scrollbar looked
+   out of place on the glass on desktop. Applies to the main content area and any
+   horizontal chip strips. */
+.app-root main,
+.no-scrollbar {
+  scrollbar-width: none; /* Firefox */
+}
+.app-root main::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+  display: none; /* WebKit / Blink */
+}

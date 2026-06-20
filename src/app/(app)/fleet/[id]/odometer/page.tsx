@@ -59,7 +59,7 @@ export default async function OdometerPage({
           />
         </div>
         <div>
-          <Label htmlFor="comment">Comment</Label>
+          <Label htmlFor="comment">{t(locale, "comment")}</Label>
           <Input id="comment" name="comment" />
         </div>
         <Button type="submit" className="w-full">
