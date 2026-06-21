@@ -107,6 +107,13 @@
   .mchips{display:flex;flex-wrap:wrap;gap:5px;padding:9px 10px}
   .mchips span{font-size:11px;border:1px solid var(--line);border-radius:999px;padding:3px 8px;background:#fff}
 
+  /* feature tiles */
+  .grid{display:grid;gap:14px}
+  .cards{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+  .card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:0 4px 14px rgba(15,27,53,.05)}
+  .card h4{margin:0 0 6px;font-size:16px}
+  .card p{margin:0}
+
   /* live notes per theme (auto-saved) */
   .notes{margin-top:20px;max-width:820px}
   .notes label{display:block;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:7px}
@@ -162,6 +169,7 @@
         <span class="pill">3 · Оплата</span>
         <span class="pill">4 · Общение в приложении</span>
         <span class="pill">5 · Профили сотрудников</span>
+        <span class="pill">6 · ИИ-помощник 🤖</span>
       </div>
       <p class="muted" style="margin-top:28px;font-size:13px">← → листать · по галочкам можно кликать · Cmd/Ctrl+P — сохранить в PDF</p>
     </div>
@@ -685,6 +693,158 @@
       <div class="notes">
         <label>📝 Заметки и поправки по теме</label>
         <textarea data-note="t5" placeholder="Записать сюда поправки, идеи, что решили…"></textarea>
+        <div class="saved">Сохраняется автоматически на этом устройстве</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ТЕМА 6 · ИИ ===== -->
+  <section class="slide divider" data-tag="Тема 6 · ИИ-помощник">
+    <div class="wrap">
+      <div class="cols">
+        <div>
+          <span class="label">Тема 6 · большая</span>
+          <h1>ИИ-помощник для офиса 🤖</h1>
+          <span class="label pain-l">Боль</span>
+          <div class="pain">Офис тонет в рутине: постоянно ищет ответы в программе («кто в отпуске?», «сколько машин на сервисе?»), вручную заводит отпуска и жалобы, считает отчёты. Много кликов и времени; часть людей не дружит с интерфейсом.</div>
+          <p class="lead">Полноценный ИИ-помощник: понимает вопрос <b>текстом или голосом, на любом языке</b>, сам находит ответ в данных, при необходимости выполняет действие — и <b>отвечает на языке интерфейса</b>.</p>
+        </div>
+        <div class="mocks"><div class="mcol">
+          <div class="phone">
+            <div class="top"><span class="d"></span> KEPwise · Помощник</div>
+            <div class="pc">🎤 <b>Вы:</b> Кто в отпуске на следующей неделе?</div>
+            <div class="pc">🤖 <b>Помощник:</b> Отсутствуют: Дан (7 дн), Ион (2 дн), Михай (3 дн).</div>
+            <div class="pb">🎤 Спросить голосом</div>
+          </div>
+          <div class="adds">Так это будет выглядеть</div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 6 · ИИ-помощник">
+    <div class="wrap">
+      <span class="label">Как у нас сейчас</span>
+      <h2>Подключение ИИ уже начато</h2>
+      <div class="ours">
+        <ul>
+          <li><b>Уже встроен AI-импорт</b> (каркас): ИИ читает Excel/PDF/Word и раскладывает данные по программе — значит ИИ уже «дружит» с нашей системой.</li>
+          <li><b>Все данные структурированы</b> (машины, водители, топливо, ремонты, жалобы, отпуска) — есть с чем работать.</li>
+          <li><b>Голосовая локализация</b> уже заложена в плане развития.</li>
+          <li><b>Безопасно:</b> помощник видит только данные своей компании — та же изоляция, что и у людей.</li>
+        </ul>
+      </div>
+      <p class="muted">Похожие помощники: ассистенты в рабочих приложениях, голосовые ассистенты, чат-боты по данным компании.</p>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 6 · ИИ-помощник">
+    <div class="wrap">
+      <span class="label">Что он умеет</span>
+      <h2>Шесть ролей помощника</h2>
+      <div class="grid cards">
+        <div class="card"><h4>❓ Отвечает по данным</h4><p class="muted">«Сколько машин на сервисе?», «Чей это автомобиль?»</p></div>
+        <div class="card"><h4>⚡ Выполняет действия</h4><p class="muted">«Заведи отпуск Ивану 1–10.07» → с подтверждением</p></div>
+        <div class="card"><h4>📊 Делает сводки</h4><p class="muted">«Отчёт по топливу за июнь», «Кого нет на неделе»</p></div>
+        <div class="card"><h4>🚨 Подсказывает сам</h4><p class="muted">Перерасход топлива, истекают права, просрочена жалоба</p></div>
+        <div class="card"><h4>🎤 Понимает голос</h4><p class="muted">Надиктовал — он распознал и сделал</p></div>
+        <div class="card"><h4>🌍 Все языки</h4><p class="muted">Поймёт на любом, ответит на языке интерфейса</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 6 · ИИ-помощник">
+    <div class="wrap">
+      <span class="label">Как он общается</span>
+      <h2>Голос и любой язык</h2>
+      <div class="mocks">
+        <div class="mcol">
+          <div class="phone">
+            <div class="top"><span class="d"></span> 🎤 Голос</div>
+            <div class="pc">🎤 <b>Вы (голосом):</b> «Заведи отпуск Ивану с 1 по 10 июля»</div>
+            <div class="pc">🤖 Распознал и подготовил: <b>Иван · 01–10.07</b></div>
+            <div class="pb" style="background:rgba(22,163,74,.25);border-color:rgba(22,163,74,.5)">✓ Подтвердить</div>
+          </div>
+          <div class="adds">Надиктовал — помощник сделал</div>
+        </div>
+        <div class="mcol">
+          <div class="phone">
+            <div class="top"><span class="d"></span> 🌍 Любой язык</div>
+            <div class="pc">🇩🇪 <b>Вы:</b> «Wer ist nächste Woche im Urlaub?»</div>
+            <div class="pc">🤖 <b>Ответ на языке интерфейса:</b> «На следующей неделе: Дан, Ион…»</div>
+          </div>
+          <div class="adds">Понимает все языки — отвечает на твоём</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 6 · ИИ-помощник">
+    <div class="wrap">
+      <span class="label">Варианты реализации · уровни</span>
+      <h2>От простого к умному</h2>
+      <div class="mocks" style="gap:18px">
+        <div class="mcol" style="width:230px">
+          <div class="uimock"><div class="um-h">Г1 · Спроси-ответь</div><div class="um-row">Отвечает на вопросы по данным</div><div class="um-row">Ничего не меняет</div></div>
+          <div class="adds">Безопасно, проще всего</div>
+        </div>
+        <div class="mcol" style="width:230px">
+          <div class="uimock" style="outline:3px solid var(--accent-soft)"><div class="um-h">Г2 · + Действия ★</div><div class="um-row">Создаёт/меняет записи</div><div class="um-row">Всегда с подтверждением</div></div>
+          <div class="adds"><b>Рекомендуем как цель</b></div>
+        </div>
+        <div class="mcol" style="width:230px">
+          <div class="uimock"><div class="um-h">Г3 · Проактивный</div><div class="um-row">Сам шлёт подсказки</div><div class="um-row">Находит аномалии</div></div>
+          <div class="adds">Максимум пользы, дороже</div>
+        </div>
+      </div>
+      <p class="muted" style="margin-top:14px">Голос и языки — добавляются к любому уровню. Рекомендация: <b>Г1 сначала → Г2 как цель</b>, Г3 позже.</p>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 6 · ИИ-помощник">
+    <div class="wrap">
+      <span class="label">Сколько стоит и риски</span>
+      <h2>Цена, приватность, точность</h2>
+      <div class="two">
+        <div>
+          <h3>💰 Стоимость</h3>
+          <ul class="clean">
+            <li>Оплата <b>по факту использования</b> (как у импорта) — каждый запрос стоит копейки.</li>
+            <li>Голос — небольшая доплата за распознавание речи.</li>
+            <li>Растёт с объёмом → поставим <b>месячный лимит</b>.</li>
+          </ul>
+          <h3>🎯 Точность</h3>
+          <p>ИИ может ошибаться → действия <b>только с подтверждением</b>, ответы со ссылкой на данные.</p>
+        </div>
+        <div>
+          <div class="warnbox"><b>🔒 Приватность (важно для Германии):</b> запросы уходят к ИИ-провайдеру (напр. Anthropic). Нужно: договор об обработке данных (DPA), на данных <b>не обучаются</b>, по возможности — обработка в ЕС, согласие клиентов. Обсудить с юристом/Steuerberater.</div>
+          <p class="muted" style="margin-top:12px">Это главный пункт темы — без чёткой приватности ИИ не включаем.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 6 · ИИ-помощник">
+    <div class="wrap">
+      <span class="label dec-l">Что решаем · тема 6</span>
+      <h2>Галочки по ИИ-помощнику</h2>
+      <div class="dgrid">
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Уровень:</b> Г1 спроси-ответь / Г2 + действия / Г3 проактивный</span></div>
+          <div class="mchips"><span>Г1</span><span>Г2 ★</span><span>Г3</span></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Голос:</b> включаем сейчас или позже</span></div>
+          <div class="mini"><div class="mh">🎤 Голос</div><div class="mr">надиктовал → сделал</div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Языки:</b> понимает все, отвечает на языке интерфейса</span></div>
+          <div class="mini ok"><div class="mh">🌍 Языки</div><div class="mr">🇩🇪 вопрос → 🇷🇺 ответ</div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Что разрешаем менять</b> (с подтверждением): отпуска, жалобы, ремонты…</span></div>
+          <div class="mini"><div class="mh">⚡ Действия</div><div class="mr">с подтверждением <span class="bdg">✓</span></div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Приватность:</b> договор (DPA), данные в ЕС, согласие — с юристом</span></div>
+          <div class="mini warn"><div class="mh">🔒 DSGVO</div><div class="mr">не обучаются на данных</div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Бюджет/лимит</b> на ИИ в месяц</span></div>
+          <div class="mini"><div class="mh">💰 По использованию</div><div class="mr">месячный лимит</div></div></div>
+      </div>
+      <div class="notes">
+        <label>📝 Заметки и поправки по теме</label>
+        <textarea data-note="t6" placeholder="Записать сюда поправки, идеи, что решили…"></textarea>
         <div class="saved">Сохраняется автоматически на этом устройстве</div>
       </div>
     </div>

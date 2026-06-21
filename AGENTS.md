@@ -52,3 +52,11 @@ npm test                    # Vitest (watch);  npm run test:run — один п�
 ```
 
 После новой миграции — всегда `npm run db:reset`, миграции не редактируем задним числом.
+
+## Операции (деплой, облако, i18n, экономия)
+
+- **Пилот — в облаке:** Vercel (регион `fra1`) + Supabase Cloud (Frankfurt). Прод: https://kepwise.vercel.app.
+- **Цикл отправки изменений** — есть команда **`/ship`** (`.claude/commands/ship.md`): `lint → test:run → build → commit → деплой Vercel prod → проверка READY`. Деплой: `npx vercel --prod --yes --scope kep-wise-s-projects --token <TOKEN>`. **Токен не хардкодить** — берётся из сессии; коммит/деплой только когда пользователь попросил (или вызвал `/ship`). Сообщения коммитов заканчивать строкой `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
+- **Миграции в облако** (прямого IPv6 нет): применять через **session pooler** одноразовым node-скриптом с `pg` (`npm i pg --no-save`), host `aws-1-eu-central-1.pooler.supabase.com:5432`, user `postgres.<ref>`. Файл миграции всё равно кладём в `supabase/migrations/` для локального `db:reset`.
+- **i18n — паритет 6 языков обязателен.** Новый ключ добавлять во все 6 локалей сразу: **`npm run i18n:add -- <key> "<de>" "<ru>" "<ro>" "<en>" "<tr>" "<pl>"`**, затем `npm run test:run` (тест паритета `messages.test.ts`). Локаль выводить через `resolveLocale`/`resolveRequestLocale`.
+- **Экономия токенов (по умолчанию):** проверять результат сборкой/тестами/чтением DOM; **скриншоты браузера и чтение больших файлов целиком — только когда пользователь просит** визуальную проверку. Временные артефакты (png, `.playwright-mcp/`, одноразовые скрипты) удалять после себя.

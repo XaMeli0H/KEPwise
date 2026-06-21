@@ -11,7 +11,8 @@
     "test:run": "vitest run",
     "seed": "tsx scripts/seed-pilot.ts",
     "db:reset": "supabase db reset",
-    "test:smoke": "tsx scripts/smoke-health.ts"
+    "test:smoke": "tsx scripts/smoke-health.ts",
+    "i18n:add": "node scripts/i18n-add.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.105.0",
