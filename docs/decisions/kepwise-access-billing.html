@@ -286,39 +286,10 @@
     <div class="wrap">
       <span class="label">Наглядно</span>
       <h2>Работает на всех наших марках</h2>
-      <div class="frow">
-        <div class="fcard">
-          <div class="ftop">
-            <div><div class="fbrand">FORD</div><div class="fmodel">E-Transit</div><div class="fyear">2023</div></div>
-            <span class="fbadge e">⚡ Электро</span>
-          </div>
-          <div class="fpic"><img src="https://cdn.imagin.studio/getimage?customer=hrjavascript-mastery&make=ford&modelFamily=transit&modelYear=2022&angle=23&zoomType=fullscreen" alt="Ford Transit" loading="lazy" onerror="this.style.opacity=.12"/></div>
-          <div class="fbot">
-            <div><div class="fplate">B·KEP 1007</div><div class="ffleet">№ B-07</div></div>
-            <div class="fstats"><div><div class="v">42 800</div><div class="l">км</div></div></div>
-          </div>
-        </div>
-        <div class="fcard">
-          <div class="ftop">
-            <div><div class="fbrand">FIAT</div><div class="fmodel">Ducato</div><div class="fyear">2019</div></div>
-            <span class="fbadge">Дизель</span>
-          </div>
-          <div class="fpic"><img src="https://cdn.imagin.studio/getimage?customer=hrjavascript-mastery&make=fiat&modelFamily=ducato&modelYear=2019&angle=23&zoomType=fullscreen" alt="Fiat Ducato" loading="lazy" onerror="this.style.opacity=.12"/></div>
-          <div class="fbot">
-            <div><div class="fplate">B·KEP 1003</div><div class="ffleet">№ B-03</div></div>
-            <div class="fstats"><div><div class="v">119 600</div><div class="l">км</div></div></div>
-          </div>
-        </div>
-        <div class="fcard">
-          <div class="ftop">
-            <div><div class="fbrand">RENAULT</div><div class="fmodel">Master</div><div class="fyear">2021</div></div>
-            <span class="fbadge">Дизель</span>
-          </div>
-          <div class="fpic"><img src="https://cdn.imagin.studio/getimage?customer=hrjavascript-mastery&make=renault&modelFamily=master&modelYear=2021&angle=23&zoomType=fullscreen" alt="Renault Master" loading="lazy" onerror="this.style.opacity=.12"/></div>
-          <div class="fbot">
-            <div><div class="fplate">B·KEP 1010</div><div class="ffleet">№ B-10</div></div>
-            <div class="fstats"><div><div class="v">92 000</div><div class="l">км</div></div></div>
-          </div>
+      <div class="shotrow">
+        <div class="shot" style="width:300px">
+          <img src="fleet-brands.png" alt="Реальные рендеры на разных марках в нашем приложении" style="width:300px"/>
+          <div class="scap"><b>Настоящий скриншот приложения</b> — Ford, Volkswagen и др. с реальными рендерами (демо-доступ; платная лицензия — без водяного знака)</div>
         </div>
       </div>
       <p class="muted" style="margin-top:14px"><b>С лицензией — фото под каждую модель из нашего справочника:</b> Mercedes-Benz, Volkswagen, Ford, Fiat, Renault, Peugeot, Citroën, Opel, MAN, Iveco, Toyota, Nissan, Maxus — и все электроверсии (eSprinter, E-Transit, Master E-Tech…). Рендер подтягивается по марке, модели и году; если для модели его нет — карточка остаётся текстовой (без поломки).</p>
@@ -1053,6 +1024,46 @@
       <h1>Когда отметите галочки</h1>
       <p class="lead">Соберу понятный план и начну делать: личный вход и экран для водителя, безопасное разделение компаний, оплату с автоматическим закрытием доступа при неоплате.</p>
       <p class="muted" style="margin-top:16px">Отмеченные галочки можно сохранить скриншотом или в PDF (Cmd/Ctrl+P).</p>
+    </div>
+  </section>
+
+  <!-- Справочно: цены + себестоимость -->
+  <section class="slide" data-tag="Справочно · Цены">
+    <div class="wrap">
+      <span class="label">Справочно · черновик (не финальная цена)</span>
+      <h2>Сколько может стоить — и сколько стоит нам</h2>
+      <p class="lead">Подписка за машину/мес, пакетами. Цифры — ориентир для разговора, финал проверяем на первых клиентах. Себестоимость взята <b>с запасом</b> (все планы: ИИ, фото, оплата, письма).</p>
+      <table>
+        <thead><tr><th>Тариф</th><th>Парк</th><th>Цена/мес</th><th>Себестоимость*</th><th>Маржа</th></tr></thead>
+        <tbody>
+          <tr><td><b>Старт</b></td><td>до 15 машин</td><td>€99</td><td>~€20</td><td class="yes">~80%</td></tr>
+          <tr class="rec"><td><b>Рост ★</b> <small class="muted">≈ €7/машина</small></td><td>до 40 машин</td><td>€249</td><td>~€35</td><td class="yes">~86%</td></tr>
+          <tr><td><b>Про</b></td><td>до 80 машин</td><td>€449</td><td>~€60</td><td class="yes">~87%</td></tr>
+        </tbody>
+      </table>
+      <p class="muted" style="font-size:12.5px;margin-top:2px">* себестоимость «с запасом» на одного активного клиента, без разовых затрат на разработку. Бизнес-расходы (Steuerberater, юрист) — отдельно, делятся на всех клиентов.</p>
+      <div class="cols" style="margin-top:16px">
+        <div class="ours"><b>Почему такая цена:</b>
+          <ul>
+            <li>Нишевый продукт под KEP — закрывает дорогую боль: штрафы GLS/PQ-KEP, простои и замены машин, мультиязычные водители, комплаенс HGB (10 лет).</li>
+            <li>Без железа (не телематика) — дешевле в обслуживании, но и не €15–40/машина, как у GPS-систем.</li>
+            <li>Окупаемость очевидна: ручной учёт = часы администратора (€1000+/мес) + риск штрафов. €200–400/мес — лёгкое «да».</li>
+            <li>Уровень ЕС/Германии: подрядчики считают деньги, но операционно «горят» — низкий вход + явная польза.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Из чего себестоимость (с запасом)</h3>
+          <ul class="clean">
+            <li><b>Хостинг (Vercel)</b> ~€20/мес — сразу на всех клиентов</li>
+            <li><b>База / вход / хранилище (Supabase)</b> ~€25/мес — на всех</li>
+            <li><b>ИИ-API</b> (импорт + помощник) — по факту, с месячным лимитом: ~€5–20 на клиента</li>
+            <li><b>Лицензия на фото авто</b> — CarImages free → €0; Pro ~€49/мес на всех</li>
+            <li><b>Письма-напоминания</b> (Resend) — free → ~€0–20/мес</li>
+            <li><b>Комиссия за оплату</b> — ~5% (посредник) или ~1.5–3% (Stripe) с суммы</li>
+          </ul>
+          <div class="warnbox" style="margin-top:8px">+ НДС 19%. Годовая оплата со скидкой (~2 мес). Старт для первых клиентов — ниже (€99–149/мес), чтобы взять кейсы.</div>
+        </div>
+      </div>
     </div>
   </section>
 
