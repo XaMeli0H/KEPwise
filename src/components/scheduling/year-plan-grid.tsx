@@ -1,4 +1,6 @@
 // src/components/scheduling/year-plan-grid.tsx
+// Annual leave plan as a vertical month list (mobile-first): each month shows the
+// load (people / days, colour-coded) and expands to the names.
 "use client";
 
 import { useState } from "react";
@@ -7,11 +9,11 @@ import type { Locale } from "@/lib/i18n/messages";
 import { buildYearPlan } from "@/lib/scheduling/year-plan";
 import type { AbsencePeriod } from "@/lib/scheduling/absence";
 
-function cellCls(n: number): string {
-  if (n === 0) return "text-muted-foreground";
-  if (n <= 3) return "bg-accent/15 text-accent";
-  if (n <= 10) return "bg-accent/30 text-accent";
-  return "bg-accent/60 text-accent-foreground";
+function dotCls(count: number): string {
+  if (count === 0) return "bg-border";
+  if (count === 1) return "bg-success";
+  if (count <= 3) return "bg-warning";
+  return "bg-danger";
 }
 
 export function YearPlanGrid({
@@ -28,17 +30,24 @@ export function YearPlanGrid({
   const { t } = useI18n();
   const [year, setYear] = useState(initialYear);
 
-  const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
-  const rows = buildYearPlan(absences, year)
-    .map((r) => ({ ...r, name: nameById.get(r.employee_id) ?? r.employee_id }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const now = new Date();
+  const currentMonth = now.getUTCFullYear() === year ? now.getUTCMonth() : -1;
 
-  const months = Array.from({ length: 12 }, (_, m) =>
+  const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
+  const byMonth: { name: string; days: number }[][] = Array.from({ length: 12 }, () => []);
+  for (const r of buildYearPlan(absences, year)) {
+    const name = nameById.get(r.employee_id) ?? r.employee_id;
+    r.perMonth.forEach((d, m) => {
+      if (d > 0) byMonth[m].push({ name, days: d });
+    });
+  }
+  byMonth.forEach((list) => list.sort((a, b) => b.days - a.days));
+
+  const monthName = (m: number) =>
     new Date(Date.UTC(2024, m, 1)).toLocaleDateString(locale, {
-      month: "short",
+      month: "long",
       timeZone: "UTC",
-    }),
-  );
+    });
 
   const navBtn =
     "flex size-7 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted";
@@ -58,43 +67,55 @@ export function YearPlanGrid({
         </div>
       </div>
 
-      {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("noLeaves")}</p>
-      ) : (
-        <div className="no-scrollbar overflow-x-auto">
-          <table className="border-separate border-spacing-1 text-center text-[10px]">
-            <thead>
-              <tr className="text-muted-foreground">
-                <th className="sticky left-0 bg-card" />
-                {months.map((m, i) => (
-                  <th key={i} className="font-medium capitalize">
-                    {m}
-                  </th>
+      <div className="divide-y divide-border">
+        {byMonth.map((list, m) => {
+          const people = list.length;
+          const days = list.reduce((a, b) => a + b.days, 0);
+          const isCurrent = m === currentMonth;
+
+          if (people === 0) {
+            return (
+              <div
+                key={m}
+                className={`flex items-center justify-between py-2.5 text-sm ${
+                  isCurrent ? "font-medium text-foreground" : "text-muted-foreground"
+                }`}
+              >
+                <span className="flex items-center gap-2 capitalize">
+                  <span className={`size-2 rounded-full ${dotCls(0)}`} />
+                  {monthName(m)}
+                </span>
+                <span className="text-muted-foreground">—</span>
+              </div>
+            );
+          }
+
+          return (
+            <details key={m} className="group py-1">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm">
+                <span className={`flex items-center gap-2 capitalize ${isCurrent ? "font-semibold" : "font-medium"}`}>
+                  <span className={`size-2 rounded-full ${dotCls(people)}`} />
+                  {monthName(m)}
+                </span>
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                  {people} {t("peopleShort")} · {days} {t("daysShort")}
+                  <span className="transition-transform group-open:rotate-90">›</span>
+                </span>
+              </summary>
+              <ul className="mt-1 space-y-1 pb-2 pl-4">
+                {list.map((p, i) => (
+                  <li key={i} className="flex items-center justify-between text-sm">
+                    <span>{p.name}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {p.days} {t("daysShort")}
+                    </span>
+                  </li>
                 ))}
-                <th className="pl-1 font-medium">{t("exportTotal")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.employee_id}>
-                  <td className="sticky left-0 bg-card pr-2 text-left text-xs whitespace-nowrap">
-                    {r.name}
-                  </td>
-                  {r.perMonth.map((n, i) => (
-                    <td
-                      key={i}
-                      className={`h-6 w-6 rounded ${cellCls(n)}`}
-                    >
-                      {n || ""}
-                    </td>
-                  ))}
-                  <td className="pl-1 text-xs font-semibold tabular-nums">{r.total}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </ul>
+            </details>
+          );
+        })}
+      </div>
     </section>
   );
 }
