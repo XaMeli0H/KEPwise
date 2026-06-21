@@ -108,6 +108,7 @@ export default async function SchedulingPage() {
         initialYear={y}
         initialMonth={m}
         absences={absences}
+        employees={empList}
         locale={locale}
       />
       <YearPlanGrid

@@ -4,7 +4,7 @@
 import { useState } from "react";
 import {
   type AbsencePeriod,
-  countAbsentOnDate,
+  absentEmployeesInRange,
   dayAbsenceStatus,
 } from "@/lib/scheduling/absence";
 import { useI18n } from "@/lib/i18n/context";
@@ -24,14 +24,17 @@ export function MonthAbsenceCalendar({
   initialYear,
   initialMonth,
   absences,
+  employees,
   locale,
 }: {
   initialYear: number;
   initialMonth: number;
   absences: AbsencePeriod[];
+  employees: { id: string; full_name: string }[];
   locale: Locale;
 }) {
   const { t } = useI18n();
+  const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
   // Viewed month is client-controlled; all absences are already loaded, so prev/
   // next/today navigate instantly without a server round-trip.
   const [view, setView] = useState({ year: initialYear, month: initialMonth });
@@ -64,11 +67,13 @@ export function MonthAbsenceCalendar({
 
   const todayIso = `${initialYear}-${pad(initialMonth + 1)}-${pad(new Date().getUTCDate())}`;
 
-  const cells: ({ day: number; iso: string; count: number } | null)[] = [];
+  const cells: ({ day: number; iso: string; count: number; names: string[] } | null)[] = [];
   for (let i = 0; i < leading; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = `${year}-${pad(month + 1)}-${pad(d)}`;
-    cells.push({ day: d, iso, count: countAbsentOnDate(absences, iso) });
+    const ids = absentEmployeesInRange(absences, iso, iso);
+    const names = [...ids].map((id) => nameById.get(id) ?? id).sort((a, b) => a.localeCompare(b));
+    cells.push({ day: d, iso, count: ids.size, names });
   }
 
   return (
@@ -112,19 +117,38 @@ export function MonthAbsenceCalendar({
         {cells.map((c, i) =>
           c === null ? (
             <div key={`b${i}`} />
-          ) : (
+          ) : c.count === 0 ? (
             <div
               key={c.iso}
-              className={`flex min-h-9 flex-col items-center justify-center rounded-lg ${
+              className={`flex min-h-9 flex-col items-center justify-center rounded-lg bg-background text-muted-foreground ${
                 c.iso === todayIso ? "ring-1 ring-accent" : ""
-              } ${
-                c.count === 0
-                  ? "bg-background text-muted-foreground"
-                  : STATUS_CELL[dayAbsenceStatus(c.count)]
               }`}
             >
               <span>{c.day}</span>
-              {c.count > 0 && <span className="text-[10px]">{c.count}</span>}
+            </div>
+          ) : (
+            <div
+              key={c.iso}
+              tabIndex={0}
+              className={`group relative flex min-h-9 cursor-default flex-col items-center justify-center rounded-lg outline-none ${
+                c.iso === todayIso ? "ring-1 ring-accent" : ""
+              } ${STATUS_CELL[dayAbsenceStatus(c.count)]}`}
+            >
+              <span>{c.day}</span>
+              <span className="text-[10px]">{c.count}</span>
+              {/* Hover (desktop) / focus on tap (mobile) → who is absent that day. */}
+              <div className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1 hidden -translate-x-1/2 group-hover:block group-focus:block">
+                <div className="max-w-[60vw] whitespace-nowrap rounded-lg border border-border bg-card px-2.5 py-1.5 text-left shadow-lg">
+                  <p className="mb-0.5 text-[10px] font-medium text-muted-foreground">
+                    {c.day}.{pad(month + 1)} · {c.count}
+                  </p>
+                  {c.names.map((n, idx) => (
+                    <p key={idx} className="text-[11px] text-foreground">
+                      {n}
+                    </p>
+                  ))}
+                </div>
+              </div>
             </div>
           ),
         )}
