@@ -18,7 +18,11 @@ function initials(name: string): string {
 
 type Status = "available" | "vacation" | "sick";
 
-export default async function EmployeesPage() {
+export default async function EmployeesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string }>;
+}) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
 
@@ -29,6 +33,12 @@ export default async function EmployeesPage() {
   const supabase = await createClient();
   const orgId = session.organization.id;
   const today = new Date().toISOString().slice(0, 10);
+
+  const sp = await searchParams;
+  const statusFilter: Status | null =
+    sp.status === "available" || sp.status === "vacation" || sp.status === "sick"
+      ? sp.status
+      : null;
 
   const [
     { data: employees },
@@ -86,11 +96,14 @@ export default async function EmployeesPage() {
     sick: { key: "onSick", cls: "bg-warning/15 text-warning" },
   };
 
-  const summary: { n: number; key: string; cls: string }[] = [
-    { n: availN, key: "available", cls: "text-success" },
-    { n: vacN, key: "vacation", cls: "text-accent" },
-    { n: sickN, key: "onSick", cls: "text-warning" },
+  const summary: { n: number; key: string; cls: string; status: Status }[] = [
+    { n: availN, key: "available", cls: "text-success", status: "available" },
+    { n: vacN, key: "vacation", cls: "text-accent", status: "vacation" },
+    { n: sickN, key: "onSick", cls: "text-warning", status: "sick" },
   ];
+
+  // Roster filtered by the tapped status chip (toggle: tap again to clear).
+  const shown = statusFilter ? active.filter((e) => statusOf(e.id) === statusFilter) : active;
 
   function names(list: Employee[], max = 4) {
     const shown = list.slice(0, max);
@@ -148,14 +161,24 @@ export default async function EmployeesPage() {
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{t(locale, "employees")}</h1>
 
-      {/* Today's availability */}
+      {/* Today's availability — tap to filter the roster, tap again to clear */}
       <div className="grid grid-cols-3 gap-2">
-        {summary.map((s) => (
-          <div key={s.key} className="rounded-2xl bg-card p-3 text-center shadow-sm">
-            <p className={`text-2xl font-semibold ${s.cls}`}>{s.n}</p>
-            <p className="text-xs text-muted-foreground">{t(locale, s.key)}</p>
-          </div>
-        ))}
+        {summary.map((s) => {
+          const isActive = statusFilter === s.status;
+          return (
+            <Link
+              key={s.key}
+              href={isActive ? "/employees" : `/employees?status=${s.status}`}
+              aria-pressed={isActive}
+              className={`rounded-2xl p-3 text-center shadow-sm ${
+                isActive ? "bg-accent/10 ring-1 ring-accent" : "bg-card"
+              }`}
+            >
+              <p className={`text-2xl font-semibold ${s.cls}`}>{s.n}</p>
+              <p className="text-xs text-muted-foreground">{t(locale, s.key)}</p>
+            </Link>
+          );
+        })}
       </div>
 
       {/* Attention */}
@@ -175,10 +198,10 @@ export default async function EmployeesPage() {
         </section>
       )}
 
-      {/* Roster */}
+      {/* Roster (filtered by the selected status chip) */}
       <div className="space-y-2">
-        {active.length ? (
-          active.map(card)
+        {shown.length ? (
+          shown.map(card)
         ) : (
           <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
             {t(locale, "noEmployees")}
