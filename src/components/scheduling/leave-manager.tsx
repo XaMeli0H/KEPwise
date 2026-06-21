@@ -22,6 +22,11 @@ export function LeaveManager({
 }) {
   const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
 
+  // Most recent first; show the latest 5, the rest fold behind a button.
+  const sorted = [...leaves].sort((a, b) => (b.starts_on ?? "").localeCompare(a.starts_on ?? ""));
+  const visible = sorted.slice(0, 5);
+  const rest = sorted.slice(5);
+
   async function add(formData: FormData) {
     "use server";
     await addLeave({
@@ -33,57 +38,69 @@ export function LeaveManager({
     });
   }
 
+  const row = (l: Leave) => (
+    <li
+      key={l.id}
+      className="flex items-center justify-between rounded-xl border border-border p-3 text-sm"
+    >
+      <div>
+        <p className="font-medium">{nameById.get(l.employee_id) ?? l.employee_id}</p>
+        <p className="text-xs text-muted-foreground">
+          {t(locale, TYPE_KEY[l.leave_type])} · {l.starts_on} – {l.ends_on} ·{" "}
+          {t(locale, l.status === "approved" ? "statusApproved" : "statusPlanned")}
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        {l.status !== "approved" && (
+          <form
+            action={async () => {
+              "use server";
+              await setLeaveStatus({ id: l.id, status: "approved" });
+            }}
+          >
+            <button type="submit" className="text-xs text-blue-600 hover:underline">
+              {t(locale, "approve")}
+            </button>
+          </form>
+        )}
+        <form
+          action={async () => {
+            "use server";
+            await deleteLeave({ id: l.id });
+          }}
+        >
+          <button
+            type="submit"
+            className="text-xs text-muted-foreground hover:text-red-600"
+            aria-label={t(locale, "delete")}
+          >
+            ✕
+          </button>
+        </form>
+      </div>
+    </li>
+  );
+
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
       <p className="mb-3 text-sm font-semibold">{t(locale, "scheduling")}</p>
 
-      <ul className="mb-4 space-y-2">
-        {leaves.length === 0 && (
-          <li className="text-sm text-muted-foreground">{t(locale, "noLeaves")}</li>
-        )}
-        {leaves.map((l) => (
-          <li
-            key={l.id}
-            className="flex items-center justify-between rounded-xl border border-border p-3 text-sm"
-          >
-            <div>
-              <p className="font-medium">{nameById.get(l.employee_id) ?? l.employee_id}</p>
-              <p className="text-xs text-muted-foreground">
-                {t(locale, TYPE_KEY[l.leave_type])} · {l.starts_on} – {l.ends_on} ·{" "}
-                {t(locale, l.status === "approved" ? "statusApproved" : "statusPlanned")}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {l.status !== "approved" && (
-                <form
-                  action={async () => {
-                    "use server";
-                    await setLeaveStatus({ id: l.id, status: "approved" });
-                  }}
-                >
-                  <button type="submit" className="text-xs text-blue-600 hover:underline">
-                    {t(locale, "approve")}
-                  </button>
-                </form>
-              )}
-              <form
-                action={async () => {
-                  "use server";
-                  await deleteLeave({ id: l.id });
-                }}
-              >
-                <button
-                  type="submit"
-                  className="text-xs text-muted-foreground hover:text-red-600"
-                  aria-label={t(locale, "delete")}
-                >
-                  ✕
-                </button>
-              </form>
-            </div>
-          </li>
-        ))}
-      </ul>
+      {leaves.length === 0 ? (
+        <p className="mb-4 text-sm text-muted-foreground">{t(locale, "noLeaves")}</p>
+      ) : (
+        <>
+          <ul className="mb-2 space-y-2">{visible.map(row)}</ul>
+          {rest.length > 0 && (
+            <details className="mb-4 group">
+              <summary className="cursor-pointer list-none py-1 text-sm text-muted-foreground hover:text-foreground">
+                {t(locale, "showMore")} ({rest.length})
+                <span className="ml-1 inline-block transition-transform group-open:rotate-90">›</span>
+              </summary>
+              <ul className="mt-2 space-y-2">{rest.map(row)}</ul>
+            </details>
+          )}
+        </>
+      )}
 
       <form action={add} className="space-y-3 border-t border-border pt-3">
         <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addLeave")}</p>

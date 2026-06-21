@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>KEPwise — Доступы · Компании · Оплата</title>
+<style>
+  :root{
+    --bg:#fbfbfa;--fg:#18181b;--muted:#71717a;--line:#e7e7e4;
+    --card:#fff;--accent:#2563eb;--accent-soft:#eff4ff;
+    --ok:#16a34a;--no:#dc2626;--warn:#b45309;--maxw:1000px;
+  }
+  *{box-sizing:border-box}html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+  .deck{height:100vh;overflow:hidden;position:relative}
+  .slide{position:absolute;inset:0;display:none;overflow-y:auto;padding:56px clamp(20px,5vw,84px) 92px}
+  .slide.active{display:block;animation:fade .35s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .wrap{max-width:var(--maxw);margin:0 auto}
+  .section-tag{position:fixed;top:18px;right:clamp(16px,5vw,84px);font-size:12px;color:var(--muted);font-weight:600;z-index:15}
+  .label{display:inline-block;font-size:12px;letter-spacing:.13em;text-transform:uppercase;font-weight:700;color:var(--accent);margin-bottom:6px}
+  .label.pain-l{color:var(--no)} .label.dec-l{color:var(--ok)}
+  h1{font-size:clamp(25px,4vw,42px);line-height:1.12;letter-spacing:-.02em;margin:.2em 0 .3em;font-weight:700}
+  h2{font-size:clamp(20px,3vw,30px);letter-spacing:-.02em;margin:.1em 0 .4em;font-weight:700}
+  h3{font-size:13px;letter-spacing:.05em;margin:20px 0 8px;color:var(--muted);font-weight:600;text-transform:uppercase}
+  p{margin:.4em 0;color:#27272a}
+  .lead{font-size:18px;color:#3f3f46;max-width:64ch}
+  .muted{color:var(--muted)}
+  a{color:var(--accent);text-decoration:none;border-bottom:1px solid #cbd9ff}a:hover{border-color:var(--accent)}
+
+  .pain{border-left:3px solid var(--no);background:#fef4f4;padding:14px 18px;border-radius:0 12px 12px 0;margin:12px 0;font-size:17px;color:#3f3f46}
+  .ours{border-left:3px solid var(--accent);background:var(--accent-soft);padding:14px 18px;border-radius:0 12px 12px 0;margin:12px 0}
+  .ours ul{margin:.2em 0;padding-left:1.1em}.ours li{margin:.3em 0}
+
+  .tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+  .pill{display:inline-block;font-size:13px;padding:5px 11px;border-radius:999px;background:#fff;border:1px solid var(--line);margin:3px 4px 0 0}.pill a{border:0}
+  .chip{display:inline-block;font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;background:#fff;border:1px solid var(--line);margin:4px 6px 0 0}
+
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:14.5px}
+  th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600}
+  tr.rec td{background:var(--accent-soft)}
+  .star{color:var(--accent)}.yes{color:var(--ok);font-weight:700}.nope{color:var(--no);font-weight:700}.opt{color:var(--warn);font-weight:700}
+
+  .cols{display:grid;grid-template-columns:1.1fr .9fr;gap:30px;align-items:start}
+  @media (max-width:820px){.cols{grid-template-columns:1fr}}
+  ul.clean{margin:.3em 0;padding-left:1.2em}ul.clean li{margin:.35em 0}
+  .yeslist li::marker{content:"✓  ";color:var(--ok);font-weight:700}
+  .nolist li::marker{content:"✕  ";color:var(--no);font-weight:700}
+
+  /* phone mockups */
+  .mocks{display:flex;gap:26px;flex-wrap:wrap;align-items:flex-start;margin-top:6px}
+  .mcol{display:flex;flex-direction:column;align-items:center;gap:10px;width:212px}
+  .mcap{font-size:13px;color:var(--muted);text-align:center}
+  .mcap b{color:var(--fg)}
+  .phone{width:212px;height:392px;border:9px solid #1f2630;border-radius:36px;background:linear-gradient(165deg,#101d3a,#0a1124);padding:16px 13px;color:#e7edf7;box-shadow:0 14px 34px rgba(15,27,53,.22);overflow:hidden;position:relative}
+  .phone .top{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:700;opacity:.92;margin-bottom:12px}
+  .phone .top .d{width:8px;height:8px;border-radius:50%;background:#5b8cff}
+  .phone .pc{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);border-radius:13px;padding:9px 11px;margin-bottom:9px;font-size:12px;line-height:1.3}
+  .phone .pc small{opacity:.6;font-size:10.5px}
+  .phone .pb{background:rgba(91,140,255,.22);border:1px solid rgba(120,160,255,.45);border-radius:11px;padding:10px 11px;margin-bottom:8px;font-size:12.5px;display:flex;gap:9px;align-items:center}
+  .phone .row{font-size:11px;opacity:.5;padding:6px 2px;border-bottom:1px solid rgba(255,255,255,.07);display:flex;justify-content:space-between}
+  .phone .muted2{opacity:.5;font-size:10.5px;margin:6px 2px}
+
+  /* tenant diagram */
+  .tenants{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px}
+  .tenant{flex:1;min-width:150px;border:1px solid var(--line);border-radius:16px;padding:18px 14px;background:#fff;text-align:center}
+  .tenant .co{font-weight:700;font-size:20px;letter-spacing:-.01em}
+  .tenant .lk{font-size:22px;margin-bottom:4px}
+  .tenant small{color:var(--muted)}
+
+  /* billing flow */
+  .flow{display:flex;align-items:stretch;gap:10px;flex-wrap:wrap;margin-top:8px}
+  .step{flex:1;min-width:160px;border:1px solid var(--line);border-radius:16px;padding:16px;background:#fff}
+  .step .n{width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-bottom:8px}
+  .arr{align-self:center;color:#cbd5e1;font-size:24px}
+  .warnbox{border-left:3px solid var(--warn);background:#fff8ef;padding:12px 16px;border-radius:0 12px 12px 0;margin-top:14px}
+
+  /* light UI mock (что появится в программе) */
+  .uimock{width:248px;border:1px solid var(--line);border-radius:16px;background:#fff;overflow:hidden;box-shadow:0 8px 24px rgba(15,27,53,.07)}
+  .uimock .um-h{background:#0f1b35;color:#fff;font-weight:700;font-size:13px;padding:12px 14px;display:flex;align-items:center;gap:8px}
+  .uimock .um-row{font-size:13px;padding:11px 14px;border-bottom:1px solid var(--line);color:#3f3f46;display:flex;justify-content:space-between;align-items:center}
+  .uimock .um-row:last-child{border-bottom:0}
+  .uimock .um-row .b{background:#5b8cff;color:#fff;border-radius:999px;font-size:11px;padding:1px 7px}
+  .uimock .um-row.sel{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .umbtn{display:block;margin:12px 14px 14px;background:var(--accent);color:#fff;text-align:center;border-radius:10px;padding:9px;font-size:13px;font-weight:600}
+  .umbanner{margin-top:10px;background:#fff8f0;border:1px solid #f0c9a6;color:var(--warn);border-radius:12px;padding:10px 12px;font-size:13px;font-weight:600;width:248px;text-align:center}
+  .adds{font-size:13px;color:var(--muted);max-width:248px;text-align:center;margin-top:2px}
+  .adds b{color:var(--ok)}
+
+  /* decision cards with per-item mini visual */
+  .dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px;margin-top:10px}
+  .dcard{border:1px solid var(--line);border-radius:16px;background:#fff;padding:14px 14px 12px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+  .dcard:hover{border-color:#c9d6f5;box-shadow:0 4px 14px rgba(15,27,53,.06)}
+  .dcard .dh{display:flex;gap:10px;align-items:flex-start}
+  .dcard .dt{font-size:14px;color:#27272a;line-height:1.4}
+  .dcard.done .dt{color:var(--muted);text-decoration:line-through}
+  .dcard.done .box{background:var(--accent);border-color:var(--accent)}
+  .dcard.done .box::after{content:"✓";color:#fff;font-size:12px;position:absolute;left:3.5px;top:-1px}
+  .mini{margin-top:11px;border:1px solid var(--line);border-radius:11px;overflow:hidden;background:#fcfcfb}
+  .mini .mh{background:#0f1b35;color:#fff;padding:6px 10px;font-weight:600;font-size:11px;display:flex;align-items:center;gap:7px}
+  .mini .mr{padding:7px 10px;color:#3f3f46;font-size:11.5px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .mini .mr .bdg{background:#5b8cff;color:#fff;border-radius:999px;font-size:10px;padding:1px 7px;white-space:nowrap}
+  .mini .mr.good{color:var(--ok);font-weight:600} .mini .mr.bad{color:var(--no);font-weight:600}
+  .mini.warn .mh{background:var(--warn)} .mini.ok .mh{background:var(--ok)}
+  .mchips{display:flex;flex-wrap:wrap;gap:5px;padding:9px 10px}
+  .mchips span{font-size:11px;border:1px solid var(--line);border-radius:999px;padding:3px 8px;background:#fff}
+
+  /* live notes per theme (auto-saved) */
+  .notes{margin-top:20px;max-width:820px}
+  .notes label{display:block;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:7px}
+  .notes textarea{width:100%;min-height:66px;border:1px solid var(--line);border-radius:12px;padding:11px 13px;font:15px/1.5 inherit;color:var(--fg);background:#fff;resize:vertical;outline:none;overflow:hidden}
+  .notes textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .notes .saved{font-size:11px;color:var(--muted);margin-top:5px}
+  @media print{ .notes textarea{box-shadow:none;border:1px solid #ccc} }
+
+  .check{list-style:none;padding-left:0;margin:.4em 0}
+  .check li{display:flex;gap:12px;align-items:flex-start;padding:11px 4px;border-bottom:1px solid var(--line);cursor:pointer;user-select:none}
+  .check li:hover{background:#fafafa}
+  .box{width:19px;height:19px;border:1.5px solid #a1a1aa;border-radius:5px;flex:0 0 auto;margin-top:1px;position:relative}
+  .check li.done .box{background:var(--accent);border-color:var(--accent)}
+  .check li.done .box::after{content:"✓";color:#fff;font-size:12px;position:absolute;left:3.5px;top:-1px}
+  .check li.done .txt{color:var(--muted);text-decoration:line-through}
+  .decided{color:var(--ok);font-weight:600}
+
+  .cover{display:flex;flex-direction:column;justify-content:center;height:100%}
+  .brand{display:inline-flex;align-items:center;gap:10px;font-weight:700}
+  .dot{width:12px;height:12px;border-radius:50%;background:var(--accent)}
+  .divider h1{font-size:clamp(28px,5vw,48px)}
+
+  .nav{position:fixed;bottom:16px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:14px;z-index:20}
+  .nav button{appearance:none;border:1px solid var(--line);background:#fff;color:var(--fg);width:40px;height:40px;border-radius:50%;font-size:18px;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+  .nav button:hover{border-color:var(--accent);color:var(--accent)}
+  .counter{font-size:13px;color:var(--muted);min-width:56px;text-align:center;font-variant-numeric:tabular-nums}
+  .progress{position:fixed;top:0;left:0;height:3px;background:var(--accent);width:0;transition:width .3s ease;z-index:30}
+  .hint{position:fixed;bottom:20px;right:18px;font-size:12px;color:var(--muted);z-index:20}
+  .expbtn{position:fixed;bottom:16px;left:18px;z-index:25;border:1px solid var(--line);background:#fff;border-radius:999px;padding:9px 15px;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 2px 10px rgba(15,27,53,.08)}
+  .expbtn:hover{border-color:var(--accent);color:var(--accent)}
+  .toast{position:fixed;bottom:64px;left:18px;z-index:40;background:#0f1b35;color:#fff;padding:10px 14px;border-radius:12px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.2);opacity:0;transform:translateY(8px);transition:.25s;pointer-events:none;max-width:320px}
+  .toast.show{opacity:1;transform:none}
+  @media print{.expbtn,.toast{display:none}}
+
+  @media print{.slide{display:block !important;position:static;height:auto;page-break-after:always;padding:20px 0;overflow:visible}
+    .deck{height:auto;overflow:visible}.nav,.progress,.hint,.section-tag{display:none}body{background:#fff}}
+</style>
+</head>
+<body>
+<div class="progress" id="bar"></div>
+<div class="section-tag" id="tag"></div>
+<div class="deck" id="deck">
+
+  <!-- cover -->
+  <section class="slide active" data-tag="">
+    <div class="wrap cover">
+      <div class="brand"><span class="dot"></span> KEPwise</div>
+      <h1>Доступы · Компании · Оплата</h1>
+      <p class="lead">Решаем вместе. Каждая тема устроена одинаково: <b>Боль → Как у нас сейчас → Варианты (с картинками) → Что решаем</b>.</p>
+      <div class="tags">
+        <span class="pill">1 · Вход и доступы для водителей</span>
+        <span class="pill">2 · Разные компании</span>
+        <span class="pill">3 · Оплата</span>
+        <span class="pill">4 · Общение в приложении</span>
+        <span class="pill">5 · Профили сотрудников</span>
+      </div>
+      <p class="muted" style="margin-top:28px;font-size:13px">← → листать · по галочкам можно кликать · Cmd/Ctrl+P — сохранить в PDF</p>
+    </div>
+  </section>
+
+  <!-- ===== ТЕМА 1 ===== -->
+  <section class="slide divider" data-tag="Тема 1 · Водители">
+    <div class="wrap">
+      <div class="cols">
+        <div>
+          <span class="label">Тема 1</span>
+          <h1>Личный вход для водителей</h1>
+          <span class="label pain-l">Боль</span>
+          <div class="pain">Сейчас в программу заходит только офис. Водитель не может сам взять отпуск или больничный, сообщить о поломке и повреждении своей машины, посмотреть свою жалобу — всё через офис, лишние звонки и бумажки. А если просто «дать доступ» — водитель увидит <b>весь автопарк</b> и сможет случайно поменять то, что нельзя.</div>
+          <p class="lead">Дать водителю вход, где видно и можно менять <b>только его — его машину и его дела</b>.</p>
+        </div>
+        <div class="mocks"><div class="mcol">
+          <div class="phone">
+            <div class="top"><span class="d"></span> KEPwise</div>
+            <div class="pc">🚚 <b>B-12 · Ford Transit</b><br><small>Моя машина</small></div>
+            <div class="pb">🌴 Взять отпуск</div>
+            <div class="pb">🤒 Больничный</div>
+            <div class="pb">🔧 Поломка</div>
+            <div class="pb">📦 Мои жалобы</div>
+          </div>
+          <div class="adds">Так это будет выглядеть у водителя</div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 1 · Водители">
+    <div class="wrap">
+      <span class="label">Как у нас сейчас</span>
+      <h2>Хорошая новость: половина уже готова</h2>
+      <div class="ours">
+        <ul>
+          <li><b>Чего не хватает:</b> у водителей нет личного входа — они вообще не заходят в программу.</li>
+          <li><b>Уже есть:</b> к каждому водителю уже привязаны его машина, его отпуска/больничные и его жалобы — нам останется просто показать «только его».</li>
+          <li><b>Уже есть:</b> программа умеет надёжно ограничивать, кто что видит — основа безопасности готова.</li>
+          <li>Поля вроде <b>года выпуска, госномера, VIN</b> и так задуманы «только для ответственных» — водитель их менять не сможет.</li>
+        </ul>
+      </div>
+      <p class="muted">Так же сделано у Samsara, Fleetio, Personio, Connecteam — у водителя/сотрудника свой простой кабинет.</p>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 1 · Водители">
+    <div class="wrap">
+      <span class="label">Варианты · как это выглядит</span>
+      <h2>Водитель видит только своё</h2>
+      <div class="cols">
+        <div>
+          <p>Вход решён: <b>логин и пароль выдаёт админ</b> (почта не нужна). Остаётся выбрать, где водитель работает — рекомендуем <b>отдельный простой экран</b> (справа). Его легко потом превратить в полноценное приложение для телефона.</p>
+          <table style="margin-top:10px">
+            <thead><tr><th>Вариант</th><th>Коротко</th></tr></thead>
+            <tbody>
+              <tr class="rec"><td><b>Отдельный простой экран</b> <span class="star">★</span></td><td>Только нужные кнопки, ничего лишнего. Быстро, безопасно. <b>Рекомендуем сейчас</b></td></tr>
+              <tr><td>Те же экраны, что у офиса, но урезанные</td><td>Быстрее сделать, но легко показать лишнее</td></tr>
+              <tr><td>Отдельный сайт для сотрудников</td><td>Максимально «своё» приложение, но дороже в поддержке</td></tr>
+              <tr><td>Приложение в App Store / Google Play</td><td>Пуши, камера, оффлайн — это шаг позже</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="mocks">
+          <div class="mcol">
+            <div class="phone">
+              <div class="top"><span class="d"></span> KEPwise</div>
+              <div class="pc">🚚 <b>B-12 · Ford Transit</b><br><small>Моя машина · 82 400 км</small></div>
+              <div class="pb">🌴 Взять отпуск</div>
+              <div class="pb">🤒 Отметить больничный</div>
+              <div class="pb">🔧 Сообщить о поломке</div>
+              <div class="pb">📦 Мои жалобы</div>
+            </div>
+            <div class="mcap"><b>Водитель</b><br>только его машина и его дела</div>
+          </div>
+          <div class="mcol">
+            <div class="phone" style="opacity:.62">
+              <div class="top"><span class="d"></span> KEPwise · Автопарк</div>
+              <div class="row"><span>B-01 · Sprinter</span><span>OK</span></div>
+              <div class="row"><span>B-02 · Transit</span><span>OK</span></div>
+              <div class="row"><span>B-03 · Crafter</span><span>сервис</span></div>
+              <div class="row"><span>B-04 · Ducato</span><span>OK</span></div>
+              <div class="row"><span>B-05 · Master</span><span>OK</span></div>
+              <div class="muted2">+ отчёты, настройки, все 35 машин…</div>
+            </div>
+            <div class="mcap"><b>Офис</b><br>весь автопарк и настройки</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 1 · Водители">
+    <div class="wrap">
+      <span class="label">Варианты · что доступно водителю</span>
+      <h2>Что водитель может, а что скрыто</h2>
+      <div class="cols">
+        <div>
+          <h3 style="color:var(--ok)">Может сам</h3>
+          <ul class="clean yeslist">
+            <li>Видеть свою машину</li>
+            <li>Подать заявку на отпуск</li>
+            <li>Отметить больничный</li>
+            <li>Сообщить о поломке / повреждении своей машины</li>
+            <li>Видеть свои жалобы и их статус</li>
+          </ul>
+          <h3 style="color:var(--no);margin-top:18px">Скрыто / только офис</h3>
+          <ul class="clean nolist">
+            <li>Весь автопарк и чужие машины</li>
+            <li>Год выпуска, госномер, VIN машины</li>
+            <li>Отчёты и настройки</li>
+            <li>Чужие отпуска, больничные, жалобы</li>
+          </ul>
+          <p class="muted" style="margin-top:14px">⚙️ На обсуждение: показывать ли водителю расход топлива его машины и напоминания по нему.</p>
+        </div>
+        <div class="mocks">
+          <div class="mcol">
+            <div class="phone">
+              <div class="top"><span class="d"></span> KEPwise</div>
+              <div class="pc">📋 <b>Заявка на отпуск</b><br><small>с 14.07 по 25.07 → ждёт подтверждения</small></div>
+              <div class="pc">🔧 <b>Поломка отправлена</b><br><small>«стук в подвеске» · офис уведомлён</small></div>
+              <div class="pc">📦 <b>Моя жалоба</b><br><small>посылка повреждена · на рассмотрении</small></div>
+            </div>
+            <div class="mcap">Пример экрана водителя</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 1 · Водители">
+    <div class="wrap">
+      <span class="label dec-l">Что решаем · тема 1</span>
+      <h2>Галочки по водителям</h2>
+      <div class="dgrid">
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Вход:</b> логин и пароль выдаёт админ <span class="decided">— решено ✓</span></span></div>
+          <div class="mini ok"><div class="mh">🔑 Вход водителя</div><div class="mr">Логин <span>andrei</span></div><div class="mr">Пароль <span>выдаёт админ</span></div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Где работает:</b> отдельный простой экран / урезанные экраны / отдельный сайт / приложение в сторах</span></div>
+          <div class="mini"><div class="mh">📱 Экран водителя</div><div class="mr">🚚 Моя машина <span class="bdg">+ 4 кнопки</span></div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Что доступно:</b> подтвердить «может сам»; решить по топливу/напоминаниям</span></div>
+          <div class="mini"><div class="mr good">✓ своё: машина, отпуск, жалобы</div><div class="mr bad">✕ весь парк, год / госномер</div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Отпуск/больничный:</b> с подтверждением бригадира или сразу</span></div>
+          <div class="mini"><div class="mh">🌴 Заявка на отпуск</div><div class="mr">14–25.07 <span class="bdg">ждёт ✓ бригадира</span></div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Забыл пароль:</b> кто и как сбрасывает</span></div>
+          <div class="mini"><div class="mh">⚙️ У админа</div><div class="mr">Кнопка «Сбросить пароль»</div></div></div>
+      </div>
+      <div class="notes">
+        <label>📝 Заметки и поправки по теме</label>
+        <textarea data-note="t1" placeholder="Записать сюда поправки, идеи, что решили…"></textarea>
+        <div class="saved">Сохраняется автоматически на этом устройстве</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ТЕМА 2 ===== -->
+  <section class="slide divider" data-tag="Тема 2 · Компании">
+    <div class="wrap">
+      <span class="label">Тема 2</span>
+      <h1>Разные компании в одной программе</h1>
+      <span class="label pain-l">Боль</span>
+      <div class="pain">Сейчас тестируем на своей компании. Когда начнём продавать другим (DHL, GLS, DPD, Hermes) — данные каждой компании должны быть <b>полностью закрыты друг от друга</b>, и добавлять новую компанию нужно легко, без переделки всего.</div>
+      <span class="label">Как у нас сейчас</span>
+      <div class="ours">Программа <b>с самого начала</b> сделана так, что данные одной компании отделены от другой — никто не видит чужое. Сейчас в ней одна компания (наша), но добавить следующую — это просто завести ей отдельное закрытое пространство.</div>
+      <div class="tenants" style="margin-top:14px">
+        <div class="tenant"><div class="lk">🔒</div><div class="co">DHL</div><small>свои данные</small></div>
+        <div class="tenant"><div class="lk">🔒</div><div class="co">GLS</div><small>свои данные</small></div>
+        <div class="tenant"><div class="lk">🔒</div><div class="co">DPD</div><small>свои данные</small></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 2 · Компании">
+    <div class="wrap">
+      <span class="label">Варианты · как это выглядит</span>
+      <h2>Одна программа — у каждой компании своё закрытое пространство</h2>
+      <div class="tenants">
+        <div class="tenant"><div class="lk">🔒</div><div class="co">DHL</div><small>свои машины, водители, данные</small></div>
+        <div class="tenant"><div class="lk">🔒</div><div class="co">GLS</div><small>свои машины, водители, данные</small></div>
+        <div class="tenant"><div class="lk">🔒</div><div class="co">DPD</div><small>свои машины, водители, данные</small></div>
+      </div>
+      <p class="muted" style="margin-top:12px;text-align:center">Никто не видит данные соседней компании. Это <b>стандартный</b> подход — так работают Slack, Notion и большинство сервисов.</p>
+      <table style="margin-top:14px">
+        <thead><tr><th>Вариант</th><th>Плюсы</th><th>Минусы</th></tr></thead>
+        <tbody>
+          <tr class="rec"><td><b>Как сейчас</b> <span class="star">★</span><br><span class="muted">общая программа, у каждого своё</span></td><td>Уже работает; дёшево; новую компанию завести — минуты</td><td>—</td></tr>
+          <tr><td>Полностью отдельная база на компанию</td><td>Максимальная изоляция</td><td>Дорого и долго; только для крупного клиента с особыми требованиями</td></tr>
+        </tbody>
+      </table>
+      <p class="muted">Свой логотип/домен для компании («под её брендом») — можно добавить позже, на безопасность это не влияет.</p>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 2 · Компании">
+    <div class="wrap">
+      <span class="label dec-l">Что решаем · тема 2</span>
+      <h2>Галочки по компаниям</h2>
+      <div class="dgrid">
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Подтвердить:</b> общая программа с закрытыми пространствами (отдельная база — только под крупного клиента)</span></div>
+          <div class="mchips"><span>DHL 🔒</span><span>GLS 🔒</span><span>DPD 🔒</span></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Свой логотип/домен</b> компаниям: на старте или потом</span></div>
+          <div class="mini"><div class="mh">🎨 Шапка компании</div><div class="mr">[ логотип DHL ] <span>my.dhl…</span></div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Новая компания:</b> регистрируется сама или заводим мы</span></div>
+          <div class="mini"><div class="mh">🏢 Компании</div><div class="mr" style="color:var(--accent)">+ Добавить компанию</div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Наш доступ для помощи</b> клиенту (с записью, кто заходил)</span></div>
+          <div class="mini"><div class="mh">🛟 Поддержка</div><div class="mr">Вход в компанию <span class="bdg">записано кто/когда</span></div></div></div>
+      </div>
+      <div class="notes">
+        <label>📝 Заметки и поправки по теме</label>
+        <textarea data-note="t2" placeholder="Записать сюда поправки, идеи, что решили…"></textarea>
+        <div class="saved">Сохраняется автоматически на этом устройстве</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ТЕМА 3 ===== -->
+  <section class="slide divider" data-tag="Тема 3 · Оплата">
+    <div class="wrap">
+      <span class="label">Тема 3</span>
+      <h1>Оплата (Германия)</h1>
+      <span class="label pain-l">Боль</span>
+      <div class="pain">Нужно брать деньги и <b>автоматически закрывать доступ при неоплате</b>. При этом мы в Германии: НДС, правильные счета, никаких сюрпризов с налоговой. И ещё Apple/Google могут забрать <b>15–30%</b>, если оплата идёт внутри приложения.</div>
+      <span class="label">Как у нас сейчас</span>
+      <div class="ours">Будут <b>приложение на Android, на iPhone и сайт на компьютере</b>. В программе уже заложена возможность считать оплату по числу машин. Данные хранятся в Европе — это плюс для немецких правил о персональных данных.</div>
+      <div class="flow" style="margin-top:14px">
+        <div class="step"><div class="n">1</div><b>Оплата на сайте</b></div>
+        <div class="arr">→</div>
+        <div class="step"><div class="n">2</div><b>Подписка активна</b></div>
+        <div class="arr">→</div>
+        <div class="step"><div class="n">3</div><b>Приложения работают</b></div>
+        <div class="arr">→</div>
+        <div class="step" style="border-color:#f0c9a6;background:#fff8f0"><div class="n" style="background:var(--warn)">!</div><b>Не оплатил → доступ закрыт</b></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 3 · Оплата">
+    <div class="wrap">
+      <span class="label">Варианты · как берём оплату</span>
+      <h2>Оплата на сайте, а не внутри приложения</h2>
+      <div class="warnbox"><b>Важно:</b> если продавать подписку прямо в приложении, Apple/Google забирают 15–30%. Поэтому оплату делаем <b>на сайте</b>, а приложения просто проверяют, что подписка оплачена. Так же делают Netflix, Spotify, Slack.</div>
+      <div class="flow">
+        <div class="step"><div class="n">1</div><b>Оплата на сайте</b><br><small class="muted">карта / Apple Pay / счёт</small></div>
+        <div class="arr">→</div>
+        <div class="step"><div class="n">2</div><b>Подписка активна</b><br><small class="muted">программа это видит</small></div>
+        <div class="arr">→</div>
+        <div class="step"><div class="n">3</div><b>Всё работает</b><br><small class="muted">на телефоне и компьютере</small></div>
+        <div class="arr">→</div>
+        <div class="step" style="border-color:#f0c9a6;background:#fff8f0"><div class="n" style="background:var(--warn)">!</div><b>Не оплатил</b><br><small class="muted">через N дней доступ закрывается</small></div>
+      </div>
+      <h3>Способы оплаты</h3>
+      <span class="chip">💳 Карта</span><span class="chip">📱 Apple Pay / Google Pay</span><span class="chip">🏦 Списание со счёта (SEPA)</span><span class="chip">🧾 По счёту (для крупных)</span>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 3 · Оплата">
+    <div class="wrap">
+      <span class="label">Варианты · кто оформляет деньги и налоги</span>
+      <h2>Два пути — выбрать один</h2>
+      <table>
+        <thead><tr><th></th><th>Через сервис-посредника <span class="star">★</span> на старте</th><th>Напрямую (свой платёжный кабинет)</th></tr></thead>
+        <tbody>
+          <tr><td>Налоги (НДС)</td><td class="rec"><b>Платит за нас посредник</b></td><td>На нас (считается автоматически, но отчёты — сами)</td></tr>
+          <tr><td>Комиссия</td><td class="rec">выше</td><td>ниже</td></tr>
+          <tr><td>Способы оплаты</td><td class="rec">карта, Apple/Google Pay</td><td>+ счёт, списание со счёта (SEPA)</td></tr>
+          <tr><td>Риск с налоговой</td><td class="rec">минимальный</td><td>на нас (но всё автоматизировано)</td></tr>
+          <tr><td>Примеры</td><td class="rec"><a href="https://paddle.com" target="_blank">Paddle</a>, <a href="https://lemonsqueezy.com" target="_blank">Lemon Squeezy</a></td><td><a href="https://stripe.com/billing" target="_blank">Stripe</a></td></tr>
+        </tbody>
+      </table>
+      <p class="muted">Совет: на старте — посредник (меньше всего возни с налоговой). Когда вырастем и подключим бухгалтера (Steuerberater) — можно перейти напрямую, чтобы платить меньше комиссии.</p>
+      <h3>Чтобы «чисто» в Германии</h3>
+      <ul class="clean">
+        <li>Подключить <b>Steuerberater</b> — это главный способ избежать проблем с налоговой.</li>
+        <li>Правильные счета и НДС — посредник делает это за нас; напрямую — настраивается и ведётся с бухгалтером.</li>
+        <li>Оформить дело: сначала Gewerbe, при росте — фирма (UG/GmbH) для защиты ответственности.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 3 · Оплата">
+    <div class="wrap">
+      <span class="label dec-l">Что решаем · тема 3</span>
+      <h2>Галочки по оплате</h2>
+      <div class="dgrid">
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Оплата на сайте</b>, приложения только проверяют подписку <span class="decided">— рекоменд. ✓</span></span></div>
+          <div class="mini ok"><div class="mh">🌐 Сайт</div><div class="mr">Оплатить <span class="bdg">приложение: проверка ✓</span></div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Кто оформляет деньги:</b> сервис-посредник (старт) или напрямую (Stripe)</span></div>
+          <div class="mini"><div class="mr good">Посредник — НДС за нас</div><div class="mr">или Stripe — меньше комиссия</div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Способы оплаты:</b> карта / Apple-Google Pay / счёт / списание (SEPA)</span></div>
+          <div class="mchips"><span>💳 Карта</span><span>📱 Apple/Google Pay</span><span>🏦 SEPA</span><span>🧾 Счёт</span></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Цена:</b> за машину / за пользователя / фиксированная</span></div>
+          <div class="mini"><div class="mh">💰 Тариф</div><div class="mr">за машину <span class="bdg">× 35</span></div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Бухгалтер и оформление дела:</b> когда подключаем</span></div>
+          <div class="mini"><div class="mh">📊 Германия</div><div class="mr">Steuerberater · Gewerbe / GmbH</div></div></div>
+      </div>
+      <div class="notes">
+        <label>📝 Заметки и поправки по теме</label>
+        <textarea data-note="t3" placeholder="Записать сюда поправки, идеи, что решили…"></textarea>
+        <div class="saved">Сохраняется автоматически на этом устройстве</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ТЕМА 4 ===== -->
+  <section class="slide divider" data-tag="Тема 4 · Общение">
+    <div class="wrap">
+      <div class="cols">
+        <div>
+          <span class="label">Тема 4</span>
+          <h1>Общение внутри приложения</h1>
+          <span class="label pain-l">Боль</span>
+          <div class="pain">Сейчас всё общение идёт <b>снаружи</b> — WhatsApp, звонки, бумажки. Объявления теряются, непонятно, кто прочитал; переписка не привязана к машине или жалобе; новый сотрудник не видит историю. Важное тонет в общем чате.</div>
+          <p class="lead">Общение <b>внутри программы</b>: всё в одном месте, привязано к делу и сохраняется.</p>
+        </div>
+        <div class="mocks"><div class="mcol">
+          <div class="phone">
+            <div class="top"><span class="d"></span> KEPwise · Общение</div>
+            <div class="pc">📢 <b>Объявление</b><br>Завтра ТО для B-03…B-08<br><small>✓ прочитали 12 из 15</small></div>
+            <div class="pb">💬 Чат с офисом <span style="margin-left:auto;background:#5b8cff;border-radius:999px;padding:1px 7px;font-size:11px">2</span></div>
+            <div class="pc">📌 <b>Поломка B-12</b> · 3 сообщения</div>
+          </div>
+          <div class="adds">Так будет выглядеть «Общение»</div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 4 · Общение">
+    <div class="wrap">
+      <span class="label">Как у нас сейчас</span>
+      <h2>Место под общение уже заложено</h2>
+      <div class="ours">
+        <ul>
+          <li>В программе <b>уже предусмотрен раздел общения</b> — его осталось сделать.</li>
+          <li>Каждое сообщение можно <b>привязать к машине, жалобе или поломке</b> — обсуждение остаётся вместе с делом.</li>
+          <li>Видно, <b>кто прочитал</b> важное объявление.</li>
+          <li>Вся история хранится — новый человек видит контекст, ничего не теряется.</li>
+        </ul>
+      </div>
+      <p class="muted">Идея как у рабочих приложений: доска объявлений + чат (Connecteam, Slack, рабочие мессенджеры).</p>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 4 · Общение">
+    <div class="wrap">
+      <span class="label">Варианты · как общаемся</span>
+      <h2>Можно включить несколько форматов сразу</h2>
+      <div class="cols">
+        <div>
+          <table>
+            <thead><tr><th>Формат</th><th>Плюсы</th><th>Минусы</th></tr></thead>
+            <tbody>
+              <tr class="rec"><td><b>📢 Объявления от офиса</b> <span class="star">★</span><br><span class="muted">офис пишет — все читают</span></td><td>Важное не теряется; видно, кто прочитал; тихо</td><td>Только в одну сторону</td></tr>
+              <tr class="rec"><td><b>💬 Чат с офисом</b> <span class="star">★</span><br><span class="muted">водитель ↔ диспетчер</span></td><td>По делу, без шума; легко найти</td><td>Нет общего обсуждения</td></tr>
+              <tr class="rec"><td><b>📌 Обсуждение в карточке</b> <span class="star">★</span><br><span class="muted">комментарии к жалобе/ремонту</span></td><td>Привязано к делу; видна история</td><td>Не для болтовни</td></tr>
+              <tr><td>👥 Общий чат команды</td><td>Живо и быстро, все вместе</td><td>Шум; нужна модерация</td></tr>
+              <tr><td>#️⃣ Каналы по темам/филиалам</td><td>Структурно (Берлин, механики…)</td><td>Сложновато для небольшой команды</td></tr>
+            </tbody>
+          </table>
+          <p class="muted">Рекомендация: начать с <b>объявлений + чата с офисом + обсуждения в карточках</b>. Общий чат — по желанию (помним про шум).</p>
+        </div>
+        <div class="mocks">
+          <div class="mcol">
+            <div class="phone">
+              <div class="top"><span class="d"></span> KEPwise · Общение</div>
+              <div class="pc">📢 <b>Объявление</b><br>Завтра ТО для B-03…B-08<br><small>✓ прочитали 12 из 15</small></div>
+              <div class="pb">💬 Чат с офисом <span style="margin-left:auto;background:#5b8cff;border-radius:999px;padding:1px 7px;font-size:11px">2</span></div>
+              <div class="pc">📌 <b>Поломка B-12</b><br><small>обсуждение · 3 сообщения</small></div>
+              <div class="pc">📦 <b>Жалоба #2043</b><br><small>обсуждение · 1 сообщение</small></div>
+            </div>
+            <div class="mcap">Пример экрана общения</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 4 · Общение">
+    <div class="wrap">
+      <span class="label dec-l">Что решаем · тема 4</span>
+      <h2>Галочки по общению</h2>
+      <div class="dgrid">
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Что включаем:</b> объявления · чат с офисом · обсуждение в карточках · общий чат · каналы</span></div>
+          <div class="mchips"><span>📢 Объявления</span><span>💬 Чат</span><span>📌 Карточки</span><span>👥 Общий</span></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Объявления:</b> кто публикует (только офис?) и нужны ли отметки «прочитано»</span></div>
+          <div class="mini"><div class="mh">📢 Объявление</div><div class="mr">Завтра ТО <span class="bdg">✓ 12 из 15</span></div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Общий чат:</b> включаем или нет; если да — кто следит за порядком</span></div>
+          <div class="mini"><div class="mh">👥 Группа команды</div><div class="mr">живо · нужна модерация</div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Уведомления:</b> push на телефон (шаг позже, с приложением)</span></div>
+          <div class="mini warn"><div class="mh">🔔 Push</div><div class="mr">новое сообщение / объявление</div></div></div>
+      </div>
+      <div class="notes">
+        <label>📝 Заметки и поправки по теме</label>
+        <textarea data-note="t4" placeholder="Записать сюда поправки, идеи, что решили…"></textarea>
+        <div class="saved">Сохраняется автоматически на этом устройстве</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ТЕМА 5 ===== -->
+  <section class="slide divider" data-tag="Тема 5 · Профили">
+    <div class="wrap">
+      <div class="cols">
+        <div>
+          <span class="label">Тема 5 · гипотеза</span>
+          <h1>Профили для всех сотрудников?</h1>
+          <span class="label pain-l">Вопрос</span>
+          <div class="pain">У водителей будет свой экран (Тема 1). Стоит ли дать <b>личный кабинет каждому сотруднику</b> — механикам, складу, офису — где он видит своё: документы, отпуска, больничные, свой профиль?</div>
+          <p class="lead">Разберём: <b>нужно ли</b>, <b>что это стоит</b> и <b>как реализовать</b>.</p>
+        </div>
+        <div class="mocks"><div class="mcol">
+          <div class="phone">
+            <div class="top"><span class="d"></span> KEPwise · Профиль</div>
+            <div class="pc">👤 <b>Andrei Stan</b><br><small>Водитель · B-12</small></div>
+            <div class="pb">📄 Мои документы</div>
+            <div class="pb">🌴 Мои отпуска</div>
+            <div class="pb">🤒 Больничные</div>
+            <div class="pb">⚙️ Мои данные</div>
+          </div>
+          <div class="adds">Пример личного профиля</div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 5 · Профили">
+    <div class="wrap">
+      <span class="label">Как у нас сейчас</span>
+      <h2>Карточка уже есть — не хватает личного входа</h2>
+      <div class="cols">
+        <div class="mcol" style="width:248px">
+          <div class="uimock">
+            <div class="um-h">Сейчас · ведёт офис</div>
+            <div class="um-row">Имя, должность</div>
+            <div class="um-row">Документы и сроки</div>
+            <div class="um-row">Онбординг, больничные</div>
+          </div>
+          <div class="adds">Сотрудник сам не заходит</div>
+        </div>
+        <div style="align-self:center;color:#cbd5e1;font-size:28px">→</div>
+        <div class="mcol" style="width:212px">
+          <div class="phone">
+            <div class="top"><span class="d"></span> KEPwise · Профиль</div>
+            <div class="pc">👤 <b>Мой профиль</b></div>
+            <div class="pb">📄 Документы · права до 2027</div>
+            <div class="pb">🌴 Отпуска</div>
+            <div class="pb">🤒 Больничные</div>
+          </div>
+          <div class="adds"><b>Может стать:</b> личный кабинет — сотрудник видит и подаёт сам</div>
+        </div>
+      </div>
+      <p class="muted">Половина данных уже в системе — добавить нужно личный вход и самообслуживание.</p>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 5 · Профили">
+    <div class="wrap">
+      <span class="label">Нужно ли · что это стоит</span>
+      <h2>Польза против затрат</h2>
+      <table>
+        <thead><tr><th>Гипотеза</th><th>Кому польза</th><th>Затраты</th><th>Риски</th></tr></thead>
+        <tbody>
+          <tr><td><b>Г1. Только водители</b><br><span class="muted">в рамках Темы 1</span></td><td>водители</td><td>низкие</td><td>—</td></tr>
+          <tr class="rec"><td><b>Г2. Кабинет всем</b> <span class="star">★</span><br><span class="muted">следующий шаг</span></td><td>все сотрудники; разгрузка офиса</td><td>средние</td><td>больше аккаунтов, персональные данные</td></tr>
+          <tr><td><b>Г3. Полный HR-профиль</b><br><span class="muted">на вырост / для продажи</span></td><td>большие компании, HR</td><td>высокие</td><td>персональные данные, поддержка</td></tr>
+        </tbody>
+      </table>
+      <p class="muted">Для нашего пилота (~40 чел) Г2 заметно разгружает офис; Г3 — когда будем продавать другим. Рекомендация: <b>Г1 сейчас → Г2 следующим шагом</b>.</p>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 5 · Профили">
+    <div class="wrap">
+      <span class="label">Гипотезы реализации</span>
+      <h2>Три уровня — наглядно</h2>
+      <div class="mocks" style="gap:20px">
+        <div class="mcol" style="width:230px">
+          <div class="uimock">
+            <div class="um-h">Г1 · только водители</div>
+            <div class="um-row">Свой экран у водителя</div>
+            <div class="um-row">Отпуск · больничный · поломка</div>
+          </div>
+          <div class="adds">Минимум усилий</div>
+        </div>
+        <div class="mcol" style="width:230px">
+          <div class="uimock" style="outline:3px solid var(--accent-soft)">
+            <div class="um-h">Г2 · кабинет всем ★</div>
+            <div class="um-row">Любой сотрудник входит</div>
+            <div class="um-row">Видит своё: отпуск, документы</div>
+            <div class="um-row">Подаёт заявки сам</div>
+          </div>
+          <div class="adds"><b>Рекомендуем следующим</b></div>
+        </div>
+        <div class="mcol" style="width:230px">
+          <div class="uimock">
+            <div class="um-h">Г3 · полный профиль</div>
+            <div class="um-row">Фото, контакты</div>
+            <div class="um-row">Обучение, история</div>
+            <div class="um-row">Роли (механик и т.п.)</div>
+          </div>
+          <div class="adds">На вырост / для продажи</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-tag="Тема 5 · Профили">
+    <div class="wrap">
+      <span class="label dec-l">Что решаем · тема 5</span>
+      <h2>Галочки по профилям</h2>
+      <div class="dgrid">
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Кому профиль:</b> только водители / всем сотрудникам / полный HR</span></div>
+          <div class="mchips"><span>Водители</span><span>Все</span><span>Полный HR</span></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Самообслуживание</b> (отпуск, больничный, документы): всем или только водителям</span></div>
+          <div class="mini"><div class="mh">🙋 Сотрудник сам</div><div class="mr">отпуск · больничный · документы</div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Что видно в профиле:</b> документы и сроки (права/Ausweis), история</span></div>
+          <div class="mini"><div class="mh">📄 Мои документы</div><div class="mr">Права <span class="bdg">до 2027</span></div></div></div>
+        <div class="dcard"><div class="dh"><span class="box"></span><span class="dt"><b>Когда:</b> Г1 сейчас, Г2 — следующим шагом?</span></div>
+          <div class="mini ok"><div class="mh">🗺️ План</div><div class="mr">Г1 сейчас → Г2 далее</div></div></div>
+      </div>
+      <div class="notes">
+        <label>📝 Заметки и поправки по теме</label>
+        <textarea data-note="t5" placeholder="Записать сюда поправки, идеи, что решили…"></textarea>
+        <div class="saved">Сохраняется автоматически на этом устройстве</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- final -->
+  <section class="slide" data-tag="">
+    <div class="wrap cover">
+      <span class="label">Дальше</span>
+      <h1>Когда отметите галочки</h1>
+      <p class="lead">Соберу понятный план и начну делать: личный вход и экран для водителя, безопасное разделение компаний, оплату с автоматическим закрытием доступа при неоплате.</p>
+      <p class="muted" style="margin-top:16px">Отмеченные галочки можно сохранить скриншотом или в PDF (Cmd/Ctrl+P).</p>
+    </div>
+  </section>
+
+</div>
+
+<div class="nav">
+  <button id="prev" aria-label="Назад">‹</button>
+  <span class="counter"><span id="cur">1</span> / <span id="tot">1</span></span>
+  <button id="next" aria-label="Вперёд">›</button>
+</div>
+<div class="hint">← → · Cmd/Ctrl+P → PDF</div>
+<button class="expbtn" id="exp">📋 Результаты</button>
+<div class="toast" id="toast"></div>
+
+<script>
+  const slides=[...document.querySelectorAll('.slide')];
+  const bar=document.getElementById('bar'),cur=document.getElementById('cur'),tag=document.getElementById('tag');
+  document.getElementById('tot').textContent=slides.length;
+  let i=0;
+  function show(n){
+    i=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach((s,k)=>s.classList.toggle('active',k===i));
+    cur.textContent=i+1;bar.style.width=((i+1)/slides.length*100)+'%';
+    tag.textContent=slides[i].dataset.tag||'';
+    const a=document.querySelector('.slide.active');if(a)a.scrollTop=0;
+  }
+  document.getElementById('next').onclick=()=>show(i+1);
+  document.getElementById('prev').onclick=()=>show(i-1);
+  addEventListener('keydown',e=>{
+    if(['ArrowRight','PageDown',' '].includes(e.key)){show(i+1);e.preventDefault();}
+    if(['ArrowLeft','PageUp'].includes(e.key)){show(i-1);}
+    if(e.key==='Home')show(0);if(e.key==='End')show(slides.length-1);
+  });
+  document.querySelectorAll('.check li').forEach(li=>li.addEventListener('click',()=>li.classList.toggle('done')));
+  document.querySelectorAll('.dcard').forEach(c=>c.addEventListener('click',()=>c.classList.toggle('done')));
+  // live notes — auto-save to this device, auto-grow, don't let typing flip slides
+  document.querySelectorAll('textarea[data-note]').forEach(t=>{
+    const key='kepwise-note-'+t.dataset.note;
+    try{ t.value=localStorage.getItem(key)||''; }catch(e){}
+    const grow=()=>{ t.style.height='auto'; t.style.height=(t.scrollHeight+2)+'px'; };
+    grow();
+    t.addEventListener('input',()=>{ try{localStorage.setItem(key,t.value);}catch(e){} grow(); });
+    t.addEventListener('keydown',e=>e.stopPropagation());
+  });
+  let x0=null;
+  addEventListener('touchstart',e=>x0=e.touches[0].clientX,{passive:true});
+  addEventListener('touchend',e=>{if(x0==null)return;const dx=e.changedTouches[0].clientX-x0;if(Math.abs(dx)>50)show(i+(dx<0?1:-1));x0=null;},{passive:true});
+  show(0);
+
+  // Collect ticked decisions + notes per theme → copy to clipboard + download .txt
+  function buildResults(){
+    let out='KEPwise — результаты обсуждения\n('+new Date().toLocaleString('ru-RU')+')\n\n';
+    document.querySelectorAll('.slide').forEach(s=>{
+      const grid=s.querySelector('.dgrid'); const note=s.querySelector('textarea[data-note]');
+      if(!grid && !note) return;
+      const title=(s.querySelector('h2')?.textContent || s.dataset.tag || '').trim();
+      out+='== '+title+' ==\n';
+      s.querySelectorAll('.dcard').forEach(c=>{
+        const txt=(c.querySelector('.dt')?.textContent||'').replace(/\s+/g,' ').trim();
+        out+='  ['+(c.classList.contains('done')?'x':' ')+'] '+txt+'\n';
+      });
+      if(note && note.value.trim()) out+='  Заметки: '+note.value.trim()+'\n';
+      out+='\n';
+    });
+    return out;
+  }
+  function toast(msg){ const el=document.getElementById('toast'); el.textContent=msg; el.classList.add('show'); setTimeout(()=>el.classList.remove('show'),3200); }
+  document.getElementById('exp').addEventListener('click',()=>{
+    const txt=buildResults();
+    try{ const b=new Blob([txt],{type:'text/plain;charset=utf-8'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='kepwise-результаты.txt'; document.body.appendChild(a); a.click(); a.remove(); }catch(e){}
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(()=>toast('Скопировано и сохранено файлом — вставь в чат')).catch(()=>toast('Файл сохранён в «Загрузки» — пришли его в чат'));
+    } else { toast('Файл сохранён в «Загрузки» — пришли его в чат'); }
+  });
+</script>
+</body>
+</html>

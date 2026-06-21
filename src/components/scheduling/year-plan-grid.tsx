@@ -29,9 +29,13 @@ export function YearPlanGrid({
 }) {
   const { t } = useI18n();
   const [year, setYear] = useState(initialYear);
+  const [showPast, setShowPast] = useState(false);
 
   const now = new Date();
   const currentMonth = now.getUTCFullYear() === year ? now.getUTCMonth() : -1;
+  const isPast = (m: number) =>
+    year < now.getUTCFullYear() ||
+    (year === now.getUTCFullYear() && m < now.getUTCMonth());
 
   const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
   const byMonth: { name: string; days: number }[][] = Array.from({ length: 12 }, () => []);
@@ -52,6 +56,68 @@ export function YearPlanGrid({
   const navBtn =
     "flex size-7 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted";
 
+  function renderMonth(m: number) {
+    const list = byMonth[m];
+    const people = list.length;
+    const days = list.reduce((a, b) => a + b.days, 0);
+    const isCurrent = m === currentMonth;
+    const past = isPast(m);
+
+    if (people === 0) {
+      return (
+        <div
+          key={m}
+          className={`flex items-center justify-between py-2.5 text-sm ${
+            isCurrent ? "font-medium text-foreground" : "text-muted-foreground"
+          }`}
+        >
+          <span className="flex items-center gap-2 capitalize">
+            <span className={`size-2 rounded-full ${dotCls(0)}`} />
+            {monthName(m)}
+          </span>
+          <span className="text-muted-foreground">—</span>
+        </div>
+      );
+    }
+
+    return (
+      <details key={m} className="group py-1">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm">
+          <span className={`flex items-center gap-2 capitalize ${isCurrent ? "font-semibold" : "font-medium"}`}>
+            <span className={`size-2 rounded-full ${dotCls(people)}`} />
+            {monthName(m)}
+          </span>
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            {past && (
+              <span className="text-success" title={t("taken")}>
+                ✓
+              </span>
+            )}
+            {people} {t("peopleShort")} · {days} {t("daysShort")}
+            <span className="transition-transform group-open:rotate-90">›</span>
+          </span>
+        </summary>
+        <ul className="mt-1 space-y-1 pb-2 pl-4">
+          {list.map((p, i) => (
+            <li key={i} className="flex items-center justify-between text-sm">
+              <span className="flex items-center gap-1.5">
+                {p.name}
+                {past && <span className="text-success" title={t("taken")}>✓</span>}
+              </span>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {p.days} {t("daysShort")}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
+    );
+  }
+
+  const months = Array.from({ length: 12 }, (_, m) => m);
+  const pastCount = months.filter(isPast).length;
+  const visible = months.filter((m) => showPast || !isPast(m));
+
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
       <div className="mb-3 flex items-center justify-between">
@@ -68,65 +134,17 @@ export function YearPlanGrid({
       </div>
 
       <div className="divide-y divide-border">
-        {byMonth.map((list, m) => {
-          const people = list.length;
-          const days = list.reduce((a, b) => a + b.days, 0);
-          const isCurrent = m === currentMonth;
-          // Past month → leave already taken (✓), visible in past months/years too.
-          const past =
-            year < now.getUTCFullYear() ||
-            (year === now.getUTCFullYear() && m < now.getUTCMonth());
-
-          if (people === 0) {
-            return (
-              <div
-                key={m}
-                className={`flex items-center justify-between py-2.5 text-sm ${
-                  isCurrent ? "font-medium text-foreground" : "text-muted-foreground"
-                }`}
-              >
-                <span className="flex items-center gap-2 capitalize">
-                  <span className={`size-2 rounded-full ${dotCls(0)}`} />
-                  {monthName(m)}
-                </span>
-                <span className="text-muted-foreground">—</span>
-              </div>
-            );
-          }
-
-          return (
-            <details key={m} className="group py-1">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm">
-                <span className={`flex items-center gap-2 capitalize ${isCurrent ? "font-semibold" : "font-medium"}`}>
-                  <span className={`size-2 rounded-full ${dotCls(people)}`} />
-                  {monthName(m)}
-                </span>
-                <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                  {past && (
-                    <span className="text-success" title={t("taken")}>
-                      ✓
-                    </span>
-                  )}
-                  {people} {t("peopleShort")} · {days} {t("daysShort")}
-                  <span className="transition-transform group-open:rotate-90">›</span>
-                </span>
-              </summary>
-              <ul className="mt-1 space-y-1 pb-2 pl-4">
-                {list.map((p, i) => (
-                  <li key={i} className="flex items-center justify-between text-sm">
-                    <span className="flex items-center gap-1.5">
-                      {p.name}
-                      {past && <span className="text-success" title={t("taken")}>✓</span>}
-                    </span>
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      {p.days} {t("daysShort")}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          );
-        })}
+        {pastCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowPast((v) => !v)}
+            className="flex w-full items-center justify-between py-2.5 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <span>{showPast ? t("hide") : `${t("pastMonths")} (${pastCount})`}</span>
+            <span className={`transition-transform ${showPast ? "rotate-90" : ""}`}>›</span>
+          </button>
+        )}
+        {visible.map(renderMonth)}
       </div>
     </section>
   );
