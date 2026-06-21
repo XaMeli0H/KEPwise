@@ -70,16 +70,27 @@ export default async function FleetPage({
       </div>
 
       <div className="mb-4 grid grid-cols-3 gap-2 text-center text-xs">
-        {(["green", "yellow", "red"] as const).map((status) => (
-          <Link
-            key={status}
-            href={`/fleet?health=${status}`}
-            className="rounded-xl bg-card p-3 shadow-sm"
-          >
-            <p className="font-semibold">{counts[status]}</p>
-            <p className="text-muted-foreground">{t(locale, status)}</p>
-          </Link>
-        ))}
+        {(["green", "yellow", "red"] as const).map((status) => {
+          const active = params.health === status;
+          // Toggle: clicking the active chip clears the filter; preserve search.
+          const sp = new URLSearchParams();
+          if (params.q) sp.set("q", params.q);
+          if (!active) sp.set("health", status);
+          const qs = sp.toString();
+          return (
+            <Link
+              key={status}
+              href={qs ? `/fleet?${qs}` : "/fleet"}
+              aria-pressed={active}
+              className={`rounded-xl p-3 shadow-sm ${
+                active ? "bg-accent/15 ring-1 ring-accent" : "bg-card"
+              }`}
+            >
+              <p className="font-semibold">{counts[status]}</p>
+              <p className="text-muted-foreground">{t(locale, status)}</p>
+            </Link>
+          );
+        })}
       </div>
 
       <form method="get" className="mb-4">

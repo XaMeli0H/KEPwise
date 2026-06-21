@@ -72,6 +72,10 @@ export function YearPlanGrid({
           const people = list.length;
           const days = list.reduce((a, b) => a + b.days, 0);
           const isCurrent = m === currentMonth;
+          // Past month → leave already taken (✓), visible in past months/years too.
+          const past =
+            year < now.getUTCFullYear() ||
+            (year === now.getUTCFullYear() && m < now.getUTCMonth());
 
           if (people === 0) {
             return (
@@ -98,6 +102,11 @@ export function YearPlanGrid({
                   {monthName(m)}
                 </span>
                 <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                  {past && (
+                    <span className="text-success" title={t("taken")}>
+                      ✓
+                    </span>
+                  )}
                   {people} {t("peopleShort")} · {days} {t("daysShort")}
                   <span className="transition-transform group-open:rotate-90">›</span>
                 </span>
@@ -105,7 +114,10 @@ export function YearPlanGrid({
               <ul className="mt-1 space-y-1 pb-2 pl-4">
                 {list.map((p, i) => (
                   <li key={i} className="flex items-center justify-between text-sm">
-                    <span>{p.name}</span>
+                    <span className="flex items-center gap-1.5">
+                      {p.name}
+                      {past && <span className="text-success" title={t("taken")}>✓</span>}
+                    </span>
                     <span className="text-xs text-muted-foreground tabular-nums">
                       {p.days} {t("daysShort")}
                     </span>
