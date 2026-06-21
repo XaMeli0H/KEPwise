@@ -17,6 +17,7 @@ export type VehicleStatus =
 export type VehicleType = "van" | "truck_small" | "truck_large" | "other";
 
 export type VehicleClass = "N1" | "N2" | "N3" | "M1" | "other";
+export type VehicleFuelType = "diesel" | "petrol" | "electric";
 
 export type EmploymentType = "full_time" | "part_time" | "mini_job" | "unknown";
 
@@ -242,6 +243,7 @@ export interface Vehicle {
   last_service_odometer: number;
   service_interval_km: number;
   status: VehicleStatus;
+  fuel_type: VehicleFuelType;
   avg_fuel_consumption: number | null;
   assigned_employee_id: string | null;
   gls_tour_number: string | null;

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Автопарк — карточка без фото</title>
+<style>
+  :root{--bg:#05070c;--card:#141a26;--border:#222c40;--fg:#e7edf7;--muted:#9aa7bd;--accent:#2563eb;--warn:#fbbf24;--ok:#86efac}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(120% 70% at 12% 0%,color-mix(in srgb,var(--accent) 24%,transparent),transparent 52%),var(--bg);
+    color:var(--fg);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;min-height:100vh;padding:24px 16px}
+  .wrap{max-width:440px;margin:0 auto}
+  h1{font-size:18px;margin:0 0 14px}
+  .card{background:color-mix(in srgb,var(--card) 64%,transparent);border:1px solid var(--border);border-radius:16px;padding:16px;margin-bottom:14px;box-shadow:0 8px 30px rgba(2,6,23,.22)}
+  .top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+  .brand{font-size:18px;font-weight:800;letter-spacing:-.01em;line-height:1.1}
+  .model{font-size:14px;font-weight:500;color:rgba(231,237,247,.8)}
+  .year{font-size:12px;color:var(--muted)}
+  .badges{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto}
+  .fuel{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px}
+  .fuel.d{background:rgba(154,167,189,.15);color:var(--muted)}
+  .fuel.e{background:rgba(134,239,172,.15);color:var(--ok)}
+  .health{width:12px;height:12px;border-radius:50%}
+  .drv{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;color:var(--muted)}
+  .av{width:24px;height:24px;border-radius:50%;background:#26324a;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#cbd5e1}
+  .bottom{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;border-top:1px solid var(--border);margin-top:12px;padding-top:12px}
+  .plate{font-size:18px;font-weight:800;letter-spacing:.05em}
+  .fleet{font-size:11px;color:var(--muted)}
+  .stats{display:flex;gap:16px;text-align:right}
+  .v{font-size:14px;font-weight:700}.v.warn{color:var(--warn)}
+  .l{font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  .chips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 8px;text-align:center;font-size:12px}
+  .chip{background:color-mix(in srgb,var(--card) 64%,transparent);border:1px solid var(--border);border-radius:12px;padding:8px}
+  .chip.active{background:rgba(37,99,235,.15);border-color:var(--accent)}
+  .chip b{display:block;font-size:14px}.chip span{color:var(--muted)}
+</style></head>
+<body><div class="wrap">
+<h1>Автопарк — карточка без фото (слот под фото зарезервирован в коде)</h1>
+
+<div class="chips">
+  <div class="chip"><b>21</b><span>Дизель</span></div>
+  <div class="chip active"><b>6</b><span>⚡ Электро</span></div>
+  <div class="chip"><b>0</b><span>Бензин</span></div>
+</div>
+
+<div class="card">
+  <div class="top">
+    <div><div class="brand">MERCEDES-BENZ</div><div class="model">Sprinter</div><div class="year">2021</div></div>
+    <div class="badges"><span class="fuel d">Дизель</span><span class="health" style="background:#16a34a"></span></div>
+  </div>
+  <div class="drv"><span class="av">MI</span> Mihai Ionescu</div>
+  <div class="bottom">
+    <div><div class="plate">B·KEP 1001</div><div class="fleet">№ B-01</div></div>
+    <div class="stats"><div><div class="v">81 200</div><div class="l">км</div></div><div><div class="v warn">1 500</div><div class="l">до ТО</div></div></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="top">
+    <div><div class="brand">FORD</div><div class="model">E-Transit</div><div class="year">2023</div></div>
+    <div class="badges"><span class="fuel e">⚡ Электро</span><span class="health" style="background:#16a34a"></span></div>
+  </div>
+  <div class="drv"><span class="av">IP</span> Ion Popescu</div>
+  <div class="bottom">
+    <div><div class="plate">B·KEP 1007</div><div class="fleet">№ B-07</div></div>
+    <div class="stats"><div><div class="v">42 800</div><div class="l">км</div></div><div><div class="v">9 200</div><div class="l">до ТО</div></div></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="top">
+    <div><div class="brand">FIAT</div><div class="model">Ducato</div><div class="year">2019</div></div>
+    <div class="badges"><span class="fuel d">Дизель</span><span class="health" style="background:#f59e0b"></span></div>
+  </div>
+  <div class="drv"><span class="av" style="opacity:.5">—</span> <span style="opacity:.6">Без водителя</span></div>
+  <div class="bottom">
+    <div><div class="plate">B·KEP 1003</div><div class="fleet">№ B-03</div></div>
+    <div class="stats"><div><div class="v">119 600</div><div class="l">км</div></div><div><div class="v">4 500</div><div class="l">до ТО</div></div></div>
+  </div>
+</div>
+
+</div></body></html>

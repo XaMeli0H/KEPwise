@@ -44,8 +44,15 @@ const DRIVER_NAMES = [
   "Adrian Costea", "Razvan Pavel", "Victor Dumitru",
 ];
 
-const MAKES = ["Mercedes", "Ford", "VW", "Fiat", "Renault"];
+const MAKES = ["Mercedes-Benz", "Ford", "Volkswagen", "Fiat", "Renault"];
 const MODELS = ["Sprinter", "Transit", "Crafter", "Ducato", "Master"];
+// Часть парка — электрическая (для демонстрации фильтра по типу топлива).
+const ELECTRIC = [
+  { make: "Mercedes-Benz", model: "eSprinter" },
+  { make: "Ford", model: "E-Transit" },
+  { make: "Renault", model: "Master E-Tech" },
+  { make: "Fiat", model: "E-Ducato" },
+];
 
 async function ensureUser(
   email: string,
@@ -215,19 +222,22 @@ async function main() {
       const odometer = 80000 + num * 1200;
       const lastService = odometer - (num % 5) * 3500;
       const employee = employeeRows?.[i % (employeeRows?.length ?? 1)];
+      const isElectric = i % 6 === 0;
+      const ev = ELECTRIC[i % ELECTRIC.length];
       return {
         organization_id: orgId,
         fleet_number: `B-${String(num).padStart(2, "0")}`,
         plate_number: `B-KEP ${1000 + num}`,
         vehicle_type: num % 7 === 0 ? "truck_small" : "van",
-        make: MAKES[i % MAKES.length],
-        model: MODELS[i % MODELS.length],
+        make: isElectric ? ev.make : MAKES[i % MAKES.length],
+        model: isElectric ? ev.model : MODELS[i % MODELS.length],
         year: 2019 + (i % 5),
+        fuel_type: isElectric ? "electric" : "diesel",
         current_odometer: odometer,
         last_service_odometer: lastService,
         service_interval_km: 15000,
         status: i % 4 === 0 ? "active" : "at_base",
-        avg_fuel_consumption: 9.5 + (i % 3) * 0.4,
+        avg_fuel_consumption: isElectric ? null : 9.5 + (i % 3) * 0.4,
         assigned_employee_id: employee?.id ?? null,
         gls_tour_number: `T${(i % 10) + 1}`,
         postal_code: `${10115 + (i % 20) * 111}`,

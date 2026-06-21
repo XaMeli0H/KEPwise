@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
@@ -10,7 +10,18 @@ import {
   updateVehicle,
   type VehicleFormInput,
 } from "@/lib/actions/fleet";
-import type { Employee, Vehicle } from "@/types/database";
+import {
+  listMakes,
+  modelsForMake,
+  generationsFor,
+  findModel,
+  generationLabel,
+} from "@/lib/fleet/vehicle-catalog";
+import type { Employee, Vehicle, VehicleFuelType } from "@/types/database";
+
+const OTHER = "__other__";
+const MAKES = listMakes();
+const inCatalog = (make: string | undefined | null) => !!make && MAKES.includes(make);
 
 export function VehicleForm({
   vehicle,
@@ -22,6 +33,46 @@ export function VehicleForm({
   const { t } = useI18n();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+
+  // Каскад марка → модель → поколение. Если авто не из каталога (старая запись
+  // с произвольной маркой) — стартуем в ручном режиме.
+  const catalogVehicle = inCatalog(vehicle?.make);
+  const [manual, setManual] = useState(!!vehicle?.make && !catalogVehicle);
+  const [make, setMake] = useState(catalogVehicle ? vehicle!.make : "");
+  const [model, setModel] = useState(catalogVehicle ? vehicle!.model : "");
+  const [year, setYear] = useState(vehicle?.year ? String(vehicle.year) : "");
+  const [fuel, setFuel] = useState<VehicleFuelType>(vehicle?.fuel_type ?? "diesel");
+
+  const models = manual ? [] : modelsForMake(make);
+  const gens = manual ? [] : generationsFor(make, model);
+
+  function onMakeChange(v: string) {
+    if (v === OTHER) {
+      setManual(true);
+      setMake("");
+      setModel("");
+      return;
+    }
+    setMake(v);
+    setModel("");
+    setYear("");
+  }
+
+  function onModelChange(v: string) {
+    if (v === OTHER) {
+      setManual(true);
+      return;
+    }
+    setModel(v);
+    setYear("");
+    const m = findModel(make, v);
+    if (m) setFuel(m.fuel);
+  }
+
+  function onGenChange(idx: string) {
+    const gen = gens[Number(idx)];
+    if (gen) setYear(String(gen.to ?? gen.from));
+  }
 
   function handleSubmit(formData: FormData) {
     const input: VehicleFormInput = {
@@ -37,6 +88,7 @@ export function VehicleForm({
       last_service_odometer: Number(formData.get("last_service_odometer") ?? 0),
       service_interval_km: Number(formData.get("service_interval_km") ?? 15000),
       status: String(formData.get("status")) as VehicleFormInput["status"],
+      fuel_type: String(formData.get("fuel_type") || "diesel") as VehicleFuelType,
       avg_fuel_consumption: formData.get("avg_fuel_consumption")
         ? Number(formData.get("avg_fuel_consumption"))
         : null,
@@ -74,20 +126,109 @@ export function VehicleForm({
           <Label htmlFor="plate_number">{t("plateNumber")}</Label>
           <Input id="plate_number" name="plate_number" defaultValue={vehicle?.plate_number} required />
         </div>
+
+        {/* Марка / модель / поколение — каскадные списки из каталога (без опечаток),
+            с переключением на ручной ввод для авто не из списка. */}
+        {manual ? (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="make">{t("make")}</Label>
+                <Input id="make" name="make" defaultValue={vehicle?.make ?? ""} />
+              </div>
+              <div>
+                <Label htmlFor="model">{t("model")}</Label>
+                <Input id="model" name="model" defaultValue={vehicle?.model ?? ""} />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="year">{t("year")}</Label>
+                <Input id="year" name="year" type="number" defaultValue={vehicle?.year ?? ""} />
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={() => setManual(false)}
+                  className="text-sm text-accent underline-offset-2 hover:underline"
+                >
+                  ← {t("make")} / {t("model")}
+                </button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="make">{t("make")}</Label>
+                <Select id="make" name="make" value={make} onChange={(e) => onMakeChange(e.target.value)}>
+                  <option value="">—</option>
+                  {MAKES.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                  <option value={OTHER}>{t("optionOther")}…</option>
+                </Select>
+              </div>
+              <div>
+                <Label htmlFor="model">{t("model")}</Label>
+                <Select
+                  id="model"
+                  name="model"
+                  value={model}
+                  onChange={(e) => onModelChange(e.target.value)}
+                  disabled={!make}
+                >
+                  <option value="">—</option>
+                  {models.map((m) => (
+                    <option key={m.name} value={m.name}>{m.name}</option>
+                  ))}
+                  {make && <option value={OTHER}>{t("optionOther")}…</option>}
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="generation">{t("generation")}</Label>
+                <Select
+                  id="generation"
+                  onChange={(e) => onGenChange(e.target.value)}
+                  disabled={!gens.length}
+                  defaultValue=""
+                >
+                  <option value="">—</option>
+                  {gens.map((gen, i) => (
+                    <option key={i} value={i}>{generationLabel(gen)}</option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <Label htmlFor="year">{t("year")}</Label>
+                <Input
+                  id="year"
+                  name="year"
+                  type="number"
+                  value={year}
+                  onChange={(e) => setYear(e.target.value)}
+                />
+              </div>
+            </div>
+          </>
+        )}
+
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <Label htmlFor="make">{t("make")}</Label>
-            <Input id="make" name="make" defaultValue={vehicle?.make ?? ""} />
-          </div>
-          <div>
-            <Label htmlFor="model">{t("model")}</Label>
-            <Input id="model" name="model" defaultValue={vehicle?.model ?? ""} />
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label htmlFor="year">{t("year")}</Label>
-            <Input id="year" name="year" type="number" defaultValue={vehicle?.year ?? ""} />
+            <Label htmlFor="fuel_type">{t("fuelType")}</Label>
+            <Select
+              id="fuel_type"
+              name="fuel_type"
+              value={fuel}
+              onChange={(e) => setFuel(e.target.value as VehicleFuelType)}
+            >
+              <option value="diesel">{t("fuelDiesel")}</option>
+              <option value="petrol">{t("fuelPetrol")}</option>
+              <option value="electric">{t("fuelElectric")}</option>
+            </Select>
           </div>
           <div>
             <Label htmlFor="vehicle_type">{t("vehicleType")}</Label>

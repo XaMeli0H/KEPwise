@@ -4,7 +4,12 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { resolvePostalZone } from "@/lib/fleet/geozone";
-import type { VehicleStatus, VehicleType, VehicleClass } from "@/types/database";
+import type {
+  VehicleStatus,
+  VehicleType,
+  VehicleClass,
+  VehicleFuelType,
+} from "@/types/database";
 
 async function requireFleetAccess() {
   const session = await getSessionContext();
@@ -30,6 +35,7 @@ export type VehicleFormInput = {
   last_service_odometer: number;
   service_interval_km: number;
   status: VehicleStatus;
+  fuel_type: VehicleFuelType;
   avg_fuel_consumption?: number | null;
   assigned_employee_id?: string | null;
   gls_tour_number?: string | null;

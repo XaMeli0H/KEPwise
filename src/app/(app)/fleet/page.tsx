@@ -5,12 +5,24 @@ import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
 import { Button } from "@/components/ui/button";
 import { t, resolveLocale } from "@/lib/i18n/messages";
-import type { Employee, Vehicle, VehicleHealth } from "@/types/database";
+import type {
+  Employee,
+  Vehicle,
+  VehicleHealth,
+  VehicleFuelType,
+} from "@/types/database";
+
+const FUEL_TYPES: VehicleFuelType[] = ["diesel", "petrol", "electric"];
+const FUEL_KEY: Record<VehicleFuelType, string> = {
+  diesel: "fuelDiesel",
+  petrol: "fuelPetrol",
+  electric: "fuelElectric",
+};
 
 export default async function FleetPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; health?: string }>;
+  searchParams: Promise<{ q?: string; health?: string; fuel?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -49,16 +61,39 @@ export default async function FleetPage({
     (employees as Employee[] | null)?.map((e) => [e.id, e.full_name]) ?? [],
   );
 
-  const filtered = (vehicles as Vehicle[] | null)?.filter((v) => {
-    if (!params.health) return true;
-    const health = healthMap.get(v.id);
-    return health?.health_status === params.health;
+  const fuelFilter = FUEL_TYPES.includes(params.fuel as VehicleFuelType)
+    ? (params.fuel as VehicleFuelType)
+    : null;
+
+  const allVehicles = (vehicles as Vehicle[] | null) ?? [];
+  const filtered = allVehicles.filter((v) => {
+    if (params.health) {
+      const health = healthMap.get(v.id);
+      if (health?.health_status !== params.health) return false;
+    }
+    if (fuelFilter && (v.fuel_type ?? "diesel") !== fuelFilter) return false;
+    return true;
   });
 
   const counts = { green: 0, yellow: 0, red: 0 };
   for (const h of healthRows ?? []) {
     counts[h.health_status as keyof typeof counts]++;
   }
+
+  const fuelCounts: Record<VehicleFuelType, number> = { diesel: 0, petrol: 0, electric: 0 };
+  for (const v of allVehicles) fuelCounts[v.fuel_type ?? "diesel"]++;
+
+  // Build a /fleet URL toggling one filter while preserving the others.
+  const hrefWith = (next: { health?: string | null; fuel?: string | null }) => {
+    const sp = new URLSearchParams();
+    if (params.q) sp.set("q", params.q);
+    const health = next.health !== undefined ? next.health : params.health;
+    const fuel = next.fuel !== undefined ? next.fuel : fuelFilter;
+    if (health) sp.set("health", health);
+    if (fuel) sp.set("fuel", fuel);
+    const qs = sp.toString();
+    return qs ? `/fleet?${qs}` : "/fleet";
+  };
 
   return (
     <div>
@@ -69,18 +104,14 @@ export default async function FleetPage({
         </Link>
       </div>
 
-      <div className="mb-4 grid grid-cols-3 gap-2 text-center text-xs">
+      <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs">
         {(["green", "yellow", "red"] as const).map((status) => {
           const active = params.health === status;
-          // Toggle: clicking the active chip clears the filter; preserve search.
-          const sp = new URLSearchParams();
-          if (params.q) sp.set("q", params.q);
-          if (!active) sp.set("health", status);
-          const qs = sp.toString();
+          // Toggle: clicking the active chip clears the health filter.
           return (
             <Link
               key={status}
-              href={qs ? `/fleet?${qs}` : "/fleet"}
+              href={hrefWith({ health: active ? null : status })}
               aria-pressed={active}
               className={`rounded-xl p-3 shadow-sm ${
                 active ? "bg-accent/15 ring-1 ring-accent" : "bg-card"
@@ -88,6 +119,29 @@ export default async function FleetPage({
             >
               <p className="font-semibold">{counts[status]}</p>
               <p className="text-muted-foreground">{t(locale, status)}</p>
+            </Link>
+          );
+        })}
+      </div>
+
+      {/* Filter by fuel type — toggle: tap active chip to clear. */}
+      <div className="mb-4 grid grid-cols-3 gap-2 text-center text-xs">
+        {FUEL_TYPES.map((fuel) => {
+          const active = fuelFilter === fuel;
+          return (
+            <Link
+              key={fuel}
+              href={hrefWith({ fuel: active ? null : fuel })}
+              aria-pressed={active}
+              className={`rounded-xl p-2 shadow-sm ${
+                active ? "bg-accent/15 ring-1 ring-accent" : "bg-card"
+              }`}
+            >
+              <p className="font-semibold">{fuelCounts[fuel]}</p>
+              <p className="text-muted-foreground">
+                {fuel === "electric" ? "⚡ " : ""}
+                {t(locale, FUEL_KEY[fuel])}
+              </p>
             </Link>
           );
         })}
