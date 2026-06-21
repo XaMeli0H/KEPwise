@@ -5,14 +5,23 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { updateFuelEntry, deleteFuelEntry } from "@/lib/actions/fuel";
+import { fuelUnitKeys } from "@/lib/fuel/units";
 import type { FuelMonthRow } from "@/lib/fuel/query";
+import type { VehicleFuelType } from "@/types/database";
 
 // Deterministic thousands grouping (locale-independent) to avoid SSR/CSR
 // hydration mismatch from Number.toLocaleString().
 const grp = (n: number) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
-export function FuelHistoryRow({ row }: { row: FuelMonthRow }) {
+export function FuelHistoryRow({
+  row,
+  fuelType,
+}: {
+  row: FuelMonthRow;
+  fuelType: VehicleFuelType;
+}) {
   const { t } = useI18n();
+  const units = fuelUnitKeys(fuelType);
   const router = useRouter();
   const [pending, start] = useTransition();
   const [editing, setEditing] = useState(false);
@@ -62,7 +71,7 @@ export function FuelHistoryRow({ row }: { row: FuelMonthRow }) {
             <input type="number" value={odometer} onChange={(e) => setOdometer(e.target.value)} className={field} />
           </label>
           <label className="space-y-1 text-xs text-muted-foreground">
-            {t("fuelLiters")}
+            {t(units.quantity)}
             <input type="number" step="0.01" value={liters} onChange={(e) => setLiters(e.target.value)} className={field} />
           </label>
         </div>
@@ -90,7 +99,7 @@ export function FuelHistoryRow({ row }: { row: FuelMonthRow }) {
       <div>
         <p className="font-medium">{row.periodMonth.slice(0, 7)}</p>
         <p className="text-xs text-muted-foreground">
-          {grp(row.odometer)} · {row.liters.toFixed(0)} {t("fuelLiters")}
+          {grp(row.odometer)} · {row.liters.toFixed(0)} {t(units.quantity)}
           {row.km != null ? ` · ${grp(row.km)} ${t("fuelKmMonth")}` : ""}
         </p>
       </div>
@@ -99,7 +108,7 @@ export function FuelHistoryRow({ row }: { row: FuelMonthRow }) {
           <>
             <p className="font-semibold">
               {row.lPer100.toFixed(1)}{" "}
-              <span className="text-xs font-normal text-muted-foreground">{t("fuelPer100")}</span>
+              <span className="text-xs font-normal text-muted-foreground">{t(units.per100)}</span>
             </p>
             {row.trend && (
               <p className={`text-xs ${trendClass}`}>

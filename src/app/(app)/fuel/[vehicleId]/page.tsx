@@ -25,7 +25,11 @@ export default async function VehicleFuelPage({
         <p className="text-xs text-muted-foreground">{data.vehicle.plate_number}</p>
       </div>
 
-      <FuelEntryForm vehicleId={vehicleId} previousOdometer={data.previousOdometer} />
+      <FuelEntryForm
+        vehicleId={vehicleId}
+        previousOdometer={data.previousOdometer}
+        fuelType={data.vehicle.fuel_type ?? "diesel"}
+      />
 
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-2 text-sm font-medium">{t(locale, "fuelHistory")}</p>
@@ -34,7 +38,7 @@ export default async function VehicleFuelPage({
         ) : (
           <div className="space-y-2">
             {data.rows.map((r) => (
-              <FuelHistoryRow key={r.id} row={r} />
+              <FuelHistoryRow key={r.id} row={r} fuelType={data.vehicle.fuel_type ?? "diesel"} />
             ))}
           </div>
         )}

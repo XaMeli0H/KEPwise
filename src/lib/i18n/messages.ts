@@ -49,6 +49,10 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelAmountPer100: "Verbrauch/100km",
+    fuelAmount: "Verbrauch",
+    fuelKwhPer100: "kWh/100km",
+    fuelKwh: "kWh",
     noDriver: "Kein Fahrer",
     untilService: "bis Service",
     generation: "Generation",
@@ -327,6 +331,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fuelAmountPer100: "Расход/100км",
+    fuelAmount: "Расход",
+    fuelKwhPer100: "кВт·ч/100км",
+    fuelKwh: "кВт·ч",
     noDriver: "Без водителя",
     untilService: "до ТО",
     generation: "Поколение",
@@ -605,6 +613,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fuelAmountPer100: "Consum/100km",
+    fuelAmount: "Consum",
+    fuelKwhPer100: "kWh/100km",
+    fuelKwh: "kWh",
     noDriver: "Fără șofer",
     untilService: "până la service",
     generation: "Generație",
@@ -883,6 +895,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fuelAmountPer100: "Amount/100km",
+    fuelAmount: "Amount",
+    fuelKwhPer100: "kWh/100km",
+    fuelKwh: "kWh",
     noDriver: "No driver",
     untilService: "to service",
     generation: "Generation",
@@ -1161,6 +1177,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fuelAmountPer100: "Tüketim/100km",
+    fuelAmount: "Tüketim",
+    fuelKwhPer100: "kWh/100km",
+    fuelKwh: "kWh",
     noDriver: "Sürücü yok",
     untilService: "servise",
     generation: "Nesil",
@@ -1439,6 +1459,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fuelAmountPer100: "Zużycie/100km",
+    fuelAmount: "Zużycie",
+    fuelKwhPer100: "kWh/100km",
+    fuelKwh: "kWh",
     noDriver: "Brak kierowcy",
     untilService: "do przeglądu",
     generation: "Generacja",

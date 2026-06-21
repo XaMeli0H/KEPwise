@@ -1,34 +1,13 @@
 import Link from "next/link";
-import type { Vehicle, VehicleHealth, VehicleFuelType } from "@/types/database";
+import type { Vehicle, VehicleHealth } from "@/types/database";
 import { HealthBadge } from "@/components/ui/health-badge";
 import { VehicleImage } from "@/components/fleet/vehicle-image";
+import { FuelBadge } from "@/components/fleet/fuel-badge";
 import { t, type Locale } from "@/lib/i18n/messages";
 
 function initials(name: string): string {
   const p = name.trim().split(/\s+/);
   return ((p[0]?.[0] ?? "") + (p[1]?.[0] ?? "")).toUpperCase() || "?";
-}
-
-const FUEL_KEY: Record<VehicleFuelType, string> = {
-  diesel: "fuelDiesel",
-  petrol: "fuelPetrol",
-  electric: "fuelElectric",
-};
-
-function FuelBadge({ fuel, locale }: { fuel: VehicleFuelType; locale: Locale }) {
-  const electric = fuel === "electric";
-  return (
-    <span
-      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-        electric
-          ? "bg-success/15 text-success"
-          : "bg-muted text-muted-foreground"
-      }`}
-    >
-      {electric ? "⚡ " : ""}
-      {t(locale, FUEL_KEY[fuel])}
-    </span>
-  );
 }
 
 export function VehicleCard({

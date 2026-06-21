@@ -15,14 +15,23 @@ export async function GET() {
   const locale = resolveLocale(session.profile?.locale);
   const rows = await getFuelReport(session.organization.id);
 
+  // Mixed units in one sheet (litres for combustion, kWh for electric), so the
+  // amount columns are unit-neutral and a dedicated fuel-type column disambiguates.
+  const fuelName: Record<string, string> = {
+    diesel: t(locale, "fuelDiesel"),
+    petrol: t(locale, "fuelPetrol"),
+    electric: t(locale, "fuelElectric"),
+  };
+
   const headers = [
     t(locale, "fleetNumber"),
     t(locale, "plateNumber"),
+    t(locale, "fuelType"),
     t(locale, "fuelMonth"),
     t(locale, "fuelOdometer"),
     t(locale, "fuelKmMonth"),
-    t(locale, "fuelLiters"),
-    t(locale, "fuelPer100"),
+    t(locale, "fuelAmount"),
+    t(locale, "fuelAmountPer100"),
     t(locale, "exportDeltaPct"),
     t(locale, "fuelAnomaly"),
   ];
@@ -30,6 +39,7 @@ export async function GET() {
   const data = rows.map((r) => [
     r.fleetNumber,
     r.plateNumber,
+    fuelName[r.fuelType] ?? r.fuelType,
     r.periodMonth.slice(0, 7),
     r.odometer,
     r.km ?? "",

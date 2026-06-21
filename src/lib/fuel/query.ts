@@ -2,6 +2,7 @@
 // Server-side reads + aggregation for the fuel module. Imported by server
 // components. RLS scopes rows to the caller's organization.
 import { createClient } from "@/lib/supabase/server";
+import type { VehicleFuelType } from "@/types/database";
 import {
   kmDriven,
   litersPer100,
@@ -28,6 +29,9 @@ export type VehicleFuel = {
   vehicleId: string;
   fleetNumber: string;
   plateNumber: string;
+  make: string;
+  model: string;
+  fuelType: VehicleFuelType;
   consumption: number | null;
   latest: FuelMonthRow | null;
 };
@@ -36,6 +40,9 @@ type VehicleRow = {
   id: string;
   fleet_number: string;
   plate_number: string;
+  make: string;
+  model: string;
+  fuel_type: VehicleFuelType;
   current_odometer: number;
   avg_fuel_consumption: number | null;
 };
@@ -87,7 +94,7 @@ async function loadOrg(orgId: string) {
   const [{ data: vehicles }, { data: entries }] = await Promise.all([
     supabase
       .from("vehicles")
-      .select("id, fleet_number, plate_number, current_odometer, avg_fuel_consumption")
+      .select("id, fleet_number, plate_number, make, model, fuel_type, current_odometer, avg_fuel_consumption")
       .eq("organization_id", orgId)
       .eq("is_archived", false)
       .order("fleet_number"),
@@ -123,6 +130,9 @@ export async function getFuelOverview(orgId: string): Promise<VehicleFuel[]> {
       vehicleId: v.id,
       fleetNumber: v.fleet_number,
       plateNumber: v.plate_number,
+      make: v.make,
+      model: v.model,
+      fuelType: v.fuel_type ?? "diesel",
       consumption: v.avg_fuel_consumption,
       latest: rows.length ? rows[rows.length - 1] : null,
     };
@@ -133,10 +143,19 @@ export async function getFuelOverview(orgId: string): Promise<VehicleFuel[]> {
 export async function getFuelReport(orgId: string) {
   const { vehicles, entries } = await loadOrg(orgId);
   const byVehicle = groupByVehicle(entries);
-  const out: (FuelMonthRow & { fleetNumber: string; plateNumber: string })[] = [];
+  const out: (FuelMonthRow & {
+    fleetNumber: string;
+    plateNumber: string;
+    fuelType: VehicleFuelType;
+  })[] = [];
   for (const v of vehicles) {
     for (const r of computeRows(v, byVehicle.get(v.id) ?? [])) {
-      out.push({ ...r, fleetNumber: v.fleet_number, plateNumber: v.plate_number });
+      out.push({
+        ...r,
+        fleetNumber: v.fleet_number,
+        plateNumber: v.plate_number,
+        fuelType: v.fuel_type ?? "diesel",
+      });
     }
   }
   return out;

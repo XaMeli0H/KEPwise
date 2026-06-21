@@ -5,6 +5,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { addFuelEntry } from "@/lib/actions/fuel";
+import { fuelUnitKeys } from "@/lib/fuel/units";
+import type { VehicleFuelType } from "@/types/database";
 
 function currentMonth(): string {
   // YYYY-MM for <input type="month"> default. Computed on the client.
@@ -16,11 +18,14 @@ function currentMonth(): string {
 export function FuelEntryForm({
   vehicleId,
   previousOdometer,
+  fuelType,
 }: {
   vehicleId: string;
   previousOdometer: number;
+  fuelType: VehicleFuelType;
 }) {
   const { t } = useI18n();
+  const units = fuelUnitKeys(fuelType);
   const router = useRouter();
   const [pending, start] = useTransition();
   const [month, setMonth] = useState(currentMonth);
@@ -71,7 +76,7 @@ export function FuelEntryForm({
           />
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">
-          {t("fuelLiters")}
+          {t(units.quantity)}
           <input
             type="number"
             inputMode="decimal"
