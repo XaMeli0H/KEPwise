@@ -64,7 +64,7 @@ export default async function FuelPage() {
           <Link
             key={v.vehicleId}
             href={`/fuel/${v.vehicleId}`}
-            className="flex items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
+            className="flex items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm transition duration-100 active:scale-[0.99]"
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2">

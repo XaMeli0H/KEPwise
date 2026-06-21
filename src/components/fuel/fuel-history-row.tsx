@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { updateFuelEntry, deleteFuelEntry } from "@/lib/actions/fuel";
 import { fuelUnitKeys } from "@/lib/fuel/units";
+import { Spinner } from "@/components/ui/spinner";
 import type { FuelMonthRow } from "@/lib/fuel/query";
 import type { VehicleFuelType } from "@/types/database";
 
@@ -76,7 +77,8 @@ export function FuelHistoryRow({
           </label>
         </div>
         <div className="flex gap-2">
-          <button type="button" onClick={save} disabled={pending} className="min-h-9 flex-1 rounded-lg bg-accent px-2 text-sm font-medium text-accent-foreground disabled:opacity-50">
+          <button type="button" onClick={save} disabled={pending} aria-busy={pending || undefined} className="inline-flex min-h-9 flex-1 items-center justify-center gap-2 rounded-lg bg-accent px-2 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50">
+            {pending && <Spinner className="size-3.5" />}
             {t("save")}
           </button>
           <button type="button" onClick={() => setEditing(false)} disabled={pending} className="min-h-9 rounded-lg border border-border px-3 text-sm">
@@ -94,7 +96,7 @@ export function FuelHistoryRow({
     <button
       type="button"
       onClick={() => setEditing(true)}
-      className="flex w-full items-center justify-between border-b border-border pb-2 text-left text-sm last:border-0 last:pb-0"
+      className="flex w-full items-center justify-between border-b border-border pb-2 text-left text-sm transition-transform duration-100 last:border-0 last:pb-0 active:scale-[0.99]"
     >
       <div>
         <p className="font-medium">{row.periodMonth.slice(0, 7)}</p>

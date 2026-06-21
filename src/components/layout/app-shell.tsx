@@ -1,12 +1,22 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { signOut } from "@/lib/actions/auth";
 
 const MAX_PRIMARY = 4;
+
+// Tints the tapped tab immediately while its route is loading, so navigation
+// feels instant even before the new page streams in. Must live inside <Link>.
+function TabPending() {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return (
+    <span className="pointer-events-none absolute inset-0 animate-pulse rounded-xl bg-accent/15" />
+  );
+}
 
 export function AppShell({
   children,
@@ -51,7 +61,7 @@ export function AppShell({
     pathname.startsWith("/settings") || overflow.some((m) => pathname.startsWith(m.href));
 
   const tabBase =
-    "flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-medium leading-tight";
+    "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-medium leading-tight transition-transform duration-100 active:scale-90";
   const tabActive = "bg-accent/15 text-accent";
   const tabIdle = "text-muted-foreground hover:bg-background";
 
@@ -89,6 +99,7 @@ export function AppShell({
                 href={item.href}
                 className={`${tabBase} ${active ? tabActive : tabIdle}`}
               >
+                <TabPending />
                 <span className="text-xl leading-none">{item.icon}</span>
                 <span className="w-full truncate text-center">{item.label}</span>
               </Link>

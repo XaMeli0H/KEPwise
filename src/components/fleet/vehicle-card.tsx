@@ -28,7 +28,7 @@ export function VehicleCard({
   return (
     <Link
       href={`/fleet/${vehicle.id}`}
-      className="block rounded-2xl border border-border bg-card p-4 shadow-sm transition hover:border-accent/40"
+      className="block rounded-2xl border border-border bg-card p-4 shadow-sm transition duration-100 hover:border-accent/40 active:scale-[0.99]"
     >
       {/* Шапка: марка / модель / год  +  бейдж топлива и здоровья.
           Справа — слот под фото (пока пуст: VehicleImage без ключа = null). */}

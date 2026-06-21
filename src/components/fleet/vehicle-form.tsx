@@ -324,8 +324,8 @@ export function VehicleForm({
           </div>
         </div>
       </div>
-      <Button type="submit" disabled={pending} className="w-full">
-        {pending ? "…" : t("save")}
+      <Button type="submit" loading={pending} className="w-full">
+        {t("save")}
       </Button>
     </form>
   );

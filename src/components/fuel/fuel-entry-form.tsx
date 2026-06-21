@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { addFuelEntry } from "@/lib/actions/fuel";
 import { fuelUnitKeys } from "@/lib/fuel/units";
+import { Spinner } from "@/components/ui/spinner";
 import type { VehicleFuelType } from "@/types/database";
 
 function currentMonth(): string {
@@ -96,8 +97,10 @@ export function FuelEntryForm({
       <button
         type="submit"
         disabled={pending}
-        className="min-h-11 w-full rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
+        aria-busy={pending || undefined}
+        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50"
       >
+        {pending && <Spinner />}
         {t("save")}
       </button>
     </form>
