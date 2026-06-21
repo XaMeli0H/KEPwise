@@ -16,6 +16,9 @@ const STATUS_CELL: Record<"green" | "yellow" | "red", string> = {
   red: "bg-red-100 text-red-800",
 };
 
+// Today marker — bold ring with a gap so it stays visible over any status fill.
+const TODAY = "z-10 font-bold ring-2 ring-accent ring-offset-2 ring-offset-card";
+
 function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
@@ -121,7 +124,7 @@ export function MonthAbsenceCalendar({
             <div
               key={c.iso}
               className={`flex min-h-9 flex-col items-center justify-center rounded-lg bg-background text-muted-foreground ${
-                c.iso === todayIso ? "ring-1 ring-accent" : ""
+                c.iso === todayIso ? `${TODAY} text-accent` : ""
               }`}
             >
               <span>{c.day}</span>
@@ -131,7 +134,7 @@ export function MonthAbsenceCalendar({
               key={c.iso}
               tabIndex={0}
               className={`group relative flex min-h-9 cursor-default flex-col items-center justify-center rounded-lg outline-none ${
-                c.iso === todayIso ? "ring-1 ring-accent" : ""
+                c.iso === todayIso ? TODAY : ""
               } ${STATUS_CELL[dayAbsenceStatus(c.count)]}`}
             >
               <span>{c.day}</span>
