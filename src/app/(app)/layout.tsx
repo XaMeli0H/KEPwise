@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { AppShell } from "@/components/layout/app-shell";
 import { I18nProvider } from "@/lib/i18n/context";
-import { resolveLocale } from "@/lib/i18n/messages";
+import { resolveLocale, messagesFor } from "@/lib/i18n/messages";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 
 export default async function AppLayout({
@@ -21,7 +21,7 @@ export default async function AppLayout({
   const canCompliance = isAdmin(session) || hasModuleAccess(session, "compliance");
 
   return (
-    <I18nProvider locale={locale}>
+    <I18nProvider locale={locale} messages={messagesFor(locale)}>
       <AppShell
         isAdmin={isAdmin(session)}
         canSchedule={canSchedule}

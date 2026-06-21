@@ -51,14 +51,14 @@ export default async function FleetPage({
   const [{ data: vehicles }, { data: healthRows }, { data: employees }] = await Promise.all([
     vehiclesQuery,
     supabase.from("vehicle_health").select("*").eq("organization_id", orgId),
-    supabase.from("employees").select("*").eq("organization_id", orgId).eq("is_active", true),
+    supabase.from("employees").select("id, full_name").eq("organization_id", orgId).eq("is_active", true),
   ]);
 
   const healthMap = new Map(
     (healthRows as VehicleHealth[] | null)?.map((h) => [h.id, h]) ?? [],
   );
   const employeeMap = new Map(
-    (employees as Employee[] | null)?.map((e) => [e.id, e.full_name]) ?? [],
+    (employees as Pick<Employee, "id" | "full_name">[] | null)?.map((e) => [e.id, e.full_name]) ?? [],
   );
 
   const fuelFilter = FUEL_TYPES.includes(params.fuel as VehicleFuelType)

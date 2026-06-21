@@ -1746,6 +1746,15 @@ export function t(locale: Locale, key: string): string {
   return messages[locale][key] ?? messages.de[key] ?? key;
 }
 
+/**
+ * Flat dictionary for ONE locale (German values fill any gaps, mirroring t()'s
+ * fallback). Used to hand the client provider only the active locale instead of
+ * bundling all six — keeps the i18n payload ~6× smaller on the client.
+ */
+export function messagesFor(locale: Locale): Record<string, string> {
+  return locale === "de" ? messages.de : { ...messages.de, ...messages[locale] };
+}
+
 export function tFormat(
   locale: Locale,
   key: string,
