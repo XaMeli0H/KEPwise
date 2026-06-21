@@ -62,14 +62,27 @@ export default async function SchedulingPage() {
   // Monday of the current calendar week, so "this/next week" mean Mon–Sun.
   const monday = addDays(today, -(((today.getUTCDay() + 6) % 7)));
 
-  function weekPeople(from: Date): { id: string; name: string }[] {
-    const ids = absentEmployeesInRange(absences, iso(from), iso(addDays(from, 6)));
-    return [...ids].map((id) => ({ id, name: nameById.get(id) ?? id }));
+  // Per-employee absence days within the Mon–Sun week (so each person shows how
+  // many days they'll be off that week).
+  function weekPeople(from: Date): { id: string; name: string; days: number }[] {
+    const counts = new Map<string, number>();
+    for (let i = 0; i < 7; i++) {
+      const d = iso(addDays(from, i));
+      for (const id of absentEmployeesInRange(absences, d, d)) {
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+    }
+    return [...counts.entries()]
+      .map(([id, days]) => ({ id, name: nameById.get(id) ?? id, days }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
   const thisWeek = weekPeople(monday);
   const nextWeek = weekPeople(addDays(monday, 7));
 
-  function weekBlock(titleKey: string, people: { id: string; name: string }[]) {
+  function weekBlock(
+    titleKey: string,
+    people: { id: string; name: string; days: number }[],
+  ) {
     return (
       <div className="flex-1 rounded-2xl bg-card p-4 shadow-sm">
         <p className="text-sm font-semibold">{t(locale, titleKey)}</p>
@@ -81,7 +94,12 @@ export default async function SchedulingPage() {
         {people.length > 0 && (
           <ul className="mt-2 space-y-0.5 text-sm">
             {people.map((p) => (
-              <li key={p.id}>{p.name}</li>
+              <li key={p.id} className="flex items-center justify-between gap-2">
+                <span>{p.name}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {p.days} {t(locale, "daysShort")}
+                </span>
+              </li>
             ))}
           </ul>
         )}
