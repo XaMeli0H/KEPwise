@@ -67,6 +67,25 @@ export type ModuleKey =
 
 export type ModuleAccess = Partial<Record<ModuleKey, boolean>>;
 
+export type ResponsibilityCategory =
+  | "fleet"
+  | "inspection"
+  | "maintenance"
+  | "claims"
+  | "hr"
+  | "scheduling"
+  | "fuel";
+
+export const RESPONSIBILITY_CATEGORIES: ResponsibilityCategory[] = [
+  "fleet",
+  "inspection",
+  "maintenance",
+  "claims",
+  "hr",
+  "scheduling",
+  "fuel",
+];
+
 export const MODULE_KEYS: ModuleKey[] = [
   "fleet",
   "fuel",
@@ -186,6 +205,82 @@ export interface OrganizationMember {
   created_at: string;
 }
 
+export type VehicleDocumentType =
+  | "registration"
+  | "accounting_control"
+  | "insurance"
+  | "tuv_hu"
+  | "leasing"
+  | "other";
+
+export const VEHICLE_DOCUMENT_TYPES: VehicleDocumentType[] = [
+  "registration",
+  "accounting_control",
+  "insurance",
+  "tuv_hu",
+  "leasing",
+  "other",
+];
+
+export interface VehicleDocument {
+  id: string;
+  organization_id: string;
+  vehicle_id: string;
+  doc_type: VehicleDocumentType;
+  provider: string | null;
+  number: string | null;
+  issued_on: string | null;
+  expires_on: string | null;
+  file_path: string | null;
+  retention_until: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type VehicleTaskStatus = "open" | "done";
+export type VehicleTaskType =
+  | "tires"
+  | "prepare_sale"
+  | "cleaning"
+  | "inspection_prep"
+  | "document"
+  | "other";
+
+export const VEHICLE_TASK_TYPES: VehicleTaskType[] = [
+  "tires",
+  "prepare_sale",
+  "cleaning",
+  "inspection_prep",
+  "document",
+  "other",
+];
+
+export interface VehicleTask {
+  id: string;
+  organization_id: string;
+  vehicle_id: string;
+  title: string;
+  description: string;
+  task_type: VehicleTaskType;
+  status: VehicleTaskStatus;
+  assigned_to: string | null;
+  due_date: string | null;
+  created_by: string | null;
+  done_at: string | null;
+  done_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OrgResponsibility {
+  id: string;
+  organization_id: string;
+  category: ResponsibilityCategory;
+  member_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Employee {
   id: string;
   organization_id: string;
@@ -194,6 +289,13 @@ export interface Employee {
   is_driver: boolean;
   is_active: boolean;
   employment_type: EmploymentType;
+  first_name: string;
+  last_name: string;
+  phone: string;
+  address: string;
+  birth_date: string | null;
+  notes: string;
+  vacation_days_per_year: number | null;
   onboarding: Record<string, unknown>;
   archived_at: string | null;
   archived_by: string | null;

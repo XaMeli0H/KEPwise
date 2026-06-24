@@ -52,6 +52,7 @@ export function AppShell({
     { href: "/reminders", label: t("notifications"), icon: "🔔", show: true },
     { href: "/import", label: t("importNav"), icon: "📥", show: isAdmin || canFuel },
     { href: "/settings/team", label: t("team"), icon: "🛡️", show: isAdmin },
+    { href: "/settings/responsibilities", label: t("responsibilities"), icon: "🎯", show: isAdmin },
   ].filter((m) => m.show);
 
   const primary = modules.slice(0, MAX_PRIMARY);

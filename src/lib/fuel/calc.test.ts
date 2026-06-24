@@ -71,3 +71,28 @@ describe("isOverConsumption", () => {
     expect(isOverConsumption(300, null)).toBe(false);
   });
 });
+
+import { summarizeFleetFuel } from "./calc";
+
+describe("summarizeFleetFuel", () => {
+  const rows = [
+    { fleetNumber: "B-01", lPer100: 10, anomaly: false },
+    { fleetNumber: "B-02", lPer100: 14, anomaly: true },
+    { fleetNumber: "B-03", lPer100: null, anomaly: false }, // electric / baseline
+  ];
+  it("averages only comparable vehicles", () => {
+    const s = summarizeFleetFuel(rows);
+    expect(s.tracked).toBe(2);
+    expect(s.avgLPer100).toBe(12);
+  });
+  it("counts anomalies and finds best/worst", () => {
+    const s = summarizeFleetFuel(rows);
+    expect(s.anomalies).toBe(1);
+    expect(s.worst).toEqual({ fleetNumber: "B-02", lPer100: 14 });
+    expect(s.best).toEqual({ fleetNumber: "B-01", lPer100: 10 });
+  });
+  it("handles empty fleet", () => {
+    const s = summarizeFleetFuel([]);
+    expect(s).toEqual({ tracked: 0, anomalies: 0, avgLPer100: null, worst: null, best: null });
+  });
+});

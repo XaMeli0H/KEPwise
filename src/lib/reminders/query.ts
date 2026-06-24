@@ -6,20 +6,34 @@ import { createClient } from "@/lib/supabase/server";
 import { getComplaints } from "@/lib/complaints/query";
 import { getFuelOverview } from "@/lib/fuel/query";
 import { ausweisValid } from "@/lib/pqkep/calc";
+import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
+import { isBirthdaySoon } from "@/lib/reminders/birthday";
 
 export type ReminderSeverity = "red" | "yellow";
+export type ReminderCategory =
+  | "service"
+  | "ausweis"
+  | "complaint"
+  | "fuel"
+  | "task"
+  | "document"
+  | "birthday";
 export type Reminder = {
   key: string;
-  category: "service" | "ausweis" | "complaint" | "fuel";
+  category: ReminderCategory;
   title: string;
   detail: string;
   href: string;
   severity: ReminderSeverity;
+  /** Требует решения (vs. информационное — ДР, аномалии топлива). */
+  actionRequired: boolean;
 };
 
 const SERVICE_SOON = 2000; // km
 const SERVICE_URGENT = 500; // km
 const AUSWEIS_SOON_DAYS = 60;
+const DOC_SOON_DAYS = 60;
+const BIRTHDAY_WINDOW_DAYS = 7;
 
 function addDays(iso: string, days: number): string {
   const d = new Date(iso);
@@ -49,6 +63,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         detail: `${Math.max(kmUntil, 0)} km`,
         href: `/fleet/${v.id}`,
         severity: kmUntil <= SERVICE_URGENT ? "red" : "yellow",
+        actionRequired: true,
       });
     }
   }
@@ -83,6 +98,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         detail: "",
         href: "/pqkep",
         severity: "red",
+        actionRequired: true,
       });
     } else {
       // valid but expiring soon?
@@ -97,6 +113,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
           detail: "",
           href: "/pqkep",
           severity: "yellow",
+          actionRequired: true,
         });
       }
     }
@@ -112,6 +129,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
       detail: c.occurred_on,
       href: `/complaints/${c.id}`,
       severity: "red",
+      actionRequired: true,
     });
   }
 
@@ -126,6 +144,89 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         detail: f.latest.lPer100 != null ? `${f.latest.lPer100.toFixed(1)} L/100km` : "",
         href: `/fuel/${f.vehicleId}`,
         severity: "yellow",
+        actionRequired: false,
+      });
+    }
+  }
+
+  // 5. Открытые задачи на авто (просроченные — красные).
+  const tasks = await getOpenVehicleTasks(orgId);
+  for (const tk of tasks) {
+    const overdue = tk.due_date != null && tk.due_date < today;
+    out.push({
+      key: `task-${tk.id}`,
+      category: "task",
+      title: tk.fleet_number || tk.title,
+      detail: tk.title,
+      href: `/fleet/${tk.vehicle_id}`,
+      severity: overdue ? "red" : "yellow",
+      actionRequired: true,
+    });
+  }
+
+  // 6. Документы авто: истекают/истекли + отсутствует прописка (Zulassung).
+  const [{ data: vDocs }, { data: activeVehicles }] = await Promise.all([
+    supabase
+      .from("vehicle_documents")
+      .select("id, vehicle_id, doc_type, expires_on")
+      .eq("organization_id", orgId),
+    supabase
+      .from("vehicles")
+      .select("id, fleet_number")
+      .eq("organization_id", orgId)
+      .eq("is_archived", false),
+  ]);
+  const docSoonCutoff = addDays(today, DOC_SOON_DAYS);
+  const fleetById = new Map((activeVehicles ?? []).map((v) => [v.id, v.fleet_number]));
+  const hasRegistration = new Set<string>();
+  for (const d of vDocs ?? []) {
+    if (d.doc_type === "registration") hasRegistration.add(d.vehicle_id);
+    if (!fleetById.has(d.vehicle_id)) continue; // только активные авто
+    if (d.expires_on && d.expires_on <= docSoonCutoff) {
+      const expired = d.expires_on < today;
+      out.push({
+        key: `vdoc-${d.id}`,
+        category: "document",
+        title: fleetById.get(d.vehicle_id) ?? "",
+        detail: d.expires_on,
+        href: `/fleet/${d.vehicle_id}`,
+        severity: expired ? "red" : "yellow",
+        actionRequired: true,
+      });
+    }
+  }
+  // Отсутствует прописка (Zulassung, обязательна в Германии) — одна агрегированная
+  // строка, чтобы не превращать ленту во флуд при пустых документах.
+  const missingReg = [...fleetById.keys()].filter((id) => !hasRegistration.has(id));
+  if (missingReg.length > 0) {
+    out.push({
+      key: "vdoc-missing-reg",
+      category: "document",
+      title: "Zulassung",
+      detail: String(missingReg.length),
+      href: "/fleet",
+      severity: "red",
+      actionRequired: true,
+    });
+  }
+
+  // 7. Дни рождения сотрудников (информационное).
+  const { data: birthdayEmps } = await supabase
+    .from("employees")
+    .select("id, full_name, birth_date")
+    .eq("organization_id", orgId)
+    .is("archived_at", null)
+    .not("birth_date", "is", null);
+  for (const e of birthdayEmps ?? []) {
+    if (isBirthdaySoon(e.birth_date, today, BIRTHDAY_WINDOW_DAYS)) {
+      out.push({
+        key: `birthday-${e.id}`,
+        category: "birthday",
+        title: e.full_name,
+        detail: e.birth_date ?? "",
+        href: `/employees/${e.id}`,
+        severity: "yellow",
+        actionRequired: false,
       });
     }
   }

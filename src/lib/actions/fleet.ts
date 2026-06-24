@@ -49,9 +49,34 @@ export type VehicleFormInput = {
   has_blaue_mappe: boolean;
 };
 
+// Один сотрудник не может быть закреплён за двумя активными авто. Возвращает
+// fleet_number занятого авто (или null, если свободен). excludeVehicleId — текущее
+// редактируемое авто, чтобы его собственное назначение не считалось конфликтом.
+async function findDriverConflict(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  employeeId: string,
+  excludeVehicleId?: string,
+): Promise<string | null> {
+  let q = supabase
+    .from("vehicles")
+    .select("fleet_number")
+    .eq("organization_id", orgId)
+    .eq("assigned_employee_id", employeeId)
+    .eq("is_archived", false);
+  if (excludeVehicleId) q = q.neq("id", excludeVehicleId);
+  const { data } = await q.limit(1).maybeSingle();
+  return (data?.fleet_number as string) ?? null;
+}
+
 export async function createVehicle(input: VehicleFormInput) {
   const session = await requireFleetAccess();
   const supabase = await createClient();
+
+  if (input.assigned_employee_id) {
+    const occ = await findDriverConflict(supabase, session.organization!.id, input.assigned_employee_id);
+    if (occ) throw new Error(`DRIVER_OCCUPIED::${occ}`);
+  }
 
   let geoZone = input.geo_zone ?? null;
   if (input.postal_code && !geoZone) {
@@ -76,6 +101,11 @@ export async function createVehicle(input: VehicleFormInput) {
 export async function updateVehicle(id: string, input: VehicleFormInput) {
   const session = await requireFleetAccess();
   const supabase = await createClient();
+
+  if (input.assigned_employee_id) {
+    const occ = await findDriverConflict(supabase, session.organization!.id, input.assigned_employee_id, id);
+    if (occ) throw new Error(`DRIVER_OCCUPIED::${occ}`);
+  }
 
   let geoZone = input.geo_zone ?? null;
   if (input.postal_code && !geoZone) {
@@ -189,6 +219,81 @@ export async function archiveVehicle(vehicleId: string) {
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${vehicleId}`);
   return replacementId as string | null;
+}
+
+// Авто сломалось: меняем статус (НЕ архивируем — остаётся в парке), пишем событие
+// и, если выбрана замена и был водитель, перевешиваем водителя на свободное авто.
+// Важно: сломанное авто остаётся неархивным, поэтому водителя СНАЧАЛА снимаем с него,
+// и только потом ставим на замену — иначе сработает уникальный индекс (один водитель =
+// одно активное авто, миграция 025).
+export async function reportBreakdown(input: {
+  vehicleId: string;
+  targetStatus: "out_of_service" | "in_maintenance";
+  replacementVehicleId?: string | null;
+  comment?: string;
+}) {
+  const session = await requireFleetAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { data: vehicle } = await supabase
+    .from("vehicles")
+    .select("assigned_employee_id, fleet_number")
+    .eq("id", input.vehicleId)
+    .eq("organization_id", orgId)
+    .single();
+  if (!vehicle) throw new Error("Vehicle not found");
+
+  const driverId = vehicle.assigned_employee_id as string | null;
+  const willReassign = Boolean(input.replacementVehicleId && driverId);
+
+  // 1. Снять водителя со сломанного авто (если будет замена) + сменить статус.
+  await supabase
+    .from("vehicles")
+    .update({
+      status: input.targetStatus,
+      assigned_employee_id: willReassign ? null : driverId,
+    })
+    .eq("id", input.vehicleId)
+    .eq("organization_id", orgId);
+
+  if (willReassign) {
+    await supabase
+      .from("vehicle_assignments")
+      .update({ released_at: new Date().toISOString() })
+      .eq("vehicle_id", input.vehicleId)
+      .is("released_at", null);
+  }
+
+  // 2. Событие статуса (append-only).
+  await supabase.from("vehicle_status_events").insert({
+    organization_id: orgId,
+    vehicle_id: input.vehicleId,
+    previous_status: null,
+    new_status: input.targetStatus,
+    event_type: "breakdown",
+    actor_id: session.userId,
+    comment: input.comment ?? "",
+  });
+
+  // 3. Назначить водителя на замену (теперь сломанное авто уже без водителя).
+  if (willReassign && input.replacementVehicleId) {
+    await supabase
+      .from("vehicles")
+      .update({ assigned_employee_id: driverId, status: "active" })
+      .eq("id", input.replacementVehicleId)
+      .eq("organization_id", orgId);
+    await supabase.from("vehicle_assignments").insert({
+      organization_id: orgId,
+      vehicle_id: input.replacementVehicleId,
+      employee_id: driverId,
+      assigned_by: session.userId,
+      comment: `Replacement after breakdown of ${vehicle.fleet_number}`,
+    });
+  }
+
+  revalidatePath("/fleet");
+  revalidatePath(`/fleet/${input.vehicleId}`);
 }
 
 export async function confirmReplacement(

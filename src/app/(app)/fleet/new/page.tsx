@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { VehicleForm } from "@/components/fleet/vehicle-form";
+import { getDriverOccupancy } from "@/lib/fleet/occupancy";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee } from "@/types/database";
 
@@ -20,12 +21,13 @@ export default async function NewVehiclePage() {
     .eq("is_active", true)
     .order("full_name");
 
+  const occupiedBy = await getDriverOccupancy(session.organization.id);
   const locale = resolveLocale(session.profile?.locale);
 
   return (
     <div>
       <h1 className="mb-4 text-xl font-semibold">{t(locale, "addVehicle")}</h1>
-      <VehicleForm employees={(employees as Employee[]) ?? []} />
+      <VehicleForm employees={(employees as Employee[]) ?? []} occupiedBy={occupiedBy} />
     </div>
   );
 }

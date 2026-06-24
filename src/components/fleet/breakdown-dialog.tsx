@@ -1,0 +1,96 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
+import { Input, Label, Select } from "@/components/ui/input";
+import { useI18n } from "@/lib/i18n/context";
+import { reportBreakdown } from "@/lib/actions/fleet";
+import type { FreeVehicle } from "@/lib/fleet/replacement";
+
+export function BreakdownDialog({
+  vehicleId,
+  freeVehicles,
+  hasDriver,
+}: {
+  vehicleId: string;
+  freeVehicles: FreeVehicle[];
+  hasDriver: boolean;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const [status, setStatus] = useState<"out_of_service" | "in_maintenance">("out_of_service");
+  const [replacement, setReplacement] = useState("");
+  const [comment, setComment] = useState("");
+
+  function submit() {
+    startTransition(async () => {
+      await reportBreakdown({
+        vehicleId,
+        targetStatus: status,
+        replacementVehicleId: replacement || null,
+        comment: comment.trim() || undefined,
+      });
+      setOpen(false);
+      setReplacement("");
+      setComment("");
+    });
+  }
+
+  if (!open) {
+    return (
+      <Button type="button" variant="danger" className="w-full" onClick={() => setOpen(true)}>
+        ⚠ {t("breakdownReport")}
+      </Button>
+    );
+  }
+
+  return (
+    <div className="space-y-3 rounded-2xl border border-danger/40 bg-card p-4">
+      <p className="text-sm font-semibold">{t("breakdownReport")}</p>
+      <div>
+        <Label htmlFor="bd_status">{t("status")}</Label>
+        <Select
+          id="bd_status"
+          value={status}
+          onChange={(e) => setStatus(e.target.value as typeof status)}
+        >
+          <option value="out_of_service">{t("outOfService")}</option>
+          <option value="in_maintenance">{t("inMaintenance")}</option>
+        </Select>
+      </div>
+      {hasDriver && (
+        <div>
+          <Label htmlFor="bd_replacement">{t("breakdownReplacement")}</Label>
+          <Select
+            id="bd_replacement"
+            value={replacement}
+            onChange={(e) => setReplacement(e.target.value)}
+          >
+            <option value="">{t("breakdownNoReplacement")}</option>
+            {freeVehicles.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.fleet_number} · {v.make} {v.model} ({v.plate_number})
+              </option>
+            ))}
+          </Select>
+          {freeVehicles.length === 0 && (
+            <p className="mt-1 text-xs text-muted-foreground">{t("breakdownNoFree")}</p>
+          )}
+        </div>
+      )}
+      <div>
+        <Label htmlFor="bd_comment">{t("comment")}</Label>
+        <Input id="bd_comment" value={comment} onChange={(e) => setComment(e.target.value)} />
+      </div>
+      <div className="flex gap-2">
+        <Button type="button" variant="secondary" className="flex-1" onClick={() => setOpen(false)}>
+          {t("cancel")}
+        </Button>
+        <Button type="button" variant="danger" className="flex-1" loading={pending} onClick={submit}>
+          {t("confirm")}
+        </Button>
+      </div>
+    </div>
+  );
+}

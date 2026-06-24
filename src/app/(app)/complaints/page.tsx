@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getComplaints } from "@/lib/complaints/query";
+import { complaintStatsByDriver } from "@/lib/complaints/stats";
 import { typeLabel, glsLabel, internalLabel } from "@/lib/complaints/labels";
 import { PeriodFilter } from "@/components/ui/period-filter";
 import { isPeriod, periodRange, DEFAULT_PERIOD } from "@/lib/period";
@@ -21,6 +22,7 @@ export default async function ComplaintsPage({
   const period = isPeriod(sp.period) ? sp.period : DEFAULT_PERIOD;
   const today = new Date().toISOString().slice(0, 10);
   const complaints = await getComplaints(session.organization.id, periodRange(period, today));
+  const driverStats = complaintStatsByDriver(complaints);
 
   return (
     <div className="space-y-4">
@@ -37,6 +39,28 @@ export default async function ComplaintsPage({
       </div>
 
       <PeriodFilter basePath="/complaints" current={period} locale={locale} />
+
+      {driverStats.length > 0 && (
+        <details className="rounded-2xl bg-card p-4 shadow-sm">
+          <summary className="cursor-pointer text-sm font-semibold">
+            {t(locale, "complaintStatsTitle")}
+          </summary>
+          <ul className="mt-3 space-y-1.5">
+            {driverStats.map((s) => (
+              <li
+                key={s.driverId ?? "none"}
+                className="flex items-center justify-between gap-2 text-sm"
+              >
+                <span className="truncate">{s.driverName}</span>
+                <span className="shrink-0 text-muted-foreground">
+                  {s.count}
+                  {s.totalValue > 0 ? ` · ${s.totalValue.toFixed(0)} €` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       {complaints.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t(locale, "complaintNone")}</p>

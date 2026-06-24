@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Vehicle, VehicleHealth } from "@/types/database";
 import { HealthBadge } from "@/components/ui/health-badge";
 import { VehicleImage } from "@/components/fleet/vehicle-image";
+import { MakeLogo } from "@/components/fleet/make-logo";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
 import { t, type Locale } from "@/lib/i18n/messages";
 
@@ -33,18 +34,21 @@ export function VehicleCard({
       {/* Шапка: марка / модель / год  +  бейдж топлива и здоровья.
           Справа — слот под фото (пока пуст: VehicleImage без ключа = null). */}
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="truncate text-lg font-extrabold leading-tight tracking-tight text-foreground">
-            {brand}
-          </p>
-          {vehicle.model && (
-            <p className="truncate text-sm font-medium text-foreground/80">
-              {vehicle.model}
+        <div className="flex min-w-0 items-start gap-2.5">
+          <MakeLogo make={vehicle.make} className="size-9 shrink-0 text-foreground/75" />
+          <div className="min-w-0">
+            <p className="truncate text-lg font-extrabold leading-tight tracking-tight text-foreground">
+              {brand}
             </p>
-          )}
-          {vehicle.year && (
-            <p className="text-xs text-muted-foreground">{vehicle.year}</p>
-          )}
+            {vehicle.model && (
+              <p className="truncate text-sm font-medium text-foreground/80">
+                {vehicle.model}
+              </p>
+            )}
+            {vehicle.year && (
+              <p className="text-xs text-muted-foreground">{vehicle.year}</p>
+            )}
+          </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <FuelBadge fuel={vehicle.fuel_type ?? "diesel"} locale={locale} />

@@ -221,7 +221,9 @@ async function main() {
       const num = i + 1;
       const odometer = 80000 + num * 1200;
       const lastService = odometer - (num % 5) * 3500;
-      const employee = employeeRows?.[i % (employeeRows?.length ?? 1)];
+      // Один сотрудник = одно активное авто (см. миграцию 025): закрепляем водителя
+      // только за первыми N авто (по числу сотрудников), остальные — без водителя.
+      const employee = i < (employeeRows?.length ?? 0) ? employeeRows?.[i] : null;
       const isElectric = i % 6 === 0;
       const ev = ELECTRIC[i % ELECTRIC.length];
       return {

@@ -8,6 +8,8 @@ import { repairTotal } from "./calc";
 export type RepairListItem = Repair & {
   fleetNumber: string;
   plateNumber: string;
+  make: string;
+  model: string;
   partsCost: number;
   total: number;
 };
@@ -15,6 +17,9 @@ export type RepairListItem = Repair & {
 export type VehicleOption = {
   id: string;
   fleet_number: string;
+  plate_number: string;
+  make: string;
+  model: string;
   warranty_expires_at: string | null;
   warranty_dealer_name: string | null;
 };
@@ -33,7 +38,7 @@ export async function getRepairs(
     .eq("organization_id", orgId);
   const { data: vehicles } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number")
+    .select("id, fleet_number, plate_number, make, model")
     .eq("organization_id", orgId);
 
   const vMap = new Map((vehicles ?? []).map((v) => [v.id, v]));
@@ -50,6 +55,8 @@ export async function getRepairs(
       labor_cost: Number(r.labor_cost),
       fleetNumber: v?.fleet_number ?? "—",
       plateNumber: v?.plate_number ?? "",
+      make: v?.make ?? "",
+      model: v?.model ?? "",
       partsCost,
       total: repairTotal(Number(r.labor_cost), [{ cost: partsCost }]),
     };
@@ -91,7 +98,7 @@ export async function getMaintenanceVehicles(orgId: string): Promise<VehicleOpti
   const supabase = await createClient();
   const { data } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, warranty_expires_at, warranty_dealer_name")
+    .select("id, fleet_number, plate_number, make, model, warranty_expires_at, warranty_dealer_name")
     .eq("organization_id", orgId)
     .eq("is_archived", false)
     .order("fleet_number");

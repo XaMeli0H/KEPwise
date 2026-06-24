@@ -2,24 +2,68 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { getReminders, type Reminder } from "@/lib/reminders/query";
+import { getReminders, type Reminder, type ReminderCategory } from "@/lib/reminders/query";
+import { getDoneVehicleTasks } from "@/lib/vehicle-tasks/query";
 import type { Locale } from "@/lib/i18n/messages";
 
-function categoryLabel(c: Reminder["category"], l: Locale) {
-  if (c === "service") return t(l, "remService");
-  if (c === "ausweis") return "Ausweis";
-  if (c === "complaint") return t(l, "claims");
-  return t(l, "fuel");
+function categoryLabel(c: ReminderCategory, l: Locale) {
+  switch (c) {
+    case "service":
+      return t(l, "remService");
+    case "ausweis":
+      return "Ausweis";
+    case "complaint":
+      return t(l, "claims");
+    case "fuel":
+      return t(l, "fuel");
+    case "task":
+      return t(l, "vehicleTasks");
+    case "document":
+      return t(l, "documents");
+    case "birthday":
+      return t(l, "birthday");
+  }
+}
+
+function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
+  return (
+    <Link
+      href={r.href}
+      className="flex items-center justify-between rounded-2xl bg-card p-4 shadow-sm"
+    >
+      <div className="flex items-center gap-3">
+        <span
+          className={`size-2 shrink-0 rounded-full ${
+            r.severity === "red" ? "bg-danger" : "bg-warning"
+          }`}
+        />
+        <div>
+          <p className="font-medium">{r.title}</p>
+          <p className="text-xs text-muted-foreground">
+            {categoryLabel(r.category, locale)}
+            {r.detail ? ` · ${r.detail}` : ""}
+          </p>
+        </div>
+      </div>
+      <span className="text-muted-foreground">›</span>
+    </Link>
+  );
 }
 
 export default async function RemindersPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
-  const reminders = await getReminders(session.organization.id);
+  const [reminders, doneTasks] = await Promise.all([
+    getReminders(session.organization.id),
+    getDoneVehicleTasks(session.organization.id),
+  ]);
+
+  const action = reminders.filter((r) => r.actionRequired);
+  const info = reminders.filter((r) => !r.actionRequired);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <h1 className="text-xl font-semibold">{t(locale, "notifications")}</h1>
 
       {reminders.length === 0 ? (
@@ -27,31 +71,51 @@ export default async function RemindersPage() {
           ✓ {t(locale, "remNone")}
         </p>
       ) : (
-        <div className="space-y-2">
-          {reminders.map((r) => (
-            <Link
-              key={r.key}
-              href={r.href}
-              className="flex items-center justify-between rounded-2xl bg-card p-4 shadow-sm"
-            >
-              <div className="flex items-center gap-3">
-                <span
-                  className={`size-2 shrink-0 rounded-full ${
-                    r.severity === "red" ? "bg-danger" : "bg-warning"
-                  }`}
-                />
-                <div>
-                  <p className="font-medium">{r.title}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {categoryLabel(r.category, locale)}
-                    {r.detail ? ` · ${r.detail}` : ""}
-                  </p>
-                </div>
-              </div>
-              <span className="text-muted-foreground">›</span>
-            </Link>
-          ))}
-        </div>
+        <>
+          {action.length > 0 && (
+            <section className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {t(locale, "remActionRequired")}
+              </p>
+              {action.map((r) => (
+                <ReminderRow key={r.key} r={r} locale={locale} />
+              ))}
+            </section>
+          )}
+          {info.length > 0 && (
+            <section className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {t(locale, "remInfo")}
+              </p>
+              {info.map((r) => (
+                <ReminderRow key={r.key} r={r} locale={locale} />
+              ))}
+            </section>
+          )}
+        </>
+      )}
+
+      {doneTasks.length > 0 && (
+        <details className="rounded-2xl bg-card p-4 shadow-sm">
+          <summary className="cursor-pointer text-sm font-semibold">
+            {t(locale, "remHistory")}
+          </summary>
+          <ul className="mt-3 space-y-1.5">
+            {doneTasks.map((tk) => (
+              <li key={tk.id}>
+                <Link
+                  href={`/fleet/${tk.vehicle_id}`}
+                  className="flex items-center justify-between gap-2 text-sm text-muted-foreground hover:underline"
+                >
+                  <span className="truncate">
+                    {tk.fleet_number} · {tk.title}
+                  </span>
+                  <span className="shrink-0 text-xs">✓ {tk.done_at?.slice(0, 10) ?? ""}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   );

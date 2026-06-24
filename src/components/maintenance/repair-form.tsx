@@ -28,6 +28,7 @@ export function RepairForm({
   const editing = Boolean(repair);
 
   const [vehicleId, setVehicleId] = useState(repair?.vehicle_id ?? vehicles?.[0]?.id ?? "");
+  const [vehicleSearch, setVehicleSearch] = useState("");
   const [date, setDate] = useState(repair?.occurred_on ?? todayISO());
   const [description, setDescription] = useState(repair?.description ?? "");
   const [severity, setSeverity] = useState<RepairSeverity>(repair?.severity ?? "minor");
@@ -42,6 +43,16 @@ export function RepairForm({
   const today = todayISO();
   const vehicle = vehicles?.find((v) => v.id === vehicleId);
   const warranty = vehicle ? isUnderWarranty(vehicle.warranty_expires_at, today) : false;
+
+  // Поиск авто по госномеру / марке / модели / номеру в парке.
+  const q = vehicleSearch.trim().toLowerCase();
+  const vehicleOptions = (vehicles ?? []).filter((v) =>
+    !q
+      ? true
+      : `${v.plate_number} ${v.make} ${v.model} ${v.fleet_number}`.toLowerCase().includes(q),
+  );
+  const vehicleText = (v: VehicleOption) =>
+    `${v.plate_number} · ${v.make} ${v.model}`.trim();
 
   const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
   const label = "space-y-1 text-xs text-muted-foreground";
@@ -106,11 +117,21 @@ export function RepairForm({
         {editing ? (
           <input type="text" value={vehicleLabel ?? ""} className={`${field} opacity-70`} disabled />
         ) : (
-          <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} className={field} required>
-            {(vehicles ?? []).map((v) => (
-              <option key={v.id} value={v.id}>{v.fleet_number}</option>
-            ))}
-          </select>
+          <div className="space-y-2">
+            <input
+              type="search"
+              value={vehicleSearch}
+              onChange={(e) => setVehicleSearch(e.target.value)}
+              placeholder={t("repairVehicleSearch")}
+              className={field}
+            />
+            <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} className={field} required>
+              {!vehicleOptions.some((v) => v.id === vehicleId) && <option value="">—</option>}
+              {vehicleOptions.map((v) => (
+                <option key={v.id} value={v.id}>{vehicleText(v)}</option>
+              ))}
+            </select>
+          </div>
         )}
       </label>
       <div className="grid grid-cols-2 gap-3">

@@ -2,13 +2,15 @@
 "use client";
 
 import { useActionState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { addEmployeeFormAction, type AddEmployeeState } from "@/lib/actions/employees";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
-export function AddEmployeeForm() {
+export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSuccess?: boolean }) {
   const { t } = useI18n();
+  const router = useRouter();
   const [state, action, pending] = useActionState<AddEmployeeState, FormData>(
     addEmployeeFormAction,
     {},
@@ -16,19 +18,58 @@ export function AddEmployeeForm() {
   const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
-    if (state.ok) formRef.current?.reset();
-  }, [state]);
+    if (!state.ok) return;
+    if (redirectOnSuccess) router.push("/employees");
+    else formRef.current?.reset();
+  }, [state, redirectOnSuccess, router]);
 
   return (
-    <form ref={formRef} action={action} className="mb-6 space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+    <form ref={formRef} action={action} className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
       <p className="text-sm font-semibold">{t("addEmployee")}</p>
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <Label htmlFor="first_name">{t("firstName")}</Label>
+          <Input id="first_name" name="first_name" required />
+        </div>
+        <div>
+          <Label htmlFor="last_name">{t("lastName")}</Label>
+          <Input id="last_name" name="last_name" />
+        </div>
+      </div>
       <div>
-        <Label htmlFor="full_name">{t("name")}</Label>
-        <Input id="full_name" name="full_name" required />
+        <Label htmlFor="phone">{t("phone")}</Label>
+        <Input id="phone" name="phone" type="tel" inputMode="tel" />
+      </div>
+      <div>
+        <Label htmlFor="address">{t("address")}</Label>
+        <Input id="address" name="address" />
       </div>
       <div>
         <Label htmlFor="employee_code">{t("employeeCode")}</Label>
         <Input id="employee_code" name="employee_code" />
+      </div>
+      <div>
+        <Label htmlFor="birth_date">{t("birthDate")}</Label>
+        <Input id="birth_date" name="birth_date" type="date" />
+      </div>
+      <div>
+        <Label htmlFor="vacation_days_per_year">{t("vacationEntitlement")}</Label>
+        <Input
+          id="vacation_days_per_year"
+          name="vacation_days_per_year"
+          type="number"
+          min={0}
+          inputMode="numeric"
+        />
+      </div>
+      <div>
+        <Label htmlFor="notes">{t("notes")}</Label>
+        <textarea
+          id="notes"
+          name="notes"
+          rows={3}
+          className="min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none ring-blue-500 focus:ring-2"
+        />
       </div>
       {state.error && <p className="text-sm text-danger">{t(state.error)}</p>}
       <Button type="submit" disabled={pending} className="w-full">

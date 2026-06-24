@@ -6,8 +6,14 @@ import { VehicleForm } from "@/components/fleet/vehicle-form";
 import { HealthBadge } from "@/components/ui/health-badge";
 import { Button } from "@/components/ui/button";
 import { archiveVehicle, confirmReplacement } from "@/lib/actions/fleet";
+import { getDriverOccupancy } from "@/lib/fleet/occupancy";
+import { getFreeVehicles } from "@/lib/fleet/replacement";
+import { BreakdownDialog } from "@/components/fleet/breakdown-dialog";
+import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
+import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
+import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
-import type { Employee, Vehicle, VehicleHealth } from "@/types/database";
+import type { Employee, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
 
 export default async function VehicleDetailPage({
   params,
@@ -42,7 +48,19 @@ export default async function VehicleDetailPage({
 
   if (!vehicle) notFound();
 
+  const [occupiedBy, tasks, freeVehicles, { data: vehicleDocs }] = await Promise.all([
+    getDriverOccupancy(orgId, id),
+    getVehicleTasks(orgId, id),
+    getFreeVehicles(orgId, { excludeVehicleId: id }),
+    supabase
+      .from("vehicle_documents")
+      .select("*")
+      .eq("vehicle_id", id)
+      .eq("organization_id", orgId)
+      .order("created_at"),
+  ]);
   const locale = resolveLocale(session.profile?.locale);
+  const today = new Date().toISOString().slice(0, 10);
   const v = vehicle as Vehicle;
   const h = health as VehicleHealth | null;
 
@@ -102,7 +120,30 @@ export default async function VehicleDetailPage({
         </div>
       )}
 
-      <VehicleForm vehicle={v} employees={(employees as Employee[]) ?? []} />
+      {!v.is_archived && (
+        <div className="mb-4">
+          <BreakdownDialog
+            vehicleId={id}
+            freeVehicles={freeVehicles}
+            hasDriver={Boolean(v.assigned_employee_id)}
+          />
+        </div>
+      )}
+
+      <div className="mb-4">
+        <VehicleTasksSection vehicleId={id} tasks={tasks} />
+      </div>
+
+      <div className="mb-4">
+        <VehicleDocumentsSection
+          vehicleId={id}
+          documents={(vehicleDocs as VehicleDocument[]) ?? []}
+          today={today}
+          locale={locale}
+        />
+      </div>
+
+      <VehicleForm vehicle={v} employees={(employees as Employee[]) ?? []} occupiedBy={occupiedBy} />
     </div>
   );
 }

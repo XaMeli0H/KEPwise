@@ -1,5 +1,5 @@
 // src/components/scheduling/leave-manager.tsx
-import { addLeave, deleteLeave, setLeaveStatus } from "@/lib/actions/scheduling";
+import { addLeave, deleteLeave } from "@/lib/actions/scheduling";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { t, type Locale } from "@/lib/i18n/messages";
@@ -51,18 +51,6 @@ export function LeaveManager({
         </p>
       </div>
       <div className="flex items-center gap-2">
-        {l.status !== "approved" && (
-          <form
-            action={async () => {
-              "use server";
-              await setLeaveStatus({ id: l.id, status: "approved" });
-            }}
-          >
-            <button type="submit" className="text-xs text-blue-600 hover:underline">
-              {t(locale, "approve")}
-            </button>
-          </form>
-        )}
         <form
           action={async () => {
             "use server";

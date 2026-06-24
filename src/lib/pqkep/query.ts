@@ -13,6 +13,7 @@ export type PqKepSummary = {
   employees: {
     total: number;
     byType: Record<EmploymentType, number>;
+    list: { id: string; name: string; type: EmploymentType; isDriver: boolean; notes: string }[];
   };
   drivers: {
     total: number;
@@ -41,9 +42,10 @@ export async function getPqKepSummary(orgId: string): Promise<PqKepSummary> {
       .eq("is_archived", false),
     supabase
       .from("employees")
-      .select("id, full_name, employment_type, is_driver, archived_at")
+      .select("id, full_name, employment_type, is_driver, notes, archived_at")
       .eq("organization_id", orgId)
-      .is("archived_at", null),
+      .is("archived_at", null)
+      .order("full_name"),
     supabase
       .from("employee_documents")
       .select("employee_id, expires_on")
@@ -60,6 +62,13 @@ export async function getPqKepSummary(orgId: string): Promise<PqKepSummary> {
   // Employees by type.
   const byType = { ...EMPTY_TYPES };
   for (const e of employees ?? []) byType[e.employment_type as EmploymentType]++;
+  const employeeList = (employees ?? []).map((e) => ({
+    id: e.id as string,
+    name: e.full_name as string,
+    type: e.employment_type as EmploymentType,
+    isDriver: Boolean(e.is_driver),
+    notes: (e.notes as string) ?? "",
+  }));
 
   // Ausweis status per driver: a driver is OK if they hold at least one valid Ausweis.
   const validByEmployee = new Set<string>();
@@ -85,7 +94,7 @@ export async function getPqKepSummary(orgId: string): Promise<PqKepSummary> {
 
   return {
     vehicles: { total: vehicles?.length ?? 0, underThreshold, over, byClass },
-    employees: { total: employees?.length ?? 0, byType },
+    employees: { total: employees?.length ?? 0, byType, list: employeeList },
     drivers: { total: drivers.length, withAusweis, missing },
   };
 }

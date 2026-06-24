@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getFuelOverview, type FuelMonthRow } from "@/lib/fuel/query";
+import { summarizeFleetFuel } from "@/lib/fuel/calc";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
 import type { Locale } from "@/lib/i18n/messages";
@@ -47,6 +48,13 @@ export default async function FuelPage() {
   if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect("/fleet");
   const locale = resolveLocale(session.profile?.locale);
   const vehicles = await getFuelOverview(session.organization.id);
+  const stats = summarizeFleetFuel(
+    vehicles.map((v) => ({
+      fleetNumber: v.fleetNumber,
+      lPer100: v.latest?.lPer100 ?? null,
+      anomaly: v.latest?.anomaly ?? false,
+    })),
+  );
 
   return (
     <div className="space-y-4">
@@ -59,6 +67,27 @@ export default async function FuelPage() {
           {t(locale, "exportExcel")}
         </a>
       </div>
+
+      {stats.tracked > 0 && (
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
+            <p className="text-2xl font-semibold">
+              {stats.avgLPer100?.toFixed(1) ?? "—"}
+            </p>
+            <p className="text-xs text-muted-foreground">{t(locale, "fuelAvg")}</p>
+          </div>
+          <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
+            <p className={`text-2xl font-semibold ${stats.anomalies ? "text-danger" : ""}`}>
+              {stats.anomalies}
+            </p>
+            <p className="text-xs text-muted-foreground">{t(locale, "fuelAnomalies")}</p>
+          </div>
+          <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
+            <p className="text-2xl font-semibold">{stats.worst?.fleetNumber ?? "—"}</p>
+            <p className="text-xs text-muted-foreground">{t(locale, "fuelWorst")}</p>
+          </div>
+        </div>
+      )}
       <div className="space-y-2">
         {vehicles.map((v) => (
           <Link

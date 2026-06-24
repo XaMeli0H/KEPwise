@@ -48,11 +48,24 @@ export async function addEmployeeFormAction(
   const session = await requireEmployeeAccess();
   const supabase = await createClient();
   const code = String(formData.get("employee_code") ?? "").trim();
+  const firstName = String(formData.get("first_name") ?? "").trim();
+  const lastName = String(formData.get("last_name") ?? "").trim();
+  const fullName = [firstName, lastName].filter(Boolean).join(" ").trim();
+  const birth = String(formData.get("birth_date") ?? "").trim();
+  const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
+  if (!fullName) return { error: "addFailed" };
   const { error } = await supabase.from("employees").insert({
     organization_id: session.organization!.id,
-    full_name: String(formData.get("full_name") ?? "").trim(),
+    full_name: fullName,
+    first_name: firstName,
+    last_name: lastName,
+    phone: String(formData.get("phone") ?? "").trim(),
+    address: String(formData.get("address") ?? "").trim(),
     employee_code: code || null,
     is_driver: true,
+    birth_date: birth || null,
+    notes: String(formData.get("notes") ?? "").trim(),
+    vacation_days_per_year: vacationRaw ? Number(vacationRaw) : null,
   });
   if (error) {
     return { error: error.code === "23505" ? "codeTaken" : "addFailed" };
@@ -60,6 +73,43 @@ export async function addEmployeeFormAction(
   revalidatePath("/employees");
   revalidatePath("/fleet");
   return { ok: true };
+}
+
+// Edit basic info / birth date / notes / annual vacation entitlement on an
+// existing employee. full_name is rebuilt from first+last when those are provided.
+export async function setEmployeeDetails(input: {
+  employee_id: string;
+  first_name?: string;
+  last_name?: string;
+  phone?: string;
+  address?: string;
+  birth_date?: string | null;
+  notes?: string;
+  vacation_days_per_year?: number | null;
+}) {
+  const session = await requireEmployeeAccess();
+  const supabase = await createClient();
+  const patch: Record<string, unknown> = {};
+  if (input.first_name !== undefined) patch.first_name = input.first_name;
+  if (input.last_name !== undefined) patch.last_name = input.last_name;
+  if (input.first_name !== undefined || input.last_name !== undefined) {
+    const full = [input.first_name ?? "", input.last_name ?? ""].filter(Boolean).join(" ").trim();
+    if (full) patch.full_name = full;
+  }
+  if (input.phone !== undefined) patch.phone = input.phone;
+  if (input.address !== undefined) patch.address = input.address;
+  if (input.birth_date !== undefined) patch.birth_date = input.birth_date || null;
+  if (input.notes !== undefined) patch.notes = input.notes;
+  if (input.vacation_days_per_year !== undefined)
+    patch.vacation_days_per_year = input.vacation_days_per_year;
+  const { error } = await supabase
+    .from("employees")
+    .update(patch)
+    .eq("id", input.employee_id)
+    .eq("organization_id", session.organization!.id);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/employees/${input.employee_id}`);
+  revalidatePath("/employees");
 }
 
 export async function updateEmployee(

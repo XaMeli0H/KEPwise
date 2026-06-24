@@ -4,7 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
-import { AddEmployeeForm } from "@/components/personnel/add-employee-form";
+import { Button } from "@/components/ui/button";
 import { onboardingProgress } from "@/lib/personnel/onboarding";
 import { documentStatus } from "@/lib/personnel/documents";
 import { absentEmployeesInRange, type AbsencePeriod } from "@/lib/scheduling/absence";
@@ -159,7 +159,12 @@ export default async function EmployeesPage({
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{t(locale, "employees")}</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold">{t(locale, "employees")}</h1>
+        <Link href="/employees/new">
+          <Button>{t(locale, "addEmployee")}</Button>
+        </Link>
+      </div>
 
       {/* Today's availability — tap to filter the roster, tap again to clear */}
       <div className="grid grid-cols-3 gap-2">
@@ -217,8 +222,6 @@ export default async function EmployeesPage({
           <div className="mt-2 space-y-2 opacity-60">{archived.map(card)}</div>
         </details>
       )}
-
-      <AddEmployeeForm />
     </div>
   );
 }

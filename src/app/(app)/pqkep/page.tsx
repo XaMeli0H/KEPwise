@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -43,14 +44,33 @@ export default async function PqKepPage() {
         </div>
       </section>
 
-      <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
-        <p className="text-sm font-medium">{t(locale, "employees")} · {s.employees.total}</p>
-        <div className="grid grid-cols-4 gap-2">
+      <details className="rounded-2xl bg-card p-4 shadow-sm">
+        <summary className="cursor-pointer text-sm font-medium">
+          {t(locale, "employees")} · {s.employees.total}
+        </summary>
+        <div className="mt-3 grid grid-cols-4 gap-2">
           {(Object.keys(TYPE_KEY) as EmploymentType[]).map((k) =>
             stat(t(locale, TYPE_KEY[k]), s.employees.byType[k]),
           )}
         </div>
-      </section>
+        <ul className="mt-3 divide-y divide-border">
+          {s.employees.list.map((e) => (
+            <li key={e.id} className="py-2">
+              <Link
+                href={`/employees/${e.id}`}
+                className="flex items-center justify-between gap-2 text-sm hover:underline"
+              >
+                <span className="truncate font-medium">{e.name}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {t(locale, TYPE_KEY[e.type])}
+                  {e.isDriver ? ` · ${t(locale, "driver")}` : ""}
+                </span>
+              </Link>
+              {e.notes && <p className="mt-0.5 text-xs text-muted-foreground">{e.notes}</p>}
+            </li>
+          ))}
+        </ul>
+      </details>
 
       <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
         <p className="text-sm font-medium">{t(locale, "pqDrivers")} · {s.drivers.total}</p>
@@ -62,12 +82,16 @@ export default async function PqKepPage() {
           <div className="mt-2 space-y-1 rounded-xl bg-danger/10 p-3">
             <p className="text-xs font-medium text-danger">⚠ {t(locale, "pqWarning")}</p>
             {s.drivers.missing.map((d) => (
-              <p key={d.id} className="text-sm text-foreground">
+              <Link
+                key={d.id}
+                href={`/employees/${d.id}`}
+                className="block text-sm text-foreground hover:underline"
+              >
                 {d.name}{" "}
                 <span className="text-xs text-danger">
                   ({t(locale, d.reason === "expired" ? "pqExpired" : "pqMissing")})
                 </span>
-              </p>
+              </Link>
             ))}
           </div>
         )}

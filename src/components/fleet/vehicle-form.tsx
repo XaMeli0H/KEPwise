@@ -26,13 +26,19 @@ const inCatalog = (make: string | undefined | null) => !!make && MAKES.includes(
 export function VehicleForm({
   vehicle,
   employees,
+  occupiedBy = {},
 }: {
   vehicle?: Vehicle;
   employees: Employee[];
+  /** employeeId -> fleet_number авто, за которым он уже закреплён (без текущего). */
+  occupiedBy?: Record<string, string>;
 }) {
   const { t } = useI18n();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const fmt = (key: string, vars: Record<string, string>) =>
+    Object.entries(vars).reduce((s, [k, val]) => s.replace(`{${k}}`, val), t(key));
 
   // Каскад марка → модель → поколение. Если авто не из каталога (старая запись
   // с произвольной маркой) — стартуем в ручном режиме.
@@ -104,13 +110,22 @@ export function VehicleForm({
       has_blaue_mappe: formData.get("has_blaue_mappe") === "on",
     };
 
+    setError(null);
     startTransition(async () => {
-      if (vehicle) {
-        await updateVehicle(vehicle.id, input);
-        router.push(`/fleet/${vehicle.id}`);
-      } else {
-        const id = await createVehicle(input);
-        router.push(`/fleet/${id}`);
+      try {
+        if (vehicle) {
+          await updateVehicle(vehicle.id, input);
+          router.push(`/fleet/${vehicle.id}`);
+        } else {
+          const id = await createVehicle(input);
+          router.push(`/fleet/${id}`);
+        }
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "";
+        const occupied = msg.match(/^DRIVER_OCCUPIED::(.+)$/);
+        setError(
+          occupied ? fmt("driverOccupied", { fleet: occupied[1] }) : t("saveFailed"),
+        );
       }
     });
   }
@@ -282,9 +297,15 @@ export function VehicleForm({
           <Label htmlFor="assigned_employee_id">{t("driver")}</Label>
           <Select id="assigned_employee_id" name="assigned_employee_id" defaultValue={vehicle?.assigned_employee_id ?? ""}>
             <option value="">—</option>
-            {employees.map((e) => (
-              <option key={e.id} value={e.id}>{e.full_name}</option>
-            ))}
+            {employees.map((e) => {
+              const occ = occupiedBy[e.id];
+              return (
+                <option key={e.id} value={e.id} disabled={Boolean(occ)}>
+                  {e.full_name}
+                  {occ ? ` — ${fmt("occupiedByVehicle", { fleet: occ })}` : ""}
+                </option>
+              );
+            })}
           </Select>
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -324,6 +345,7 @@ export function VehicleForm({
           </div>
         </div>
       </div>
+      {error && <p className="text-sm text-danger">{error}</p>}
       <Button type="submit" loading={pending} className="w-full">
         {t("save")}
       </Button>
