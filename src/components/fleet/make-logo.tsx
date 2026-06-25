@@ -23,21 +23,22 @@ export function makeSlug(make: string | null | undefined): string {
   return raw.replace(/[^a-z0-9]+/g, "");
 }
 
-// slug → имя файла логотипа в public/brand.
+// slug → файл логотипа (с расширением) в public/brand.
+// Mercedes — чистая звезда-эмблема (SVG, без надписи); остальные — цветные PNG.
 const LOGO_FILE: Record<string, string> = {
-  mercedes: "mercedes-benz",
-  vw: "volkswagen",
-  ford: "ford",
-  fiat: "fiat",
-  renault: "renault",
-  peugeot: "peugeot",
-  citroen: "citroen",
-  opel: "opel",
-  man: "man",
-  iveco: "iveco",
-  toyota: "toyota",
-  nissan: "nissan",
-  maxus: "maxus",
+  mercedes: "mercedes-benz.svg",
+  vw: "volkswagen.png",
+  ford: "ford.png",
+  fiat: "fiat.png",
+  renault: "renault.png",
+  peugeot: "peugeot.png",
+  citroen: "citroen.png",
+  opel: "opel.png",
+  man: "man.png",
+  iveco: "iveco.png",
+  toyota: "toyota.png",
+  nissan: "nissan.png",
+  maxus: "maxus.png",
 };
 
 function monogram(make: string): string {
@@ -61,7 +62,7 @@ export function MakeLogo({
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={`/brand/${file}.png`}
+        src={`/brand/${file}`}
         alt={make ?? ""}
         className={`shrink-0 object-contain ${className}`}
         loading="lazy"
