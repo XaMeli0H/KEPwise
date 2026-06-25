@@ -34,7 +34,7 @@ const LOGO_FILE: Record<string, string> = {
   peugeot: "peugeot.png",
   citroen: "citroen.png",
   opel: "opel.png",
-  man: "man.png",
+  man: "man.svg",
   iveco: "iveco.png",
   toyota: "toyota.png",
   nissan: "nissan.png",
@@ -51,32 +51,30 @@ function monogram(make: string): string {
 
 export function MakeLogo({
   make,
-  className = "size-9",
+  className = "h-10 max-w-28",
 }: {
   make: string | null | undefined;
+  /** Задаёт ВЫСОТУ (например h-10) — ширина авто. Так все марки выглядят в одном
+   *  масштабе независимо от пропорций исходника (узкие эмблемы и широкие вордмарки). */
   className?: string;
 }) {
   const file = LOGO_FILE[makeSlug(make)];
 
   if (file) {
-    // .logo-box: на светлой теме фона нет; на тёмной (.dark) добавляется светлая
-    // подложка (см. globals.css), чтобы цветные логотипы выделялись.
     return (
-      <span className={`logo-box flex shrink-0 items-center justify-center overflow-hidden ${className}`}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={`/brand/${file}`}
-          alt={make ?? ""}
-          className="h-full w-full object-contain"
-          loading="lazy"
-        />
-      </span>
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={`/brand/${file}`}
+        alt={make ?? ""}
+        className={`w-auto shrink-0 object-contain ${className}`}
+        loading="lazy"
+      />
     );
   }
 
   return (
     <span
-      className={`flex shrink-0 items-center justify-center rounded-full border border-muted-foreground/40 text-xs font-bold leading-none ${className}`}
+      className={`flex aspect-square shrink-0 items-center justify-center rounded-full border border-muted-foreground/40 text-xs font-bold leading-none ${className}`}
       role="img"
       aria-label={make ?? undefined}
     >
