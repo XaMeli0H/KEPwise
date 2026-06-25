@@ -59,14 +59,18 @@ export function MakeLogo({
   const file = LOGO_FILE[makeSlug(make)];
 
   if (file) {
+    // .logo-box: на светлой теме фона нет; на тёмной (.dark) добавляется светлая
+    // подложка (см. globals.css), чтобы цветные логотипы выделялись.
     return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={`/brand/${file}`}
-        alt={make ?? ""}
-        className={`shrink-0 object-contain ${className}`}
-        loading="lazy"
-      />
+      <span className={`logo-box flex shrink-0 items-center justify-center overflow-hidden ${className}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={`/brand/${file}`}
+          alt={make ?? ""}
+          className="h-full w-full object-contain"
+          loading="lazy"
+        />
+      </span>
     );
   }
 
