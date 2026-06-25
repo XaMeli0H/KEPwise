@@ -59,17 +59,13 @@ export function MakeLogo({
 
   if (file) {
     return (
-      <span
-        className={`flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white p-1 shadow-sm ${className}`}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={`/brand/${file}.png`}
-          alt={make ?? ""}
-          className="h-full w-full object-contain"
-          loading="lazy"
-        />
-      </span>
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={`/brand/${file}.png`}
+        alt={make ?? ""}
+        className={`shrink-0 object-contain ${className}`}
+        loading="lazy"
+      />
     );
   }
 
