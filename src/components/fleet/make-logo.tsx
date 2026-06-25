@@ -27,7 +27,7 @@ export function makeSlug(make: string | null | undefined): string {
 // Mercedes — чистая звезда-эмблема (SVG, без надписи); остальные — цветные PNG.
 const LOGO_FILE: Record<string, string> = {
   mercedes: "mercedes-benz.svg",
-  vw: "volkswagen.png",
+  vw: "volkswagen.svg",
   ford: "ford.png",
   fiat: "fiat.png",
   renault: "renault.png",
