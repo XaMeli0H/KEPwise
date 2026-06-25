@@ -35,7 +35,7 @@ export function VehicleCard({
           Справа — слот под фото (пока пуст: VehicleImage без ключа = null). */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
-          <MakeLogo make={vehicle.make} className="size-9 shrink-0 text-foreground/75" />
+          <MakeLogo make={vehicle.make} className="size-12 shrink-0" />
           <div className="min-w-0">
             <p className="truncate text-lg font-extrabold leading-tight tracking-tight text-foreground">
               {brand}
