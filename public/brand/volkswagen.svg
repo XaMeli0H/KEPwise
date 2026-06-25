@@ -1,14 +1,17 @@
 <?xml version="1.0"?>
 <svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
 <defs>
-<linearGradient id="vwChrome" x1="0" y1="0" x2="0" y2="1">
-<stop offset="0%" stop-color="#fbfbfc"/>
-<stop offset="18%" stop-color="#d6d9db"/>
-<stop offset="38%" stop-color="#9aa0a3"/>
-<stop offset="50%" stop-color="#6b7174"/>
-<stop offset="60%" stop-color="#aab0b3"/>
-<stop offset="80%" stop-color="#eceef0"/>
-<stop offset="100%" stop-color="#bfc4c7"/>
+<linearGradient id="vwChrome" x1="0" y1="0" x2="0.15" y2="1">
+<stop offset="0%" stop-color="#ffffff"/>
+<stop offset="9%" stop-color="#eef1f3"/>
+<stop offset="30%" stop-color="#b3babe"/>
+<stop offset="45%" stop-color="#5c6468"/>
+<stop offset="52%" stop-color="#474e51"/>
+<stop offset="60%" stop-color="#828a8e"/>
+<stop offset="73%" stop-color="#dfe3e6"/>
+<stop offset="85%" stop-color="#ffffff"/>
+<stop offset="93%" stop-color="#cfd4d7"/>
+<stop offset="100%" stop-color="#aab1b5"/>
 </linearGradient>
 </defs>
 <g transform="matrix(10.188387870788574, 0, 0, 10.188387870788574, -251.519936680809, -252.79260253906244)">
