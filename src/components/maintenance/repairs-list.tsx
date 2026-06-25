@@ -23,7 +23,9 @@ export function RepairsList({ repairs }: { repairs: RepairListItem[] }) {
   const query = q.trim().toLowerCase();
   const shown = query
     ? repairs.filter((r) =>
-        `${r.fleetNumber} ${r.plateNumber} ${r.make} ${r.model}`.toLowerCase().includes(query),
+        `${r.fleetNumber} ${r.plateNumber} ${r.make} ${r.model} ${r.description}`
+          .toLowerCase()
+          .includes(query),
       )
     : repairs;
 

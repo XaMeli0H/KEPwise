@@ -70,7 +70,7 @@ export function BreakdownDialog({
             <option value="">{t("breakdownNoReplacement")}</option>
             {freeVehicles.map((v) => (
               <option key={v.id} value={v.id}>
-                {v.fleet_number} · {v.make} {v.model} ({v.plate_number})
+                {v.plate_number} · {v.make} {v.model}
               </option>
             ))}
           </Select>

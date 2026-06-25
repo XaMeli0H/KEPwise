@@ -3,8 +3,11 @@ import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { VehicleForm } from "@/components/fleet/vehicle-form";
+import { MakeLogo } from "@/components/fleet/make-logo";
+import { FuelBadge } from "@/components/fleet/fuel-badge";
 import { HealthBadge } from "@/components/ui/health-badge";
 import { Button } from "@/components/ui/button";
+import type { VehicleStatus } from "@/types/database";
 import { archiveVehicle, confirmReplacement } from "@/lib/actions/fleet";
 import { getDriverOccupancy } from "@/lib/fleet/occupancy";
 import { getFreeVehicles } from "@/lib/fleet/replacement";
@@ -12,7 +15,7 @@ import { BreakdownDialog } from "@/components/fleet/breakdown-dialog";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
 import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
-import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
 
 export default async function VehicleDetailPage({
@@ -64,22 +67,67 @@ export default async function VehicleDetailPage({
   const v = vehicle as Vehicle;
   const h = health as VehicleHealth | null;
 
+  const STATUS_KEY: Record<VehicleStatus, string> = {
+    active: "active",
+    at_base: "atBase",
+    in_maintenance: "inMaintenance",
+    out_of_service: "outOfService",
+    reserved: "reserved",
+  };
+  const driverName = v.assigned_employee_id
+    ? (employees as Employee[] | null)?.find((e) => e.id === v.assigned_employee_id)?.full_name ?? null
+    : null;
+
+  // Аккуратная сводка ключевых фактов (без «100500 пунктов»).
+  const facts: { label: string; value: string; accent?: string }[] = [
+    { label: t(locale, "driver"), value: driverName || t(locale, "noDriver") },
+    { label: t(locale, "status"), value: t(locale, STATUS_KEY[v.status]) },
+    { label: t(locale, "odometer"), value: `${v.current_odometer.toLocaleString(locale)} km` },
+    ...(h && Number.isFinite(h.km_until_service)
+      ? [{
+          label: t(locale, "untilService"),
+          value: `${h.km_until_service.toLocaleString(locale)} km`,
+          accent: h.km_until_service <= 2000 ? "text-warning" : undefined,
+        }]
+      : []),
+    ...(v.gls_tour_number ? [{ label: t(locale, "tour"), value: v.gls_tour_number }] : []),
+  ];
+
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold">{v.fleet_number}</h1>
-          <p className="text-sm text-muted-foreground">{v.plate_number}</p>
-        </div>
-        {h && <HealthBadge status={h.health_status} />}
-      </div>
+      <Link href="/fleet" className="mb-3 inline-block text-sm text-muted-foreground hover:underline">
+        ← {t(locale, "fleet")}
+      </Link>
 
-      {h && (
-        <p className="mb-4 rounded-2xl bg-card p-4 text-sm text-muted-foreground">
-          {tFormat(locale, "serviceIn", { km: h.km_until_service.toLocaleString(locale) })}{" "}
-          ({h.next_service_odometer.toLocaleString(locale)} km)
-        </p>
-      )}
+      {/* Карточка авто — ключевая информация */}
+      <section className="mb-4 rounded-2xl bg-card p-4 shadow-sm">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-3">
+            <MakeLogo make={v.make} className="size-11" />
+            <div className="min-w-0">
+              <p className="truncate text-lg font-extrabold leading-tight tracking-tight">
+                {v.make?.toUpperCase() || v.fleet_number}
+              </p>
+              {v.model && <p className="truncate text-sm font-medium text-foreground/80">{v.model}{v.year ? ` · ${v.year}` : ""}</p>}
+              <p className="mt-1 text-lg font-extrabold tracking-wide">{v.plate_number}</p>
+              <p className="text-[11px] text-muted-foreground">№ {v.fleet_number}</p>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1.5">
+            <FuelBadge fuel={v.fuel_type ?? "diesel"} locale={locale} />
+            {h && <HealthBadge status={h.health_status} />}
+          </div>
+        </div>
+
+        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4">
+          {facts.map((f) => (
+            <div key={f.label} className="min-w-0">
+              <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</dt>
+              <dd className={`truncate text-sm font-semibold ${f.accent ?? ""}`}>{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
 
       <div className="mb-4 flex gap-2">
         <Link href={`/fleet/${id}/odometer`} className="flex-1">
@@ -143,7 +191,12 @@ export default async function VehicleDetailPage({
         />
       </div>
 
-      <VehicleForm vehicle={v} employees={(employees as Employee[]) ?? []} occupiedBy={occupiedBy} />
+      <details className="rounded-2xl bg-card p-4 shadow-sm">
+        <summary className="cursor-pointer text-sm font-semibold">{t(locale, "editVehicle")}</summary>
+        <div className="mt-3">
+          <VehicleForm vehicle={v} employees={(employees as Employee[]) ?? []} occupiedBy={occupiedBy} />
+        </div>
+      </details>
     </div>
   );
 }

@@ -276,6 +276,24 @@ export async function reportBreakdown(input: {
     comment: input.comment ?? "",
   });
 
+  // 2b. Создаём запись ремонта — чтобы авто сразу появилось во вкладке «Ремонты»
+  // (единая система). Открытая, major; описание из комментария или дефолт.
+  await supabase.from("repairs").insert({
+    organization_id: orgId,
+    vehicle_id: input.vehicleId,
+    occurred_on: new Date().toISOString().slice(0, 10),
+    severity: "major",
+    description: input.comment?.trim() || "Поломка / Breakdown",
+    is_external: false,
+    service_name: "",
+    under_warranty: false,
+    status: "open",
+    labor_cost: 0,
+    invoice_number: "",
+    comment: "",
+    recorded_by: session.userId,
+  });
+
   // 3. Назначить водителя на замену (теперь сломанное авто уже без водителя).
   if (willReassign && input.replacementVehicleId) {
     await supabase
@@ -294,6 +312,7 @@ export async function reportBreakdown(input: {
 
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${input.vehicleId}`);
+  revalidatePath("/maintenance");
 }
 
 export async function confirmReplacement(

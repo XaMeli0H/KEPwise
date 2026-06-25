@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    editVehicle: "Fahrzeug bearbeiten",
     remHistory: "Verlauf",
     remInfo: "Zur Information",
     remActionRequired: "Erfordert Entscheidung",
@@ -379,6 +380,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    editVehicle: "Редактировать авто",
     remHistory: "История",
     remInfo: "Для информации",
     remActionRequired: "Требует решения",
@@ -709,6 +711,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    editVehicle: "Editează vehiculul",
     remHistory: "Istoric",
     remInfo: "Informativ",
     remActionRequired: "Necesită decizie",
@@ -1039,6 +1042,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    editVehicle: "Edit vehicle",
     remHistory: "History",
     remInfo: "For info",
     remActionRequired: "Needs action",
@@ -1369,6 +1373,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    editVehicle: "Aracı düzenle",
     remHistory: "Geçmiş",
     remInfo: "Bilgi için",
     remActionRequired: "Karar gerekli",
@@ -1699,6 +1704,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    editVehicle: "Edytuj pojazd",
     remHistory: "Historia",
     remInfo: "Do informacji",
     remActionRequired: "Wymaga decyzji",

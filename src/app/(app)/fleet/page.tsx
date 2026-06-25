@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
+import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
 import { Button } from "@/components/ui/button";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import type {
@@ -22,7 +23,7 @@ const FUEL_KEY: Record<VehicleFuelType, string> = {
 export default async function FleetPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; health?: string; fuel?: string }>;
+  searchParams: Promise<{ health?: string; fuel?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -35,18 +36,12 @@ export default async function FleetPage({
   const supabase = await createClient();
   const orgId = session.organization.id;
 
-  let vehiclesQuery = supabase
+  const vehiclesQuery = supabase
     .from("vehicles")
     .select("*")
     .eq("organization_id", orgId)
     .eq("is_archived", false)
     .order("fleet_number");
-
-  if (params.q) {
-    vehiclesQuery = vehiclesQuery.or(
-      `fleet_number.ilike.%${params.q}%,plate_number.ilike.%${params.q}%`,
-    );
-  }
 
   const [{ data: vehicles }, { data: healthRows }, { data: employees }] = await Promise.all([
     vehiclesQuery,
@@ -83,10 +78,37 @@ export default async function FleetPage({
   const fuelCounts: Record<VehicleFuelType, number> = { diesel: 0, petrol: 0, electric: 0 };
   for (const v of allVehicles) fuelCounts[v.fuel_type ?? "diesel"]++;
 
+  // View-models for the cards: server-rendered VehicleCard + a haystack for live search.
+  const driverNameOf = (v: Vehicle) =>
+    v.assigned_employee_id ? employeeMap.get(v.assigned_employee_id) ?? "" : "";
+  const cards: FleetCard[] = filtered.map((v) => ({
+    key: v.id,
+    haystack: [
+      v.fleet_number,
+      v.plate_number,
+      v.make,
+      v.model,
+      v.year ?? "",
+      driverNameOf(v),
+      v.gls_tour_number ?? "",
+      v.status,
+      v.fuel_type ?? "",
+    ]
+      .join(" ")
+      .toLowerCase(),
+    node: (
+      <VehicleCard
+        vehicle={v}
+        health={healthMap.get(v.id)}
+        driverName={driverNameOf(v) || null}
+        locale={locale}
+      />
+    ),
+  }));
+
   // Build a /fleet URL toggling one filter while preserving the others.
   const hrefWith = (next: { health?: string | null; fuel?: string | null }) => {
     const sp = new URLSearchParams();
-    if (params.q) sp.set("q", params.q);
     const health = next.health !== undefined ? next.health : params.health;
     const fuel = next.fuel !== undefined ? next.fuel : fuelFilter;
     if (health) sp.set("health", health);
@@ -147,36 +169,11 @@ export default async function FleetPage({
         })}
       </div>
 
-      <form method="get" className="mb-4">
-        <input
-          name="q"
-          defaultValue={params.q ?? ""}
-          placeholder={t(locale, "search")}
-          className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm"
-        />
-      </form>
-
-      <div className="space-y-3">
-        {filtered?.length ? (
-          filtered.map((vehicle) => (
-            <VehicleCard
-              key={vehicle.id}
-              vehicle={vehicle}
-              health={healthMap.get(vehicle.id)}
-              driverName={
-                vehicle.assigned_employee_id
-                  ? employeeMap.get(vehicle.assigned_employee_id)
-                  : null
-              }
-              locale={locale}
-            />
-          ))
-        ) : (
-          <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
-            {t(locale, "noVehicles")}
-          </p>
-        )}
-      </div>
+      <FleetSearchList
+        cards={cards}
+        placeholder={t(locale, "search")}
+        empty={t(locale, "noVehicles")}
+      />
     </div>
   );
 }
