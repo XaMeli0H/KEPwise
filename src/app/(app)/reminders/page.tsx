@@ -22,6 +22,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "documents");
     case "birthday":
       return t(l, "birthday");
+    case "inspection":
+      return t(l, "walkaround");
   }
 }
 

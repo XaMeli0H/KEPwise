@@ -19,6 +19,8 @@ export default async function AppLayout({
   const canMaintenance = isAdmin(session) || hasModuleAccess(session, "maintenance");
   const canClaims = isAdmin(session) || hasModuleAccess(session, "claims");
   const canCompliance = isAdmin(session) || hasModuleAccess(session, "compliance");
+  const canInspection =
+    isAdmin(session) || hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet");
 
   return (
     <I18nProvider locale={locale} messages={messagesFor(locale)}>
@@ -29,6 +31,7 @@ export default async function AppLayout({
         canMaintenance={canMaintenance}
         canClaims={canClaims}
         canCompliance={canCompliance}
+        canInspection={canInspection}
       >
         {children}
       </AppShell>

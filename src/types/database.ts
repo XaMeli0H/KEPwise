@@ -272,6 +272,41 @@ export interface VehicleTask {
   updated_at: string;
 }
 
+// Обход авто (осмотр раз в 2 месяца).
+export type InspectionEquipmentKey =
+  | "driver_folder"
+  | "cargo_net"
+  | "warning_triangle"
+  | "first_aid_kit"
+  | "hand_truck"
+  | "fire_extinguisher"
+  | "safety_shoes"
+  | "safety_vest";
+
+export const INSPECTION_EQUIPMENT: InspectionEquipmentKey[] = [
+  "driver_folder",
+  "cargo_net",
+  "warning_triangle",
+  "first_aid_kit",
+  "hand_truck",
+  "fire_extinguisher",
+  "safety_shoes",
+  "safety_vest",
+];
+
+export interface VehicleInspection {
+  id: string;
+  organization_id: string;
+  vehicle_id: string;
+  inspected_on: string;
+  odometer: number | null;
+  condition: number | null;
+  equipment: Partial<Record<InspectionEquipmentKey, boolean>>;
+  notes: string;
+  inspected_by: string | null;
+  created_at: string;
+}
+
 export interface OrgResponsibility {
   id: string;
   organization_id: string;

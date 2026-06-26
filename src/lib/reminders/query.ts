@@ -7,6 +7,7 @@ import { getComplaints } from "@/lib/complaints/query";
 import { getFuelOverview } from "@/lib/fuel/query";
 import { ausweisValid } from "@/lib/pqkep/calc";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
+import { getInspectionOverview } from "@/lib/inspection/query";
 import { isBirthdaySoon } from "@/lib/reminders/birthday";
 
 export type ReminderSeverity = "red" | "yellow";
@@ -17,7 +18,8 @@ export type ReminderCategory =
   | "fuel"
   | "task"
   | "document"
-  | "birthday";
+  | "birthday"
+  | "inspection";
 export type Reminder = {
   key: string;
   category: ReminderCategory;
@@ -227,6 +229,22 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         href: `/employees/${e.id}`,
         severity: "yellow",
         actionRequired: false,
+      });
+    }
+  }
+
+  // 8. Обход авто просрочен (раз в 2 месяца).
+  const inspections = await getInspectionOverview(orgId);
+  for (const r of inspections) {
+    if (r.due) {
+      out.push({
+        key: `inspection-${r.vehicleId}`,
+        category: "inspection",
+        title: r.fleetNumber,
+        detail: r.lastInspectedOn ?? "",
+        href: `/inspection/${r.vehicleId}`,
+        severity: "yellow",
+        actionRequired: true,
       });
     }
   }
