@@ -34,8 +34,11 @@ export function VehicleCard({
       {/* Шапка: марка / модель / год  +  бейдж топлива и здоровья.
           Справа — слот под фото (пока пуст: VehicleImage без ключа = null). */}
       <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-2.5">
-          <MakeLogo make={vehicle.make} className="h-10 max-w-28" />
+        <div className="flex min-w-0 items-start gap-3">
+          {/* Фиксированная колонка под логотип → названия марок в одну линию. */}
+          <span className="flex h-12 w-16 shrink-0 items-center justify-center">
+            <MakeLogo make={vehicle.make} className="max-h-11 max-w-full" />
+          </span>
           <div className="min-w-0">
             <p className="truncate text-lg font-extrabold leading-tight tracking-tight text-foreground">
               {brand}

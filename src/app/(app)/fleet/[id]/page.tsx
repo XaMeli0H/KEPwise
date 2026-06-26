@@ -103,7 +103,9 @@ export default async function VehicleDetailPage({
       <section className="mb-4 rounded-2xl bg-card p-4 shadow-sm">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
-            <MakeLogo make={v.make} className="h-14 max-w-40" />
+            <span className="flex h-16 w-20 shrink-0 items-center justify-center">
+              <MakeLogo make={v.make} className="max-h-14 max-w-full" />
+            </span>
             <div className="min-w-0">
               <p className="truncate text-lg font-extrabold leading-tight tracking-tight">
                 {v.make?.toUpperCase() || v.fleet_number}
