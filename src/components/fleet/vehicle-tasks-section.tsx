@@ -25,9 +25,13 @@ const TYPE_KEY: Record<VehicleTaskType, string> = {
 export function VehicleTasksSection({
   vehicleId,
   tasks,
+  showList = true,
+  showAdd = true,
 }: {
   vehicleId: string;
   tasks: VehicleTaskRow[];
+  showList?: boolean;
+  showAdd?: boolean;
 }) {
   const { t } = useI18n();
   const [pending, startTransition] = useTransition();
@@ -52,12 +56,14 @@ export function VehicleTasksSection({
 
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
+      {showList && (
+        <>
       <p className="mb-3 text-sm font-semibold">{t("vehicleTasks")}</p>
 
       {tasks.length === 0 ? (
-        <p className="mb-3 text-sm text-muted-foreground">{t("noTasks")}</p>
+        <p className="text-sm text-muted-foreground">{t("noTasks")}</p>
       ) : (
-        <ul className="mb-3 space-y-2">
+        <ul className="space-y-2">
           {tasks.map((task) => {
             const done = task.status === "done";
             return (
@@ -105,8 +111,11 @@ export function VehicleTasksSection({
           })}
         </ul>
       )}
+        </>
+      )}
 
-      <div className="space-y-3 border-t border-border pt-3">
+      {showAdd && (
+      <div className={`space-y-3 ${showList ? "border-t border-border pt-3" : ""}`}>
         <p className="text-xs font-semibold text-muted-foreground">{t("addTask")}</p>
         <div>
           <Label htmlFor="task_title">{t("taskTitle")}</Label>
@@ -141,6 +150,7 @@ export function VehicleTasksSection({
           {t("addTask")}
         </Button>
       </div>
+      )}
     </section>
   );
 }

@@ -15,6 +15,15 @@ const DOC_TYPE_KEY: Record<VehicleDocumentType, string> = {
   other: "otherDoc",
 };
 
+// Типы, по которым показываем «есть / нет» (other — только если есть).
+const CHECKLIST: VehicleDocumentType[] = [
+  "registration",
+  "accounting_control",
+  "insurance",
+  "tuv_hu",
+  "leasing",
+];
+
 const STATUS_KEY: Record<DocumentStatus, string> = {
   ok: "docValid",
   expiring: "docExpiring",
@@ -34,11 +43,15 @@ export function VehicleDocumentsSection({
   documents,
   today,
   locale,
+  showList = true,
+  showAdd = true,
 }: {
   vehicleId: string;
   documents: VehicleDocument[];
   today: string;
   locale: Locale;
+  showList?: boolean;
+  showAdd?: boolean;
 }) {
   async function addDoc(formData: FormData) {
     "use server";
@@ -53,89 +66,114 @@ export function VehicleDocumentsSection({
     });
   }
 
+  const byType = new Map<VehicleDocumentType, VehicleDocument[]>();
+  for (const d of documents) {
+    const list = byType.get(d.doc_type) ?? [];
+    list.push(d);
+    byType.set(d.doc_type, list);
+  }
+  const otherDocs = byType.get("other") ?? [];
+
+  const presentRow = (doc: VehicleDocument) => {
+    const status = documentStatus(doc.expires_on, today);
+    return (
+      <li key={doc.id} className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1.5 font-medium">
+            <span className="text-success">✓</span>
+            {t(locale, DOC_TYPE_KEY[doc.doc_type] ?? "otherDoc")}
+            {doc.number ? <span className="text-muted-foreground">· {doc.number}</span> : null}
+          </p>
+          {doc.expires_on && (
+            <p className="pl-5 text-xs text-muted-foreground">{doc.expires_on}</p>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE[status]}`}>
+            {t(locale, STATUS_KEY[status])}
+          </span>
+          <form
+            action={async () => {
+              "use server";
+              await deleteVehicleDocument({ id: doc.id, vehicle_id: vehicleId });
+            }}
+          >
+            <button type="submit" className="text-xs text-muted-foreground hover:text-red-600" aria-label={t(locale, "delete")}>
+              ✕
+            </button>
+          </form>
+        </div>
+      </li>
+    );
+  };
+
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
-      <p className="mb-3 text-sm font-semibold">{t(locale, "documents")}</p>
-
-      <ul className="mb-4 space-y-2">
-        {documents.length === 0 && <li className="text-sm text-muted-foreground">—</li>}
-        {documents.map((doc) => {
-          const status = documentStatus(doc.expires_on, today);
-          return (
-            <li
-              key={doc.id}
-              className="flex items-center justify-between rounded-xl border border-border p-3 text-sm"
-            >
-              <div>
-                <p className="font-medium">
-                  {t(locale, DOC_TYPE_KEY[doc.doc_type] ?? "otherDoc")}
-                  {doc.number ? ` · ${doc.number}` : ""}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {doc.expires_on ?? t(locale, "noExpiry")}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE[status]}`}>
-                  {t(locale, STATUS_KEY[status])}
-                </span>
-                <form
-                  action={async () => {
-                    "use server";
-                    await deleteVehicleDocument({ id: doc.id, vehicle_id: vehicleId });
-                  }}
+      {showList && (
+        <>
+          <p className="mb-3 text-sm font-semibold">{t(locale, "documents")}</p>
+          <ul className="space-y-2">
+            {CHECKLIST.map((type) => {
+              const docs = byType.get(type) ?? [];
+              if (docs.length) return docs.map(presentRow);
+              // отсутствует
+              return (
+                <li
+                  key={type}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-border p-3 text-sm text-muted-foreground"
                 >
-                  <button
-                    type="submit"
-                    className="text-xs text-muted-foreground hover:text-red-600"
-                    aria-label={t(locale, "delete")}
-                  >
-                    ✕
-                  </button>
-                </form>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+                  <span className="flex items-center gap-1.5">
+                    <span>✗</span>
+                    {t(locale, DOC_TYPE_KEY[type])}
+                  </span>
+                  <span className="text-xs">{t(locale, "docAbsent")}</span>
+                </li>
+              );
+            })}
+            {otherDocs.map(presentRow)}
+          </ul>
+        </>
+      )}
 
-      <form action={addDoc} className="space-y-3 border-t border-border pt-3">
-        <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addDocument")}</p>
-        <div>
-          <Label htmlFor="doc_type">{t(locale, "documentType")}</Label>
-          <Select id="doc_type" name="doc_type" defaultValue="registration">
-            <option value="registration">{t(locale, "vdocRegistration")}</option>
-            <option value="accounting_control">{t(locale, "vdocAccounting")}</option>
-            <option value="insurance">{t(locale, "vdocInsurance")}</option>
-            <option value="tuv_hu">{t(locale, "vdocTuvHu")}</option>
-            <option value="leasing">{t(locale, "vdocLeasing")}</option>
-            <option value="other">{t(locale, "otherDoc")}</option>
-          </Select>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
+      {showAdd && (
+        <form action={addDoc} className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}>
+          <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addDocument")}</p>
           <div>
-            <Label htmlFor="provider">{t(locale, "provider")}</Label>
-            <Input id="provider" name="provider" />
+            <Label htmlFor="doc_type">{t(locale, "documentType")}</Label>
+            <Select id="doc_type" name="doc_type" defaultValue="registration">
+              <option value="registration">{t(locale, "vdocRegistration")}</option>
+              <option value="accounting_control">{t(locale, "vdocAccounting")}</option>
+              <option value="insurance">{t(locale, "vdocInsurance")}</option>
+              <option value="tuv_hu">{t(locale, "vdocTuvHu")}</option>
+              <option value="leasing">{t(locale, "vdocLeasing")}</option>
+              <option value="other">{t(locale, "otherDoc")}</option>
+            </Select>
           </div>
-          <div>
-            <Label htmlFor="number">{t(locale, "docNumber")}</Label>
-            <Input id="number" name="number" />
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label htmlFor="provider">{t(locale, "provider")}</Label>
+              <Input id="provider" name="provider" />
+            </div>
+            <div>
+              <Label htmlFor="number">{t(locale, "docNumber")}</Label>
+              <Input id="number" name="number" />
+            </div>
           </div>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <Label htmlFor="issued_on">{t(locale, "issuedOn")}</Label>
-            <Input id="issued_on" name="issued_on" type="date" />
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label htmlFor="issued_on">{t(locale, "issuedOn")}</Label>
+              <Input id="issued_on" name="issued_on" type="date" />
+            </div>
+            <div>
+              <Label htmlFor="expires_on">{t(locale, "expiresOn")}</Label>
+              <Input id="expires_on" name="expires_on" type="date" />
+            </div>
           </div>
-          <div>
-            <Label htmlFor="expires_on">{t(locale, "expiresOn")}</Label>
-            <Input id="expires_on" name="expires_on" type="date" />
-          </div>
-        </div>
-        <Button type="submit" className="w-full">
-          {t(locale, "save")}
-        </Button>
-      </form>
+          <Button type="submit" className="w-full">
+            {t(locale, "save")}
+          </Button>
+        </form>
+      )}
     </section>
   );
 }

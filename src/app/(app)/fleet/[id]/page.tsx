@@ -12,6 +12,7 @@ import { archiveVehicle, confirmReplacement } from "@/lib/actions/fleet";
 import { getDriverOccupancy } from "@/lib/fleet/occupancy";
 import { getFreeVehicles } from "@/lib/fleet/replacement";
 import { BreakdownDialog } from "@/components/fleet/breakdown-dialog";
+import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
 import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
@@ -20,10 +21,16 @@ import type { Employee, Vehicle, VehicleDocument, VehicleHealth } from "@/types/
 
 export default async function VehicleDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ add?: string; edit?: string }>;
 }) {
   const { id } = await params;
+  const sp = await searchParams;
+  const showAddTask = sp.add === "task";
+  const showAddDoc = sp.add === "doc";
+  const showEdit = sp.edit === "1";
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!hasModuleAccess(session, "fleet") && session.membership?.role !== "admin") {
@@ -95,9 +102,54 @@ export default async function VehicleDetailPage({
 
   return (
     <div>
-      <Link href="/fleet" className="mb-3 inline-block text-sm text-muted-foreground hover:underline">
-        ← {t(locale, "fleet")}
-      </Link>
+      <div className="mb-3 flex items-center justify-between">
+        <Link href="/fleet" className="inline-block text-sm text-muted-foreground hover:underline">
+          ← {t(locale, "fleet")}
+        </Link>
+        <VehicleActionsMenu vehicleId={id} />
+      </div>
+
+      {/* Панели по действию из меню «⋯» */}
+      {showAddTask && (
+        <div className="mb-4">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-semibold">{t(locale, "addTask")}</p>
+            <Link href={`/fleet/${id}`} className="text-xs text-muted-foreground hover:underline">
+              ✕ {t(locale, "cancel")}
+            </Link>
+          </div>
+          <VehicleTasksSection vehicleId={id} tasks={tasks} showList={false} showAdd />
+        </div>
+      )}
+      {showAddDoc && (
+        <div className="mb-4">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-semibold">{t(locale, "addDocument")}</p>
+            <Link href={`/fleet/${id}`} className="text-xs text-muted-foreground hover:underline">
+              ✕ {t(locale, "cancel")}
+            </Link>
+          </div>
+          <VehicleDocumentsSection
+            vehicleId={id}
+            documents={(vehicleDocs as VehicleDocument[]) ?? []}
+            today={today}
+            locale={locale}
+            showList={false}
+            showAdd
+          />
+        </div>
+      )}
+      {showEdit && (
+        <div className="mb-4 rounded-2xl bg-card p-4 shadow-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <p className="text-sm font-semibold">{t(locale, "editVehicle")}</p>
+            <Link href={`/fleet/${id}`} className="text-xs text-muted-foreground hover:underline">
+              ✕ {t(locale, "cancel")}
+            </Link>
+          </div>
+          <VehicleForm vehicle={v} employees={(employees as Employee[]) ?? []} occupiedBy={occupiedBy} />
+        </div>
+      )}
 
       {/* Карточка авто — ключевая информация */}
       <section className="mb-4 rounded-2xl bg-card p-4 shadow-sm">
@@ -181,7 +233,11 @@ export default async function VehicleDetailPage({
       )}
 
       <div className="mb-4">
-        <VehicleTasksSection vehicleId={id} tasks={tasks} />
+        <VehicleTasksSection
+          vehicleId={id}
+          tasks={tasks.filter((tk) => tk.status === "open")}
+          showAdd={false}
+        />
       </div>
 
       <div className="mb-4">
@@ -190,15 +246,9 @@ export default async function VehicleDetailPage({
           documents={(vehicleDocs as VehicleDocument[]) ?? []}
           today={today}
           locale={locale}
+          showAdd={false}
         />
       </div>
-
-      <details className="rounded-2xl bg-card p-4 shadow-sm">
-        <summary className="cursor-pointer text-sm font-semibold">{t(locale, "editVehicle")}</summary>
-        <div className="mt-3">
-          <VehicleForm vehicle={v} employees={(employees as Employee[]) ?? []} occupiedBy={occupiedBy} />
-        </div>
-      </details>
     </div>
   );
 }
