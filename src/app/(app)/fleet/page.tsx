@@ -23,7 +23,7 @@ const FUEL_KEY: Record<VehicleFuelType, string> = {
 export default async function FleetPage({
   searchParams,
 }: {
-  searchParams: Promise<{ health?: string; fuel?: string }>;
+  searchParams: Promise<{ health?: string; fuel?: string; free?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -59,14 +59,21 @@ export default async function FleetPage({
   const fuelFilter = FUEL_TYPES.includes(params.fuel as VehicleFuelType)
     ? (params.fuel as VehicleFuelType)
     : null;
+  const freeOnly = params.free === "1";
+
+  // Свободное авто = без водителя И доступно (не сломано / не в ремонте).
+  const AVAILABLE = new Set(["active", "at_base", "reserved"]);
+  const isFree = (v: Vehicle) => v.assigned_employee_id === null && AVAILABLE.has(v.status);
 
   const allVehicles = (vehicles as Vehicle[] | null) ?? [];
+  const freeCount = allVehicles.filter(isFree).length;
   const filtered = allVehicles.filter((v) => {
     if (params.health) {
       const health = healthMap.get(v.id);
       if (health?.health_status !== params.health) return false;
     }
     if (fuelFilter && (v.fuel_type ?? "diesel") !== fuelFilter) return false;
+    if (freeOnly && !isFree(v)) return false;
     return true;
   });
 
@@ -107,22 +114,41 @@ export default async function FleetPage({
   }));
 
   // Build a /fleet URL toggling one filter while preserving the others.
-  const hrefWith = (next: { health?: string | null; fuel?: string | null }) => {
+  const hrefWith = (next: { health?: string | null; fuel?: string | null; free?: string | null }) => {
     const sp = new URLSearchParams();
     const health = next.health !== undefined ? next.health : params.health;
     const fuel = next.fuel !== undefined ? next.fuel : fuelFilter;
+    const free = next.free !== undefined ? next.free : freeOnly ? "1" : null;
     if (health) sp.set("health", health);
     if (fuel) sp.set("fuel", fuel);
+    if (free) sp.set("free", free);
     const qs = sp.toString();
     return qs ? `/fleet?${qs}` : "/fleet";
   };
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="mb-3 flex items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{t(locale, "fleet")}</h1>
         <Link href="/fleet/new">
           <Button>{t(locale, "addVehicle")}</Button>
+        </Link>
+      </div>
+
+      {/* Мини-фильтр: только свободные авто (без водителя и доступные). */}
+      <div className="mb-3">
+        <Link
+          href={hrefWith({ free: freeOnly ? null : "1" })}
+          aria-pressed={freeOnly}
+          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium shadow-sm transition ${
+            freeOnly
+              ? "bg-accent text-accent-foreground"
+              : "bg-card text-foreground hover:bg-muted"
+          }`}
+        >
+          <span className={`size-2 rounded-full ${freeOnly ? "bg-accent-foreground" : "bg-success"}`} />
+          {t(locale, "freeVehicles")}
+          <span className={freeOnly ? "opacity-80" : "text-muted-foreground"}>· {freeCount}</span>
         </Link>
       </div>
 
