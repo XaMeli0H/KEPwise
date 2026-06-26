@@ -128,15 +128,8 @@ export default async function FleetPage({
 
   return (
     <div>
+      {/* Мини-фильтр «свободные» слева + кнопка добавления справа (заголовок убран). */}
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">{t(locale, "fleet")}</h1>
-        <Link href="/fleet/new">
-          <Button>{t(locale, "addVehicle")}</Button>
-        </Link>
-      </div>
-
-      {/* Мини-фильтр: только свободные авто (без водителя и доступные). */}
-      <div className="mb-3">
         <Link
           href={hrefWith({ free: freeOnly ? null : "1" })}
           aria-pressed={freeOnly}
@@ -149,6 +142,9 @@ export default async function FleetPage({
           <span className={`size-2 rounded-full ${freeOnly ? "bg-accent-foreground" : "bg-success"}`} />
           {t(locale, "freeVehicles")}
           <span className={freeOnly ? "opacity-80" : "text-muted-foreground"}>· {freeCount}</span>
+        </Link>
+        <Link href="/fleet/new">
+          <Button>{t(locale, "addVehicle")}</Button>
         </Link>
       </div>
 
