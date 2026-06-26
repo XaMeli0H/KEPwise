@@ -44,14 +44,14 @@ const LOGO_FILE: Record<string, string> = {
 // Пер-марочная подгонка визуального веса (вордмарки крупнее, тонкие эмблемы мельче),
 // чтобы при выравнивании по высоте все смотрелись в одном масштабе. Подобрано глазом.
 const LOGO_SCALE: Record<string, number> = {
-  man: 0.8,
-  iveco: 0.8,
-  ford: 0.9,
-  citroen: 0.95,
-  nissan: 0.95,
-  peugeot: 1.18,
-  opel: 1.18,
-  maxus: 1.22,
+  iveco: 0.5,
+  man: 0.62,
+  ford: 0.72,
+  nissan: 0.82,
+  citroen: 0.92,
+  opel: 1.1,
+  peugeot: 1.12,
+  maxus: 1.15,
 };
 
 function monogram(make: string): string {
