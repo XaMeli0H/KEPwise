@@ -41,6 +41,19 @@ const LOGO_FILE: Record<string, string> = {
   maxus: "maxus.png",
 };
 
+// Пер-марочная подгонка визуального веса (вордмарки крупнее, тонкие эмблемы мельче),
+// чтобы при выравнивании по высоте все смотрелись в одном масштабе. Подобрано глазом.
+const LOGO_SCALE: Record<string, number> = {
+  man: 0.8,
+  iveco: 0.8,
+  ford: 0.9,
+  citroen: 0.95,
+  nissan: 0.95,
+  peugeot: 1.18,
+  opel: 1.18,
+  maxus: 1.22,
+};
+
 function monogram(make: string): string {
   const cleaned = make.trim().replace(/[-\s]+/g, " ");
   const parts = cleaned.split(" ").filter(Boolean);
@@ -58,15 +71,18 @@ export function MakeLogo({
    *  масштабе независимо от пропорций исходника (узкие эмблемы и широкие вордмарки). */
   className?: string;
 }) {
-  const file = LOGO_FILE[makeSlug(make)];
+  const slug = makeSlug(make);
+  const file = LOGO_FILE[slug];
 
   if (file) {
+    const scale = LOGO_SCALE[slug];
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={`/brand/${file}`}
         alt={make ?? ""}
         className={`w-auto shrink-0 object-contain ${className}`}
+        style={scale ? { transform: `scale(${scale})` } : undefined}
         loading="lazy"
       />
     );
