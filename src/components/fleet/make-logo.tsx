@@ -36,8 +36,8 @@ const LOGO_FILE: Record<string, string> = {
   opel: "opel.png",
   man: "man.svg",
   iveco: "iveco.png",
-  toyota: "toyota.png",
-  nissan: "nissan.png",
+  toyota: "toyota.svg",
+  nissan: "nissan.svg",
   maxus: "maxus.png",
 };
 
