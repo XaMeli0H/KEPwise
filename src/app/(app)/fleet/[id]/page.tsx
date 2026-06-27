@@ -16,21 +16,35 @@ import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
 import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
+import { getVehicleRepairs } from "@/lib/maintenance/query";
+import { RepairsList } from "@/components/maintenance/repairs-list";
+import { BarChart } from "@/components/ui/bar-chart";
+import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, type Period } from "@/lib/period";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
+
+const PERIOD_LABEL: Record<Period, string> = {
+  month: "periodMonth",
+  quarter: "periodQuarter",
+  year: "periodYear",
+  all: "periodAll",
+};
 
 export default async function VehicleDetailPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ add?: string; edit?: string }>;
+  searchParams: Promise<{ add?: string; edit?: string; tab?: string; rtab?: string; period?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
   const showAddTask = sp.add === "task";
   const showAddDoc = sp.add === "doc";
   const showEdit = sp.edit === "1";
+  const tab = sp.tab === "repairs" ? "repairs" : "vehicle";
+  const rtab = sp.rtab === "stats" ? "stats" : "log";
+  const period = isPeriod(sp.period) ? sp.period : DEFAULT_PERIOD;
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!hasModuleAccess(session, "fleet") && session.membership?.role !== "admin") {
@@ -39,6 +53,7 @@ export default async function VehicleDetailPage({
 
   const supabase = await createClient();
   const orgId = session.organization.id;
+  const repairsData = tab === "repairs" ? await getVehicleRepairs(orgId, id) : null;
 
   const [{ data: vehicle }, { data: health }, { data: employees }] = await Promise.all([
     supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).single(),
@@ -100,6 +115,27 @@ export default async function VehicleDetailPage({
     ...(v.gls_tour_number ? [{ label: t(locale, "tour"), value: v.gls_tour_number }] : []),
   ];
 
+  // Данные для вкладки «Ремонты».
+  const repairRows = repairsData?.rows ?? [];
+  const repairRange = periodRange(period, today);
+  const repairsInPeriod = repairRows.filter(
+    (r) => !repairRange || (r.occurred_on >= repairRange.from && r.occurred_on <= repairRange.to),
+  );
+  const repairsSum = repairsInPeriod.reduce((s, r) => s + r.total, 0);
+  const repairsByMonth = new Map<string, number>();
+  for (const r of repairsInPeriod) {
+    const m = r.occurred_on.slice(0, 7);
+    repairsByMonth.set(m, (repairsByMonth.get(m) ?? 0) + r.total);
+  }
+  const repairsChart = [...repairsByMonth.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([m, val]) => ({ label: m.slice(5, 7), value: val }));
+
+  const tabCls = (active: boolean) =>
+    `flex-1 rounded-xl px-3 py-2 text-center text-sm font-medium transition ${
+      active ? "bg-accent text-accent-foreground" : "bg-card text-muted-foreground"
+    }`;
+
   return (
     <div>
       <div className="mb-3 flex items-center justify-between">
@@ -109,6 +145,84 @@ export default async function VehicleDetailPage({
         <VehicleActionsMenu vehicleId={id} />
       </div>
 
+      <div className="mb-4 flex gap-2">
+        <Link href={`/fleet/${id}`} scroll={false} className={tabCls(tab === "vehicle")}>
+          {t(locale, "vehicleTab")}
+        </Link>
+        <Link href={`/fleet/${id}?tab=repairs`} scroll={false} className={tabCls(tab === "repairs")}>
+          {t(locale, "maintenance")}
+        </Link>
+      </div>
+
+      {tab === "repairs" ? (
+        <div className="space-y-4">
+          <div className="flex gap-2">
+            <Link href={`/fleet/${id}?tab=repairs`} scroll={false} className={tabCls(rtab === "log")}>
+              {t(locale, "fuelLog")}
+            </Link>
+            <Link href={`/fleet/${id}?tab=repairs&rtab=stats`} scroll={false} className={tabCls(rtab === "stats")}>
+              {t(locale, "statistics")}
+            </Link>
+          </div>
+
+          {rtab === "log" ? (
+            <>
+              <Link
+                href={`/maintenance/new?vehicle=${id}`}
+                className="block rounded-2xl bg-accent px-4 py-3 text-center text-sm font-medium text-accent-foreground"
+              >
+                {t(locale, "repairAdd")}
+              </Link>
+              {repairRows.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">{t(locale, "noRepairs")}</p>
+              ) : (
+                <RepairsList repairs={repairRows} />
+              )}
+            </>
+          ) : (
+            <section className="space-y-4 rounded-2xl bg-card p-4 shadow-sm">
+              <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+                {PERIODS.map((p) => {
+                  const href =
+                    p === DEFAULT_PERIOD
+                      ? `/fleet/${id}?tab=repairs&rtab=stats`
+                      : `/fleet/${id}?tab=repairs&rtab=stats&period=${p}`;
+                  return (
+                    <Link
+                      key={p}
+                      href={href}
+                      scroll={false}
+                      className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium ${
+                        period === p
+                          ? "border-accent bg-accent text-accent-foreground"
+                          : "border-border bg-card text-muted-foreground"
+                      }`}
+                    >
+                      {t(locale, PERIOD_LABEL[p])}
+                    </Link>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-2xl bg-muted/40 p-3 text-center">
+                  <p className="text-2xl font-bold tabular-nums">{repairsSum.toFixed(0)} €</p>
+                  <p className="text-xs text-muted-foreground">{t(locale, "repairsTotal")}</p>
+                </div>
+                <div className="rounded-2xl bg-muted/40 p-3 text-center">
+                  <p className="text-2xl font-bold tabular-nums">{repairsInPeriod.length}</p>
+                  <p className="text-xs text-muted-foreground">{t(locale, "repairsCount")}</p>
+                </div>
+              </div>
+              {repairsChart.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">{t(locale, "noRepairs")}</p>
+              ) : (
+                <BarChart points={repairsChart} format={(n) => `${n.toFixed(0)}€`} />
+              )}
+            </section>
+          )}
+        </div>
+      ) : (
+      <>
       {/* Панели по действию из меню «⋯» */}
       {showAddTask && (
         <div className="mb-4">
@@ -253,6 +367,8 @@ export default async function VehicleDetailPage({
           showAdd={false}
         />
       </div>
+      </>
+      )}
     </div>
   );
 }

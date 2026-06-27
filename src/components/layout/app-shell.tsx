@@ -23,7 +23,6 @@ export function AppShell({
   isAdmin = false,
   canSchedule = false,
   canFuel = false,
-  canMaintenance = false,
   canClaims = false,
   canCompliance = false,
   canInspection = false,
@@ -32,7 +31,6 @@ export function AppShell({
   isAdmin?: boolean;
   canSchedule?: boolean;
   canFuel?: boolean;
-  canMaintenance?: boolean;
   canClaims?: boolean;
   canCompliance?: boolean;
   canInspection?: boolean;
@@ -49,7 +47,6 @@ export function AppShell({
     { href: "/scheduling", label: t("scheduling"), icon: "🗓️", show: canSchedule },
     { href: "/employees", label: t("employees"), icon: "👥", show: true },
     { href: "/inspection", label: t("walkaround"), icon: "🧰", show: canInspection },
-    { href: "/maintenance", label: t("maintenance"), icon: "🔧", show: canMaintenance },
     { href: "/complaints", label: t("claims"), icon: "📦", show: canClaims },
     { href: "/pqkep", label: t("compliance"), icon: "📋", show: canCompliance },
     { href: "/reminders", label: t("notifications"), icon: "🔔", show: true },

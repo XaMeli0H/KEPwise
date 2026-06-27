@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    vehicleTab: "Fahrzeug",
     noRepairs: "Keine Reparaturen",
     repairsOpen: "Offen",
     repairsTotal: "Summe",
@@ -429,6 +430,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    vehicleTab: "Машина",
     noRepairs: "Нет ремонтов",
     repairsOpen: "Открытые",
     repairsTotal: "Сумма",
@@ -809,6 +811,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    vehicleTab: "Vehicul",
     noRepairs: "Fără reparații",
     repairsOpen: "Deschise",
     repairsTotal: "Total",
@@ -1189,6 +1192,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    vehicleTab: "Vehicle",
     noRepairs: "No repairs",
     repairsOpen: "Open",
     repairsTotal: "Total",
@@ -1569,6 +1573,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    vehicleTab: "Araç",
     noRepairs: "Onarım yok",
     repairsOpen: "Açık",
     repairsTotal: "Toplam",
@@ -1949,6 +1954,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    vehicleTab: "Pojazd",
     noRepairs: "Brak napraw",
     repairsOpen: "Otwarte",
     repairsTotal: "Suma",
