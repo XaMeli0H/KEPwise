@@ -3,16 +3,15 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import type { InspectionEquipmentKey } from "@/types/database";
 
 async function requireInspectionAccess() {
   const session = await getSessionContext();
   if (!session?.membership || !session.organization) throw new Error("Unauthorized");
   const ok =
-    session.membership.role === "admin" ||
-    hasModuleAccess(session, "inspection") ||
-    hasModuleAccess(session, "fleet");
+    canEditModule(session, "inspection") ||
+    canEditModule(session, "fleet");
   if (!ok) throw new Error("Forbidden");
   return session;
 }

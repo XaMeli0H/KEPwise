@@ -1,12 +1,3 @@
-export type MemberRole =
-  | "admin"
-  | "operations"
-  | "fleet"
-  | "maintenance"
-  | "claims"
-  | "hr"
-  | "foreman";
-
 export type VehicleStatus =
   | "active"
   | "at_base"
@@ -65,7 +56,11 @@ export type ModuleKey =
   | "reports"
   | "compliance";
 
-export type ModuleAccess = Partial<Record<ModuleKey, boolean>>;
+// Уровень доступа к модулю: ключа нет = «нет доступа».
+export type ModuleLevel = "view" | "edit";
+
+// Спец-ключ "admin" — область администрирования (аккаунты/права/настройки).
+export type ModuleAccess = Partial<Record<ModuleKey | "admin", ModuleLevel>>;
 
 export type ResponsibilityCategory =
   | "fleet"
@@ -98,16 +93,6 @@ export const MODULE_KEYS: ModuleKey[] = [
   "reports",
   "compliance",
 ];
-
-export const ROLE_DEFAULT_MODULES: Record<MemberRole, ModuleAccess> = {
-  admin: Object.fromEntries(MODULE_KEYS.map((k) => [k, true])) as ModuleAccess,
-  operations: { fleet: true, scheduling: true, fuel: true, reports: true },
-  fleet: { fleet: true, inspection: true },
-  maintenance: { fleet: true, maintenance: true },
-  claims: { claims: true, reports: true },
-  hr: { hr: true, fleet: true },
-  foreman: { fleet: true, chat: true },
-};
 
 export interface Organization {
   id: string;
@@ -200,7 +185,7 @@ export interface OrganizationMember {
   id: string;
   organization_id: string;
   user_id: string;
-  role: MemberRole;
+  is_owner: boolean;
   module_access: ModuleAccess;
   is_active: boolean;
   created_at: string;

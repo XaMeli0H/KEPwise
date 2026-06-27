@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import type {
   VehicleCandidate,
   FuelCandidate,
@@ -12,7 +12,7 @@ import type {
 async function requireImportAccess(module: "fleet" | "fuel") {
   const session = await getSessionContext();
   if (!session?.membership || !session.organization) throw new Error("Unauthorized");
-  if (session.membership.role !== "admin" && !hasModuleAccess(session, module)) {
+  if (!canEditModule(session, module)) {
     throw new Error("Forbidden");
   }
   return session;

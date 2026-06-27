@@ -58,15 +58,32 @@ export const getSessionContext = cache(
   },
 );
 
-export function hasModuleAccess(
-  session: SessionContext,
-  module: string,
-): boolean {
-  if (!session.membership) return false;
-  if (session.membership.role === "admin") return true;
-  return Boolean(session.membership.module_access?.[module as keyof typeof session.membership.module_access]);
+// Владелец компании — всегда полный доступ.
+export function isOwner(session: SessionContext): boolean {
+  return Boolean(session.membership?.is_owner);
 }
 
-export function isAdmin(session: SessionContext): boolean {
-  return session.membership?.role === "admin";
+// Область «Администрирование» (аккаунты/права/настройки): владелец ИЛИ выданное право admin=edit.
+export function canAdmin(session: SessionContext): boolean {
+  const m = session.membership;
+  return Boolean(m && (m.is_owner || m.module_access?.admin === "edit"));
+}
+// Совместимость: многие страницы зовут isAdmin для гейта настроек — теперь = canAdmin.
+export const isAdmin = canAdmin;
+
+// Просмотр модуля: владелец / админ-область / уровень view|edit.
+export function hasModuleAccess(session: SessionContext, module: string): boolean {
+  const m = session.membership;
+  if (!m) return false;
+  if (m.is_owner || m.module_access?.admin === "edit") return true;
+  const level = m.module_access?.[module as keyof typeof m.module_access];
+  return level === "view" || level === "edit";
+}
+
+// Редактирование модуля: владелец / админ-область / уровень edit.
+export function canEditModule(session: SessionContext, module: string): boolean {
+  const m = session.membership;
+  if (!m) return false;
+  if (m.is_owner || m.module_access?.admin === "edit") return true;
+  return m.module_access?.[module as keyof typeof m.module_access] === "edit";
 }

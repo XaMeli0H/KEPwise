@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { resolvePostalZone } from "@/lib/fleet/geozone";
 import type {
   VehicleStatus,
@@ -16,7 +16,7 @@ async function requireFleetAccess() {
   if (!session?.membership || !session.organization) {
     throw new Error("Unauthorized");
   }
-  if (!hasModuleAccess(session, "fleet") && session.membership.role !== "admin") {
+  if (!canEditModule(session, "fleet")) {
     throw new Error("Forbidden");
   }
   return session;

@@ -28,7 +28,7 @@ export default async function FleetPage({
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!hasModuleAccess(session, "fleet") && session.membership?.role !== "admin") {
+  if (!hasModuleAccess(session, "fleet")) {
     redirect("/login");
   }
 

@@ -3,14 +3,14 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 
 async function requireFuelAccess() {
   const session = await getSessionContext();
   if (!session?.membership || !session.organization) {
     throw new Error("Unauthorized");
   }
-  if (!hasModuleAccess(session, "fuel") && session.membership.role !== "admin") {
+  if (!canEditModule(session, "fuel")) {
     throw new Error("Forbidden");
   }
   return session;

@@ -3,13 +3,13 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import type { RepairSeverity, RepairStatus } from "@/types/database";
 
 async function requireMaintenanceAccess() {
   const session = await getSessionContext();
   if (!session?.membership || !session.organization) throw new Error("Unauthorized");
-  if (!hasModuleAccess(session, "maintenance") && session.membership.role !== "admin") {
+  if (!canEditModule(session, "maintenance")) {
     throw new Error("Forbidden");
   }
   return session;

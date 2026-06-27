@@ -3,16 +3,15 @@
 import sharp from "sharp";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 
 async function requireEmployeeAccess() {
   const session = await getSessionContext();
   if (!session?.membership || !session.organization) throw new Error("Unauthorized");
   const ok =
-    session.membership.role === "admin" ||
-    hasModuleAccess(session, "fleet") ||
-    hasModuleAccess(session, "hr");
+    canEditModule(session, "fleet") ||
+    canEditModule(session, "hr");
   if (!ok) throw new Error("Forbidden");
   return session;
 }

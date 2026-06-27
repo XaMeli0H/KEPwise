@@ -32,9 +32,9 @@ const supabase = createClient(url, serviceKey, {
 });
 
 const USERS = [
-  { email: "admin@kepwise.local", password: "kepwise-demo", role: "admin", name: "Admin User", modules: {} },
-  { email: "petru@kepwise.local", password: "kepwise-demo", role: "operations", name: "Petru Coordinator", modules: { fleet: true, scheduling: true, fuel: true } },
-  { email: "ciprian@kepwise.local", password: "kepwise-demo", role: "fleet", name: "Ciprian Fleet", modules: { fleet: true, inspection: true } },
+  { email: "admin@kepwise.local", password: "kepwise-demo", isOwner: true, name: "Admin User", modules: {} },
+  { email: "petru@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Petru Coordinator", modules: { fleet: "edit", scheduling: "edit", fuel: "view" } },
+  { email: "ciprian@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Ciprian Fleet", modules: { fleet: "edit", inspection: "edit" } },
 ] as const;
 
 const DRIVER_NAMES = [
@@ -103,21 +103,12 @@ async function main() {
       locale: "de",
     });
 
-    const moduleAccess =
-      user.role === "admin"
-        ? {
-            fleet: true, fuel: true, inspection: true, maintenance: true,
-            claims: true, hr: true, scheduling: true, chat: true,
-            reports: true, compliance: true,
-          }
-        : user.modules;
-
     await supabase.from("organization_members").upsert(
       {
         organization_id: orgId,
         user_id: userId,
-        role: user.role,
-        module_access: moduleAccess,
+        is_owner: user.isOwner,
+        module_access: user.modules, // владелец обходит проверки — пустой объект ок
         is_active: true,
       },
       { onConflict: "organization_id,user_id" },

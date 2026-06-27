@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import type { EmploymentType } from "@/types/database";
 
 async function requireEmployeeAccess() {
@@ -11,9 +11,8 @@ async function requireEmployeeAccess() {
     throw new Error("Unauthorized");
   }
   const canAccess =
-    session.membership.role === "admin" ||
-    hasModuleAccess(session, "fleet") ||
-    hasModuleAccess(session, "hr");
+    canEditModule(session, "fleet") ||
+    canEditModule(session, "hr");
   if (!canAccess) throw new Error("Forbidden");
   return session;
 }

@@ -3,7 +3,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import type {
   ComplaintType,
   ComplaintGlsStatus,
@@ -13,7 +13,7 @@ import type {
 async function requireClaimsAccess() {
   const session = await getSessionContext();
   if (!session?.membership || !session.organization) throw new Error("Unauthorized");
-  if (!hasModuleAccess(session, "claims") && session.membership.role !== "admin") {
+  if (!canEditModule(session, "claims")) {
     throw new Error("Forbidden");
   }
   return session;
