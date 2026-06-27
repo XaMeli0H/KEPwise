@@ -169,7 +169,7 @@ export default async function VehicleDetailPage({
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1.5">
             <FuelBadge fuel={v.fuel_type ?? "diesel"} locale={locale} />
-            {h && <HealthBadge status={h.health_status} />}
+            {h && <HealthBadge status={h.health_status} vehicleStatus={v.status} />}
           </div>
         </div>
 

@@ -55,7 +55,7 @@ export function VehicleCard({
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <FuelBadge fuel={vehicle.fuel_type ?? "diesel"} locale={locale} />
-          {health && <HealthBadge status={health.health_status} />}
+          {health && <HealthBadge status={health.health_status} vehicleStatus={vehicle.status} />}
         </div>
       </div>
 
