@@ -23,6 +23,7 @@ export type RepairInput = {
   isExternal: boolean;
   serviceName?: string;
   underWarranty: boolean;
+  isService?: boolean; // плановое ТО — при завершении обнуляет счётчик «До ТО»
   status: RepairStatus;
   laborCost: number;
   invoiceNumber?: string;
@@ -44,6 +45,7 @@ export async function addRepair(input: RepairInput) {
       is_external: input.isExternal,
       service_name: input.serviceName ?? "",
       under_warranty: input.underWarranty,
+      is_service: input.isService ?? false,
       status: input.status,
       labor_cost: input.laborCost,
       invoice_number: input.invoiceNumber ?? "",
@@ -68,6 +70,7 @@ export async function updateRepair(input: { id: string } & Partial<RepairInput>)
   if (input.isExternal !== undefined) patch.is_external = input.isExternal;
   if (input.serviceName !== undefined) patch.service_name = input.serviceName;
   if (input.underWarranty !== undefined) patch.under_warranty = input.underWarranty;
+  if (input.isService !== undefined) patch.is_service = input.isService;
   if (input.status !== undefined) patch.status = input.status;
   if (input.laborCost !== undefined) patch.labor_cost = input.laborCost;
   if (input.invoiceNumber !== undefined) patch.invoice_number = input.invoiceNumber;
@@ -142,11 +145,28 @@ export async function completeRepair(input: { id: string; laborCost?: number }) 
     .update(patch)
     .eq("id", input.id)
     .eq("organization_id", orgId)
-    .select("vehicle_id")
+    .select("vehicle_id, is_service")
     .single();
   if (error) throw new Error(error.message);
 
   const vehicleId = repair.vehicle_id as string;
+
+  // Плановое ТО → обнуляем счётчик «До ТО»: last_service_odometer = текущий пробег.
+  if (repair.is_service) {
+    const { data: vo } = await supabase
+      .from("vehicles")
+      .select("current_odometer")
+      .eq("id", vehicleId)
+      .eq("organization_id", orgId)
+      .single();
+    if (vo) {
+      await supabase
+        .from("vehicles")
+        .update({ last_service_odometer: vo.current_odometer })
+        .eq("id", vehicleId)
+        .eq("organization_id", orgId);
+    }
+  }
   // Остались ли ещё незакрытые ремонты у этой машины?
   const { data: pending } = await supabase
     .from("repairs")

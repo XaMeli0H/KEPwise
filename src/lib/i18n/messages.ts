@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    repairIsService: "Planmäßige Wartung (Zähler zurücksetzen)",
     startRepairNow: "Reparatur sofort starten",
     deleteIrreversible: "Nicht umkehrbar",
     deleteRepair: "Reparatur löschen",
@@ -437,6 +438,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    repairIsService: "Плановое ТО (обнулит счётчик)",
     startRepairNow: "Начать ремонт сразу",
     deleteIrreversible: "Действие необратимо",
     deleteRepair: "Удалить ремонт",
@@ -825,6 +827,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    repairIsService: "Service planificat (resetează contorul)",
     startRepairNow: "Începe reparația imediat",
     deleteIrreversible: "Ireversibil",
     deleteRepair: "Șterge reparația",
@@ -1213,6 +1216,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    repairIsService: "Scheduled service (resets counter)",
     startRepairNow: "Start repair now",
     deleteIrreversible: "Cannot be undone",
     deleteRepair: "Delete repair",
@@ -1601,6 +1605,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    repairIsService: "Planlı bakım (sayacı sıfırlar)",
     startRepairNow: "Onarımı hemen başlat",
     deleteIrreversible: "Geri alınamaz",
     deleteRepair: "Onarımı sil",
@@ -1989,6 +1994,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    repairIsService: "Planowy serwis (zeruje licznik)",
     startRepairNow: "Rozpocznij naprawę od razu",
     deleteIrreversible: "Nieodwracalne",
     deleteRepair: "Usuń naprawę",

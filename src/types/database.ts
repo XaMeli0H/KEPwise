@@ -152,6 +152,7 @@ export interface Repair {
   is_external: boolean;
   service_name: string;
   under_warranty: boolean;
+  is_service: boolean;
   status: RepairStatus;
   labor_cost: number;
   invoice_number: string;

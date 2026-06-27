@@ -41,6 +41,7 @@ export function RepairForm({
   const [isExternal, setIsExternal] = useState(repair?.is_external ?? false);
   const [serviceName, setServiceName] = useState(repair?.service_name ?? "");
   const [underWarranty, setUnderWarranty] = useState(repair?.under_warranty ?? false);
+  const [isService, setIsService] = useState(repair?.is_service ?? false);
   const [status, setStatus] = useState<RepairStatus>(repair?.status ?? "open");
   const [laborCost, setLaborCost] = useState(repair ? String(repair.labor_cost) : "");
   const [invoice, setInvoice] = useState(repair?.invoice_number ?? "");
@@ -76,6 +77,7 @@ export function RepairForm({
           isExternal,
           serviceName,
           underWarranty,
+          isService,
           status,
           laborCost: Number(laborCost) || 0,
           invoiceNumber: invoice,
@@ -187,6 +189,10 @@ export function RepairForm({
       <label className="flex items-center gap-2 text-sm text-foreground">
         <input type="checkbox" checked={underWarranty} onChange={(e) => setUnderWarranty(e.target.checked)} className="size-4" />
         {t("repairWarranty")}
+      </label>
+      <label className="flex items-center gap-2 text-sm text-foreground">
+        <input type="checkbox" checked={isService} onChange={(e) => setIsService(e.target.checked)} className="size-4" />
+        🔧 {t("repairIsService")}
       </label>
       <label className={label}>
         {t("repairInvoice")}
