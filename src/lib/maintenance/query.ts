@@ -108,3 +108,62 @@ export async function getMaintenanceVehicles(orgId: string): Promise<VehicleOpti
 export async function getMaintenanceReport(orgId: string) {
   return getRepairs(orgId);
 }
+
+export type VehicleRepairSummary = {
+  vehicleId: string;
+  fleetNumber: string;
+  plateNumber: string;
+  make: string;
+  model: string;
+  count: number;
+  openCount: number;
+  total: number;
+  lastOccurredOn: string | null;
+};
+
+/** Сводка по каждой активной машине для главной /maintenance (как список топлива). */
+export async function getRepairOverview(orgId: string): Promise<VehicleRepairSummary[]> {
+  const [vehicles, repairs] = await Promise.all([
+    getMaintenanceVehicles(orgId),
+    getRepairs(orgId),
+  ]);
+  const byVehicle = new Map<string, RepairListItem[]>();
+  for (const r of repairs) {
+    const list = byVehicle.get(r.vehicle_id) ?? [];
+    list.push(r);
+    byVehicle.set(r.vehicle_id, list);
+  }
+  return vehicles.map((v) => {
+    const list = byVehicle.get(v.id) ?? []; // уже отсортированы по дате (desc)
+    return {
+      vehicleId: v.id,
+      fleetNumber: v.fleet_number,
+      plateNumber: v.plate_number,
+      make: v.make,
+      model: v.model,
+      count: list.length,
+      openCount: list.filter((r) => r.status === "open").length,
+      total: list.reduce((s, r) => s + r.total, 0),
+      lastOccurredOn: list[0]?.occurred_on ?? null,
+    };
+  });
+}
+
+/** Ремонты одной машины (+ её данные) — для страницы машины с вкладками. */
+export async function getVehicleRepairs(
+  orgId: string,
+  vehicleId: string,
+  range?: DateRange | null,
+) {
+  const supabase = await createClient();
+  const { data: vehicle } = await supabase
+    .from("vehicles")
+    .select("id, fleet_number, plate_number, make, model")
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!vehicle) return null;
+  const all = await getRepairs(orgId, range);
+  const rows = all.filter((r) => r.vehicle_id === vehicleId);
+  return { vehicle, rows };
+}

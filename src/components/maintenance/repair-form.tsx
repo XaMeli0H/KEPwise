@@ -17,17 +17,23 @@ export function RepairForm({
   vehicles,
   repair,
   vehicleLabel,
+  defaultVehicleId,
 }: {
   vehicles?: VehicleOption[];
   repair?: Repair;
   vehicleLabel?: string;
+  defaultVehicleId?: string;
 }) {
   const { t } = useI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
   const editing = Boolean(repair);
+  // Пришли из конкретной машины (?vehicle=…) — машина задана и зафиксирована.
+  const lockedVehicle = !editing && Boolean(defaultVehicleId);
 
-  const [vehicleId, setVehicleId] = useState(repair?.vehicle_id ?? vehicles?.[0]?.id ?? "");
+  const [vehicleId, setVehicleId] = useState(
+    repair?.vehicle_id ?? defaultVehicleId ?? vehicles?.[0]?.id ?? "",
+  );
   const [vehicleSearch, setVehicleSearch] = useState("");
   const [date, setDate] = useState(repair?.occurred_on ?? todayISO());
   const [description, setDescription] = useState(repair?.description ?? "");
@@ -114,8 +120,13 @@ export function RepairForm({
       )}
       <label className={label}>
         {t("repairVehicle")}
-        {editing ? (
-          <input type="text" value={vehicleLabel ?? ""} className={`${field} opacity-70`} disabled />
+        {editing || lockedVehicle ? (
+          <input
+            type="text"
+            value={editing ? (vehicleLabel ?? "") : vehicle ? vehicleText(vehicle) : ""}
+            className={`${field} opacity-70`}
+            disabled
+          />
         ) : (
           <div className="space-y-2">
             <input

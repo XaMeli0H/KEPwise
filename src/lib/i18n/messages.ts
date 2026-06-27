@@ -49,6 +49,10 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    noRepairs: "Keine Reparaturen",
+    repairsOpen: "Offen",
+    repairsTotal: "Summe",
+    repairsCount: "Reparaturen",
     reasonScheduled: "Planmäßige Reparatur",
     restoreToFleet: "Zurück in den Fuhrpark",
     fleetArchive: "Archiv",
@@ -425,6 +429,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    noRepairs: "Нет ремонтов",
+    repairsOpen: "Открытые",
+    repairsTotal: "Сумма",
+    repairsCount: "Ремонтов",
     reasonScheduled: "Плановый ремонт",
     restoreToFleet: "Вернуть в парк",
     fleetArchive: "Архив",
@@ -801,6 +809,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    noRepairs: "Fără reparații",
+    repairsOpen: "Deschise",
+    repairsTotal: "Total",
+    repairsCount: "Reparații",
     reasonScheduled: "Reparație planificată",
     restoreToFleet: "Înapoi în parc",
     fleetArchive: "Arhivă",
@@ -1177,6 +1189,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    noRepairs: "No repairs",
+    repairsOpen: "Open",
+    repairsTotal: "Total",
+    repairsCount: "Repairs",
     reasonScheduled: "Scheduled repair",
     restoreToFleet: "Restore to fleet",
     fleetArchive: "Archive",
@@ -1553,6 +1569,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    noRepairs: "Onarım yok",
+    repairsOpen: "Açık",
+    repairsTotal: "Toplam",
+    repairsCount: "Onarımlar",
     reasonScheduled: "Planlı onarım",
     restoreToFleet: "Filoya geri al",
     fleetArchive: "Arşiv",
@@ -1929,6 +1949,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    noRepairs: "Brak napraw",
+    repairsOpen: "Otwarte",
+    repairsTotal: "Suma",
+    repairsCount: "Naprawy",
     reasonScheduled: "Planowy remont",
     restoreToFleet: "Przywróć do floty",
     fleetArchive: "Archiwum",
