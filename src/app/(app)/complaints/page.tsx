@@ -2,17 +2,26 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { getComplaints } from "@/lib/complaints/query";
-import { complaintStatsByDriver } from "@/lib/complaints/stats";
+import { getComplaints, getComplaintDrivers } from "@/lib/complaints/query";
+import { complaintStatsByDriver, monthlyComplaintStats } from "@/lib/complaints/stats";
 import { typeLabel, glsLabel, internalLabel } from "@/lib/complaints/labels";
-import { PeriodFilter } from "@/components/ui/period-filter";
 import { SectionMenu } from "@/components/ui/section-menu";
-import { isPeriod, periodRange, DEFAULT_PERIOD } from "@/lib/period";
+import { BarChart } from "@/components/ui/bar-chart";
+import { StatTable } from "@/components/ui/stat-table";
+import { DriverStatFilter } from "@/components/complaints/driver-stat-filter";
+import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, monthLabel, type Period } from "@/lib/period";
+
+const PERIOD_LABEL: Record<Period, string> = {
+  month: "periodMonth",
+  quarter: "periodQuarter",
+  year: "periodYear",
+  all: "periodAll",
+};
 
 export default async function ComplaintsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string }>;
+  searchParams: Promise<{ tab?: string; period?: string; driver?: string; year?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -20,10 +29,18 @@ export default async function ComplaintsPage({
   const locale = resolveLocale(session.profile?.locale);
 
   const sp = await searchParams;
+  const tab = sp.tab === "stats" ? "stats" : "log";
   const period = isPeriod(sp.period) ? sp.period : DEFAULT_PERIOD;
+  const driver = sp.driver ?? "";
   const today = new Date().toISOString().slice(0, 10);
-  const complaints = await getComplaints(session.organization.id, periodRange(period, today));
-  const driverStats = complaintStatsByDriver(complaints);
+
+  // Берём всё разом — фильтруем по периоду/водителю в памяти (объёмы пилота малы).
+  const all = await getComplaints(session.organization.id);
+
+  const tabCls = (active: boolean) =>
+    `flex-1 rounded-xl px-3 py-2 text-center text-sm font-medium transition ${
+      active ? "bg-accent text-accent-foreground" : "bg-card text-muted-foreground"
+    }`;
 
   return (
     <div className="space-y-4">
@@ -37,29 +54,53 @@ export default async function ComplaintsPage({
         />
       </div>
 
-      <PeriodFilter basePath="/complaints" current={period} locale={locale} />
+      <div className="flex gap-2">
+        <Link href="/complaints" scroll={false} className={tabCls(tab === "log")}>
+          {t(locale, "claims")}
+        </Link>
+        <Link href="/complaints?tab=stats" scroll={false} className={tabCls(tab === "stats")}>
+          {t(locale, "statistics")}
+        </Link>
+      </div>
 
-      {driverStats.length > 0 && (
-        <details className="rounded-2xl bg-card p-4 shadow-sm">
-          <summary className="cursor-pointer text-sm font-semibold">
-            {t(locale, "complaintStatsTitle")}
-          </summary>
-          <ul className="mt-3 space-y-1.5">
-            {driverStats.map((s) => (
-              <li
-                key={s.driverId ?? "none"}
-                className="flex items-center justify-between gap-2 text-sm"
-              >
-                <span className="truncate">{s.driverName}</span>
-                <span className="shrink-0 text-muted-foreground">
-                  {s.count}
-                  {s.totalValue > 0 ? ` · ${s.totalValue.toFixed(0)} €` : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </details>
+      {tab === "log" ? (
+        <LogTab all={all} period={period} today={today} locale={locale} />
+      ) : (
+        <StatsTab
+          all={all}
+          drivers={await getComplaintDrivers(session.organization.id)}
+          period={period}
+          driver={driver}
+          reqYear={Number(sp.year)}
+          today={today}
+          locale={locale}
+        />
       )}
+    </div>
+  );
+}
+
+function inRange(date: string, range: { from: string; to: string } | null) {
+  return !range || (date >= range.from && date <= range.to);
+}
+
+function LogTab({
+  all,
+  period,
+  today,
+  locale,
+}: {
+  all: Awaited<ReturnType<typeof getComplaints>>;
+  period: Period;
+  today: string;
+  locale: ReturnType<typeof resolveLocale>;
+}) {
+  const range = period === "all" ? null : periodRange(period, today);
+  const complaints = all.filter((c) => inRange(c.occurred_on, range));
+
+  return (
+    <>
+      <PeriodPills basePath="/complaints" period={period} locale={locale} />
 
       {complaints.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t(locale, "complaintNone")}</p>
@@ -89,6 +130,185 @@ export default async function ComplaintsPage({
           ))}
         </div>
       )}
+    </>
+  );
+}
+
+function StatsTab({
+  all,
+  drivers,
+  period,
+  driver,
+  reqYear,
+  today,
+  locale,
+}: {
+  all: Awaited<ReturnType<typeof getComplaints>>;
+  drivers: Awaited<ReturnType<typeof getComplaintDrivers>>;
+  period: Period;
+  driver: string;
+  reqYear: number;
+  today: string;
+  locale: ReturnType<typeof resolveLocale>;
+}) {
+  // «Всё» — браузер по годам (12 столбцов/год + стрелки ◂▸).
+  const dataYears = [...new Set(all.map((c) => Number(c.occurred_on.slice(0, 4))))].sort((a, b) => a - b);
+  const minYear = dataYears[0] ?? Number(today.slice(0, 4));
+  const maxYear = dataYears[dataYears.length - 1] ?? Number(today.slice(0, 4));
+  const year =
+    period === "all"
+      ? Math.min(maxYear, Math.max(minYear, Number.isFinite(reqYear) ? reqYear : maxYear))
+      : null;
+  const range =
+    period === "all"
+      ? year != null
+        ? { from: `${year}-01-01`, to: `${year}-12-31` }
+        : null
+      : periodRange(period, today);
+
+  const scoped = all.filter(
+    (c) => (!driver || c.driver_id === driver) && inRange(c.occurred_on, range),
+  );
+  const monthly = monthlyComplaintStats(scoped);
+  const totalCount = scoped.length;
+  const totalValue = scoped.reduce((s, c) => s + c.value, 0);
+  const chartPoints = monthly.map((m) => ({ label: m.month.slice(5, 7), value: m.count }));
+  const tableAsc = monthly.map((m, i) => ({
+    label: monthLabel(m.month, locale),
+    value: m.count,
+    delta: i > 0 ? m.count - monthly[i - 1].count : null,
+  }));
+  const tableRows = [...tableAsc].reverse(); // новые сверху
+  const leaderboard = driver ? [] : complaintStatsByDriver(scoped);
+
+  const driverQS = driver ? `&driver=${driver}` : "";
+
+  return (
+    <section className="space-y-4 rounded-2xl bg-card p-4 shadow-sm">
+      <DriverStatFilter drivers={drivers} value={driver} period={period} />
+
+      <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+        {PERIODS.map((p) => {
+          const href = `/complaints?tab=stats${p === DEFAULT_PERIOD ? "" : `&period=${p}`}${driverQS}`;
+          const active = period === p;
+          return (
+            <Link
+              key={p}
+              href={href}
+              scroll={false}
+              className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium ${
+                active
+                  ? "border-accent bg-accent text-accent-foreground"
+                  : "border-border bg-card text-muted-foreground"
+              }`}
+            >
+              {t(locale, PERIOD_LABEL[p])}
+            </Link>
+          );
+        })}
+      </div>
+
+      {period === "all" && year != null && (
+        <div className="flex items-center justify-center gap-6">
+          <Link
+            href={`/complaints?tab=stats&period=all&year=${year - 1}${driverQS}`}
+            scroll={false}
+            aria-label="‹"
+            className={`rounded-lg px-3 py-1 text-lg leading-none ${year <= minYear ? "pointer-events-none opacity-25" : "text-muted-foreground hover:bg-muted"}`}
+          >
+            ‹
+          </Link>
+          <span className="min-w-12 text-center text-sm font-bold tabular-nums">{year}</span>
+          <Link
+            href={`/complaints?tab=stats&period=all&year=${year + 1}${driverQS}`}
+            scroll={false}
+            aria-label="›"
+            className={`rounded-lg px-3 py-1 text-lg leading-none ${year >= maxYear ? "pointer-events-none opacity-25" : "text-muted-foreground hover:bg-muted"}`}
+          >
+            ›
+          </Link>
+        </div>
+      )}
+
+      {totalCount === 0 ? (
+        <p className="py-6 text-center text-sm text-muted-foreground">{t(locale, "complaintNone")}</p>
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">{t(locale, "complaintCount")}</p>
+              <p className="text-2xl font-bold tabular-nums">{totalCount}</p>
+            </div>
+            {totalValue > 0 && (
+              <div className="text-right">
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">€</p>
+                <p className="text-2xl font-bold tabular-nums">{totalValue.toFixed(0)}</p>
+              </div>
+            )}
+          </div>
+
+          <BarChart points={chartPoints} />
+
+          <StatTable
+            rows={tableRows}
+            valueLabel={t(locale, "complaintCount")}
+            periodLabel={t(locale, "periodMonth")}
+            format={(n) => n.toFixed(0)}
+            moreLabel={t(locale, "showMore")}
+          />
+
+          {leaderboard.length > 0 && (
+            <div>
+              <p className="mb-2 text-sm font-semibold">{t(locale, "complaintStatsTitle")}</p>
+              <ul className="space-y-1.5">
+                {leaderboard.map((s) => (
+                  <li key={s.driverId ?? "none"} className="flex items-center justify-between gap-2 text-sm">
+                    <span className="truncate">{s.driverName}</span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {s.count}
+                      {s.totalValue > 0 ? ` · ${s.totalValue.toFixed(0)} €` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+// Пилюли периода для вкладки «Жалобы» (лог).
+function PeriodPills({
+  basePath,
+  period,
+  locale,
+}: {
+  basePath: string;
+  period: Period;
+  locale: ReturnType<typeof resolveLocale>;
+}) {
+  return (
+    <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+      {PERIODS.map((p) => {
+        const href = p === DEFAULT_PERIOD ? basePath : `${basePath}?period=${p}`;
+        const active = period === p;
+        return (
+          <Link
+            key={p}
+            href={href}
+            scroll={false}
+            className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium ${
+              active
+                ? "border-accent bg-accent text-accent-foreground"
+                : "border-border bg-card text-muted-foreground"
+            }`}
+          >
+            {t(locale, PERIOD_LABEL[p])}
+          </Link>
+        );
+      })}
     </div>
   );
 }

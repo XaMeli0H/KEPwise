@@ -23,3 +23,20 @@ export function complaintStatsByDriver(
   // Больше жалоб — выше; при равенстве больше сумма ущерба.
   return [...map.values()].sort((a, b) => b.count - a.count || b.totalValue - a.totalValue);
 }
+
+export type MonthlyComplaintStat = { month: string; count: number; totalValue: number };
+
+/** Помесячная агрегация жалоб (по occurred_on), хронологически (старые → новые). */
+export function monthlyComplaintStats(
+  items: { occurred_on: string; value: number }[],
+): MonthlyComplaintStat[] {
+  const map = new Map<string, MonthlyComplaintStat>();
+  for (const c of items) {
+    const month = c.occurred_on.slice(0, 7); // YYYY-MM
+    const cur = map.get(month) ?? { month, count: 0, totalValue: 0 };
+    cur.count += 1;
+    cur.totalValue += Number(c.value) || 0;
+    map.set(month, cur);
+  }
+  return [...map.values()].sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
+}

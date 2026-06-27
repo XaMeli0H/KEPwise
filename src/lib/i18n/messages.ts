@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    complaintCount: "Anzahl",
+    allDrivers: "Alle Fahrer",
     repairIsService: "Planmäßige Wartung (Zähler zurücksetzen)",
     startRepairNow: "Reparatur sofort starten",
     deleteIrreversible: "Nicht umkehrbar",
@@ -438,6 +440,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    complaintCount: "Кол-во",
+    allDrivers: "Все водители",
     repairIsService: "Плановое ТО (обнулит счётчик)",
     startRepairNow: "Начать ремонт сразу",
     deleteIrreversible: "Действие необратимо",
@@ -827,6 +831,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    complaintCount: "Număr",
+    allDrivers: "Toți șoferii",
     repairIsService: "Service planificat (resetează contorul)",
     startRepairNow: "Începe reparația imediat",
     deleteIrreversible: "Ireversibil",
@@ -1216,6 +1222,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    complaintCount: "Count",
+    allDrivers: "All drivers",
     repairIsService: "Scheduled service (resets counter)",
     startRepairNow: "Start repair now",
     deleteIrreversible: "Cannot be undone",
@@ -1605,6 +1613,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    complaintCount: "Adet",
+    allDrivers: "Tüm sürücüler",
     repairIsService: "Planlı bakım (sayacı sıfırlar)",
     startRepairNow: "Onarımı hemen başlat",
     deleteIrreversible: "Geri alınamaz",
@@ -1994,6 +2004,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    complaintCount: "Liczba",
+    allDrivers: "Wszyscy kierowcy",
     repairIsService: "Planowy serwis (zeruje licznik)",
     startRepairNow: "Rozpocznij naprawę od razu",
     deleteIrreversible: "Nieodwracalne",
