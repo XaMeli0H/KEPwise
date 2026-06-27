@@ -17,10 +17,16 @@ export default async function EditRepairPage({
   const data = await getRepair(session.organization.id, id);
   if (!data) notFound();
 
+  const partsCost = data.parts.reduce((s, p) => s + p.cost, 0);
+
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{t(locale, "edit")}</h1>
-      <RepairForm repair={data.repair} vehicleLabel={data.vehicle?.fleet_number ?? ""} />
+      <RepairForm
+        repair={data.repair}
+        vehicleLabel={data.vehicle?.plate_number ?? data.vehicle?.fleet_number ?? ""}
+        partsCost={partsCost}
+      />
     </div>
   );
 }

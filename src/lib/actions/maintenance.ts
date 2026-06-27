@@ -220,6 +220,7 @@ export async function saveRepair(input: {
   status: RepairStatus;
   isService: boolean;
   laborCost?: number;
+  partsCost?: number; // агрегатная стоимость запчастей (одной строкой)
   breakdown?: boolean;
 }): Promise<string> {
   const session = await requireMaintenanceAccess();
@@ -263,6 +264,23 @@ export async function saveRepair(input: {
       .single();
     if (error) throw new Error(error.message);
     repairId = data.id as string;
+  }
+
+  // Стоимость запчастей одной строкой: заменяем агрегатную запись (детальные
+  // позиции можно вести внутри ремонта инлайн — там полный список).
+  if (input.partsCost !== undefined) {
+    await supabase.from("repair_parts").delete().eq("repair_id", repairId).eq("organization_id", orgId);
+    if (input.partsCost > 0) {
+      await supabase.from("repair_parts").insert({
+        organization_id: orgId,
+        repair_id: repairId,
+        name: "Запчасти",
+        part_number: "",
+        supplier: "",
+        cost: input.partsCost,
+        install_odometer: null,
+      });
+    }
   }
 
   // Согласуем статус машины со стадией ремонта.

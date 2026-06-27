@@ -16,12 +16,14 @@ export function RepairForm({
   vehicleLabel,
   defaultVehicleId,
   breakdown = false,
+  partsCost: partsCostInitial,
 }: {
   vehicles?: VehicleOption[];
   repair?: Repair;
   vehicleLabel?: string;
   defaultVehicleId?: string;
   breakdown?: boolean;
+  partsCost?: number;
 }) {
   const { t } = useI18n();
   const router = useRouter();
@@ -38,6 +40,7 @@ export function RepairForm({
   const [status, setStatus] = useState<RepairStatus>(repair?.status ?? "open");
   const [isService, setIsService] = useState(repair?.is_service ?? false);
   const [laborCost, setLaborCost] = useState(repair?.labor_cost ? String(repair.labor_cost) : "");
+  const [partsCost, setPartsCost] = useState(partsCostInitial ? String(partsCostInitial) : "");
   const [error, setError] = useState(false);
 
   const q = vehicleSearch.trim().toLowerCase();
@@ -67,7 +70,8 @@ export function RepairForm({
           severity,
           status,
           isService,
-          laborCost: Number(laborCost) || 0,
+          laborCost: status === "done" ? Number(laborCost) || 0 : undefined,
+          partsCost: status === "done" ? Number(partsCost) || 0 : undefined,
           breakdown,
         });
         if (editing) router.push(`/maintenance/${id}`);
@@ -132,20 +136,6 @@ export function RepairForm({
         />
       </label>
 
-      <label className={label}>
-        {t("repairLabor")} (€)
-        <input
-          type="number"
-          inputMode="decimal"
-          step="0.01"
-          min={0}
-          value={laborCost}
-          onChange={(e) => setLaborCost(e.target.value)}
-          placeholder="0"
-          className={field}
-        />
-      </label>
-
       <div className={label}>
         {t("repairSeverity")}
         <div className="flex gap-1 rounded-xl bg-muted/40 p-1">
@@ -172,6 +162,37 @@ export function RepairForm({
           </button>
         </div>
       </div>
+
+      {status === "done" && (
+        <div className="grid grid-cols-2 gap-3">
+          <label className={label}>
+            {t("repairLabor")} (€)
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min={0}
+              value={laborCost}
+              onChange={(e) => setLaborCost(e.target.value)}
+              placeholder="0"
+              className={field}
+            />
+          </label>
+          <label className={label}>
+            {t("repairParts")} (€)
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min={0}
+              value={partsCost}
+              onChange={(e) => setPartsCost(e.target.value)}
+              placeholder="0"
+              className={field}
+            />
+          </label>
+        </div>
+      )}
 
       <label className="flex items-center gap-2 text-sm text-foreground">
         <input type="checkbox" checked={isService} onChange={(e) => setIsService(e.target.checked)} className="size-4" />
