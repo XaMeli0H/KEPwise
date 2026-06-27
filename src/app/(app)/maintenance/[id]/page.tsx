@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getRepair } from "@/lib/maintenance/query";
-import { updateRepair, deleteRepair } from "@/lib/actions/maintenance";
+import { updateRepair, completeRepair, deleteRepair } from "@/lib/actions/maintenance";
 import { isUnderWarranty } from "@/lib/maintenance/calc";
 import { PartForm } from "@/components/maintenance/part-form";
 import { RepairActionsMenu } from "@/components/maintenance/repair-actions-menu";
@@ -52,11 +52,7 @@ export default async function RepairDetailPage({
   async function finishRepair(formData: FormData) {
     "use server";
     const laborRaw = String(formData.get("labor_cost") ?? "").trim();
-    await updateRepair({
-      id,
-      status: "done",
-      ...(laborRaw ? { laborCost: Number(laborRaw) } : {}),
-    });
+    await completeRepair({ id, ...(laborRaw ? { laborCost: Number(laborRaw) } : {}) });
     redirect(`/maintenance/${id}`);
   }
 

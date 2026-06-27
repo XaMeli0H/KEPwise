@@ -78,6 +78,67 @@ export async function updateRepair(input: { id: string } & Partial<RepairInput>)
   revalidatePath("/maintenance", "layout");
 }
 
+/**
+ * Завершить ремонт. Кроме статуса «готов» — освобождает машину: если она была в
+ * «Простой»/«На ремонте» и других незакрытых ремонтов не осталось, переводим её в
+ * «На базе» (свободна, можно назначить водителя). Пишем событие в историю.
+ */
+export async function completeRepair(input: { id: string; laborCost?: number }) {
+  const session = await requireMaintenanceAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const patch: Record<string, unknown> = { status: "done" };
+  if (input.laborCost !== undefined) patch.labor_cost = input.laborCost;
+  const { data: repair, error } = await supabase
+    .from("repairs")
+    .update(patch)
+    .eq("id", input.id)
+    .eq("organization_id", orgId)
+    .select("vehicle_id")
+    .single();
+  if (error) throw new Error(error.message);
+
+  const vehicleId = repair.vehicle_id as string;
+  // Остались ли ещё незакрытые ремонты у этой машины?
+  const { data: pending } = await supabase
+    .from("repairs")
+    .select("id")
+    .eq("vehicle_id", vehicleId)
+    .eq("organization_id", orgId)
+    .neq("status", "done")
+    .limit(1);
+
+  if (!pending || pending.length === 0) {
+    const { data: v } = await supabase
+      .from("vehicles")
+      .select("status")
+      .eq("id", vehicleId)
+      .eq("organization_id", orgId)
+      .single();
+    if (v && (v.status === "out_of_service" || v.status === "in_maintenance")) {
+      await supabase
+        .from("vehicles")
+        .update({ status: "at_base" })
+        .eq("id", vehicleId)
+        .eq("organization_id", orgId);
+      await supabase.from("vehicle_status_events").insert({
+        organization_id: orgId,
+        vehicle_id: vehicleId,
+        previous_status: v.status,
+        new_status: "at_base",
+        event_type: "repaired",
+        actor_id: session.userId,
+        comment: "",
+      });
+    }
+  }
+
+  revalidatePath("/maintenance", "layout");
+  revalidatePath(`/fleet/${vehicleId}`);
+  revalidatePath("/fleet");
+}
+
 export async function deleteRepair(id: string) {
   await requireMaintenanceAccess();
   const supabase = await createClient();
