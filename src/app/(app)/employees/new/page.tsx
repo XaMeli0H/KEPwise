@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { AddEmployeeForm } from "@/components/personnel/add-employee-form";
@@ -15,9 +14,6 @@ export default async function NewEmployeePage() {
 
   return (
     <div className="space-y-4">
-      <Link href="/employees" className="text-sm text-muted-foreground hover:underline">
-        ← {t(locale, "back")}
-      </Link>
       <h1 className="text-xl font-semibold">{t(locale, "addEmployee")}</h1>
       <AddEmployeeForm redirectOnSuccess />
     </div>

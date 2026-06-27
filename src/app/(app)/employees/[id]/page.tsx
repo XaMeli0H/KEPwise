@@ -129,10 +129,7 @@ export default async function EmployeeDetailPage({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <Link href="/employees" className="text-sm text-muted-foreground hover:underline">
-          ← {t(locale, "back")}
-        </Link>
+      <div className="flex items-center justify-end gap-2">
         <EmployeeActionsMenu employeeId={id} />
       </div>
 

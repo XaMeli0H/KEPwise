@@ -138,10 +138,7 @@ export default async function VehicleDetailPage({
 
   return (
     <div>
-      <div className="mb-3 flex items-center justify-between">
-        <Link href="/fleet" className="inline-block text-sm text-muted-foreground hover:underline">
-          ← {t(locale, "fleet")}
-        </Link>
+      <div className="mb-3 flex items-center justify-end">
         <VehicleActionsMenu vehicleId={id} />
       </div>
 

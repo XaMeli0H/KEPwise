@@ -116,9 +116,11 @@ export function AppShell({
                 type="button"
                 onClick={() => router.back()}
                 aria-label={t("back")}
-                className="-ml-1 shrink-0 rounded-lg px-2 py-1 text-xl leading-none text-muted-foreground hover:bg-muted"
+                className="-ml-1 flex size-9 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-muted"
               >
-                ←
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="size-5">
+                  <path d="M15 6l-6 6 6 6" />
+                </svg>
               </button>
             )}
             <div className="min-w-0">

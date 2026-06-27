@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -27,10 +26,6 @@ export default async function VehicleHistoryPage({
 
   return (
     <div className="space-y-4">
-      <Link href={`/fleet/${id}`} className="text-sm text-muted-foreground hover:underline">
-        ← {t(locale, "back")}
-      </Link>
-
       <div>
         <h1 className="text-xl font-extrabold tracking-wide">{data.vehicle.plate_number}</h1>
         <p className="text-xs text-muted-foreground">{sub}</p>

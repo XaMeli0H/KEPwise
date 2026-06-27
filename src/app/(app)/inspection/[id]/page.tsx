@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
@@ -46,10 +45,6 @@ export default async function InspectionRecordPage({
 
   return (
     <div className="space-y-4">
-      <Link href="/inspection" className="inline-block text-sm text-muted-foreground hover:underline">
-        ← {t(locale, "walkaround")}
-      </Link>
-
       <div>
         <h1 className="text-lg font-extrabold tracking-wide">{v.plate_number}</h1>
         <p className="text-sm text-muted-foreground">
