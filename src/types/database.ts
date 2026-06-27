@@ -443,4 +443,6 @@ export interface SessionContext {
   profile: Profile | null;
   membership: OrganizationMember | null;
   organization: Organization | null;
+  // Платформенный (системный) админ — доступ над всеми организациями.
+  isPlatformAdmin: boolean;
 }

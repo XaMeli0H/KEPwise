@@ -30,6 +30,8 @@ export default async function AppLayout({
         canClaims={canClaims}
         canCompliance={canCompliance}
         canInspection={canInspection}
+        isPlatformAdmin={session.isPlatformAdmin}
+        activeOrgName={session.isPlatformAdmin ? (session.organization?.name ?? null) : null}
       >
         {children}
       </AppShell>

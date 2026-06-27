@@ -15,8 +15,8 @@ export const getSessionContext = cache(
 
     if (!user) return null;
 
-    // profile and membership both depend only on user.id — fetch in parallel.
-    const [{ data: profile }, { data: membership }] = await Promise.all([
+    // profile / membership / platform-admin — все зависят только от user.id.
+    const [{ data: profile }, { data: membership }, { data: platformRow }] = await Promise.all([
       supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
       supabase
         .from("organization_members")
@@ -25,22 +25,37 @@ export const getSessionContext = cache(
         .eq("is_active", true)
         .limit(1)
         .maybeSingle(),
+      supabase.from("platform_admins").select("user_id").eq("user_id", user.id).maybeSingle(),
     ]);
+    const isPlatformAdmin = Boolean(platformRow);
 
-    let organization = null;
-    if (membership) {
-      const { data } = await supabase
-        .from("organizations")
-        .select("*")
-        .eq("id", membership.organization_id)
-        .maybeSingle();
-      organization = data;
+    const cookieStore = await cookies();
+
+    // Активная организация. Обычный юзер — своя. Платформенный админ может выбрать любую
+    // через куку kepwise-active-org (иначе своя, иначе первая существующая).
+    let activeOrgId = membership?.organization_id ?? null;
+    if (isPlatformAdmin) {
+      const cookieOrg = cookieStore.get("kepwise-active-org")?.value;
+      if (cookieOrg) {
+        const { data } = await supabase.from("organizations").select("id").eq("id", cookieOrg).maybeSingle();
+        if (data) activeOrgId = data.id;
+      }
+      if (!activeOrgId) {
+        const { data } = await supabase.from("organizations").select("id").order("created_at").limit(1).maybeSingle();
+        activeOrgId = data?.id ?? null;
+      }
     }
 
+    let organization = null;
+    if (activeOrgId) {
+      const { data } = await supabase.from("organizations").select("*").eq("id", activeOrgId).maybeSingle();
+      organization = data;
+    }
+    // Членство релевантно только для своей орг; в чужой (для платформенного админа) — null.
+    const effectiveMembership =
+      membership && membership.organization_id === activeOrgId ? membership : null;
+
     // Effective UI locale: explicit cookie → chosen non-default profile → browser.
-    // Overriding profile.locale here means every page (which reads it via
-    // resolveLocale) gets the browser-default behaviour with no per-page change.
-    const cookieStore = await cookies();
     const acceptLanguage = (await headers()).get("accept-language");
     const locale = resolveRequestLocale({
       cookieLocale: cookieStore.get("kepwise-locale")?.value,
@@ -52,8 +67,9 @@ export const getSessionContext = cache(
       userId: user.id,
       email: user.email ?? "",
       profile: profile ? { ...profile, locale } : null,
-      membership: membership ?? null,
+      membership: effectiveMembership,
       organization,
+      isPlatformAdmin,
     };
   },
 );
@@ -63,8 +79,9 @@ export function isOwner(session: SessionContext): boolean {
   return Boolean(session.membership?.is_owner);
 }
 
-// Область «Администрирование» (аккаунты/права/настройки): владелец ИЛИ выданное право admin=edit.
+// Область «Администрирование» (аккаунты/права/настройки): владелец ИЛИ admin=edit ИЛИ платформенный.
 export function canAdmin(session: SessionContext): boolean {
+  if (session.isPlatformAdmin) return true;
   const m = session.membership;
   return Boolean(m && (m.is_owner || m.module_access?.admin === "edit"));
 }
@@ -73,6 +90,7 @@ export const isAdmin = canAdmin;
 
 // Просмотр модуля: владелец / админ-область / уровень view|edit.
 export function hasModuleAccess(session: SessionContext, module: string): boolean {
+  if (session.isPlatformAdmin) return true;
   const m = session.membership;
   if (!m) return false;
   if (m.is_owner || m.module_access?.admin === "edit") return true;
@@ -82,6 +100,7 @@ export function hasModuleAccess(session: SessionContext, module: string): boolea
 
 // Редактирование модуля: владелец / админ-область / уровень edit.
 export function canEditModule(session: SessionContext, module: string): boolean {
+  if (session.isPlatformAdmin) return true;
   const m = session.membership;
   if (!m) return false;
   if (m.is_owner || m.module_access?.admin === "edit") return true;

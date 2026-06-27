@@ -29,9 +29,9 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
   if (!target) throw new Error("Not found");
   if (target.is_owner) throw new Error("Cannot change owner access");
 
-  // Право «Администрирование» выдаёт/снимает только владелец; иначе сохраняем как было.
+  // Право «Администрирование» выдаёт/снимает только владелец (или платформенный админ).
   const next: ModuleAccess = { ...moduleAccess };
-  if (!isOwner(session)) {
+  if (!isOwner(session) && !session.isPlatformAdmin) {
     const cur = (target.module_access ?? {}) as ModuleAccess;
     if (cur.admin) next.admin = cur.admin;
     else delete next.admin;
@@ -98,7 +98,7 @@ export async function resetMemberPassword(memberId: string, password: string) {
     .eq("organization_id", orgId)
     .maybeSingle();
   if (!target) throw new Error("Not found");
-  if (target.is_owner && !isOwner(session)) throw new Error("Forbidden");
+  if (target.is_owner && !isOwner(session) && !session.isPlatformAdmin) throw new Error("Forbidden");
 
   const admin = createAdminClient();
   const { error } = await admin.auth.admin.updateUserById(target.user_id, { password });

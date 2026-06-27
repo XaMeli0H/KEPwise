@@ -1,10 +1,11 @@
 "use client";
 
 import Link, { useLinkStatus } from "next/link";
-import { useRef, useState } from "react";
+import { useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { signOut } from "@/lib/actions/auth";
+import { clearActiveOrg } from "@/lib/actions/platform";
 
 const MAX_PRIMARY = 4;
 
@@ -43,6 +44,8 @@ export function AppShell({
   canClaims = false,
   canCompliance = false,
   canInspection = false,
+  isPlatformAdmin = false,
+  activeOrgName = null,
 }: {
   children: React.ReactNode;
   isAdmin?: boolean;
@@ -51,11 +54,14 @@ export function AppShell({
   canClaims?: boolean;
   canCompliance?: boolean;
   canInspection?: boolean;
+  isPlatformAdmin?: boolean;
+  activeOrgName?: string | null;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useI18n();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [exiting, startExit] = useTransition();
   const canGoBack = !ROOT_PATHS.has(pathname);
 
   // Свайп от левого края вправо → назад (как в Telegram/iOS). Edge-свайп, чтобы
@@ -91,6 +97,7 @@ export function AppShell({
     { href: "/import", label: t("importNav"), icon: "📥", show: isAdmin || canFuel },
     { href: "/settings/team", label: t("team"), icon: "🛡️", show: isAdmin },
     { href: "/settings/responsibilities", label: t("responsibilities"), icon: "🎯", show: isAdmin },
+    { href: "/platform", label: t("platform"), icon: "🛰️", show: isPlatformAdmin },
   ].filter((m) => m.show);
 
   const primary = modules.slice(0, MAX_PRIMARY);
@@ -137,6 +144,20 @@ export function AppShell({
           </Link>
         </div>
       </header>
+
+      {isPlatformAdmin && activeOrgName && (
+        <div className="flex shrink-0 items-center justify-between gap-2 bg-amber-500/15 px-4 py-1.5 text-xs text-amber-600 dark:text-amber-400">
+          <span className="truncate">🛰️ {t("activeOrgBanner").replace("{org}", activeOrgName)}</span>
+          <button
+            type="button"
+            disabled={exiting}
+            onClick={() => startExit(() => clearActiveOrg())}
+            className="shrink-0 font-medium underline disabled:opacity-50"
+          >
+            {t("exitOrg")}
+          </button>
+        </div>
+      )}
 
       {/* Only the content scrolls; header + nav stay put (no iOS fixed-bar jitter).
           pb leaves room so the floating install banner never covers buttons. */}

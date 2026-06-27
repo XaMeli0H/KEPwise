@@ -113,6 +113,11 @@ async function main() {
       },
       { onConflict: "organization_id,user_id" },
     );
+
+    // Платформенный (системный) админ — для локального теста (на проде выдаётся вручную).
+    if (user.email === "admin@kepwise.local") {
+      await supabase.from("platform_admins").upsert({ user_id: userId }, { onConflict: "user_id" });
+    }
     console.log("User ready:", user.email);
   }
 
