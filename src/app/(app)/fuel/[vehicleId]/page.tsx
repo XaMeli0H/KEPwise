@@ -152,6 +152,7 @@ export default async function VehicleFuelPage({
                 valueLabel={per100}
                 periodLabel={t(locale, "periodMonth")}
                 format={(n) => n.toFixed(1)}
+                moreLabel={t(locale, "showMore")}
               />
             </>
           )}

@@ -222,6 +222,7 @@ export default async function VehicleDetailPage({
                     valueLabel="€"
                     periodLabel={t(locale, "periodMonth")}
                     format={(n) => n.toFixed(0)}
+                    moreLabel={t(locale, "showMore")}
                   />
                 </>
               )}
