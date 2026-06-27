@@ -50,7 +50,7 @@ export default async function VehicleDetailPage({
   if (vehicle?.replacement_suggested_vehicle_id) {
     const { data } = await supabase
       .from("vehicles")
-      .select("fleet_number, plate_number")
+      .select("fleet_number, plate_number, make, model")
       .eq("id", vehicle.replacement_suggested_vehicle_id)
       .maybeSingle();
     replacement = data;
@@ -205,10 +205,14 @@ export default async function VehicleDetailPage({
       </div>
 
       {v.replacement_suggested_vehicle_id && replacement && (
-        <div className="mb-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm">
-          <p className="font-medium">{t(locale, "replacementSuggested")}</p>
-          <p className="mt-1">
-            {replacement.fleet_number} — {replacement.plate_number}
+        <div className="mb-4 rounded-2xl border border-accent/40 bg-accent/10 p-4 text-sm text-foreground">
+          <p className="font-semibold">{t(locale, "replacementSuggested")}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t(locale, "replacementHint")}</p>
+          <p className="mt-2 font-extrabold tracking-wide">
+            {replacement.plate_number}
+            <span className="ml-2 text-xs font-normal text-muted-foreground">
+              {[replacement.make, replacement.model].filter(Boolean).join(" ")} · № {replacement.fleet_number}
+            </span>
           </p>
           <form
             action={async () => {

@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    restoreToFleet: "Zurück in den Fuhrpark",
+    fleetArchive: "Archiv",
+    replacementHint: "Fahrer auf freies Fahrzeug umsetzen",
     reasonAccident: "Unfall",
     reasonBreakdown: "Panne",
     reasonLabel: "Grund",
@@ -421,6 +424,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    restoreToFleet: "Вернуть в парк",
+    fleetArchive: "Архив",
+    replacementHint: "Пересадить водителя на свободную машину",
     reasonAccident: "ДТП",
     reasonBreakdown: "Поломка",
     reasonLabel: "Причина",
@@ -793,6 +799,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    restoreToFleet: "Înapoi în parc",
+    fleetArchive: "Arhivă",
+    replacementHint: "Mută șoferul pe un vehicul liber",
     reasonAccident: "Accident",
     reasonBreakdown: "Defecțiune",
     reasonLabel: "Motiv",
@@ -1165,6 +1174,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    restoreToFleet: "Restore to fleet",
+    fleetArchive: "Archive",
+    replacementHint: "Move the driver to a free vehicle",
     reasonAccident: "Accident",
     reasonBreakdown: "Breakdown",
     reasonLabel: "Reason",
@@ -1537,6 +1549,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    restoreToFleet: "Filoya geri al",
+    fleetArchive: "Arşiv",
+    replacementHint: "Sürücüyü boş araca aktar",
     reasonAccident: "Kaza",
     reasonBreakdown: "Arıza",
     reasonLabel: "Sebep",
@@ -1909,6 +1924,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    restoreToFleet: "Przywróć do floty",
+    fleetArchive: "Archiwum",
+    replacementHint: "Przenieś kierowcę na wolny pojazd",
     reasonAccident: "Wypadek",
     reasonBreakdown: "Awaria",
     reasonLabel: "Powód",

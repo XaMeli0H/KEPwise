@@ -5,6 +5,7 @@ import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
 import { Button } from "@/components/ui/button";
+import { restoreVehicle } from "@/lib/actions/fleet";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import type {
   Employee,
@@ -43,11 +44,21 @@ export default async function FleetPage({
     .eq("is_archived", false)
     .order("fleet_number");
 
-  const [{ data: vehicles }, { data: healthRows }, { data: employees }] = await Promise.all([
-    vehiclesQuery,
-    supabase.from("vehicle_health").select("*").eq("organization_id", orgId),
-    supabase.from("employees").select("id, full_name").eq("organization_id", orgId).eq("is_active", true),
-  ]);
+  const [{ data: vehicles }, { data: healthRows }, { data: employees }, { data: archivedRows }] =
+    await Promise.all([
+      vehiclesQuery,
+      supabase.from("vehicle_health").select("*").eq("organization_id", orgId),
+      supabase.from("employees").select("id, full_name").eq("organization_id", orgId).eq("is_active", true),
+      supabase
+        .from("vehicles")
+        .select("id, fleet_number, plate_number, make, model, archived_at")
+        .eq("organization_id", orgId)
+        .eq("is_archived", true)
+        .order("archived_at", { ascending: false }),
+    ]);
+  const archived = (archivedRows as
+    | { id: string; fleet_number: string; plate_number: string; make: string; model: string; archived_at: string | null }[]
+    | null) ?? [];
 
   const healthMap = new Map(
     (healthRows as VehicleHealth[] | null)?.map((h) => [h.id, h]) ?? [],
@@ -196,6 +207,38 @@ export default async function FleetPage({
         placeholder={t(locale, "search")}
         empty={t(locale, "noVehicles")}
       />
+
+      {archived.length > 0 && (
+        <details className="group mt-4">
+          <summary className="cursor-pointer list-none rounded-2xl bg-card px-4 py-3 text-sm font-semibold shadow-sm">
+            🗄 {t(locale, "fleetArchive")} ({archived.length})
+            <span className="ml-1 inline-block text-muted-foreground transition-transform group-open:rotate-90">›</span>
+          </summary>
+          <div className="mt-2 space-y-2">
+            {archived.map((a) => (
+              <div key={a.id} className="flex items-center justify-between gap-2 rounded-2xl bg-card p-3 opacity-70 shadow-sm">
+                <Link href={`/fleet/${a.id}`} className="min-w-0">
+                  <p className="truncate text-sm font-extrabold tracking-wide">{a.plate_number}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {[a.make, a.model].filter(Boolean).join(" ")} · № {a.fleet_number}
+                    {a.archived_at ? ` · ${a.archived_at.slice(0, 10)}` : ""}
+                  </p>
+                </Link>
+                <form
+                  action={async () => {
+                    "use server";
+                    await restoreVehicle(a.id);
+                  }}
+                >
+                  <Button type="submit" variant="secondary" className="shrink-0">
+                    {t(locale, "restoreToFleet")}
+                  </Button>
+                </form>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
     </div>
   );
 }

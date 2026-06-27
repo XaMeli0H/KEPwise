@@ -214,6 +214,38 @@ export async function recordOdometer(
   revalidatePath(`/fleet/${vehicleId}`);
 }
 
+// Вернуть выведенную машину обратно в парк (из архива).
+export async function restoreVehicle(vehicleId: string) {
+  const session = await requireFleetAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { error } = await supabase
+    .from("vehicles")
+    .update({
+      is_archived: false,
+      archived_at: null,
+      status: "at_base",
+      replacement_suggested_vehicle_id: null,
+    })
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId);
+  if (error) throw new Error(error.message);
+
+  await supabase.from("vehicle_status_events").insert({
+    organization_id: orgId,
+    vehicle_id: vehicleId,
+    previous_status: null,
+    new_status: "at_base",
+    event_type: "restored",
+    actor_id: session.userId,
+    comment: "",
+  });
+
+  revalidatePath("/fleet");
+  revalidatePath(`/fleet/${vehicleId}`);
+}
+
 export async function archiveVehicle(vehicleId: string) {
   const session = await requireFleetAccess();
   const supabase = await createClient();
