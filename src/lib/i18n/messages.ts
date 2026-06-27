@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    docExpiryHint: "Leer = unbefristet",
     docIndefinite: "Unbefristet",
     editEmployee: "Mitarbeiter bearbeiten",
     inspSafetyVest: "Warnweste",
@@ -405,6 +406,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    docExpiryHint: "Пусто = бессрочно",
     docIndefinite: "Бессрочно",
     editEmployee: "Редактировать сотрудника",
     inspSafetyVest: "Жилет",
@@ -761,6 +763,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    docExpiryHint: "Gol = nelimitat",
     docIndefinite: "Nelimitat",
     editEmployee: "Editează angajatul",
     inspSafetyVest: "Vestă",
@@ -1117,6 +1120,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    docExpiryHint: "Empty = indefinite",
     docIndefinite: "Indefinite",
     editEmployee: "Edit employee",
     inspSafetyVest: "Safety vest",
@@ -1473,6 +1477,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    docExpiryHint: "Boş = süresiz",
     docIndefinite: "Süresiz",
     editEmployee: "Çalışanı düzenle",
     inspSafetyVest: "Reflektif yelek",
@@ -1829,6 +1834,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    docExpiryHint: "Puste = bezterminowo",
     docIndefinite: "Bezterminowo",
     editEmployee: "Edytuj pracownika",
     inspSafetyVest: "Kamizelka",

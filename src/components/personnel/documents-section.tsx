@@ -52,7 +52,7 @@ export function DocumentsSection({
       provider: field("provider"),
       number: field("number"),
       issued_on: field("issued_on"),
-      expires_on: formData.get("no_expiry") === "on" ? null : field("expires_on"),
+      expires_on: field("expires_on"),
     });
   }
 
@@ -100,7 +100,7 @@ export function DocumentsSection({
                         provider: field("provider"),
                         number: field("number"),
                         issued_on: field("issued_on"),
-                        expires_on: formData.get("no_expiry") === "on" ? null : field("expires_on"),
+                        expires_on: field("expires_on"),
                       });
                     }}
                     className="space-y-2"
@@ -116,13 +116,14 @@ export function DocumentsSection({
                       <Input name="number" defaultValue={doc.number ?? ""} placeholder={t(locale, "docNumber")} />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <Input name="issued_on" type="date" defaultValue={doc.issued_on ?? ""} />
-                      <Input name="expires_on" type="date" defaultValue={doc.expires_on ?? ""} />
+                      <div>
+                        <Input name="issued_on" type="date" defaultValue={doc.issued_on ?? ""} />
+                      </div>
+                      <div>
+                        <Input name="expires_on" type="date" defaultValue={doc.expires_on ?? ""} />
+                        <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docExpiryHint")}</p>
+                      </div>
                     </div>
-                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <input type="checkbox" name="no_expiry" defaultChecked={!doc.expires_on} className="size-4" />
-                      {t(locale, "docIndefinite")}
-                    </label>
                     <Button type="submit" variant="secondary" className="w-full">{t(locale, "save")}</Button>
                   </form>
                   <form
@@ -176,12 +177,9 @@ export function DocumentsSection({
           <div>
             <Label htmlFor="expires_on">{t(locale, "expiresOn")}</Label>
             <Input id="expires_on" name="expires_on" type="date" />
+            <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docExpiryHint")}</p>
           </div>
         </div>
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          <input type="checkbox" name="no_expiry" className="size-4" />
-          {t(locale, "docIndefinite")}
-        </label>
         <Button type="submit" className="w-full">
           {t(locale, "save")}
         </Button>
