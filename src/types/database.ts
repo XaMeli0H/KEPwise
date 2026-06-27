@@ -329,8 +329,10 @@ export interface Employee {
   phone: string;
   address: string;
   birth_date: string | null;
+  employed_since: string | null;
   notes: string;
   vacation_days_per_year: number | null;
+  vacation_days_adjustment: number;
   onboarding: Record<string, unknown>;
   archived_at: string | null;
   archived_by: string | null;

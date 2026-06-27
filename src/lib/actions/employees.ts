@@ -52,7 +52,9 @@ export async function addEmployeeFormAction(
   const lastName = String(formData.get("last_name") ?? "").trim();
   const fullName = [firstName, lastName].filter(Boolean).join(" ").trim();
   const birth = String(formData.get("birth_date") ?? "").trim();
+  const employedSince = String(formData.get("employed_since") ?? "").trim();
   const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
+  const adjustRaw = String(formData.get("vacation_days_adjustment") ?? "").trim();
   if (!fullName) return { error: "addFailed" };
   const { error } = await supabase.from("employees").insert({
     organization_id: session.organization!.id,
@@ -64,8 +66,10 @@ export async function addEmployeeFormAction(
     employee_code: code || null,
     is_driver: true,
     birth_date: birth || null,
+    employed_since: employedSince || null,
     notes: String(formData.get("notes") ?? "").trim(),
     vacation_days_per_year: vacationRaw ? Number(vacationRaw) : null,
+    vacation_days_adjustment: adjustRaw ? Number(adjustRaw) : 0,
   });
   if (error) {
     return { error: error.code === "23505" ? "codeTaken" : "addFailed" };
@@ -84,8 +88,10 @@ export async function setEmployeeDetails(input: {
   phone?: string;
   address?: string;
   birth_date?: string | null;
+  employed_since?: string | null;
   notes?: string;
   vacation_days_per_year?: number | null;
+  vacation_days_adjustment?: number | null;
 }) {
   const session = await requireEmployeeAccess();
   const supabase = await createClient();
@@ -99,9 +105,12 @@ export async function setEmployeeDetails(input: {
   if (input.phone !== undefined) patch.phone = input.phone;
   if (input.address !== undefined) patch.address = input.address;
   if (input.birth_date !== undefined) patch.birth_date = input.birth_date || null;
+  if (input.employed_since !== undefined) patch.employed_since = input.employed_since || null;
   if (input.notes !== undefined) patch.notes = input.notes;
   if (input.vacation_days_per_year !== undefined)
     patch.vacation_days_per_year = input.vacation_days_per_year;
+  if (input.vacation_days_adjustment !== undefined)
+    patch.vacation_days_adjustment = input.vacation_days_adjustment ?? 0;
   const { error } = await supabase
     .from("employees")
     .update(patch)

@@ -48,19 +48,38 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
         <Label htmlFor="employee_code">{t("employeeCode")}</Label>
         <Input id="employee_code" name="employee_code" />
       </div>
-      <div>
-        <Label htmlFor="birth_date">{t("birthDate")}</Label>
-        <Input id="birth_date" name="birth_date" type="date" />
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <Label htmlFor="birth_date">{t("birthDate")}</Label>
+          <Input id="birth_date" name="birth_date" type="date" />
+        </div>
+        <div>
+          <Label htmlFor="employed_since">{t("employedSince")}</Label>
+          <Input id="employed_since" name="employed_since" type="date" />
+        </div>
       </div>
-      <div>
-        <Label htmlFor="vacation_days_per_year">{t("vacationEntitlement")}</Label>
-        <Input
-          id="vacation_days_per_year"
-          name="vacation_days_per_year"
-          type="number"
-          min={0}
-          inputMode="numeric"
-        />
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <Label htmlFor="vacation_days_per_year">{t("vacationEntitlement")}</Label>
+          <Input
+            id="vacation_days_per_year"
+            name="vacation_days_per_year"
+            type="number"
+            min={0}
+            inputMode="numeric"
+          />
+        </div>
+        <div>
+          <Label htmlFor="vacation_days_adjustment">{t("vacationAdjustment")}</Label>
+          <Input
+            id="vacation_days_adjustment"
+            name="vacation_days_adjustment"
+            type="number"
+            inputMode="numeric"
+            placeholder="0"
+          />
+          <p className="mt-1 text-[11px] text-muted-foreground">{t("vacationAdjustmentHint")}</p>
+        </div>
       </div>
       <div>
         <Label htmlFor="notes">{t("notes")}</Label>

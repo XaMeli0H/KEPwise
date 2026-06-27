@@ -44,14 +44,40 @@ export function vacationDaysUsed(
 }
 
 /**
- * Остаток отпуска = лимит − использовано. Возвращает null, если лимит не задан.
+ * Годовой лимит с учётом даты приёма «работает с». За год приёма начисляется
+ * пропорционально: 1/12 лимита за каждый месяц с месяца приёма по декабрь
+ * (German pro-rata). До года приёма — 0; в последующие годы — полный лимит.
+ */
+export function proratedEntitlement(
+  entitlement: number | null,
+  employedSince: string | null | undefined,
+  year: number,
+): number | null {
+  if (entitlement == null) return null;
+  if (!employedSince) return entitlement;
+  const hireYear = Number(employedSince.slice(0, 4));
+  if (!Number.isFinite(hireYear)) return entitlement;
+  if (year < hireYear) return 0;
+  if (year > hireYear) return entitlement;
+  const hireMonth = Number(employedSince.slice(5, 7)); // 1..12
+  const months = Math.max(0, 13 - hireMonth); // месяц приёма..декабрь включительно
+  return Math.round((entitlement * months) / 12);
+}
+
+/**
+ * Остаток отпуска = (пропорциональный) лимит + ручная корректировка − использовано.
+ * `adjustment` — «костыль» для импорта/переноса: у каждого сотрудника свой фактический
+ * остаток на старте, который система не знает (прошлые отпуска не заведены). Может быть
+ * отрицательным (уже отгулял) или положительным (перенос с прошлого года).
+ * null, если лимит не задан.
  */
 export function remainingVacation(
   entitlement: number | null,
   leaves: VacationLeaveLite[],
   year: number,
-  opts?: { countStatuses?: LeaveStatus[] },
+  opts?: { countStatuses?: LeaveStatus[]; employedSince?: string | null; adjustment?: number | null },
 ): number | null {
-  if (entitlement == null) return null;
-  return entitlement - vacationDaysUsed(leaves, year, opts);
+  const ent = proratedEntitlement(entitlement, opts?.employedSince, year);
+  if (ent == null) return null;
+  return ent + (opts?.adjustment ?? 0) - vacationDaysUsed(leaves, year, opts);
 }

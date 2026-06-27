@@ -78,6 +78,7 @@ export default async function EmployeeDetailPage({
     e.vacation_days_per_year,
     ((vacationLeaves as VacationLeaveLite[] | null) ?? []),
     year,
+    { employedSince: e.employed_since, adjustment: e.vacation_days_adjustment },
   );
 
   async function updateType(formData: FormData) {
@@ -91,6 +92,7 @@ export default async function EmployeeDetailPage({
   async function updateDetails(formData: FormData) {
     "use server";
     const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
+    const adjustRaw = String(formData.get("vacation_days_adjustment") ?? "").trim();
     await setEmployeeDetails({
       employee_id: id,
       first_name: String(formData.get("first_name") ?? "").trim(),
@@ -98,8 +100,10 @@ export default async function EmployeeDetailPage({
       phone: String(formData.get("phone") ?? "").trim(),
       address: String(formData.get("address") ?? "").trim(),
       birth_date: String(formData.get("birth_date") ?? "").trim() || null,
+      employed_since: String(formData.get("employed_since") ?? "").trim() || null,
       notes: String(formData.get("notes") ?? "").trim(),
       vacation_days_per_year: vacationRaw ? Number(vacationRaw) : null,
+      vacation_days_adjustment: adjustRaw ? Number(adjustRaw) : 0,
     });
   }
 
@@ -114,6 +118,7 @@ export default async function EmployeeDetailPage({
     ...(e.is_driver ? [{ label: t(locale, "role"), value: t(locale, "driver") }] : []),
     ...(e.phone ? [{ label: t(locale, "phone"), value: e.phone }] : []),
     ...(e.birth_date ? [{ label: t(locale, "birthDate"), value: e.birth_date }] : []),
+    ...(e.employed_since ? [{ label: t(locale, "employedSince"), value: e.employed_since }] : []),
     ...(remaining !== null
       ? [{
           label: t(locale, "vacationEntitlement"),
@@ -216,29 +221,49 @@ export default async function EmployeeDetailPage({
             <Label htmlFor="address">{t(locale, "address")}</Label>
             <Input id="address" name="address" defaultValue={e.address} />
           </div>
-          <div>
-            <Label htmlFor="birth_date">{t(locale, "birthDate")}</Label>
-            <Input id="birth_date" name="birth_date" type="date" defaultValue={e.birth_date ?? ""} />
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label htmlFor="birth_date">{t(locale, "birthDate")}</Label>
+              <Input id="birth_date" name="birth_date" type="date" defaultValue={e.birth_date ?? ""} />
+            </div>
+            <div>
+              <Label htmlFor="employed_since">{t(locale, "employedSince")}</Label>
+              <Input id="employed_since" name="employed_since" type="date" defaultValue={e.employed_since ?? ""} />
+            </div>
           </div>
-          <div>
-            <Label htmlFor="vacation_days_per_year">{t(locale, "vacationEntitlement")}</Label>
-            <Input
-              id="vacation_days_per_year"
-              name="vacation_days_per_year"
-              type="number"
-              min={0}
-              inputMode="numeric"
-              defaultValue={e.vacation_days_per_year ?? ""}
-            />
-            {remaining !== null && (
-              <p className="mt-1 text-xs text-muted-foreground">
-                {tFormat(locale, "vacationRemaining", {
-                  remaining,
-                  total: e.vacation_days_per_year ?? 0,
-                })}
-              </p>
-            )}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label htmlFor="vacation_days_per_year">{t(locale, "vacationEntitlement")}</Label>
+              <Input
+                id="vacation_days_per_year"
+                name="vacation_days_per_year"
+                type="number"
+                min={0}
+                inputMode="numeric"
+                defaultValue={e.vacation_days_per_year ?? ""}
+              />
+            </div>
+            <div>
+              <Label htmlFor="vacation_days_adjustment">{t(locale, "vacationAdjustment")}</Label>
+              <Input
+                id="vacation_days_adjustment"
+                name="vacation_days_adjustment"
+                type="number"
+                inputMode="numeric"
+                defaultValue={e.vacation_days_adjustment || ""}
+                placeholder="0"
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "vacationAdjustmentHint")}</p>
+            </div>
           </div>
+          {remaining !== null && (
+            <p className="text-xs text-muted-foreground">
+              {tFormat(locale, "vacationRemaining", {
+                remaining,
+                total: e.vacation_days_per_year ?? 0,
+              })}
+            </p>
+          )}
           <div>
             <Label htmlFor="notes">{t(locale, "notes")}</Label>
             <textarea

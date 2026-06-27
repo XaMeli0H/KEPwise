@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    vacationAdjustmentHint: "Übertrag/Import (±Tage)",
+    vacationAdjustment: "Urlaub-Korrektur",
+    employedSince: "Beschäftigt seit",
     docExpiryHint: "Leer = unbefristet",
     docIndefinite: "Unbefristet",
     editEmployee: "Mitarbeiter bearbeiten",
@@ -406,6 +409,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    vacationAdjustmentHint: "Перенос/импорт (±дни)",
+    vacationAdjustment: "Корректировка отпуска",
+    employedSince: "Работает с",
     docExpiryHint: "Пусто = бессрочно",
     docIndefinite: "Бессрочно",
     editEmployee: "Редактировать сотрудника",
@@ -763,6 +769,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    vacationAdjustmentHint: "Report/import (±zile)",
+    vacationAdjustment: "Ajustare concediu",
+    employedSince: "Angajat din",
     docExpiryHint: "Gol = nelimitat",
     docIndefinite: "Nelimitat",
     editEmployee: "Editează angajatul",
@@ -1120,6 +1129,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    vacationAdjustmentHint: "Carryover/import (±days)",
+    vacationAdjustment: "Vacation adjustment",
+    employedSince: "Employed since",
     docExpiryHint: "Empty = indefinite",
     docIndefinite: "Indefinite",
     editEmployee: "Edit employee",
@@ -1477,6 +1489,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    vacationAdjustmentHint: "Devir/içe aktarma (±gün)",
+    vacationAdjustment: "İzin düzeltmesi",
+    employedSince: "İşe başlama",
     docExpiryHint: "Boş = süresiz",
     docIndefinite: "Süresiz",
     editEmployee: "Çalışanı düzenle",
@@ -1834,6 +1849,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    vacationAdjustmentHint: "Przeniesienie/import (±dni)",
+    vacationAdjustment: "Korekta urlopu",
+    employedSince: "Zatrudniony od",
     docExpiryHint: "Puste = bezterminowo",
     docIndefinite: "Bezterminowo",
     editEmployee: "Edytuj pracownika",

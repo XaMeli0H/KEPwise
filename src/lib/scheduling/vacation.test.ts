@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { vacationDaysUsed, remainingVacation } from "./vacation";
+import { vacationDaysUsed, remainingVacation, proratedEntitlement } from "./vacation";
 
 const v = (starts_on: string, ends_on: string, status: "planned" | "approved" = "approved") => ({
   leave_type: "vacation" as const,
@@ -50,5 +50,34 @@ describe("remainingVacation", () => {
 
   it("can go negative when overused", () => {
     expect(remainingVacation(3, [v("2026-03-02", "2026-03-06")], 2026)).toBe(-2);
+  });
+
+  it("pro-rates entitlement in the hire year and applies adjustment", () => {
+    // Hired July 2026 → 6/12 of 24 = 12 days for 2026; minus 5 used = 7.
+    expect(
+      remainingVacation(24, [v("2026-03-02", "2026-03-06")], 2026, { employedSince: "2026-07-01" }),
+    ).toBe(7);
+    // +3 carryover adjustment.
+    expect(
+      remainingVacation(24, [], 2026, { employedSince: "2026-07-01", adjustment: 3 }),
+    ).toBe(15);
+  });
+});
+
+describe("proratedEntitlement", () => {
+  it("full entitlement when no hire date or hired earlier", () => {
+    expect(proratedEntitlement(30, null, 2026)).toBe(30);
+    expect(proratedEntitlement(30, "2020-05-01", 2026)).toBe(30);
+  });
+  it("zero before the hire year", () => {
+    expect(proratedEntitlement(30, "2027-01-01", 2026)).toBe(0);
+  });
+  it("pro-rates by months in the hire year", () => {
+    expect(proratedEntitlement(24, "2026-07-01", 2026)).toBe(12); // Jul..Dec = 6 mo
+    expect(proratedEntitlement(24, "2026-01-15", 2026)).toBe(24); // whole year
+    expect(proratedEntitlement(24, "2026-12-20", 2026)).toBe(2); // Dec only = 1/12
+  });
+  it("null entitlement stays null", () => {
+    expect(proratedEntitlement(null, "2026-07-01", 2026)).toBeNull();
   });
 });
