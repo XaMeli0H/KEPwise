@@ -69,6 +69,44 @@ async function findDriverConflict(
   return (data?.fleet_number as string) ?? null;
 }
 
+// Ведёт историю назначений водителя (vehicle_assignments): при смене водителя
+// закрывает текущую открытую запись (released_at) и открывает новую. Это и есть
+// основа «кто был за рулём в дату X» — поэтому вызывается на каждом пути смены.
+async function syncVehicleAssignment(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  vehicleId: string,
+  newDriverId: string | null,
+  actorId: string,
+) {
+  const { data: open } = await supabase
+    .from("vehicle_assignments")
+    .select("id, employee_id")
+    .eq("vehicle_id", vehicleId)
+    .eq("organization_id", orgId)
+    .is("released_at", null)
+    .order("assigned_at", { ascending: false })
+    .limit(1);
+  const current = open?.[0]?.employee_id ?? null;
+  if (current === (newDriverId ?? null)) return; // без изменений
+
+  if (open?.[0]) {
+    await supabase
+      .from("vehicle_assignments")
+      .update({ released_at: new Date().toISOString() })
+      .eq("id", open[0].id);
+  }
+  if (newDriverId) {
+    await supabase.from("vehicle_assignments").insert({
+      organization_id: orgId,
+      vehicle_id: vehicleId,
+      employee_id: newDriverId,
+      assigned_by: actorId,
+      comment: "",
+    });
+  }
+}
+
 export async function createVehicle(input: VehicleFormInput) {
   const session = await requireFleetAccess();
   const supabase = await createClient();
@@ -94,6 +132,15 @@ export async function createVehicle(input: VehicleFormInput) {
     .single();
 
   if (error) throw new Error(error.message);
+  if (input.assigned_employee_id) {
+    await syncVehicleAssignment(
+      supabase,
+      session.organization!.id,
+      data.id,
+      input.assigned_employee_id,
+      session.userId,
+    );
+  }
   revalidatePath("/fleet");
   return data.id;
 }
@@ -119,6 +166,17 @@ export async function updateVehicle(id: string, input: VehicleFormInput) {
     .eq("organization_id", session.organization!.id);
 
   if (error) throw new Error(error.message);
+  // input.assigned_employee_id может быть undefined, если форма не трогала водителя —
+  // тогда историю не меняем. Меняем только когда поле явно присутствует.
+  if (input.assigned_employee_id !== undefined) {
+    await syncVehicleAssignment(
+      supabase,
+      session.organization!.id,
+      id,
+      input.assigned_employee_id,
+      session.userId,
+    );
+  }
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${id}`);
 }
@@ -229,6 +287,7 @@ export async function archiveVehicle(vehicleId: string) {
 export async function reportBreakdown(input: {
   vehicleId: string;
   targetStatus: "out_of_service" | "in_maintenance";
+  reason?: "breakdown" | "accident";
   replacementVehicleId?: string | null;
   comment?: string;
 }) {
@@ -266,12 +325,13 @@ export async function reportBreakdown(input: {
   }
 
   // 2. Событие статуса (append-only).
+  const reason = input.reason ?? "breakdown";
   await supabase.from("vehicle_status_events").insert({
     organization_id: orgId,
     vehicle_id: input.vehicleId,
     previous_status: null,
     new_status: input.targetStatus,
-    event_type: "breakdown",
+    event_type: reason, // 'breakdown' | 'accident' — для истории и иконки
     actor_id: session.userId,
     comment: input.comment ?? "",
   });
@@ -283,7 +343,8 @@ export async function reportBreakdown(input: {
     vehicle_id: input.vehicleId,
     occurred_on: new Date().toISOString().slice(0, 10),
     severity: "major",
-    description: input.comment?.trim() || "Поломка / Breakdown",
+    description:
+      input.comment?.trim() || (reason === "accident" ? "ДТП / Accident" : "Поломка / Breakdown"),
     is_external: false,
     service_name: "",
     under_warranty: false,

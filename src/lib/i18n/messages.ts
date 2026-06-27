@@ -49,6 +49,11 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    reasonAccident: "Unfall",
+    reasonBreakdown: "Panne",
+    reasonLabel: "Grund",
+    historyNow: "jetzt",
+    vehicleHistory: "Verlauf",
     allEmployees: "Alle Mitarbeiter",
     fuelLog: "Journal",
     statistics: "Statistik",
@@ -416,6 +421,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    reasonAccident: "ДТП",
+    reasonBreakdown: "Поломка",
+    reasonLabel: "Причина",
+    historyNow: "сейчас",
+    vehicleHistory: "История",
     allEmployees: "Все сотрудники",
     fuelLog: "Журнал",
     statistics: "Статистика",
@@ -783,6 +793,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    reasonAccident: "Accident",
+    reasonBreakdown: "Defecțiune",
+    reasonLabel: "Motiv",
+    historyNow: "acum",
+    vehicleHistory: "Istoric",
     allEmployees: "Toți angajații",
     fuelLog: "Jurnal",
     statistics: "Statistici",
@@ -1150,6 +1165,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    reasonAccident: "Accident",
+    reasonBreakdown: "Breakdown",
+    reasonLabel: "Reason",
+    historyNow: "now",
+    vehicleHistory: "History",
     allEmployees: "All employees",
     fuelLog: "Log",
     statistics: "Statistics",
@@ -1517,6 +1537,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    reasonAccident: "Kaza",
+    reasonBreakdown: "Arıza",
+    reasonLabel: "Sebep",
+    historyNow: "şimdi",
+    vehicleHistory: "Geçmiş",
     allEmployees: "Tüm çalışanlar",
     fuelLog: "Günlük",
     statistics: "İstatistik",
@@ -1884,6 +1909,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    reasonAccident: "Wypadek",
+    reasonBreakdown: "Awaria",
+    reasonLabel: "Powód",
+    historyNow: "teraz",
+    vehicleHistory: "Historia",
     allEmployees: "Wszyscy pracownicy",
     fuelLog: "Dziennik",
     statistics: "Statystyki",

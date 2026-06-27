@@ -39,6 +39,9 @@ export function VehicleActionsMenu({ vehicleId }: { vehicleId: string }) {
             <Link href={`/inspection/${vehicleId}`} className={item} onClick={() => setOpen(false)}>
               🧰 {t("inspectionRecord")}
             </Link>
+            <Link href={`${base}/history`} className={item} onClick={() => setOpen(false)}>
+              🕓 {t("vehicleHistory")}
+            </Link>
             <Link href={`${base}?edit=1`} className={item} onClick={() => setOpen(false)}>
               ✏️ {t("editVehicle")}
             </Link>

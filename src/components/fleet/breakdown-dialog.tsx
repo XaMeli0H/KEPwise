@@ -20,6 +20,7 @@ export function BreakdownDialog({
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [status, setStatus] = useState<"out_of_service" | "in_maintenance">("out_of_service");
+  const [reason, setReason] = useState<"breakdown" | "accident">("breakdown");
   const [replacement, setReplacement] = useState("");
   const [comment, setComment] = useState("");
 
@@ -28,6 +29,7 @@ export function BreakdownDialog({
       await reportBreakdown({
         vehicleId,
         targetStatus: status,
+        reason,
         replacementVehicleId: replacement || null,
         comment: comment.trim() || undefined,
       });
@@ -48,6 +50,17 @@ export function BreakdownDialog({
   return (
     <div className="space-y-3 rounded-2xl border border-danger/40 bg-card p-4">
       <p className="text-sm font-semibold">{t("breakdownReport")}</p>
+      <div>
+        <Label htmlFor="bd_reason">{t("reasonLabel")}</Label>
+        <Select
+          id="bd_reason"
+          value={reason}
+          onChange={(e) => setReason(e.target.value as typeof reason)}
+        >
+          <option value="breakdown">{t("reasonBreakdown")}</option>
+          <option value="accident">{t("reasonAccident")}</option>
+        </Select>
+      </div>
       <div>
         <Label htmlFor="bd_status">{t("status")}</Label>
         <Select
