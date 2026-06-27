@@ -126,7 +126,8 @@ export async function getVehicleHistory(
     // Для поломки/ДТП в подписи показываем и итоговый статус машины.
     const statusLabel = t(locale, STATUS_KEY[s.new_status as string] ?? "outOfService");
     const detail = [
-      et === "breakdown" || et === "accident" ? statusLabel : "",
+      // Для поломки/ДТП показываем, в какой статус перешла машина: «→ Не используется».
+      et === "breakdown" || et === "accident" ? `→ ${statusLabel}` : "",
       (s.comment as string) || "",
     ]
       .filter(Boolean)
