@@ -333,6 +333,7 @@ export interface Employee {
   notes: string;
   vacation_days_per_year: number | null;
   vacation_days_adjustment: number;
+  photo_path: string | null;
   onboarding: Record<string, unknown>;
   archived_at: string | null;
   archived_by: string | null;

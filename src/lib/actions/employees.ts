@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import type { EmploymentType } from "@/types/database";
 
 async function requireEmployeeAccess() {
   const session = await getSessionContext();
@@ -83,6 +84,7 @@ export async function addEmployeeFormAction(
 // existing employee. full_name is rebuilt from first+last when those are provided.
 export async function setEmployeeDetails(input: {
   employee_id: string;
+  employment_type?: EmploymentType;
   first_name?: string;
   last_name?: string;
   phone?: string;
@@ -96,6 +98,7 @@ export async function setEmployeeDetails(input: {
   const session = await requireEmployeeAccess();
   const supabase = await createClient();
   const patch: Record<string, unknown> = {};
+  if (input.employment_type !== undefined) patch.employment_type = input.employment_type;
   if (input.first_name !== undefined) patch.first_name = input.first_name;
   if (input.last_name !== undefined) patch.last_name = input.last_name;
   if (input.first_name !== undefined || input.last_name !== undefined) {

@@ -3,8 +3,11 @@ import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
-import { archiveEmployee, restoreEmployee, setEmploymentType } from "@/lib/actions/personnel";
+import { archiveEmployee, restoreEmployee } from "@/lib/actions/personnel";
 import { setEmployeeDetails } from "@/lib/actions/employees";
+import { EmployeePhotoForm } from "@/components/personnel/employee-photo-form";
+import { getSignedUrl } from "@/lib/storage/client";
+import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OnboardingChecklist } from "@/components/personnel/onboarding-checklist";
 import { DocumentsSection } from "@/components/personnel/documents-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
@@ -71,6 +74,9 @@ export default async function EmployeeDetailPage({
   if (!employee) notFound();
 
   const e = employee as Employee;
+  const photoUrl = e.photo_path
+    ? await getSignedUrl(STORAGE_BUCKETS.documents, e.photo_path).catch(() => null)
+    : null;
   const locale = resolveLocale(session.profile?.locale);
   const today = new Date().toISOString().slice(0, 10);
   const year = Number(today.slice(0, 4));
@@ -81,20 +87,13 @@ export default async function EmployeeDetailPage({
     { employedSince: e.employed_since, adjustment: e.vacation_days_adjustment },
   );
 
-  async function updateType(formData: FormData) {
-    "use server";
-    await setEmploymentType({
-      employee_id: id,
-      employment_type: String(formData.get("employment_type")) as EmploymentType,
-    });
-  }
-
   async function updateDetails(formData: FormData) {
     "use server";
     const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
     const adjustRaw = String(formData.get("vacation_days_adjustment") ?? "").trim();
     await setEmployeeDetails({
       employee_id: id,
+      employment_type: String(formData.get("employment_type")) as EmploymentType,
       first_name: String(formData.get("first_name") ?? "").trim(),
       last_name: String(formData.get("last_name") ?? "").trim(),
       phone: String(formData.get("phone") ?? "").trim(),
@@ -183,26 +182,19 @@ export default async function EmployeeDetailPage({
             ✕ {t(locale, "cancel")}
           </Link>
         </div>
-        <form action={updateType} className="mb-4 space-y-2">
-          <Label htmlFor="employment_type">{t(locale, "employmentType")}</Label>
-          <div className="flex gap-2">
-            <Select
-              id="employment_type"
-              name="employment_type"
-              defaultValue={e.employment_type}
-              className="flex-1"
-            >
+        <div className="mb-4">
+          <EmployeePhotoForm employeeId={id} currentUrl={photoUrl} fullName={e.full_name} />
+        </div>
+        <form action={updateDetails} className="space-y-3">
+          <div>
+            <Label htmlFor="employment_type">{t(locale, "employmentType")}</Label>
+            <Select id="employment_type" name="employment_type" defaultValue={e.employment_type}>
               <option value="full_time">{t(locale, "fullTime")}</option>
               <option value="part_time">{t(locale, "partTime")}</option>
               <option value="mini_job">{t(locale, "miniJob")}</option>
               <option value="unknown">{t(locale, "unknownType")}</option>
             </Select>
-            <Button type="submit" variant="secondary">
-              {t(locale, "save")}
-            </Button>
           </div>
-        </form>
-        <form action={updateDetails} className="space-y-3 border-t border-border pt-3">
           <div className="grid grid-cols-2 gap-2">
             <div>
               <Label htmlFor="first_name">{t(locale, "firstName")}</Label>
@@ -285,9 +277,14 @@ export default async function EmployeeDetailPage({
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
-              {((e.full_name.trim().split(/\s+/)[0]?.[0] ?? "") + (e.full_name.trim().split(/\s+/)[1]?.[0] ?? "")).toUpperCase() || "?"}
-            </span>
+            {photoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={photoUrl} alt={e.full_name} className="size-11 shrink-0 rounded-full object-cover" />
+            ) : (
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
+                {((e.full_name.trim().split(/\s+/)[0]?.[0] ?? "") + (e.full_name.trim().split(/\s+/)[1]?.[0] ?? "")).toUpperCase() || "?"}
+              </span>
+            )}
             <div className="min-w-0">
               <h1 className="truncate text-xl font-extrabold leading-tight">{e.full_name}</h1>
               {e.employee_code && <p className="text-xs text-muted-foreground">{e.employee_code}</p>}

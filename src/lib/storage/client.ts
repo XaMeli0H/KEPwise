@@ -19,6 +19,23 @@ export async function uploadToBucket(
   return path;
 }
 
+/** Подписанные URL пачкой → Map<path, url>. Битые/недоступные ключи пропускаются. */
+export async function getSignedUrls(
+  bucket: StorageBucket,
+  paths: string[],
+  expiresInSeconds = 3600,
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  const unique = [...new Set(paths.filter(Boolean))];
+  if (unique.length === 0) return map;
+  const supabase = await createClient();
+  const { data } = await supabase.storage.from(bucket).createSignedUrls(unique, expiresInSeconds);
+  for (const item of data ?? []) {
+    if (item.path && item.signedUrl) map.set(item.path, item.signedUrl);
+  }
+  return map;
+}
+
 export async function getSignedUrl(
   bucket: StorageBucket,
   path: string,

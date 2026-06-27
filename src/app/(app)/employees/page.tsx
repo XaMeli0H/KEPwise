@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { onboardingProgress } from "@/lib/personnel/onboarding";
 import { documentStatus } from "@/lib/personnel/documents";
 import { absentEmployeesInRange, type AbsencePeriod } from "@/lib/scheduling/absence";
+import { getSignedUrls } from "@/lib/storage/client";
+import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, EmployeeDocument } from "@/types/database";
 
@@ -56,6 +58,10 @@ export default async function EmployeesPage({
 
   const locale = resolveLocale(session.profile?.locale);
   const all = (employees as Employee[] | null) ?? [];
+  const photoUrls = await getSignedUrls(
+    STORAGE_BUCKETS.documents,
+    all.map((e) => e.photo_path).filter((p): p is string => Boolean(p)),
+  );
   const active = all.filter((e) => !e.archived_at);
   const archived = all.filter((e) => e.archived_at);
 
@@ -135,9 +141,14 @@ export default async function EmployeesPage({
         href={`/employees/${e.id}`}
         className="flex items-center gap-3 rounded-2xl bg-card p-3 shadow-sm"
       >
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
-          {initials(e.full_name)}
-        </div>
+        {e.photo_path && photoUrls.get(e.photo_path) ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={photoUrls.get(e.photo_path)} alt={e.full_name} className="size-10 shrink-0 rounded-full object-cover" />
+        ) : (
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
+            {initials(e.full_name)}
+          </div>
+        )}
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{e.full_name}</p>
           {sub && <p className="truncate text-xs text-muted-foreground">{sub}</p>}

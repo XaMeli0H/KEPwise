@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    removePhoto: "Foto entfernen",
+    uploadPhoto: "Foto hochladen",
+    photo: "Foto",
     vacationAdjustmentHint: "Übertrag/Import (±Tage)",
     vacationAdjustment: "Urlaub-Korrektur",
     employedSince: "Beschäftigt seit",
@@ -409,6 +412,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    removePhoto: "Удалить фото",
+    uploadPhoto: "Загрузить фото",
+    photo: "Фото",
     vacationAdjustmentHint: "Перенос/импорт (±дни)",
     vacationAdjustment: "Корректировка отпуска",
     employedSince: "Работает с",
@@ -769,6 +775,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    removePhoto: "Șterge foto",
+    uploadPhoto: "Încarcă foto",
+    photo: "Foto",
     vacationAdjustmentHint: "Report/import (±zile)",
     vacationAdjustment: "Ajustare concediu",
     employedSince: "Angajat din",
@@ -1129,6 +1138,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    removePhoto: "Remove photo",
+    uploadPhoto: "Upload photo",
+    photo: "Photo",
     vacationAdjustmentHint: "Carryover/import (±days)",
     vacationAdjustment: "Vacation adjustment",
     employedSince: "Employed since",
@@ -1489,6 +1501,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    removePhoto: "Fotoğrafı kaldır",
+    uploadPhoto: "Fotoğraf yükle",
+    photo: "Fotoğraf",
     vacationAdjustmentHint: "Devir/içe aktarma (±gün)",
     vacationAdjustment: "İzin düzeltmesi",
     employedSince: "İşe başlama",
@@ -1849,6 +1864,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    removePhoto: "Usuń zdjęcie",
+    uploadPhoto: "Wgraj zdjęcie",
+    photo: "Zdjęcie",
     vacationAdjustmentHint: "Przeniesienie/import (±dni)",
     vacationAdjustment: "Korekta urlopu",
     employedSince: "Zatrudniony od",
