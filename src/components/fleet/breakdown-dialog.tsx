@@ -20,7 +20,7 @@ export function BreakdownDialog({
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [status, setStatus] = useState<"out_of_service" | "in_maintenance">("out_of_service");
-  const [reason, setReason] = useState<"breakdown" | "accident">("breakdown");
+  const [reason, setReason] = useState<"breakdown" | "accident" | "scheduled">("breakdown");
   const [replacement, setReplacement] = useState("");
   const [comment, setComment] = useState("");
 
@@ -59,6 +59,7 @@ export function BreakdownDialog({
         >
           <option value="breakdown">{t("reasonBreakdown")}</option>
           <option value="accident">{t("reasonAccident")}</option>
+          <option value="scheduled">{t("reasonScheduled")}</option>
         </Select>
       </div>
       <div>

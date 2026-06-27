@@ -319,7 +319,7 @@ export async function archiveVehicle(vehicleId: string) {
 export async function reportBreakdown(input: {
   vehicleId: string;
   targetStatus: "out_of_service" | "in_maintenance";
-  reason?: "breakdown" | "accident";
+  reason?: "breakdown" | "accident" | "scheduled";
   replacementVehicleId?: string | null;
   comment?: string;
 }) {
@@ -376,7 +376,12 @@ export async function reportBreakdown(input: {
     occurred_on: new Date().toISOString().slice(0, 10),
     severity: "major",
     description:
-      input.comment?.trim() || (reason === "accident" ? "ДТП / Accident" : "Поломка / Breakdown"),
+      input.comment?.trim() ||
+      (reason === "accident"
+        ? "ДТП / Accident"
+        : reason === "scheduled"
+          ? "Плановый ремонт / Scheduled"
+          : "Поломка / Breakdown"),
     is_external: false,
     service_name: "",
     under_warranty: false,

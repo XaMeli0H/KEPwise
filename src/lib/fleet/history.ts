@@ -116,20 +116,19 @@ export async function getVehicleHistory(
 
   for (const s of statusEvents.data ?? []) {
     const et = s.event_type as string;
-    const icon = et === "breakdown" ? "⚠️" : et === "accident" ? "🚗" : "🚦";
-    const title =
+    const reasonKey =
       et === "breakdown"
-        ? t(locale, "reasonBreakdown")
+        ? "reasonBreakdown"
         : et === "accident"
-          ? t(locale, "reasonAccident")
-          : t(locale, STATUS_KEY[s.new_status as string] ?? "outOfService");
-    // Для поломки/ДТП в подписи показываем и итоговый статус машины.
+          ? "reasonAccident"
+          : et === "scheduled"
+            ? "reasonScheduled"
+            : null;
+    const icon = et === "breakdown" ? "⚠️" : et === "accident" ? "🚗" : et === "scheduled" ? "🛠" : "🚦";
     const statusLabel = t(locale, STATUS_KEY[s.new_status as string] ?? "outOfService");
-    const detail = [
-      // Для поломки/ДТП показываем, в какой статус перешла машина: «→ Не используется».
-      et === "breakdown" || et === "accident" ? `→ ${statusLabel}` : "",
-      (s.comment as string) || "",
-    ]
+    const title = reasonKey ? t(locale, reasonKey) : statusLabel;
+    // Для причинных событий показываем, в какой статус перешла машина: «→ Простой».
+    const detail = [reasonKey ? `→ ${statusLabel}` : "", (s.comment as string) || ""]
       .filter(Boolean)
       .join(" · ");
     events.push({ sort: s.created_at as string, date: day(s.created_at as string), icon, title, detail });
