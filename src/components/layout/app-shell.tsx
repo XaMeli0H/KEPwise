@@ -1,12 +1,29 @@
 "use client";
 
 import Link, { useLinkStatus } from "next/link";
-import { useState } from "react";
-import { usePathname } from "next/navigation";
+import { useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { signOut } from "@/lib/actions/auth";
 
 const MAX_PRIMARY = 4;
+
+// Корневые экраны разделов: на них кнопка «назад» в шапке не нужна; на любых
+// вложенных страницах (детали, формы) — показываем, чтобы можно было вернуться.
+const ROOT_PATHS = new Set([
+  "/fleet",
+  "/fuel",
+  "/scheduling",
+  "/employees",
+  "/inspection",
+  "/complaints",
+  "/pqkep",
+  "/reminders",
+  "/import",
+  "/settings",
+  "/settings/team",
+  "/settings/responsibilities",
+]);
 
 // Tints the tapped tab immediately while its route is loading, so navigation
 // feels instant even before the new page streams in. Must live inside <Link>.
@@ -36,8 +53,29 @@ export function AppShell({
   canInspection?: boolean;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { t } = useI18n();
   const [moreOpen, setMoreOpen] = useState(false);
+  const canGoBack = !ROOT_PATHS.has(pathname);
+
+  // Свайп от левого края вправо → назад (как в Telegram/iOS). Edge-свайп, чтобы
+  // не конфликтовать с горизонтальной прокруткой чипов внутри страницы.
+  const touch = useRef<{ x: number; y: number; t: number } | null>(null);
+  function onTouchStart(e: React.TouchEvent) {
+    const p = e.touches[0];
+    touch.current = { x: p.clientX, y: p.clientY, t: Date.now() };
+  }
+  function onTouchEnd(e: React.TouchEvent) {
+    const s = touch.current;
+    touch.current = null;
+    if (!s || !canGoBack) return;
+    const p = e.changedTouches[0];
+    const dx = p.clientX - s.x;
+    const dy = p.clientY - s.y;
+    if (s.x <= 44 && dx > 70 && Math.abs(dx) > Math.abs(dy) * 1.8 && Date.now() - s.t < 600) {
+      router.back();
+    }
+  }
 
   // Ordered modules; only the accessible ones are shown. First MAX_PRIMARY go to
   // the bottom bar, the rest fall into the "More" sheet — so the bar never overflows.
@@ -71,15 +109,27 @@ export function AppShell({
   return (
     <div className="app-root mx-auto flex h-dvh w-full max-w-lg flex-col overflow-hidden bg-background">
       <header className="app-header z-10 shrink-0 border-b border-border bg-card/95 px-4 py-3 backdrop-blur">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-lg font-semibold text-foreground">{t("appName")}</p>
-            <p className="text-xs text-muted-foreground">{t("tagline")}</p>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {canGoBack && (
+              <button
+                type="button"
+                onClick={() => router.back()}
+                aria-label={t("back")}
+                className="-ml-1 shrink-0 rounded-lg px-2 py-1 text-xl leading-none text-muted-foreground hover:bg-muted"
+              >
+                ←
+              </button>
+            )}
+            <div className="min-w-0">
+              <p className="truncate text-lg font-semibold text-foreground">{t("appName")}</p>
+              <p className="truncate text-xs text-muted-foreground">{t("tagline")}</p>
+            </div>
           </div>
           <Link
             href="/reminders"
             aria-label={t("notifications")}
-            className="rounded-lg px-2 py-1 text-lg leading-none text-muted-foreground hover:bg-muted"
+            className="shrink-0 rounded-lg px-2 py-1 text-lg leading-none text-muted-foreground hover:bg-muted"
           >
             🔔
           </Link>
@@ -88,7 +138,13 @@ export function AppShell({
 
       {/* Only the content scrolls; header + nav stay put (no iOS fixed-bar jitter).
           pb leaves room so the floating install banner never covers buttons. */}
-      <main className="flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-20">{children}</main>
+      <main
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+        className="flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-20"
+      >
+        {children}
+      </main>
 
       <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <div className="flex gap-0.5">
