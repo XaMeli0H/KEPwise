@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    startRepairNow: "Reparatur sofort starten",
     deleteIrreversible: "Nicht umkehrbar",
     deleteRepair: "Reparatur löschen",
     reopenRepair: "Wieder öffnen",
@@ -436,6 +437,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    startRepairNow: "Начать ремонт сразу",
     deleteIrreversible: "Действие необратимо",
     deleteRepair: "Удалить ремонт",
     reopenRepair: "Возобновить ремонт",
@@ -823,6 +825,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    startRepairNow: "Începe reparația imediat",
     deleteIrreversible: "Ireversibil",
     deleteRepair: "Șterge reparația",
     reopenRepair: "Redeschide",
@@ -1210,6 +1213,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    startRepairNow: "Start repair now",
     deleteIrreversible: "Cannot be undone",
     deleteRepair: "Delete repair",
     reopenRepair: "Reopen",
@@ -1597,6 +1601,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    startRepairNow: "Onarımı hemen başlat",
     deleteIrreversible: "Geri alınamaz",
     deleteRepair: "Onarımı sil",
     reopenRepair: "Yeniden aç",
@@ -1984,6 +1989,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    startRepairNow: "Rozpocznij naprawę od razu",
     deleteIrreversible: "Nieodwracalne",
     deleteRepair: "Usuń naprawę",
     reopenRepair: "Wznów",

@@ -3,19 +3,25 @@ import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getRepair } from "@/lib/maintenance/query";
-import { updateRepair, completeRepair, deleteRepair } from "@/lib/actions/maintenance";
+import {
+  updateRepair,
+  completeRepair,
+  deleteRepair,
+  deleteRepairPart,
+} from "@/lib/actions/maintenance";
 import { isUnderWarranty } from "@/lib/maintenance/calc";
 import { PartForm } from "@/components/maintenance/part-form";
 import { RepairActionsMenu } from "@/components/maintenance/repair-actions-menu";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import type { RepairStatus } from "@/types/database";
 
 export default async function RepairDetailPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ add?: string; finish?: string; delete?: string }>;
+  searchParams: Promise<{ delete?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -29,32 +35,31 @@ export default async function RepairDetailPage({
   const { repair, parts, vehicle, total } = data;
   const today = new Date().toISOString().slice(0, 10);
   const warranty = vehicle ? isUnderWarranty(vehicle.warranty_expires_at, today) : false;
-  const statusKey =
-    repair.status === "open" ? "repairOpen" : repair.status === "in_progress" ? "repairInProgress" : "repairDone";
-  const showAddPart = sp.add === "part";
-  const showFinish = sp.finish === "1";
   const showDelete = sp.delete === "1";
 
+  // Один тап по стадии = смена статуса. «Готов» дополнительно освобождает машину.
+  async function setStage(formData: FormData) {
+    "use server";
+    const s = String(formData.get("status")) as RepairStatus;
+    if (s === "done") await completeRepair({ id });
+    else await updateRepair({ id, status: s });
+  }
+  async function saveLabor(formData: FormData) {
+    "use server";
+    const raw = String(formData.get("labor_cost") ?? "").trim();
+    await updateRepair({ id, laborCost: raw ? Number(raw) : 0 });
+  }
   async function deleteRepairAction() {
     "use server";
     await deleteRepair(id);
     redirect(vehicle?.id ? `/fleet/${vehicle.id}?tab=repairs` : "/fleet");
   }
 
-  async function startRepair() {
-    "use server";
-    await updateRepair({ id, status: "in_progress" });
-  }
-  async function reopenRepair() {
-    "use server";
-    await updateRepair({ id, status: "in_progress" });
-  }
-  async function finishRepair(formData: FormData) {
-    "use server";
-    const laborRaw = String(formData.get("labor_cost") ?? "").trim();
-    await completeRepair({ id, ...(laborRaw ? { laborCost: Number(laborRaw) } : {}) });
-    redirect(`/maintenance/${id}`);
-  }
+  const STAGES: { value: RepairStatus; label: string }[] = [
+    { value: "open", label: t(locale, "repairOpen") },
+    { value: "in_progress", label: t(locale, "repairInProgress") },
+    { value: "done", label: t(locale, "repairDone") },
+  ];
 
   return (
     <div className="space-y-4">
@@ -65,8 +70,7 @@ export default async function RepairDetailPage({
           </h1>
           <p className="text-xs text-muted-foreground">
             {vehicle?.plate_number ? `№ ${vehicle.fleet_number} · ` : ""}
-            {repair.occurred_on} · {t(locale, repair.severity === "major" ? "repairMajor" : "repairMinor")} ·{" "}
-            {t(locale, statusKey)}
+            {repair.occurred_on} · {t(locale, repair.severity === "major" ? "repairMajor" : "repairMinor")}
           </p>
         </div>
         <RepairActionsMenu repairId={repair.id} />
@@ -96,58 +100,25 @@ export default async function RepairDetailPage({
         </p>
       )}
 
-      {/* Стадии: Запланирован → В процессе → Готов */}
-      {repair.status === "open" && (
-        <form action={startRepair}>
-          <Button type="submit" className="w-full">
-            ▶ {t(locale, "startRepair")}
-          </Button>
-        </form>
-      )}
-      {repair.status === "in_progress" && !showFinish && (
-        <Link href={`/maintenance/${id}?finish=1`} className="block">
-          <Button className="w-full">✓ {t(locale, "finishRepair")}</Button>
-        </Link>
-      )}
-      {repair.status === "done" && (
-        <form action={reopenRepair}>
-          <Button type="submit" variant="secondary" className="w-full">
-            ↻ {t(locale, "reopenRepair")}
-          </Button>
-        </form>
-      )}
-
-      {/* Панель завершения: внести/подтвердить расходы */}
-      {repair.status === "in_progress" && showFinish && (
-        <section className="rounded-2xl border border-accent/40 bg-accent/10 p-4">
-          <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-semibold">{t(locale, "finishRepair")}</p>
-            <Link href={`/maintenance/${id}`} className="text-xs text-muted-foreground hover:underline">
-              ✕ {t(locale, "cancel")}
-            </Link>
-          </div>
-          <form action={finishRepair} className="space-y-3">
-            <div>
-              <Label htmlFor="labor_cost">{t(locale, "repairLabor")} (€)</Label>
-              <Input
-                id="labor_cost"
-                name="labor_cost"
-                type="number"
-                step="0.01"
-                inputMode="decimal"
-                defaultValue={repair.labor_cost || ""}
-                placeholder="0"
-              />
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {t(locale, "repairTotalLabel")}: {total.toFixed(2)} €
-            </p>
-            <Button type="submit" className="w-full">
-              {t(locale, "confirmFinish")}
-            </Button>
-          </form>
-        </section>
-      )}
+      {/* Стадия — один переключатель (Запланирован → В процессе → Готов) */}
+      <div className="grid grid-cols-3 gap-1 rounded-2xl bg-muted/40 p-1">
+        {STAGES.map((s) => {
+          const active = repair.status === s.value;
+          return (
+            <form key={s.value} action={setStage}>
+              <input type="hidden" name="status" value={s.value} />
+              <button
+                type="submit"
+                className={`w-full rounded-xl px-2 py-2 text-xs font-semibold transition ${
+                  active ? "bg-accent text-accent-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {s.label}
+              </button>
+            </form>
+          );
+        })}
+      </div>
 
       <section className="space-y-2 rounded-2xl bg-card p-4 text-sm shadow-sm">
         <p className="text-foreground">{repair.description}</p>
@@ -161,42 +132,62 @@ export default async function RepairDetailPage({
             {t(locale, "repairInvoice")}: {repair.invoice_number}
           </p>
         )}
-        <p className="text-muted-foreground">
-          {t(locale, "repairLabor")}: {repair.labor_cost.toFixed(2)} €
-        </p>
       </section>
 
-      <section className="rounded-2xl bg-card p-4 shadow-sm">
-        <p className="mb-2 text-sm font-medium">{t(locale, "repairParts")}</p>
-        {parts.length === 0 ? (
-          <p className="text-sm text-muted-foreground">—</p>
-        ) : (
-          <div className="space-y-2">
-            {parts.map((p) => (
-              <div key={p.id} className="flex items-center justify-between border-b border-border pb-2 text-sm last:border-0 last:pb-0">
-                <div>
-                  <p className="font-medium">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {[p.part_number, p.supplier].filter(Boolean).join(" · ") || "—"}
-                  </p>
+      {/* Расходы — всё инлайн: работа + запчасти */}
+      <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+        <form action={saveLabor} className="flex items-end gap-2">
+          <div className="flex-1">
+            <Label htmlFor="labor_cost">{t(locale, "repairLabor")} (€)</Label>
+            <Input
+              id="labor_cost"
+              name="labor_cost"
+              type="number"
+              step="0.01"
+              inputMode="decimal"
+              defaultValue={repair.labor_cost || ""}
+              placeholder="0"
+            />
+          </div>
+          <Button type="submit" variant="secondary">
+            {t(locale, "save")}
+          </Button>
+        </form>
+
+        <div className="border-t border-border pt-3">
+          <p className="mb-2 text-sm font-medium">{t(locale, "repairParts")}</p>
+          {parts.length === 0 ? (
+            <p className="text-sm text-muted-foreground">—</p>
+          ) : (
+            <div className="mb-3 space-y-2">
+              {parts.map((p) => (
+                <div key={p.id} className="flex items-center justify-between gap-2 border-b border-border pb-2 text-sm last:border-0 last:pb-0">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{p.name}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {[p.part_number, p.supplier].filter(Boolean).join(" · ") || "—"}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <p className="font-medium tabular-nums">{p.cost.toFixed(2)} €</p>
+                    <form
+                      action={async () => {
+                        "use server";
+                        await deleteRepairPart(p.id);
+                      }}
+                    >
+                      <button type="submit" className="text-xs text-muted-foreground hover:text-red-600" aria-label={t(locale, "delete")}>
+                        ✕
+                      </button>
+                    </form>
+                  </div>
                 </div>
-                <p className="font-medium">{p.cost.toFixed(2)} €</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {showAddPart && (
-        <div>
-          <div className="mb-2 flex items-center justify-end">
-            <Link href={`/maintenance/${id}`} className="text-xs text-muted-foreground hover:underline">
-              ✕ {t(locale, "cancel")}
-            </Link>
-          </div>
+              ))}
+            </div>
+          )}
           <PartForm repairId={repair.id} />
         </div>
-      )}
+      </section>
 
       <p className="text-right text-lg font-semibold">
         {t(locale, "repairTotalLabel")}: {total.toFixed(2)} €

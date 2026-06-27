@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
+import { advanceRepairStage } from "@/lib/actions/maintenance";
 import type { RepairListItem } from "@/lib/maintenance/query";
 import type { RepairStatus, RepairSeverity } from "@/types/database";
 
@@ -44,28 +45,38 @@ export function RepairsList({ repairs }: { repairs: RepairListItem[] }) {
       ) : (
         <div className="space-y-2">
           {shown.map((r) => (
-            <Link key={r.id} href={`/maintenance/${r.id}`} className="block rounded-2xl bg-card p-4 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div className="min-w-0">
-                  <p className="text-base font-extrabold tracking-wide">
-                    {r.plateNumber || r.fleetNumber}
-                    <span className="text-xs font-normal text-muted-foreground"> · {r.occurred_on}</span>
-                  </p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {`${r.make} ${r.model}`.trim()}
-                    {(r.make || r.model) && r.plateNumber ? " · " : ""}
-                    {r.plateNumber ? `№ ${r.fleetNumber}` : ""}
-                  </p>
-                  <p className="truncate text-sm text-muted-foreground">{r.description}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {t(severityKey(r.severity))} ·{" "}
-                    <span className={statusClass(r.status)}>{t(statusKey(r.status))}</span>
-                    {r.under_warranty ? ` · ${t("repairWarranty")}` : ""}
-                  </p>
+            <div key={r.id} className="flex items-stretch gap-2">
+              <Link href={`/maintenance/${r.id}`} className="block min-w-0 flex-1 rounded-2xl bg-card p-4 shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-base font-extrabold tracking-wide">
+                      {r.plateNumber || r.fleetNumber}
+                      <span className="text-xs font-normal text-muted-foreground"> · {r.occurred_on}</span>
+                    </p>
+                    <p className="truncate text-sm text-muted-foreground">{r.description}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {t(severityKey(r.severity))} ·{" "}
+                      <span className={statusClass(r.status)}>{t(statusKey(r.status))}</span>
+                      {r.under_warranty ? ` · ${t("repairWarranty")}` : ""}
+                    </p>
+                  </div>
+                  <p className="shrink-0 pl-2 text-right font-semibold">{r.total.toFixed(0)} €</p>
                 </div>
-                <p className="shrink-0 pl-2 text-right font-semibold">{r.total.toFixed(0)} €</p>
-              </div>
-            </Link>
+              </Link>
+              {r.status !== "done" && (
+                <form action={advanceRepairStage} className="flex shrink-0">
+                  <input type="hidden" name="id" value={r.id} />
+                  <input type="hidden" name="to" value={r.status === "open" ? "in_progress" : "done"} />
+                  <button
+                    type="submit"
+                    aria-label={r.status === "open" ? t("startRepair") : t("repairDone")}
+                    className="flex w-14 items-center justify-center rounded-2xl bg-accent/15 text-xl text-accent shadow-sm hover:bg-accent/25"
+                  >
+                    {r.status === "open" ? "▶" : "✓"}
+                  </button>
+                </form>
+              )}
+            </div>
           ))}
         </div>
       )}

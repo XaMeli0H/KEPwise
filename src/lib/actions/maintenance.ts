@@ -139,6 +139,17 @@ export async function completeRepair(input: { id: string; laborCost?: number }) 
   revalidatePath("/fleet");
 }
 
+/** Быстрый перевод стадии из списка (форма с hidden id + to). */
+export async function advanceRepairStage(formData: FormData) {
+  const id = String(formData.get("id"));
+  const to = String(formData.get("to")) as RepairStatus;
+  if (to === "done") {
+    await completeRepair({ id });
+  } else {
+    await updateRepair({ id, status: to });
+  }
+}
+
 export async function deleteRepair(id: string) {
   await requireMaintenanceAccess();
   const supabase = await createClient();

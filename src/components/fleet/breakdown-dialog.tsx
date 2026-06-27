@@ -23,6 +23,7 @@ export function BreakdownDialog({
   const [reason, setReason] = useState<"breakdown" | "accident" | "scheduled">("breakdown");
   const [replacement, setReplacement] = useState("");
   const [comment, setComment] = useState("");
+  const [startNow, setStartNow] = useState(false);
 
   function submit() {
     startTransition(async () => {
@@ -32,6 +33,7 @@ export function BreakdownDialog({
         reason,
         replacementVehicleId: replacement || null,
         comment: comment.trim() || undefined,
+        startNow,
       });
       setOpen(false);
       setReplacement("");
@@ -97,6 +99,10 @@ export function BreakdownDialog({
         <Label htmlFor="bd_comment">{t("comment")}</Label>
         <Input id="bd_comment" value={comment} onChange={(e) => setComment(e.target.value)} />
       </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} className="size-4" />
+        {t("startRepairNow")}
+      </label>
       <div className="flex gap-2">
         <Button type="button" variant="secondary" className="flex-1" onClick={() => setOpen(false)}>
           {t("cancel")}

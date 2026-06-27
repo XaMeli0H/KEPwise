@@ -322,6 +322,7 @@ export async function reportBreakdown(input: {
   reason?: "breakdown" | "accident" | "scheduled";
   replacementVehicleId?: string | null;
   comment?: string;
+  startNow?: boolean; // создать ремонт сразу «В процессе», минуя «Запланирован»
 }) {
   const session = await requireFleetAccess();
   const supabase = await createClient();
@@ -385,7 +386,7 @@ export async function reportBreakdown(input: {
     is_external: false,
     service_name: "",
     under_warranty: false,
-    status: "open",
+    status: input.startNow ? "in_progress" : "open",
     labor_cost: 0,
     invoice_number: "",
     comment: "",
