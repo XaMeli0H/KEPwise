@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    inspectionInterval: "Begehungs-Intervall (Mon.)",
+    inspectionDueIn: "in {days} Tg.",
+    inspectionOverdue: "Überfällig",
     deactivate: "Deaktivieren",
     accountPassword: "Passwort",
     accountEmail: "E-Mail",
@@ -451,6 +454,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    inspectionInterval: "Периодичность обходов (мес.)",
+    inspectionDueIn: "через {days} дн.",
+    inspectionOverdue: "Просрочен",
     deactivate: "Деактивировать",
     accountPassword: "Пароль",
     accountEmail: "Email",
@@ -853,6 +859,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    inspectionInterval: "Interval inspecții (luni)",
+    inspectionDueIn: "în {days} zile",
+    inspectionOverdue: "Întârziat",
     deactivate: "Dezactivează",
     accountPassword: "Parolă",
     accountEmail: "Email",
@@ -1255,6 +1264,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    inspectionInterval: "Walkaround interval (months)",
+    inspectionDueIn: "in {days} d.",
+    inspectionOverdue: "Overdue",
     deactivate: "Deactivate",
     accountPassword: "Password",
     accountEmail: "Email",
@@ -1657,6 +1669,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    inspectionInterval: "Tur aralığı (ay)",
+    inspectionDueIn: "{days} gün içinde",
+    inspectionOverdue: "Gecikti",
     deactivate: "Devre dışı bırak",
     accountPassword: "Şifre",
     accountEmail: "E-posta",
@@ -2059,6 +2074,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    inspectionInterval: "Interwał obchodów (mies.)",
+    inspectionDueIn: "za {days} dni",
+    inspectionOverdue: "Zaległy",
     deactivate: "Dezaktywuj",
     accountPassword: "Hasło",
     accountEmail: "Email",

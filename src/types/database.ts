@@ -98,6 +98,7 @@ export interface Organization {
   id: string;
   name: string;
   vehicle_limit: number;
+  inspection_interval_months: number;
   created_at: string;
 }
 

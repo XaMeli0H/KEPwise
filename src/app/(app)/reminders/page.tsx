@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
-import { resolveLocale, t } from "@/lib/i18n/messages";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { getReminders, type Reminder, type ReminderCategory } from "@/lib/reminders/query";
 import { getDoneVehicleTasks } from "@/lib/vehicle-tasks/query";
 import type { Locale } from "@/lib/i18n/messages";
@@ -28,6 +28,13 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
 }
 
 function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
+  // Для обхода — локализованный отсчёт «через N дней» / «Просрочен» вместо даты.
+  const sub =
+    r.category === "inspection" && r.daysUntil != null
+      ? r.daysUntil <= 0
+        ? t(locale, "inspectionOverdue")
+        : tFormat(locale, "inspectionDueIn", { days: r.daysUntil })
+      : r.detail;
   return (
     <Link
       href={r.href}
@@ -43,7 +50,7 @@ function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
           <p className="font-medium">{r.title}</p>
           <p className="text-xs text-muted-foreground">
             {categoryLabel(r.category, locale)}
-            {r.detail ? ` · ${r.detail}` : ""}
+            {sub ? ` · ${sub}` : ""}
           </p>
         </div>
       </div>

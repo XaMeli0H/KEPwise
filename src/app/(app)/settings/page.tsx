@@ -1,11 +1,12 @@
 // src/app/(app)/settings/page.tsx
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getSessionContext } from "@/lib/auth/session";
+import { getSessionContext, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ThemeSwitcher } from "@/components/layout/theme-switcher";
 import { StyleSwitcher } from "@/components/layout/style-switcher";
+import { InspectionIntervalForm } from "@/components/settings/inspection-interval-form";
 import type { Theme, UiStyle } from "@/lib/actions/theme";
 
 export default async function SettingsPage() {
@@ -35,6 +36,12 @@ export default async function SettingsPage() {
         <p className="mb-2 text-sm font-medium">{t(locale, "interfaceStyle")}</p>
         <StyleSwitcher current={uiStyle} />
       </section>
+      {isAdmin(session) && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium">{t(locale, "inspectionInterval")}</p>
+          <InspectionIntervalForm value={session.organization.inspection_interval_months ?? 2} />
+        </section>
+      )}
     </div>
   );
 }

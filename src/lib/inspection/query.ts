@@ -1,7 +1,7 @@
 // src/lib/inspection/query.ts
 import { createClient } from "@/lib/supabase/server";
 import type { VehicleInspection } from "@/types/database";
-import { isInspectionDue } from "./calc";
+import { isInspectionDue, nextInspectionDue, INSPECTION_INTERVAL_MONTHS } from "./calc";
 
 export type InspectionRow = {
   vehicleId: string;
@@ -14,27 +14,41 @@ export type InspectionRow = {
   condition: number | null;
   odometer: number | null;
   due: boolean;
+  nextDue: string | null;
+  // Дней до обхода: null = осмотров не было (нужен сейчас); ≤0 = просрочен.
+  daysUntil: number | null;
 };
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+}
 
 /** По одному ряду на активное авто: последний осмотр + признак «нужен обход». */
 export async function getInspectionOverview(orgId: string): Promise<InspectionRow[]> {
   const supabase = await createClient();
   const today = new Date().toISOString().slice(0, 10);
 
-  const [{ data: vehicles }, { data: inspections }, { data: employees }] = await Promise.all([
-    supabase
-      .from("vehicles")
-      .select("id, fleet_number, plate_number, make, model, assigned_employee_id")
-      .eq("organization_id", orgId)
-      .eq("is_archived", false)
-      .order("fleet_number"),
-    supabase
-      .from("vehicle_inspections")
-      .select("vehicle_id, inspected_on, condition, odometer")
-      .eq("organization_id", orgId)
-      .order("inspected_on", { ascending: false }),
-    supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
-  ]);
+  const [{ data: vehicles }, { data: inspections }, { data: employees }, { data: org }] =
+    await Promise.all([
+      supabase
+        .from("vehicles")
+        .select("id, fleet_number, plate_number, make, model, assigned_employee_id")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .order("fleet_number"),
+      supabase
+        .from("vehicle_inspections")
+        .select("vehicle_id, inspected_on, condition, odometer")
+        .eq("organization_id", orgId)
+        .order("inspected_on", { ascending: false }),
+      supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
+      supabase
+        .from("organizations")
+        .select("inspection_interval_months")
+        .eq("id", orgId)
+        .maybeSingle(),
+    ]);
+  const interval = org?.inspection_interval_months ?? INSPECTION_INTERVAL_MONTHS;
 
   // Последний осмотр на авто (список уже отсортирован по дате убыв.).
   const latest = new Map<string, { inspected_on: string; condition: number | null; odometer: number | null }>();
@@ -51,6 +65,8 @@ export async function getInspectionOverview(orgId: string): Promise<InspectionRo
 
   return (vehicles ?? []).map((v) => {
     const l = latest.get(v.id) ?? null;
+    const last = l?.inspected_on ?? null;
+    const nextDue = nextInspectionDue(last, interval);
     return {
       vehicleId: v.id,
       fleetNumber: v.fleet_number,
@@ -58,10 +74,12 @@ export async function getInspectionOverview(orgId: string): Promise<InspectionRo
       make: v.make,
       model: v.model,
       driverName: v.assigned_employee_id ? nameById.get(v.assigned_employee_id) ?? null : null,
-      lastInspectedOn: l?.inspected_on ?? null,
+      lastInspectedOn: last,
       condition: l?.condition ?? null,
       odometer: l?.odometer ?? null,
-      due: isInspectionDue(l?.inspected_on ?? null, today),
+      due: isInspectionDue(last, today, interval),
+      nextDue,
+      daysUntil: nextDue ? daysBetween(today, nextDue) : null,
     };
   });
 }

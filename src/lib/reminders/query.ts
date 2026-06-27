@@ -29,6 +29,8 @@ export type Reminder = {
   severity: ReminderSeverity;
   /** Требует решения (vs. информационное — ДР, аномалии топлива). */
   actionRequired: boolean;
+  /** Для обхода: дней до срока (≤0 — просрочен); рендерится локализованно. */
+  daysUntil?: number | null;
 };
 
 const SERVICE_SOON = 2000; // km
@@ -233,20 +235,24 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
     }
   }
 
-  // 8. Обход авто просрочен (раз в 2 месяца).
+  // 8. Обход авто: просрочен или подходит срок — напоминания за 10/5/1 день.
   const inspections = await getInspectionOverview(orgId);
   for (const r of inspections) {
-    if (r.due) {
-      out.push({
-        key: `inspection-${r.vehicleId}`,
-        category: "inspection",
-        title: r.fleetNumber,
-        detail: r.lastInspectedOn ?? "",
-        href: `/inspection/${r.vehicleId}`,
-        severity: "yellow",
-        actionRequired: true,
-      });
-    }
+    const upcoming = r.daysUntil != null && r.daysUntil > 0 && r.daysUntil <= 10;
+    if (!r.due && !upcoming) continue;
+    const overdue = r.due; // просрочен или ещё не осматривался
+    const severity: ReminderSeverity =
+      overdue || (r.daysUntil != null && r.daysUntil <= 1) ? "red" : "yellow";
+    out.push({
+      key: `inspection-${r.vehicleId}`,
+      category: "inspection",
+      title: r.fleetNumber,
+      detail: r.nextDue ?? r.lastInspectedOn ?? "",
+      href: `/inspection/${r.vehicleId}`,
+      severity,
+      actionRequired: overdue || (r.daysUntil != null && r.daysUntil <= 1),
+      daysUntil: r.due ? (r.daysUntil ?? null) : r.daysUntil,
+    });
   }
 
   // Red first.
