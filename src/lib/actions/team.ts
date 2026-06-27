@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, isAdmin, isOwner } from "@/lib/auth/session";
-import { MODULE_KEYS, type ModuleAccess } from "@/types/database";
+import { type ModuleAccess } from "@/types/database";
 
 async function requireAdmin() {
   const session = await getSessionContext();
@@ -46,4 +47,63 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
   revalidatePath("/settings/team");
 }
 
-export { MODULE_KEYS };
+// Создать новый аккаунт для входа (логин+пароль вручную). Только админ-область;
+// право «Администрирование» в наборе доступа может выдать только владелец.
+export async function createAccount(input: {
+  fullName: string;
+  email: string;
+  password: string;
+  moduleAccess: ModuleAccess;
+}) {
+  const session = await requireAdmin();
+  const orgId = session.organization!.id;
+  const admin = createAdminClient();
+
+  const access: ModuleAccess = { ...input.moduleAccess };
+  if (!isOwner(session)) delete access.admin;
+
+  const { data: created, error: cErr } = await admin.auth.admin.createUser({
+    email: input.email.trim(),
+    password: input.password,
+    email_confirm: true,
+    user_metadata: { full_name: input.fullName.trim() },
+  });
+  if (cErr || !created?.user) throw new Error(cErr?.message ?? "create_failed");
+  const userId = created.user.id;
+
+  await admin.from("profiles").upsert({ id: userId, full_name: input.fullName.trim() });
+
+  const { error: mErr } = await admin.from("organization_members").insert({
+    organization_id: orgId,
+    user_id: userId,
+    is_owner: false,
+    module_access: access,
+    is_active: true,
+  });
+  if (mErr) throw new Error(mErr.message);
+  revalidatePath("/settings/team");
+}
+
+// Деактивировать/вернуть аккаунт (владельца — нельзя).
+export async function setMemberActive(memberId: string, active: boolean) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { data: target } = await supabase
+    .from("organization_members")
+    .select("is_owner")
+    .eq("id", memberId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!target) throw new Error("Not found");
+  if (target.is_owner) throw new Error("Cannot deactivate owner");
+
+  const { error } = await supabase
+    .from("organization_members")
+    .update({ is_active: active })
+    .eq("id", memberId)
+    .eq("organization_id", orgId);
+  if (error) throw new Error(error.message);
+  revalidatePath("/settings/team");
+}

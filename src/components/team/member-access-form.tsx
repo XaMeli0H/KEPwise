@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { updateMemberAccess } from "@/lib/actions/team";
+import { updateMemberAccess, setMemberActive } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel, type OrganizationMember } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 
@@ -71,6 +71,15 @@ export function MemberAccessForm({
           />
         </label>
       )}
+
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => start(() => setMemberActive(member.id, false))}
+        className="w-full border-t border-border pt-3 text-left text-xs text-danger hover:underline disabled:opacity-50"
+      >
+        {t("deactivate")}
+      </button>
     </div>
   );
 }

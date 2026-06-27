@@ -49,6 +49,11 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    deactivate: "Deaktivieren",
+    accountPassword: "Passwort",
+    accountEmail: "E-Mail",
+    accountName: "Name",
+    addAccount: "Konto hinzufügen",
     adminArea: "Administration",
     ownerFullAccess: "Voller Zugriff auf alles",
     owner: "Eigentümer",
@@ -446,6 +451,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    deactivate: "Деактивировать",
+    accountPassword: "Пароль",
+    accountEmail: "Email",
+    accountName: "Имя",
+    addAccount: "Добавить аккаунт",
     adminArea: "Администрирование",
     ownerFullAccess: "Полный доступ ко всему",
     owner: "Собственник",
@@ -843,6 +853,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    deactivate: "Dezactivează",
+    accountPassword: "Parolă",
+    accountEmail: "Email",
+    accountName: "Nume",
+    addAccount: "Adaugă cont",
     adminArea: "Administrare",
     ownerFullAccess: "Acces complet la tot",
     owner: "Proprietar",
@@ -1240,6 +1255,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    deactivate: "Deactivate",
+    accountPassword: "Password",
+    accountEmail: "Email",
+    accountName: "Name",
+    addAccount: "Add account",
     adminArea: "Administration",
     ownerFullAccess: "Full access to everything",
     owner: "Owner",
@@ -1637,6 +1657,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    deactivate: "Devre dışı bırak",
+    accountPassword: "Şifre",
+    accountEmail: "E-posta",
+    accountName: "Ad",
+    addAccount: "Hesap ekle",
     adminArea: "Yönetim",
     ownerFullAccess: "Her şeye tam erişim",
     owner: "Sahip",
@@ -2034,6 +2059,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    deactivate: "Dezaktywuj",
+    accountPassword: "Hasło",
+    accountEmail: "Email",
+    accountName: "Imię",
+    addAccount: "Dodaj konto",
     adminArea: "Administracja",
     ownerFullAccess: "Pełny dostęp do wszystkiego",
     owner: "Właściciel",

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, isAdmin, isOwner } from "@/lib/auth/session";
 import { MemberAccessForm } from "@/components/team/member-access-form";
+import { AddAccountForm } from "@/components/team/add-account-form";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { OrganizationMember, Profile } from "@/types/database";
 
@@ -34,6 +35,9 @@ export default async function TeamSettingsPage() {
   return (
     <div>
       <h1 className="mb-4 text-xl font-semibold">{t(locale, "team")}</h1>
+      <div className="mb-4">
+        <AddAccountForm viewerIsOwner={viewerIsOwner} />
+      </div>
       <div className="space-y-4">
         {profiles.map(({ member, profile }) => (
           <div key={member.id}>
