@@ -91,7 +91,7 @@ export function AppShell({
 
       {/* Only the content scrolls; header + nav stay put (no iOS fixed-bar jitter).
           pb leaves room so the floating install banner never covers buttons. */}
-      <main className="flex-1 overflow-y-auto px-4 pt-4 pb-20">{children}</main>
+      <main className="flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-20">{children}</main>
 
       <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <div className="flex gap-0.5">

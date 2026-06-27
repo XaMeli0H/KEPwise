@@ -49,8 +49,17 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* PWA-режим (иконка на телефоне): гасим «резинку» документа на iOS, чтобы при
+   перелистывании за край страница не «улетала». overscroll-behavior:none убирает
+   баунс на iOS 16.4+, а тёмный фон на html не даёт мелькать белому, если остаток
+   баунса всё же проскочит. Скроллится только <main> (overscroll-contain). */
+html,
 body {
+  overscroll-behavior: none;
   background: var(--background);
+}
+
+body {
   color: var(--foreground);
   font-family: var(--font-sans), system-ui, sans-serif;
 }
