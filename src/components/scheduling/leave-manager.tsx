@@ -15,10 +15,12 @@ export function LeaveManager({
   employees,
   leaves,
   locale,
+  showAddForm = true,
 }: {
   employees: Employee[];
   leaves: Leave[];
   locale: Locale;
+  showAddForm?: boolean;
 }) {
   const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
 
@@ -90,6 +92,7 @@ export function LeaveManager({
         </>
       )}
 
+      {showAddForm && (
       <form action={add} className="space-y-3 border-t border-border pt-3">
         <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addLeave")}</p>
         <div>
@@ -124,6 +127,7 @@ export function LeaveManager({
           {t(locale, "save")}
         </Button>
       </form>
+      )}
     </section>
   );
 }

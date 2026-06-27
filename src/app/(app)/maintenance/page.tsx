@@ -1,9 +1,9 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getRepairs } from "@/lib/maintenance/query";
 import { RepairsList } from "@/components/maintenance/repairs-list";
+import { SectionMenu } from "@/components/ui/section-menu";
 import { PeriodFilter } from "@/components/ui/period-filter";
 import { isPeriod, periodRange, DEFAULT_PERIOD } from "@/lib/period";
 
@@ -26,14 +26,12 @@ export default async function MaintenancePage({
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">{t(locale, "maintenance")}</h1>
-        <div className="flex gap-2">
-          <a href="/api/maintenance/export" className="rounded-xl border border-border bg-card px-3 py-2 text-sm">
-            {t(locale, "exportExcel")}
-          </a>
-          <Link href="/maintenance/new" className="rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground">
-            {t(locale, "repairAdd")}
-          </Link>
-        </div>
+        <SectionMenu
+          items={[
+            { label: t(locale, "repairAdd"), href: "/maintenance/new", icon: "➕" },
+            { label: t(locale, "exportExcel"), href: "/api/maintenance/export", icon: "📊" },
+          ]}
+        />
       </div>
 
       <PeriodFilter basePath="/maintenance" current={period} locale={locale} />

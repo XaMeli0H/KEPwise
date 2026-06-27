@@ -9,6 +9,7 @@ import {
 import { MonthAbsenceCalendar } from "@/components/scheduling/month-absence-calendar";
 import { YearPlanGrid } from "@/components/scheduling/year-plan-grid";
 import { LeaveManager } from "@/components/scheduling/leave-manager";
+import { SectionMenu } from "@/components/ui/section-menu";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import type { Employee, Leave, SickLeave } from "@/types/database";
 
@@ -22,12 +23,17 @@ function addDays(d: Date, n: number): Date {
   return new Date(d.getTime() + n * 86400000);
 }
 
-export default async function SchedulingPage() {
+export default async function SchedulingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ add?: string }>;
+}) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "scheduling")) {
     redirect("/fleet");
   }
+  const showAddLeave = (await searchParams).add === "1";
 
   const supabase = await createClient();
   const orgId = session.organization.id;
@@ -111,12 +117,12 @@ export default async function SchedulingPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">{t(locale, "scheduling")}</h1>
-        <a
-          href="/api/scheduling/export"
-          className="rounded-xl border border-border bg-card px-3 py-2 text-sm"
-        >
-          {t(locale, "exportExcel")}
-        </a>
+        <SectionMenu
+          items={[
+            { label: t(locale, "addLeave"), href: "/scheduling?add=1", icon: "➕" },
+            { label: t(locale, "exportExcel"), href: "/api/scheduling/export", icon: "📊" },
+          ]}
+        />
       </div>
       <div className="flex gap-3">
         {weekBlock("thisWeek", thisWeek)}
@@ -139,6 +145,7 @@ export default async function SchedulingPage() {
         employees={empList}
         leaves={(leaves as Leave[] | null) ?? []}
         locale={locale}
+        showAddForm={showAddLeave}
       />
     </div>
   );

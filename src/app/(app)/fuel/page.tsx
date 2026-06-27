@@ -5,6 +5,7 @@ import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getFuelOverview, type FuelMonthRow } from "@/lib/fuel/query";
 import { summarizeFleetFuel } from "@/lib/fuel/calc";
 import { fuelUnitKeys } from "@/lib/fuel/units";
+import { SectionMenu } from "@/components/ui/section-menu";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
 import type { Locale } from "@/lib/i18n/messages";
 import type { VehicleFuelType } from "@/types/database";
@@ -51,6 +52,7 @@ export default async function FuelPage() {
   const stats = summarizeFleetFuel(
     vehicles.map((v) => ({
       fleetNumber: v.fleetNumber,
+      plateNumber: v.plateNumber,
       lPer100: v.latest?.lPer100 ?? null,
       anomaly: v.latest?.anomaly ?? false,
     })),
@@ -60,12 +62,7 @@ export default async function FuelPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">{t(locale, "fuel")}</h1>
-        <a
-          href="/api/fuel/export"
-          className="rounded-xl border border-border bg-card px-3 py-2 text-sm"
-        >
-          {t(locale, "exportExcel")}
-        </a>
+        <SectionMenu items={[{ label: t(locale, "exportExcel"), href: "/api/fuel/export", icon: "📊" }]} />
       </div>
 
       {stats.tracked > 0 && (
@@ -83,8 +80,13 @@ export default async function FuelPage() {
             <p className="text-xs text-muted-foreground">{t(locale, "fuelAnomalies")}</p>
           </div>
           <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
-            <p className="text-2xl font-semibold">{stats.worst?.fleetNumber ?? "—"}</p>
-            <p className="text-xs text-muted-foreground">{t(locale, "fuelWorst")}</p>
+            <p className="text-2xl font-semibold">
+              {stats.worst ? stats.worst.lPer100.toFixed(1) : "—"}
+            </p>
+            <p className="truncate text-xs text-muted-foreground">
+              {t(locale, "fuelWorst")}
+              {stats.worst ? ` · ${stats.worst.plateNumber}` : ""}
+            </p>
           </div>
         </div>
       )}

@@ -6,6 +6,7 @@ import { getComplaints } from "@/lib/complaints/query";
 import { complaintStatsByDriver } from "@/lib/complaints/stats";
 import { typeLabel, glsLabel, internalLabel } from "@/lib/complaints/labels";
 import { PeriodFilter } from "@/components/ui/period-filter";
+import { SectionMenu } from "@/components/ui/section-menu";
 import { isPeriod, periodRange, DEFAULT_PERIOD } from "@/lib/period";
 
 export default async function ComplaintsPage({
@@ -28,14 +29,12 @@ export default async function ComplaintsPage({
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">{t(locale, "claims")}</h1>
-        <div className="flex gap-2">
-          <a href="/api/complaints/export" className="rounded-xl border border-border bg-card px-3 py-2 text-sm">
-            {t(locale, "exportExcel")}
-          </a>
-          <Link href="/complaints/new" className="rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground">
-            {t(locale, "complaintAdd")}
-          </Link>
-        </div>
+        <SectionMenu
+          items={[
+            { label: t(locale, "complaintAdd"), href: "/complaints/new", icon: "➕" },
+            { label: t(locale, "exportExcel"), href: "/api/complaints/export", icon: "📊" },
+          ]}
+        />
       </div>
 
       <PeriodFilter basePath="/complaints" current={period} locale={locale} />

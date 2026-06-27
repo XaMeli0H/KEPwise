@@ -51,31 +51,33 @@ export function isOverConsumption(
   return actualLiters > theoretical * (1 + thresholdPct / 100);
 }
 
+type FuelStatRow = { fleetNumber: string; plateNumber: string; lPer100: number | null; anomaly: boolean };
+type FuelExtreme = { fleetNumber: string; plateNumber: string; lPer100: number };
+
 export type FleetFuelStats = {
   tracked: number; // vehicles with a comparable l/100km this period
   anomalies: number; // vehicles flagged over-consuming
   avgLPer100: number | null; // fleet average l/100km
-  worst: { fleetNumber: string; lPer100: number } | null;
-  best: { fleetNumber: string; lPer100: number } | null;
+  worst: FuelExtreme | null;
+  best: FuelExtreme | null;
 };
 
 /** Fleet-wide summary from the latest per-vehicle metrics. Pure, testable. */
-export function summarizeFleetFuel(
-  rows: { fleetNumber: string; lPer100: number | null; anomaly: boolean }[],
-): FleetFuelStats {
+export function summarizeFleetFuel(rows: FuelStatRow[]): FleetFuelStats {
   const withMetric = rows.filter(
-    (r): r is { fleetNumber: string; lPer100: number; anomaly: boolean } => r.lPer100 != null,
+    (r): r is FuelStatRow & { lPer100: number } => r.lPer100 != null,
   );
   const tracked = withMetric.length;
   const anomalies = rows.filter((r) => r.anomaly).length;
   const avgLPer100 = tracked
     ? withMetric.reduce((s, r) => s + r.lPer100, 0) / tracked
     : null;
-  let worst: FleetFuelStats["worst"] = null;
-  let best: FleetFuelStats["best"] = null;
+  let worst: FuelExtreme | null = null;
+  let best: FuelExtreme | null = null;
   for (const r of withMetric) {
-    if (!worst || r.lPer100 > worst.lPer100) worst = { fleetNumber: r.fleetNumber, lPer100: r.lPer100 };
-    if (!best || r.lPer100 < best.lPer100) best = { fleetNumber: r.fleetNumber, lPer100: r.lPer100 };
+    const item = { fleetNumber: r.fleetNumber, plateNumber: r.plateNumber, lPer100: r.lPer100 };
+    if (!worst || r.lPer100 > worst.lPer100) worst = item;
+    if (!best || r.lPer100 < best.lPer100) best = item;
   }
   return { tracked, anomalies, avgLPer100, worst, best };
 }
