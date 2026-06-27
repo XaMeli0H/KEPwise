@@ -26,14 +26,16 @@ function addDays(d: Date, n: number): Date {
 export default async function SchedulingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ add?: string }>;
+  searchParams: Promise<{ add?: string; emp?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "scheduling")) {
     redirect("/fleet");
   }
-  const showAddLeave = (await searchParams).add === "1";
+  const sp = await searchParams;
+  const showAddLeave = sp.add === "1";
+  const filterEmp = sp.emp ?? "";
 
   const supabase = await createClient();
   const orgId = session.organization.id;
@@ -157,6 +159,7 @@ export default async function SchedulingPage({
         leaves={(leaves as Leave[] | null) ?? []}
         locale={locale}
         showAddForm={false}
+        filterEmployeeId={filterEmp}
       />
     </div>
   );

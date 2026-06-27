@@ -82,7 +82,7 @@ export function InspectionForm({
       <div>
         <Label>{t("condition")}</Label>
         <div className="mt-1 flex flex-wrap gap-1.5">
-          {Array.from({ length: 11 }, (_, n) => (
+          {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
             <button
               key={n}
               type="button"

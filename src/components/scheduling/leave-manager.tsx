@@ -1,6 +1,7 @@
 // src/components/scheduling/leave-manager.tsx
 import Link from "next/link";
 import { addLeave, deleteLeave } from "@/lib/actions/scheduling";
+import { LeaveEmployeeFilter } from "./leave-employee-filter";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { t, type Locale } from "@/lib/i18n/messages";
@@ -18,19 +19,23 @@ export function LeaveManager({
   locale,
   showAddForm = true,
   showList = true,
+  filterEmployeeId = "",
 }: {
   employees: Employee[];
   leaves: Leave[];
   locale: Locale;
   showAddForm?: boolean;
   showList?: boolean;
+  filterEmployeeId?: string;
 }) {
   const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
 
-  // Most recent first; show the latest 5, the rest fold behind a button.
-  const sorted = [...leaves].sort((a, b) => (b.starts_on ?? "").localeCompare(a.starts_on ?? ""));
-  const visible = sorted.slice(0, 5);
-  const rest = sorted.slice(5);
+  // Most recent first; при выборе сотрудника — только его отпуска, целиком (без сворачивания).
+  const sorted = [...leaves]
+    .filter((l) => !filterEmployeeId || l.employee_id === filterEmployeeId)
+    .sort((a, b) => (b.starts_on ?? "").localeCompare(a.starts_on ?? ""));
+  const visible = filterEmployeeId ? sorted : sorted.slice(0, 5);
+  const rest = filterEmployeeId ? [] : sorted.slice(5);
 
   async function add(formData: FormData) {
     "use server";
@@ -78,9 +83,14 @@ export function LeaveManager({
     <section className="rounded-2xl bg-card p-4 shadow-sm">
       {showList && (
         <>
-      <p className="mb-3 text-sm font-semibold">{t(locale, "scheduling")}</p>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold">{t(locale, "scheduling")}</p>
+      </div>
+      <div className="mb-3">
+        <LeaveEmployeeFilter employees={employees} current={filterEmployeeId} />
+      </div>
 
-      {leaves.length === 0 ? (
+      {sorted.length === 0 ? (
         <p className="mb-4 text-sm text-muted-foreground">{t(locale, "noLeaves")}</p>
       ) : (
         <>
