@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    docIndefinite: "Unbefristet",
     editEmployee: "Mitarbeiter bearbeiten",
     inspSafetyVest: "Warnweste",
     inspSafetyShoes: "Sicherheitsschuhe",
@@ -404,6 +405,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    docIndefinite: "Бессрочно",
     editEmployee: "Редактировать сотрудника",
     inspSafetyVest: "Жилет",
     inspSafetyShoes: "Защитная обувь",
@@ -759,6 +761,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    docIndefinite: "Nelimitat",
     editEmployee: "Editează angajatul",
     inspSafetyVest: "Vestă",
     inspSafetyShoes: "Încălțăminte",
@@ -1114,6 +1117,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    docIndefinite: "Indefinite",
     editEmployee: "Edit employee",
     inspSafetyVest: "Safety vest",
     inspSafetyShoes: "Safety shoes",
@@ -1469,6 +1473,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    docIndefinite: "Süresiz",
     editEmployee: "Çalışanı düzenle",
     inspSafetyVest: "Reflektif yelek",
     inspSafetyShoes: "Güvenlik ayakkabısı",
@@ -1824,6 +1829,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    docIndefinite: "Bezterminowo",
     editEmployee: "Edytuj pracownika",
     inspSafetyVest: "Kamizelka",
     inspSafetyShoes: "Obuwie ochronne",

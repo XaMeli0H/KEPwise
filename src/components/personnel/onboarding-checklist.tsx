@@ -29,15 +29,10 @@ export function OnboardingChecklist({
   locale: Locale;
 }) {
   const progress = onboardingProgress(onboarding);
+  const complete = progress.percent >= 100;
 
-  return (
-    <section className="rounded-2xl bg-card p-4 shadow-sm">
-      <div className="mb-3 flex items-center justify-between">
-        <p className="text-sm font-semibold">{t(locale, "onboarding")}</p>
-        <span className="text-xs text-muted-foreground">
-          {progress.done}/{progress.total} · {progress.percent}%
-        </span>
-      </div>
+  const body = (
+    <>
       <div className="mb-3 h-2 rounded-full bg-muted">
         <div
           className="h-2 rounded-full bg-emerald-500 transition-all"
@@ -81,6 +76,40 @@ export function OnboardingChecklist({
           );
         })}
       </ul>
+    </>
+  );
+
+  const header = (
+    <div className="flex flex-1 items-center justify-between gap-2">
+      <p className="text-sm font-semibold">
+        {t(locale, "onboarding")}
+        {complete ? <span className="text-emerald-500"> ✓</span> : null}
+      </p>
+      <span className="text-xs text-muted-foreground">
+        {progress.done}/{progress.total} · {progress.percent}%
+      </span>
+    </div>
+  );
+
+  // Завершённый онбординг сворачиваем (не занимает место), но можно раскрыть.
+  if (complete) {
+    return (
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <details className="group">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
+            {header}
+            <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
+          </summary>
+          <div className="mt-3">{body}</div>
+        </details>
+      </section>
+    );
+  }
+
+  return (
+    <section className="rounded-2xl bg-card p-4 shadow-sm">
+      <div className="mb-3">{header}</div>
+      {body}
     </section>
   );
 }

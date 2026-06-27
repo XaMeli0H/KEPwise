@@ -1,5 +1,5 @@
 // src/components/personnel/documents-section.tsx
-import { addEmployeeDocument, deleteEmployeeDocument } from "@/lib/actions/personnel";
+import { addEmployeeDocument, updateEmployeeDocument, deleteEmployeeDocument } from "@/lib/actions/personnel";
 import { documentStatus, type DocumentStatus } from "@/lib/personnel/documents";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -52,7 +52,7 @@ export function DocumentsSection({
       provider: field("provider"),
       number: field("number"),
       issued_on: field("issued_on"),
-      expires_on: field("expires_on"),
+      expires_on: formData.get("no_expiry") === "on" ? null : field("expires_on"),
     });
   }
 
@@ -69,40 +69,74 @@ export function DocumentsSection({
         {documents.map((doc) => {
           const status = documentStatus(doc.expires_on, today);
           return (
-            <li
-              key={doc.id}
-              className="flex items-center justify-between rounded-xl border border-border p-3 text-sm"
-            >
-              <div>
-                <p className="font-medium">
-                  {t(locale, DOC_TYPE_KEY[doc.doc_type] ?? "otherDoc")}
-                  {doc.provider ? ` · ${doc.provider}` : ""}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {doc.expires_on ?? t(locale, "noExpiry")}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE[status]}`}
-                >
-                  {t(locale, STATUS_KEY[status])}
-                </span>
-                <form
-                  action={async () => {
-                    "use server";
-                    await deleteEmployeeDocument({ id: doc.id, employee_id: employeeId });
-                  }}
-                >
-                  <button
-                    type="submit"
-                    className="text-xs text-muted-foreground hover:text-red-600"
-                    aria-label={t(locale, "delete")}
+            <li key={doc.id} className="rounded-xl border border-border text-sm">
+              <details className="group">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-3">
+                  <div className="min-w-0">
+                    <p className="font-medium">
+                      {t(locale, DOC_TYPE_KEY[doc.doc_type] ?? "otherDoc")}
+                      {doc.provider ? ` · ${doc.provider}` : ""}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {doc.expires_on ?? t(locale, "noExpiry")}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE[status]}`}>
+                      {t(locale, STATUS_KEY[status])}
+                    </span>
+                    <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
+                  </div>
+                </summary>
+                <div className="space-y-3 border-t border-border p-3">
+                  <form
+                    action={async (formData: FormData) => {
+                      "use server";
+                      const field = (k: string) => String(formData.get(k) ?? "").trim() || null;
+                      await updateEmployeeDocument({
+                        id: doc.id,
+                        employee_id: employeeId,
+                        doc_type: String(formData.get("doc_type")) as DocumentType,
+                        provider: field("provider"),
+                        number: field("number"),
+                        issued_on: field("issued_on"),
+                        expires_on: formData.get("no_expiry") === "on" ? null : field("expires_on"),
+                      });
+                    }}
+                    className="space-y-2"
                   >
-                    ✕
-                  </button>
-                </form>
-              </div>
+                    <Select name="doc_type" defaultValue={doc.doc_type}>
+                      <option value="contract">{t(locale, "contractDoc")}</option>
+                      <option value="ausweis">{t(locale, "ausweisDoc")}</option>
+                      <option value="drivers_license">{t(locale, "licenseDoc")}</option>
+                      <option value="other">{t(locale, "otherDoc")}</option>
+                    </Select>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input name="provider" defaultValue={doc.provider ?? ""} placeholder={t(locale, "provider")} />
+                      <Input name="number" defaultValue={doc.number ?? ""} placeholder={t(locale, "docNumber")} />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input name="issued_on" type="date" defaultValue={doc.issued_on ?? ""} />
+                      <Input name="expires_on" type="date" defaultValue={doc.expires_on ?? ""} />
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <input type="checkbox" name="no_expiry" defaultChecked={!doc.expires_on} className="size-4" />
+                      {t(locale, "docIndefinite")}
+                    </label>
+                    <Button type="submit" variant="secondary" className="w-full">{t(locale, "save")}</Button>
+                  </form>
+                  <form
+                    action={async () => {
+                      "use server";
+                      await deleteEmployeeDocument({ id: doc.id, employee_id: employeeId });
+                    }}
+                  >
+                    <button type="submit" className="text-xs text-muted-foreground hover:text-red-600">
+                      ✕ {t(locale, "delete")}
+                    </button>
+                  </form>
+                </div>
+              </details>
             </li>
           );
         })}
@@ -144,6 +178,10 @@ export function DocumentsSection({
             <Input id="expires_on" name="expires_on" type="date" />
           </div>
         </div>
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <input type="checkbox" name="no_expiry" className="size-4" />
+          {t(locale, "docIndefinite")}
+        </label>
         <Button type="submit" className="w-full">
           {t(locale, "save")}
         </Button>

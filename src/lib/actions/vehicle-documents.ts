@@ -43,6 +43,32 @@ export async function addVehicleDocument(input: {
   revalidatePath("/reminders");
 }
 
+export async function updateVehicleDocument(input: {
+  id: string;
+  vehicle_id: string;
+  doc_type?: VehicleDocumentType;
+  provider?: string | null;
+  number?: string | null;
+  issued_on?: string | null;
+  expires_on?: string | null;
+}) {
+  const session = await requireVehicleDocAccess();
+  const supabase = await createClient();
+  const patch: Record<string, unknown> = {};
+  if (input.doc_type !== undefined) patch.doc_type = input.doc_type;
+  if (input.provider !== undefined) patch.provider = input.provider;
+  if (input.number !== undefined) patch.number = input.number;
+  if (input.issued_on !== undefined) patch.issued_on = input.issued_on;
+  if (input.expires_on !== undefined) patch.expires_on = input.expires_on;
+  const { error } = await supabase
+    .from("vehicle_documents")
+    .update(patch)
+    .eq("id", input.id)
+    .eq("organization_id", session.organization!.id);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/fleet/${input.vehicle_id}`);
+}
+
 export async function deleteVehicleDocument(input: { id: string; vehicle_id: string }) {
   const session = await requireVehicleDocAccess();
   const supabase = await createClient();

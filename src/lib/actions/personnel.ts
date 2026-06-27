@@ -62,6 +62,33 @@ export async function addEmployeeDocument(input: {
   revalidatePath(`/employees/${input.employee_id}`);
 }
 
+export async function updateEmployeeDocument(input: {
+  id: string;
+  employee_id: string;
+  doc_type?: DocumentType;
+  provider?: string | null;
+  number?: string | null;
+  issued_on?: string | null;
+  expires_on?: string | null;
+}) {
+  const session = await requirePersonnelAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  const patch: Record<string, unknown> = {};
+  if (input.doc_type !== undefined) patch.doc_type = input.doc_type;
+  if (input.provider !== undefined) patch.provider = input.provider;
+  if (input.number !== undefined) patch.number = input.number;
+  if (input.issued_on !== undefined) patch.issued_on = input.issued_on;
+  if (input.expires_on !== undefined) patch.expires_on = input.expires_on;
+  const { error } = await supabase
+    .from("employee_documents")
+    .update(patch)
+    .eq("id", input.id)
+    .eq("organization_id", orgId);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/employees/${input.employee_id}`);
+}
+
 export async function deleteEmployeeDocument(input: {
   id: string;
   employee_id: string;
