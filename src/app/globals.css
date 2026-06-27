@@ -102,11 +102,12 @@ body {
   background: color-mix(in srgb, var(--card) 70%, transparent);
 }
 
-/* Header spans full width — keep only the bottom divider. */
+/* Header — floating rounded glass panel, mirroring the bottom pill so the top
+   reads as modern glass too (not a flat classic bar). Top margin clears the notch. */
 [data-style^="liquid"] .app-header {
-  border-top: 0;
-  border-left: 0;
-  border-right: 0;
+  margin: max(0.4rem, env(safe-area-inset-top)) 0.5rem 0.5rem;
+  border-radius: 1.5rem;
+  box-shadow: 0 12px 34px rgba(2, 6, 23, 0.34);
 }
 
 /* Bottom bar is a compact rounded glass pill. It is in normal flow inside the
