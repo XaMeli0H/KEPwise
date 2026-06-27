@@ -11,6 +11,13 @@ export function isPeriod(v: string | undefined | null): v is Period {
 
 export type DateRange = { from: string; to: string };
 
+/** Короткая локализованная подпись месяца из "YYYY-MM" → напр. "июл. 26". */
+export function monthLabel(ym: string, locale: string): string {
+  const d = new Date(`${ym}-01T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return ym;
+  return d.toLocaleDateString(locale, { month: "short", year: "2-digit" });
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 const lastDay = (y: number, m1: number) => new Date(Date.UTC(y, m1, 0)).getUTCDate(); // m1 = 1..12
 

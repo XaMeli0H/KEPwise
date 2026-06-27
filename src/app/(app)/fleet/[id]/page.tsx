@@ -19,7 +19,8 @@ import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-se
 import { getVehicleRepairs } from "@/lib/maintenance/query";
 import { RepairsList } from "@/components/maintenance/repairs-list";
 import { BarChart } from "@/components/ui/bar-chart";
-import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, type Period } from "@/lib/period";
+import { StatTable } from "@/components/ui/stat-table";
+import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, monthLabel, type Period } from "@/lib/period";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
 
@@ -127,9 +128,14 @@ export default async function VehicleDetailPage({
     const m = r.occurred_on.slice(0, 7);
     repairsByMonth.set(m, (repairsByMonth.get(m) ?? 0) + r.total);
   }
-  const repairsChart = [...repairsByMonth.entries()]
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([m, val]) => ({ label: m.slice(5, 7), value: val }));
+  const repairsMonthlyAsc = [...repairsByMonth.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const repairsChart = repairsMonthlyAsc.map(([m, val]) => ({ label: m.slice(5, 7), value: val }));
+  const repairsTableAsc = repairsMonthlyAsc.map(([m, val], i) => ({
+    label: monthLabel(m, locale),
+    value: val,
+    delta: i > 0 ? val - repairsMonthlyAsc[i - 1][1] : null,
+  }));
+  const repairsTable = [...repairsTableAsc].reverse(); // новые сверху
 
   const tabCls = (active: boolean) =>
     `flex-1 rounded-xl px-3 py-2 text-center text-sm font-medium transition ${
@@ -200,20 +206,24 @@ export default async function VehicleDetailPage({
                   );
                 })}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-2xl bg-muted/40 p-3 text-center">
-                  <p className="text-2xl font-bold tabular-nums">{repairsSum.toFixed(0)} €</p>
-                  <p className="text-xs text-muted-foreground">{t(locale, "repairsTotal")}</p>
-                </div>
-                <div className="rounded-2xl bg-muted/40 p-3 text-center">
-                  <p className="text-2xl font-bold tabular-nums">{repairsInPeriod.length}</p>
-                  <p className="text-xs text-muted-foreground">{t(locale, "repairsCount")}</p>
-                </div>
+              <div className="flex items-baseline justify-between">
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                  {t(locale, "repairsTotal")} · {repairsInPeriod.length} {t(locale, "repairsCount")}
+                </p>
+                <p className="text-lg font-bold tabular-nums">{repairsSum.toFixed(0)} €</p>
               </div>
               {repairsChart.length === 0 ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">{t(locale, "noRepairs")}</p>
               ) : (
-                <BarChart points={repairsChart} format={(n) => `${n.toFixed(0)}€`} />
+                <>
+                  <BarChart points={repairsChart} format={(n) => `${n.toFixed(0)}€`} />
+                  <StatTable
+                    rows={repairsTable}
+                    valueLabel="€"
+                    periodLabel={t(locale, "periodMonth")}
+                    format={(n) => n.toFixed(0)}
+                  />
+                </>
               )}
             </section>
           )}

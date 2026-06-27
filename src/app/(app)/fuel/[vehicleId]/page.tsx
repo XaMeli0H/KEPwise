@@ -7,7 +7,8 @@ import { fuelUnitKeys } from "@/lib/fuel/units";
 import { FuelEntryForm } from "@/components/fuel/fuel-entry-form";
 import { FuelHistoryRow } from "@/components/fuel/fuel-history-row";
 import { FuelChart } from "@/components/fuel/fuel-chart";
-import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, type Period } from "@/lib/period";
+import { StatTable } from "@/components/ui/stat-table";
+import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, monthLabel, type Period } from "@/lib/period";
 
 const PERIOD_LABEL: Record<Period, string> = {
   month: "periodMonth",
@@ -48,12 +49,19 @@ export default async function VehicleFuelPage({
   const avg = inPeriod.length
     ? inPeriod.reduce((s, r) => s + (r.lPer100 ?? 0), 0) / inPeriod.length
     : null;
-  // График — в хронологическом порядке (data.rows идёт от новых к старым).
-  const chartPoints = [...inPeriod].reverse().map((r) => ({
+  // График и таблица — хронологически (data.rows идёт от новых к старым).
+  const asc = [...inPeriod].reverse();
+  const chartPoints = asc.map((r) => ({
     label: r.periodMonth.slice(5, 7), // MM
     value: r.lPer100 as number,
     anomaly: r.anomaly,
   }));
+  const tableAsc = asc.map((r, i) => ({
+    label: monthLabel(r.periodMonth.slice(0, 7), locale),
+    value: r.lPer100 as number,
+    delta: i > 0 ? (r.lPer100 as number) - (asc[i - 1].lPer100 as number) : null,
+  }));
+  const fuelTable = [...tableAsc].reverse(); // в таблице — новые сверху
 
   const tabCls = (active: boolean) =>
     `flex-1 rounded-xl px-3 py-2 text-center text-sm font-medium transition ${
@@ -125,19 +133,27 @@ export default async function VehicleFuelPage({
             })}
           </div>
 
-          <div className="rounded-2xl bg-muted/40 p-4 text-center">
-            <p className="text-3xl font-bold tabular-nums">
-              {avg != null ? avg.toFixed(1) : "—"}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {t(locale, "fuelAvg")} · {per100}
-            </p>
-          </div>
-
           {chartPoints.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">{t(locale, "fuelNoData")}</p>
           ) : (
-            <FuelChart points={chartPoints} />
+            <>
+              <div className="flex items-baseline justify-between">
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                  {t(locale, "fuelAvg")}
+                </p>
+                <p className="text-lg font-bold tabular-nums">
+                  {avg != null ? avg.toFixed(1) : "—"}{" "}
+                  <span className="text-xs font-normal text-muted-foreground">{per100}</span>
+                </p>
+              </div>
+              <FuelChart points={chartPoints} />
+              <StatTable
+                rows={fuelTable}
+                valueLabel={per100}
+                periodLabel={t(locale, "periodMonth")}
+                format={(n) => n.toFixed(1)}
+              />
+            </>
           )}
         </section>
       )}
