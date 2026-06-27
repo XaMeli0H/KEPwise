@@ -143,9 +143,9 @@ export default async function EmployeesPage({
       >
         {e.photo_path && photoUrls.get(e.photo_path) ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={photoUrls.get(e.photo_path)} alt={e.full_name} className="size-10 shrink-0 rounded-full object-cover" />
+          <img src={photoUrls.get(e.photo_path)} alt={e.full_name} className="size-12 shrink-0 rounded-full object-cover" />
         ) : (
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
             {initials(e.full_name)}
           </div>
         )}

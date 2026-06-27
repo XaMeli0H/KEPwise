@@ -279,9 +279,9 @@ export default async function EmployeeDetailPage({
           <div className="flex min-w-0 items-center gap-3">
             {photoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={photoUrl} alt={e.full_name} className="size-11 shrink-0 rounded-full object-cover" />
+              <img src={photoUrl} alt={e.full_name} className="size-14 shrink-0 rounded-full object-cover" />
             ) : (
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
+              <span className="flex size-14 shrink-0 items-center justify-center rounded-full bg-muted text-base font-semibold text-muted-foreground">
                 {((e.full_name.trim().split(/\s+/)[0]?.[0] ?? "") + (e.full_name.trim().split(/\s+/)[1]?.[0] ?? "")).toUpperCase() || "?"}
               </span>
             )}
