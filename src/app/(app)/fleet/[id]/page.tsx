@@ -10,8 +10,7 @@ import { Button } from "@/components/ui/button";
 import type { VehicleStatus } from "@/types/database";
 import { archiveVehicle, confirmReplacement } from "@/lib/actions/fleet";
 import { getDriverOccupancy } from "@/lib/fleet/occupancy";
-import { getFreeVehicles } from "@/lib/fleet/replacement";
-import { BreakdownDialog } from "@/components/fleet/breakdown-dialog";
+import { RepairForm } from "@/components/maintenance/repair-form";
 import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
@@ -36,13 +35,14 @@ export default async function VehicleDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ add?: string; edit?: string; tab?: string; rtab?: string; period?: string; year?: string }>;
+  searchParams: Promise<{ add?: string; edit?: string; tab?: string; rtab?: string; period?: string; year?: string; breakdown?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
   const showAddTask = sp.add === "task";
   const showAddDoc = sp.add === "doc";
   const showEdit = sp.edit === "1";
+  const showBreakdown = sp.breakdown === "1";
   const tab = sp.tab === "repairs" ? "repairs" : "vehicle";
   const rtab = sp.rtab === "stats" ? "stats" : "log";
   const period = isPeriod(sp.period) ? sp.period : DEFAULT_PERIOD;
@@ -74,10 +74,9 @@ export default async function VehicleDetailPage({
 
   if (!vehicle) notFound();
 
-  const [occupiedBy, tasks, freeVehicles, { data: vehicleDocs }] = await Promise.all([
+  const [occupiedBy, tasks, { data: vehicleDocs }] = await Promise.all([
     getDriverOccupancy(orgId, id),
     getVehicleTasks(orgId, id),
-    getFreeVehicles(orgId, { excludeVehicleId: id }),
     supabase
       .from("vehicle_documents")
       .select("*")
@@ -388,11 +387,27 @@ export default async function VehicleDetailPage({
 
       {!v.is_archived && (
         <div className="mb-4">
-          <BreakdownDialog
-            vehicleId={id}
-            freeVehicles={freeVehicles}
-            hasDriver={Boolean(v.assigned_employee_id)}
-          />
+          {showBreakdown ? (
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-sm font-semibold">{t(locale, "breakdownReport")}</p>
+                <Link href={`/fleet/${id}`} className="text-xs text-muted-foreground hover:underline">
+                  ✕ {t(locale, "cancel")}
+                </Link>
+              </div>
+              <RepairForm
+                breakdown
+                defaultVehicleId={id}
+                vehicleLabel={[v.plate_number, v.make, v.model].filter(Boolean).join(" · ")}
+              />
+            </div>
+          ) : (
+            <Link href={`/fleet/${id}?breakdown=1`} className="block">
+              <Button variant="danger" className="w-full">
+                ⚠ {t(locale, "breakdownReport")}
+              </Button>
+            </Link>
+          )}
         </div>
       )}
 

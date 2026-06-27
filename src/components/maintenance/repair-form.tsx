@@ -1,94 +1,76 @@
 // src/components/maintenance/repair-form.tsx
+// Единая форма ремонта: и «Добавить ремонт», и «Авто сломалось». Минимум полей:
+// авто · описание · тяжесть · стадия · плановое ТО. Статус машины выводится из стадии.
 "use client";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
-import { addRepair, updateRepair, deleteRepair } from "@/lib/actions/maintenance";
-import { isUnderWarranty } from "@/lib/maintenance/calc";
+import { saveRepair, deleteRepair } from "@/lib/actions/maintenance";
 import type { Repair, RepairSeverity, RepairStatus } from "@/types/database";
 import type { VehicleOption } from "@/lib/maintenance/query";
-
-function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 export function RepairForm({
   vehicles,
   repair,
   vehicleLabel,
   defaultVehicleId,
+  breakdown = false,
 }: {
   vehicles?: VehicleOption[];
   repair?: Repair;
   vehicleLabel?: string;
   defaultVehicleId?: string;
+  breakdown?: boolean;
 }) {
   const { t } = useI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
   const editing = Boolean(repair);
-  // Пришли из конкретной машины (?vehicle=…) — машина задана и зафиксирована.
-  const lockedVehicle = !editing && Boolean(defaultVehicleId);
+  const lockedVehicle = !editing && (Boolean(defaultVehicleId) || breakdown);
 
   const [vehicleId, setVehicleId] = useState(
     repair?.vehicle_id ?? defaultVehicleId ?? vehicles?.[0]?.id ?? "",
   );
   const [vehicleSearch, setVehicleSearch] = useState("");
-  const [date, setDate] = useState(repair?.occurred_on ?? todayISO());
   const [description, setDescription] = useState(repair?.description ?? "");
   const [severity, setSeverity] = useState<RepairSeverity>(repair?.severity ?? "minor");
-  const [isExternal, setIsExternal] = useState(repair?.is_external ?? false);
-  const [serviceName, setServiceName] = useState(repair?.service_name ?? "");
-  const [underWarranty, setUnderWarranty] = useState(repair?.under_warranty ?? false);
-  const [isService, setIsService] = useState(repair?.is_service ?? false);
   const [status, setStatus] = useState<RepairStatus>(repair?.status ?? "open");
-  const [laborCost, setLaborCost] = useState(repair ? String(repair.labor_cost) : "");
-  const [invoice, setInvoice] = useState(repair?.invoice_number ?? "");
+  const [isService, setIsService] = useState(repair?.is_service ?? false);
   const [error, setError] = useState(false);
 
-  const today = todayISO();
-  const vehicle = vehicles?.find((v) => v.id === vehicleId);
-  const warranty = vehicle ? isUnderWarranty(vehicle.warranty_expires_at, today) : false;
-
-  // Поиск авто по госномеру / марке / модели / номеру в парке.
   const q = vehicleSearch.trim().toLowerCase();
   const vehicleOptions = (vehicles ?? []).filter((v) =>
-    !q
-      ? true
-      : `${v.plate_number} ${v.make} ${v.model} ${v.fleet_number}`.toLowerCase().includes(q),
+    !q ? true : `${v.plate_number} ${v.make} ${v.model} ${v.fleet_number}`.toLowerCase().includes(q),
   );
-  const vehicleText = (v: VehicleOption) =>
-    `${v.plate_number} · ${v.make} ${v.model}`.trim();
+  const vehicleText = (v: VehicleOption) => `${v.plate_number} · ${v.make} ${v.model}`.trim();
+  const current = vehicles?.find((v) => v.id === vehicleId);
 
   const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
   const label = "space-y-1 text-xs text-muted-foreground";
+  const seg = (active: boolean) =>
+    `min-h-10 flex-1 rounded-lg px-2 text-xs font-semibold transition ${
+      active ? "bg-accent text-accent-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+    }`;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!vehicleId || !date || !description.trim()) return;
+    if (!vehicleId || !description.trim()) return;
     setError(false);
     start(async () => {
       try {
-        const payload = {
-          occurredOn: date,
-          severity,
+        const id = await saveRepair({
+          id: repair?.id,
+          vehicleId,
           description: description.trim(),
-          isExternal,
-          serviceName,
-          underWarranty,
-          isService,
+          severity,
           status,
-          laborCost: Number(laborCost) || 0,
-          invoiceNumber: invoice,
-        };
-        if (repair) {
-          await updateRepair({ id: repair.id, ...payload });
-          router.push(`/maintenance/${repair.id}`);
-        } else {
-          const id = await addRepair({ vehicleId, ...payload });
-          router.push(`/maintenance/${id}`);
-        }
+          isService,
+          breakdown,
+        });
+        if (editing) router.push(`/maintenance/${id}`);
+        else if (breakdown) router.push(`/fleet/${vehicleId}`);
+        else router.push(`/maintenance/${id}`);
       } catch {
         setError(true);
       }
@@ -100,32 +82,21 @@ export function RepairForm({
     start(async () => {
       try {
         await deleteRepair(repair.id);
-        router.push("/maintenance");
+        router.push(`/fleet/${repair.vehicle_id}?tab=repairs`);
       } catch {
         setError(true);
       }
     });
   };
 
-  const pill = (active: boolean) =>
-    `min-h-11 flex-1 rounded-xl border px-3 text-sm ${
-      active ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card text-foreground"
-    }`;
-
   return (
     <form onSubmit={submit} className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-      {warranty && (
-        <p className="rounded-xl bg-warning/15 px-3 py-2 text-sm text-warning">
-          ⚠ {t("repairWarrantyAlert")}
-          {vehicle?.warranty_dealer_name ? `: ${vehicle.warranty_dealer_name}` : ""}
-        </p>
-      )}
       <label className={label}>
         {t("repairVehicle")}
         {editing || lockedVehicle ? (
           <input
             type="text"
-            value={editing ? (vehicleLabel ?? "") : vehicle ? vehicleText(vehicle) : ""}
+            value={vehicleLabel ?? (current ? vehicleText(current) : "")}
             className={`${field} opacity-70`}
             disabled
           />
@@ -147,63 +118,65 @@ export function RepairForm({
           </div>
         )}
       </label>
-      <div className="grid grid-cols-2 gap-3">
-        <label className={label}>
-          {t("repairDate")}
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} required />
-        </label>
-        <label className={label}>
-          {t("repairLabor")} €
-          <input type="number" inputMode="decimal" step="0.01" value={laborCost} onChange={(e) => setLaborCost(e.target.value)} className={field} />
-        </label>
-      </div>
+
       <label className={label}>
         {t("repairDefect")}
-        <textarea value={description} onChange={(e) => setDescription(e.target.value)} className="w-full rounded-xl border border-border bg-card p-3 text-sm" rows={2} required />
+        <textarea
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          className="w-full rounded-xl border border-border bg-card p-3 text-sm"
+          rows={2}
+          required
+        />
       </label>
+
       <div className={label}>
         {t("repairSeverity")}
-        <div className="flex gap-2">
-          <button type="button" onClick={() => setSeverity("minor")} className={pill(severity === "minor")}>{t("repairMinor")}</button>
-          <button type="button" onClick={() => setSeverity("major")} className={pill(severity === "major")}>{t("repairMajor")}</button>
+        <div className="flex gap-1 rounded-xl bg-muted/40 p-1">
+          <button type="button" onClick={() => setSeverity("minor")} className={seg(severity === "minor")}>
+            {t("repairMinor")}
+          </button>
+          <button type="button" onClick={() => setSeverity("major")} className={seg(severity === "major")}>
+            {t("repairMajor")}
+          </button>
         </div>
       </div>
+
       <div className={label}>
         {t("repairStatus")}
-        <select value={status} onChange={(e) => setStatus(e.target.value as RepairStatus)} className={field}>
-          <option value="open">{t("repairOpen")}</option>
-          <option value="in_progress">{t("repairInProgress")}</option>
-          <option value="done">{t("repairDone")}</option>
-        </select>
+        <div className="flex gap-1 rounded-xl bg-muted/40 p-1">
+          <button type="button" onClick={() => setStatus("open")} className={seg(status === "open")}>
+            {t("repairOpen")}
+          </button>
+          <button type="button" onClick={() => setStatus("in_progress")} className={seg(status === "in_progress")}>
+            {t("repairInProgress")}
+          </button>
+          <button type="button" onClick={() => setStatus("done")} className={seg(status === "done")}>
+            {t("repairDone")}
+          </button>
+        </div>
       </div>
-      <label className="flex items-center gap-2 text-sm text-foreground">
-        <input type="checkbox" checked={isExternal} onChange={(e) => setIsExternal(e.target.checked)} className="size-4" />
-        {t("repairExternal")}
-      </label>
-      {isExternal && (
-        <label className={label}>
-          {t("repairServiceName")}
-          <input type="text" value={serviceName} onChange={(e) => setServiceName(e.target.value)} className={field} />
-        </label>
-      )}
-      <label className="flex items-center gap-2 text-sm text-foreground">
-        <input type="checkbox" checked={underWarranty} onChange={(e) => setUnderWarranty(e.target.checked)} className="size-4" />
-        {t("repairWarranty")}
-      </label>
+
       <label className="flex items-center gap-2 text-sm text-foreground">
         <input type="checkbox" checked={isService} onChange={(e) => setIsService(e.target.checked)} className="size-4" />
         🔧 {t("repairIsService")}
       </label>
-      <label className={label}>
-        {t("repairInvoice")}
-        <input type="text" value={invoice} onChange={(e) => setInvoice(e.target.value)} className={field} />
-      </label>
+
       {error && <p className="text-xs text-danger">{t("repairNone")}</p>}
-      <button type="submit" disabled={pending} className="min-h-11 w-full rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50">
+      <button
+        type="submit"
+        disabled={pending}
+        className="min-h-11 w-full rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
+      >
         {t("save")}
       </button>
       {editing && (
-        <button type="button" onClick={remove} disabled={pending} className="min-h-11 w-full rounded-xl border border-danger px-3 text-sm font-medium text-danger disabled:opacity-50">
+        <button
+          type="button"
+          onClick={remove}
+          disabled={pending}
+          className="min-h-11 w-full rounded-xl border border-danger px-3 text-sm font-medium text-danger disabled:opacity-50"
+        >
           {t("delete")}
         </button>
       )}

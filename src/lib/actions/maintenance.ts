@@ -206,6 +206,99 @@ export async function completeRepair(input: { id: string; laborCost?: number }) 
   revalidatePath("/fleet");
 }
 
+/**
+ * Единая форма ремонта (создание/правка) + согласование статуса машины.
+ * - стадия «В процессе» → авто «На ремонте»
+ * - стадия «Готов»     → авто «На базе» (свободна) + обнуление ТО при is_service
+ * - стадия «Запланирован» + breakdown (Авто сломалось) → авто «Простой»
+ */
+export async function saveRepair(input: {
+  id?: string;
+  vehicleId: string;
+  description: string;
+  severity: RepairSeverity;
+  status: RepairStatus;
+  isService: boolean;
+  breakdown?: boolean;
+}): Promise<string> {
+  const session = await requireMaintenanceAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  let repairId = input.id ?? "";
+  if (repairId) {
+    const { error } = await supabase
+      .from("repairs")
+      .update({
+        description: input.description,
+        severity: input.severity,
+        status: input.status,
+        is_service: input.isService,
+      })
+      .eq("id", repairId)
+      .eq("organization_id", orgId);
+    if (error) throw new Error(error.message);
+  } else {
+    const { data, error } = await supabase
+      .from("repairs")
+      .insert({
+        organization_id: orgId,
+        vehicle_id: input.vehicleId,
+        occurred_on: new Date().toISOString().slice(0, 10),
+        severity: input.severity,
+        description: input.description,
+        is_external: false,
+        service_name: "",
+        under_warranty: false,
+        is_service: input.isService,
+        status: input.status,
+        labor_cost: 0,
+        invoice_number: "",
+        comment: "",
+        recorded_by: session.userId,
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+    repairId = data.id as string;
+  }
+
+  // Согласуем статус машины со стадией ремонта.
+  if (input.status === "in_progress") {
+    await startRepairWork({ id: repairId });
+  } else if (input.status === "done") {
+    await completeRepair({ id: repairId });
+  } else if (input.status === "open" && input.breakdown) {
+    const { data: v } = await supabase
+      .from("vehicles")
+      .select("status")
+      .eq("id", input.vehicleId)
+      .eq("organization_id", orgId)
+      .single();
+    if (v && (v.status === "active" || v.status === "at_base" || v.status === "reserved")) {
+      await supabase
+        .from("vehicles")
+        .update({ status: "out_of_service" })
+        .eq("id", input.vehicleId)
+        .eq("organization_id", orgId);
+      await supabase.from("vehicle_status_events").insert({
+        organization_id: orgId,
+        vehicle_id: input.vehicleId,
+        previous_status: v.status,
+        new_status: "out_of_service",
+        event_type: "breakdown",
+        actor_id: session.userId,
+        comment: input.description || "",
+      });
+    }
+  }
+
+  revalidatePath("/maintenance", "layout");
+  revalidatePath(`/fleet/${input.vehicleId}`);
+  revalidatePath("/fleet");
+  return repairId;
+}
+
 /** Быстрый перевод стадии из списка (форма с hidden id + to). */
 export async function advanceRepairStage(formData: FormData) {
   const id = String(formData.get("id"));
