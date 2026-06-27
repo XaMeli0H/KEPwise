@@ -1,4 +1,5 @@
 // src/components/scheduling/leave-manager.tsx
+import Link from "next/link";
 import { addLeave, deleteLeave } from "@/lib/actions/scheduling";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -16,11 +17,13 @@ export function LeaveManager({
   leaves,
   locale,
   showAddForm = true,
+  showList = true,
 }: {
   employees: Employee[];
   leaves: Leave[];
   locale: Locale;
   showAddForm?: boolean;
+  showList?: boolean;
 }) {
   const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
 
@@ -73,6 +76,8 @@ export function LeaveManager({
 
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
+      {showList && (
+        <>
       <p className="mb-3 text-sm font-semibold">{t(locale, "scheduling")}</p>
 
       {leaves.length === 0 ? (
@@ -91,10 +96,19 @@ export function LeaveManager({
           )}
         </>
       )}
+        </>
+      )}
 
       {showAddForm && (
-      <form action={add} className="space-y-3 border-t border-border pt-3">
-        <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addLeave")}</p>
+      <form action={add} className={`space-y-3 ${showList ? "border-t border-border pt-3" : ""}`}>
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addLeave")}</p>
+          {!showList && (
+            <Link href="/scheduling" className="text-xs text-muted-foreground hover:underline">
+              ✕ {t(locale, "cancel")}
+            </Link>
+          )}
+        </div>
         <div>
           <Label htmlFor="employee_id">{t(locale, "name")}</Label>
           <Select id="employee_id" name="employee_id" required>

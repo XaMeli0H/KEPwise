@@ -124,6 +124,17 @@ export default async function SchedulingPage({
           ]}
         />
       </div>
+
+      {showAddLeave && (
+        <LeaveManager
+          employees={empList}
+          leaves={(leaves as Leave[] | null) ?? []}
+          locale={locale}
+          showAddForm
+          showList={false}
+        />
+      )}
+
       <div className="flex gap-3">
         {weekBlock("thisWeek", thisWeek)}
         {weekBlock("nextWeek", nextWeek)}
@@ -145,7 +156,7 @@ export default async function SchedulingPage({
         employees={empList}
         leaves={(leaves as Leave[] | null) ?? []}
         locale={locale}
-        showAddForm={showAddLeave}
+        showAddForm={false}
       />
     </div>
   );

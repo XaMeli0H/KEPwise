@@ -93,7 +93,9 @@ export async function setEmployeeDetails(input: {
   employed_since?: string | null;
   notes?: string;
   vacation_days_per_year?: number | null;
-  vacation_days_adjustment?: number | null;
+  // Дельта к накопленной корректировке остатка: +N добавит дни, −N убавит.
+  // Поле в форме всегда стартует с 0, прибавляется к текущему значению.
+  vacation_days_adjustment_delta?: number;
 }) {
   const session = await requireEmployeeAccess();
   const supabase = await createClient();
@@ -112,8 +114,17 @@ export async function setEmployeeDetails(input: {
   if (input.notes !== undefined) patch.notes = input.notes;
   if (input.vacation_days_per_year !== undefined)
     patch.vacation_days_per_year = input.vacation_days_per_year;
-  if (input.vacation_days_adjustment !== undefined)
-    patch.vacation_days_adjustment = input.vacation_days_adjustment ?? 0;
+  if (input.vacation_days_adjustment_delta) {
+    // Прибавляем дельту к текущему накопленному значению (read-modify-write).
+    const { data: cur } = await supabase
+      .from("employees")
+      .select("vacation_days_adjustment")
+      .eq("id", input.employee_id)
+      .eq("organization_id", session.organization!.id)
+      .single();
+    const base = Number(cur?.vacation_days_adjustment ?? 0);
+    patch.vacation_days_adjustment = base + input.vacation_days_adjustment_delta;
+  }
   const { error } = await supabase
     .from("employees")
     .update(patch)

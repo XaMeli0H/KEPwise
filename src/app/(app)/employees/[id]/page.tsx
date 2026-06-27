@@ -102,7 +102,7 @@ export default async function EmployeeDetailPage({
       employed_since: String(formData.get("employed_since") ?? "").trim() || null,
       notes: String(formData.get("notes") ?? "").trim(),
       vacation_days_per_year: vacationRaw ? Number(vacationRaw) : null,
-      vacation_days_adjustment: adjustRaw ? Number(adjustRaw) : 0,
+      vacation_days_adjustment_delta: adjustRaw ? Number(adjustRaw) : 0,
     });
   }
 
@@ -242,10 +242,17 @@ export default async function EmployeeDetailPage({
                 name="vacation_days_adjustment"
                 type="number"
                 inputMode="numeric"
-                defaultValue={e.vacation_days_adjustment || ""}
+                defaultValue=""
                 placeholder="0"
               />
-              <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "vacationAdjustmentHint")}</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {t(locale, "vacationAdjustmentHint")}
+                {e.vacation_days_adjustment
+                  ? ` · ${tFormat(locale, "vacationAdjustmentCurrent", {
+                      value: e.vacation_days_adjustment > 0 ? `+${e.vacation_days_adjustment}` : String(e.vacation_days_adjustment),
+                    })}`
+                  : ""}
+              </p>
             </div>
           </div>
           {remaining !== null && (
