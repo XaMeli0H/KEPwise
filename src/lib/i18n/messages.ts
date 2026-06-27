@@ -49,6 +49,10 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    reopenRepair: "Wieder öffnen",
+    confirmFinish: "Abschluss bestätigen",
+    finishRepair: "Reparatur abschließen",
+    startRepair: "Reparatur starten",
     vehicleTab: "Fahrzeug",
     noRepairs: "Keine Reparaturen",
     repairsOpen: "Offen",
@@ -430,6 +434,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    reopenRepair: "Возобновить ремонт",
+    confirmFinish: "Подтвердить завершение",
+    finishRepair: "Завершить ремонт",
+    startRepair: "Начать ремонт",
     vehicleTab: "Машина",
     noRepairs: "Нет ремонтов",
     repairsOpen: "Открытые",
@@ -811,6 +819,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    reopenRepair: "Redeschide",
+    confirmFinish: "Confirmă finalizarea",
+    finishRepair: "Finalizează reparația",
+    startRepair: "Începe reparația",
     vehicleTab: "Vehicul",
     noRepairs: "Fără reparații",
     repairsOpen: "Deschise",
@@ -1192,6 +1204,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    reopenRepair: "Reopen",
+    confirmFinish: "Confirm completion",
+    finishRepair: "Finish repair",
+    startRepair: "Start repair",
     vehicleTab: "Vehicle",
     noRepairs: "No repairs",
     repairsOpen: "Open",
@@ -1573,6 +1589,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    reopenRepair: "Yeniden aç",
+    confirmFinish: "Tamamlamayı onayla",
+    finishRepair: "Onarımı bitir",
+    startRepair: "Onarımı başlat",
     vehicleTab: "Araç",
     noRepairs: "Onarım yok",
     repairsOpen: "Açık",
@@ -1954,6 +1974,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    reopenRepair: "Wznów",
+    confirmFinish: "Potwierdź zakończenie",
+    finishRepair: "Zakończ naprawę",
+    startRepair: "Rozpocznij naprawę",
     vehicleTab: "Pojazd",
     noRepairs: "Brak napraw",
     repairsOpen: "Otwarte",

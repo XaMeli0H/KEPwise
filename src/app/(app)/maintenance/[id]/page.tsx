@@ -3,15 +3,22 @@ import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getRepair } from "@/lib/maintenance/query";
+import { updateRepair } from "@/lib/actions/maintenance";
 import { isUnderWarranty } from "@/lib/maintenance/calc";
 import { PartForm } from "@/components/maintenance/part-form";
+import { RepairActionsMenu } from "@/components/maintenance/repair-actions-menu";
+import { Button } from "@/components/ui/button";
+import { Input, Label } from "@/components/ui/input";
 
 export default async function RepairDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ add?: string; finish?: string }>;
 }) {
   const { id } = await params;
+  const sp = await searchParams;
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect("/fleet");
@@ -24,6 +31,27 @@ export default async function RepairDetailPage({
   const warranty = vehicle ? isUnderWarranty(vehicle.warranty_expires_at, today) : false;
   const statusKey =
     repair.status === "open" ? "repairOpen" : repair.status === "in_progress" ? "repairInProgress" : "repairDone";
+  const showAddPart = sp.add === "part";
+  const showFinish = sp.finish === "1";
+
+  async function startRepair() {
+    "use server";
+    await updateRepair({ id, status: "in_progress" });
+  }
+  async function reopenRepair() {
+    "use server";
+    await updateRepair({ id, status: "in_progress" });
+  }
+  async function finishRepair(formData: FormData) {
+    "use server";
+    const laborRaw = String(formData.get("labor_cost") ?? "").trim();
+    await updateRepair({
+      id,
+      status: "done",
+      ...(laborRaw ? { laborCost: Number(laborRaw) } : {}),
+    });
+    redirect(`/maintenance/${id}`);
+  }
 
   return (
     <div className="space-y-4">
@@ -38,12 +66,7 @@ export default async function RepairDetailPage({
             {t(locale, statusKey)}
           </p>
         </div>
-        <Link
-          href={`/maintenance/${repair.id}/edit`}
-          className="shrink-0 rounded-xl border border-border bg-card px-3 py-2 text-sm"
-        >
-          {t(locale, "edit")}
-        </Link>
+        <RepairActionsMenu repairId={repair.id} />
       </div>
 
       {warranty && (
@@ -53,7 +76,60 @@ export default async function RepairDetailPage({
         </p>
       )}
 
-      <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm text-sm">
+      {/* Стадии: Запланирован → В процессе → Готов */}
+      {repair.status === "open" && (
+        <form action={startRepair}>
+          <Button type="submit" className="w-full">
+            ▶ {t(locale, "startRepair")}
+          </Button>
+        </form>
+      )}
+      {repair.status === "in_progress" && !showFinish && (
+        <Link href={`/maintenance/${id}?finish=1`} className="block">
+          <Button className="w-full">✓ {t(locale, "finishRepair")}</Button>
+        </Link>
+      )}
+      {repair.status === "done" && (
+        <form action={reopenRepair}>
+          <Button type="submit" variant="secondary" className="w-full">
+            ↻ {t(locale, "reopenRepair")}
+          </Button>
+        </form>
+      )}
+
+      {/* Панель завершения: внести/подтвердить расходы */}
+      {repair.status === "in_progress" && showFinish && (
+        <section className="rounded-2xl border border-accent/40 bg-accent/10 p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-semibold">{t(locale, "finishRepair")}</p>
+            <Link href={`/maintenance/${id}`} className="text-xs text-muted-foreground hover:underline">
+              ✕ {t(locale, "cancel")}
+            </Link>
+          </div>
+          <form action={finishRepair} className="space-y-3">
+            <div>
+              <Label htmlFor="labor_cost">{t(locale, "repairLabor")} (€)</Label>
+              <Input
+                id="labor_cost"
+                name="labor_cost"
+                type="number"
+                step="0.01"
+                inputMode="decimal"
+                defaultValue={repair.labor_cost || ""}
+                placeholder="0"
+              />
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {t(locale, "repairTotalLabel")}: {total.toFixed(2)} €
+            </p>
+            <Button type="submit" className="w-full">
+              {t(locale, "confirmFinish")}
+            </Button>
+          </form>
+        </section>
+      )}
+
+      <section className="space-y-2 rounded-2xl bg-card p-4 text-sm shadow-sm">
         <p className="text-foreground">{repair.description}</p>
         {repair.is_external && (
           <p className="text-muted-foreground">
@@ -91,7 +167,16 @@ export default async function RepairDetailPage({
         )}
       </section>
 
-      <PartForm repairId={repair.id} />
+      {showAddPart && (
+        <div>
+          <div className="mb-2 flex items-center justify-end">
+            <Link href={`/maintenance/${id}`} className="text-xs text-muted-foreground hover:underline">
+              ✕ {t(locale, "cancel")}
+            </Link>
+          </div>
+          <PartForm repairId={repair.id} />
+        </div>
+      )}
 
       <p className="text-right text-lg font-semibold">
         {t(locale, "repairTotalLabel")}: {total.toFixed(2)} €
