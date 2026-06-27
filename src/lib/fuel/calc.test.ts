@@ -76,9 +76,9 @@ import { summarizeFleetFuel } from "./calc";
 
 describe("summarizeFleetFuel", () => {
   const rows = [
-    { fleetNumber: "B-01", plateNumber: "P-01", lPer100: 10, anomaly: false },
-    { fleetNumber: "B-02", plateNumber: "P-02", lPer100: 14, anomaly: true },
-    { fleetNumber: "B-03", plateNumber: "P-03", lPer100: null, anomaly: false }, // electric / baseline
+    { vehicleId: "v1", fleetNumber: "B-01", plateNumber: "P-01", lPer100: 10, anomaly: false },
+    { vehicleId: "v2", fleetNumber: "B-02", plateNumber: "P-02", lPer100: 14, anomaly: true },
+    { vehicleId: "v3", fleetNumber: "B-03", plateNumber: "P-03", lPer100: null, anomaly: false }, // electric / baseline
   ];
   it("averages only comparable vehicles", () => {
     const s = summarizeFleetFuel(rows);
@@ -88,8 +88,8 @@ describe("summarizeFleetFuel", () => {
   it("counts anomalies and finds best/worst", () => {
     const s = summarizeFleetFuel(rows);
     expect(s.anomalies).toBe(1);
-    expect(s.worst).toEqual({ fleetNumber: "B-02", plateNumber: "P-02", lPer100: 14 });
-    expect(s.best).toEqual({ fleetNumber: "B-01", plateNumber: "P-01", lPer100: 10 });
+    expect(s.worst).toEqual({ vehicleId: "v2", fleetNumber: "B-02", plateNumber: "P-02", lPer100: 14 });
+    expect(s.best).toEqual({ vehicleId: "v1", fleetNumber: "B-01", plateNumber: "P-01", lPer100: 10 });
   });
   it("handles empty fleet", () => {
     const s = summarizeFleetFuel([]);

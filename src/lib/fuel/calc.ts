@@ -51,8 +51,14 @@ export function isOverConsumption(
   return actualLiters > theoretical * (1 + thresholdPct / 100);
 }
 
-type FuelStatRow = { fleetNumber: string; plateNumber: string; lPer100: number | null; anomaly: boolean };
-type FuelExtreme = { fleetNumber: string; plateNumber: string; lPer100: number };
+type FuelStatRow = {
+  vehicleId: string;
+  fleetNumber: string;
+  plateNumber: string;
+  lPer100: number | null;
+  anomaly: boolean;
+};
+type FuelExtreme = { vehicleId: string; fleetNumber: string; plateNumber: string; lPer100: number };
 
 export type FleetFuelStats = {
   tracked: number; // vehicles with a comparable l/100km this period
@@ -75,7 +81,12 @@ export function summarizeFleetFuel(rows: FuelStatRow[]): FleetFuelStats {
   let worst: FuelExtreme | null = null;
   let best: FuelExtreme | null = null;
   for (const r of withMetric) {
-    const item = { fleetNumber: r.fleetNumber, plateNumber: r.plateNumber, lPer100: r.lPer100 };
+    const item = {
+      vehicleId: r.vehicleId,
+      fleetNumber: r.fleetNumber,
+      plateNumber: r.plateNumber,
+      lPer100: r.lPer100,
+    };
     if (!worst || r.lPer100 > worst.lPer100) worst = item;
     if (!best || r.lPer100 < best.lPer100) best = item;
   }

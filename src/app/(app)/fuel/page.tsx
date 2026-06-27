@@ -51,6 +51,7 @@ export default async function FuelPage() {
   const vehicles = await getFuelOverview(session.organization.id);
   const stats = summarizeFleetFuel(
     vehicles.map((v) => ({
+      vehicleId: v.vehicleId,
       fleetNumber: v.fleetNumber,
       plateNumber: v.plateNumber,
       lPer100: v.latest?.lPer100 ?? null,
@@ -66,28 +67,35 @@ export default async function FuelPage() {
       </div>
 
       {stats.tracked > 0 && (
-        <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
-            <p className="text-2xl font-semibold">
-              {stats.avgLPer100?.toFixed(1) ?? "—"}
-            </p>
-            <p className="text-xs text-muted-foreground">{t(locale, "fuelAvg")}</p>
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
+              <p className="text-2xl font-semibold">{stats.avgLPer100?.toFixed(1) ?? "—"}</p>
+              <p className="text-xs text-muted-foreground">{t(locale, "fuelAvg")}</p>
+            </div>
+            <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
+              <p className={`text-2xl font-semibold ${stats.anomalies ? "text-danger" : ""}`}>
+                {stats.anomalies}
+              </p>
+              <p className="text-xs text-muted-foreground">{t(locale, "fuelAnomalies")}</p>
+            </div>
           </div>
-          <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
-            <p className={`text-2xl font-semibold ${stats.anomalies ? "text-danger" : ""}`}>
-              {stats.anomalies}
-            </p>
-            <p className="text-xs text-muted-foreground">{t(locale, "fuelAnomalies")}</p>
-          </div>
-          <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
-            <p className="text-2xl font-semibold">
-              {stats.worst ? stats.worst.lPer100.toFixed(1) : "—"}
-            </p>
-            <p className="truncate text-xs text-muted-foreground">
-              {t(locale, "fuelWorst")}
-              {stats.worst ? ` · ${stats.worst.plateNumber}` : ""}
-            </p>
-          </div>
+          {stats.worst && (
+            <Link
+              href={`/fuel/${stats.worst.vehicleId}`}
+              className="flex items-center justify-between gap-3 rounded-2xl bg-danger/10 p-3 shadow-sm"
+            >
+              <span className="min-w-0 truncate text-sm">
+                <span className="text-danger">⚠ {t(locale, "fuelWorst")}: </span>
+                <span className="font-extrabold tracking-wide">{stats.worst.plateNumber}</span>
+              </span>
+              <span className="flex shrink-0 items-center gap-1.5">
+                <span className="font-semibold">{stats.worst.lPer100.toFixed(1)}</span>
+                <span className="text-xs text-muted-foreground">{t(locale, fuelUnitKeys("diesel").per100)}</span>
+                <span className="text-muted-foreground">›</span>
+              </span>
+            </Link>
+          )}
         </div>
       )}
       <div className="space-y-2">
