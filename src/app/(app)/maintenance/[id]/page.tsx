@@ -29,8 +29,11 @@ export default async function RepairDetailPage({
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold">{vehicle?.fleet_number ?? "—"}</h1>
+          <h1 className="text-xl font-extrabold tracking-wide">
+            {vehicle?.plate_number || vehicle?.fleet_number || "—"}
+          </h1>
           <p className="text-xs text-muted-foreground">
+            {vehicle?.plate_number ? `№ ${vehicle.fleet_number} · ` : ""}
             {repair.occurred_on} · {t(locale, repair.severity === "major" ? "repairMajor" : "repairMinor")} ·{" "}
             {t(locale, statusKey)}
           </p>

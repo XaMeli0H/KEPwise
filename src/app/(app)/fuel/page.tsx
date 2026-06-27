@@ -97,13 +97,12 @@ export default async function FuelPage() {
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <p className="font-semibold">{v.fleetNumber}</p>
+                <p className="text-base font-extrabold tracking-wide">{v.plateNumber}</p>
                 <FuelBadge fuel={v.fuelType} locale={locale} />
               </div>
               <p className="truncate text-xs text-muted-foreground">
                 {[v.make, v.model].filter(Boolean).join(" ")}
-                {(v.make || v.model) ? " · " : ""}
-                {v.plateNumber}
+                {(v.make || v.model) ? " · " : ""}№ {v.fleetNumber}
               </p>
             </div>
             <Metric row={v.latest} fuelType={v.fuelType} locale={locale} />

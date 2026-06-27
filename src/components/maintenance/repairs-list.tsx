@@ -47,14 +47,15 @@ export function RepairsList({ repairs }: { repairs: RepairListItem[] }) {
             <Link key={r.id} href={`/maintenance/${r.id}`} className="block rounded-2xl bg-card p-4 shadow-sm">
               <div className="flex items-center justify-between">
                 <div className="min-w-0">
-                  <p className="font-semibold">
-                    {r.fleetNumber}
-                    {r.plateNumber ? <span className="text-xs font-normal text-muted-foreground"> · {r.plateNumber}</span> : null}
+                  <p className="text-base font-extrabold tracking-wide">
+                    {r.plateNumber || r.fleetNumber}
                     <span className="text-xs font-normal text-muted-foreground"> · {r.occurred_on}</span>
                   </p>
-                  {(r.make || r.model) && (
-                    <p className="truncate text-xs text-muted-foreground">{`${r.make} ${r.model}`.trim()}</p>
-                  )}
+                  <p className="truncate text-xs text-muted-foreground">
+                    {`${r.make} ${r.model}`.trim()}
+                    {(r.make || r.model) && r.plateNumber ? " · " : ""}
+                    {r.plateNumber ? `№ ${r.fleetNumber}` : ""}
+                  </p>
                   <p className="truncate text-sm text-muted-foreground">{r.description}</p>
                   <p className="text-xs text-muted-foreground">
                     {t(severityKey(r.severity))} ·{" "}

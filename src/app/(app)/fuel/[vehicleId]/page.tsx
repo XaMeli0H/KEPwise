@@ -21,8 +21,10 @@ export default async function VehicleFuelPage({
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold">{data.vehicle.fleet_number}</h1>
-        <p className="text-xs text-muted-foreground">{data.vehicle.plate_number}</p>
+        <h1 className="text-xl font-extrabold tracking-wide">{data.vehicle.plate_number}</h1>
+        <p className="text-xs text-muted-foreground">
+          {[data.vehicle.make, data.vehicle.model].filter(Boolean).join(" ")} · № {data.vehicle.fleet_number}
+        </p>
       </div>
 
       <FuelEntryForm
