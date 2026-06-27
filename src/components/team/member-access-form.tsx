@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { updateMemberAccess, setMemberActive } from "@/lib/actions/team";
+import { updateMemberAccess, setMemberActive, resetMemberPassword } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel, type OrganizationMember } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 
@@ -20,6 +20,9 @@ export function MemberAccessForm({
   const { t } = useI18n();
   const [pending, start] = useTransition();
   const [access, setAccess] = useState<ModuleAccess>(member.module_access ?? {});
+  const [pwOpen, setPwOpen] = useState(false);
+  const [pw, setPw] = useState("");
+  const [pwDone, setPwDone] = useState(false);
 
   function setLevel(key: string, value: "" | ModuleLevel) {
     const next: ModuleAccess = { ...access };
@@ -72,14 +75,48 @@ export function MemberAccessForm({
         </label>
       )}
 
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() => start(() => setMemberActive(member.id, false))}
-        className="w-full border-t border-border pt-3 text-left text-xs text-danger hover:underline disabled:opacity-50"
-      >
-        {t("deactivate")}
-      </button>
+      <div className="space-y-2 border-t border-border pt-3">
+        {pwOpen ? (
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={pw}
+              onChange={(e) => setPw(e.target.value)}
+              placeholder="••••••"
+              className="min-h-9 flex-1 rounded-lg border border-border bg-card px-2 text-sm"
+            />
+            <button
+              type="button"
+              disabled={pending || pw.trim().length < 6}
+              onClick={() =>
+                start(async () => {
+                  await resetMemberPassword(member.id, pw);
+                  setPw("");
+                  setPwOpen(false);
+                  setPwDone(true);
+                  setTimeout(() => setPwDone(false), 2000);
+                })
+              }
+              className="min-h-9 rounded-lg bg-accent px-3 text-xs font-medium text-accent-foreground disabled:opacity-50"
+            >
+              {t("save")}
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setPwOpen(true)} className="text-xs text-accent hover:underline">
+            🔑 {t("changePassword")}
+            {pwDone ? " ✓" : ""}
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => start(() => setMemberActive(member.id, false))}
+          className="block text-xs text-danger hover:underline disabled:opacity-50"
+        >
+          {t("deactivate")}
+        </button>
+      </div>
     </div>
   );
 }

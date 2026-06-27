@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    changePassword: "Passwort ändern",
     inspectionInterval: "Begehungs-Intervall (Mon.)",
     inspectionDueIn: "in {days} Tg.",
     inspectionOverdue: "Überfällig",
@@ -454,6 +455,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    changePassword: "Сменить пароль",
     inspectionInterval: "Периодичность обходов (мес.)",
     inspectionDueIn: "через {days} дн.",
     inspectionOverdue: "Просрочен",
@@ -859,6 +861,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    changePassword: "Schimbă parola",
     inspectionInterval: "Interval inspecții (luni)",
     inspectionDueIn: "în {days} zile",
     inspectionOverdue: "Întârziat",
@@ -1264,6 +1267,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    changePassword: "Change password",
     inspectionInterval: "Walkaround interval (months)",
     inspectionDueIn: "in {days} d.",
     inspectionOverdue: "Overdue",
@@ -1669,6 +1673,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    changePassword: "Şifre değiştir",
     inspectionInterval: "Tur aralığı (ay)",
     inspectionDueIn: "{days} gün içinde",
     inspectionOverdue: "Gecikti",
@@ -2074,6 +2079,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    changePassword: "Zmień hasło",
     inspectionInterval: "Interwał obchodów (mies.)",
     inspectionDueIn: "za {days} dni",
     inspectionOverdue: "Zaległy",

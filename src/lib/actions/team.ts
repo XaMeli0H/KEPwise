@@ -84,6 +84,27 @@ export async function createAccount(input: {
   revalidatePath("/settings/team");
 }
 
+// Задать новый пароль аккаунту (старый посмотреть нельзя — только сменить).
+export async function resetMemberPassword(memberId: string, password: string) {
+  const session = await requireAdmin();
+  const orgId = session.organization!.id;
+  if (password.trim().length < 6) throw new Error("password_too_short");
+
+  const supabase = await createClient();
+  const { data: target } = await supabase
+    .from("organization_members")
+    .select("user_id, is_owner")
+    .eq("id", memberId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!target) throw new Error("Not found");
+  if (target.is_owner && !isOwner(session)) throw new Error("Forbidden");
+
+  const admin = createAdminClient();
+  const { error } = await admin.auth.admin.updateUserById(target.user_id, { password });
+  if (error) throw new Error(error.message);
+}
+
 // Деактивировать/вернуть аккаунт (владельца — нельзя).
 export async function setMemberActive(memberId: string, active: boolean) {
   const session = await requireAdmin();

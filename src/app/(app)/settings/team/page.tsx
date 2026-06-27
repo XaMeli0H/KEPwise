@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, isAdmin, isOwner } from "@/lib/auth/session";
 import { MemberAccessForm } from "@/components/team/member-access-form";
 import { AddAccountForm } from "@/components/team/add-account-form";
@@ -29,6 +30,16 @@ export default async function TeamSettingsPage() {
     }),
   );
 
+  // Логины (email) — из auth.users через сервисный клиент.
+  const emailById = new Map<string, string>();
+  try {
+    const admin = createAdminClient();
+    const { data: list } = await admin.auth.admin.listUsers({ perPage: 200 });
+    for (const u of list?.users ?? []) emailById.set(u.id, u.email ?? "");
+  } catch {
+    // нет service-role ключа — просто не показываем email
+  }
+
   const locale = resolveLocale(session.profile?.locale);
   const viewerIsOwner = isOwner(session);
 
@@ -41,9 +52,10 @@ export default async function TeamSettingsPage() {
       <div className="space-y-4">
         {profiles.map(({ member, profile }) => (
           <div key={member.id}>
-            <p className="mb-2 text-sm font-medium">
-              {profile?.full_name || member.user_id}
-            </p>
+            <p className="text-sm font-medium">{profile?.full_name || member.user_id}</p>
+            {emailById.get(member.user_id) && (
+              <p className="mb-2 text-xs text-muted-foreground">{emailById.get(member.user_id)}</p>
+            )}
             <MemberAccessForm member={member} viewerIsOwner={viewerIsOwner} />
           </div>
         ))}
