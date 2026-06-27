@@ -33,6 +33,9 @@ export function RepairActionsMenu({ repairId }: { repairId: string }) {
             <Link href={`${base}?add=part`} className={item} onClick={() => setOpen(false)}>
               ➕ {t("partAdd")}
             </Link>
+            <Link href={`${base}?delete=1`} className={`${item} text-red-600`} onClick={() => setOpen(false)}>
+              🗑 {t("deleteRepair")}
+            </Link>
           </div>
         </>
       )}

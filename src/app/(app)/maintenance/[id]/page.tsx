@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getRepair } from "@/lib/maintenance/query";
-import { updateRepair } from "@/lib/actions/maintenance";
+import { updateRepair, deleteRepair } from "@/lib/actions/maintenance";
 import { isUnderWarranty } from "@/lib/maintenance/calc";
 import { PartForm } from "@/components/maintenance/part-form";
 import { RepairActionsMenu } from "@/components/maintenance/repair-actions-menu";
@@ -15,7 +15,7 @@ export default async function RepairDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ add?: string; finish?: string }>;
+  searchParams: Promise<{ add?: string; finish?: string; delete?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -33,6 +33,13 @@ export default async function RepairDetailPage({
     repair.status === "open" ? "repairOpen" : repair.status === "in_progress" ? "repairInProgress" : "repairDone";
   const showAddPart = sp.add === "part";
   const showFinish = sp.finish === "1";
+  const showDelete = sp.delete === "1";
+
+  async function deleteRepairAction() {
+    "use server";
+    await deleteRepair(id);
+    redirect(vehicle?.id ? `/fleet/${vehicle.id}?tab=repairs` : "/fleet");
+  }
 
   async function startRepair() {
     "use server";
@@ -68,6 +75,23 @@ export default async function RepairDetailPage({
         </div>
         <RepairActionsMenu repairId={repair.id} />
       </div>
+
+      {showDelete && (
+        <section className="rounded-2xl border border-danger/40 bg-danger/10 p-4">
+          <div className="mb-1 flex items-center justify-between">
+            <p className="text-sm font-semibold text-danger">{t(locale, "deleteRepair")}?</p>
+            <Link href={`/maintenance/${id}`} className="text-xs text-muted-foreground hover:underline">
+              ✕ {t(locale, "cancel")}
+            </Link>
+          </div>
+          <p className="mb-3 text-xs text-muted-foreground">{t(locale, "deleteIrreversible")}</p>
+          <form action={deleteRepairAction}>
+            <Button type="submit" variant="danger" className="w-full">
+              🗑 {t(locale, "deleteRepair")}
+            </Button>
+          </form>
+        </section>
+      )}
 
       {warranty && (
         <p className="rounded-xl bg-warning/15 px-3 py-2 text-sm text-warning">
