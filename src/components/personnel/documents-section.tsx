@@ -32,11 +32,15 @@ export function DocumentsSection({
   documents,
   today,
   locale,
+  showList = true,
+  showAdd = true,
 }: {
   employeeId: string;
   documents: EmployeeDocument[];
   today: string;
   locale: Locale;
+  showList?: boolean;
+  showAdd?: boolean;
 }) {
   async function addDoc(formData: FormData) {
     "use server";
@@ -54,9 +58,11 @@ export function DocumentsSection({
 
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
+      {showList && (
+        <>
       <p className="mb-3 text-sm font-semibold">{t(locale, "documents")}</p>
 
-      <ul className="mb-4 space-y-2">
+      <ul className="space-y-2">
         {documents.length === 0 && (
           <li className="text-sm text-muted-foreground">—</li>
         )}
@@ -101,8 +107,11 @@ export function DocumentsSection({
           );
         })}
       </ul>
+        </>
+      )}
 
-      <form action={addDoc} className="space-y-3 border-t border-border pt-3">
+      {showAdd && (
+      <form action={addDoc} className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}>
         <p className="text-xs font-semibold text-muted-foreground">
           {t(locale, "addDocument")}
         </p>
@@ -139,6 +148,7 @@ export function DocumentsSection({
           {t(locale, "save")}
         </Button>
       </form>
+      )}
     </section>
   );
 }

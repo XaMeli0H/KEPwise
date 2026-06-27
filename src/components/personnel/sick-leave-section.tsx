@@ -11,11 +11,15 @@ export function SickLeaveSection({
   leaves,
   today,
   locale,
+  showList = true,
+  showAdd = true,
 }: {
   employeeId: string;
   leaves: SickLeave[];
   today: string;
   locale: Locale;
+  showList?: boolean;
+  showAdd?: boolean;
 }) {
   const stats = sickLeaveStats(leaves, today);
 
@@ -31,6 +35,8 @@ export function SickLeaveSection({
 
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
+      {showList && (
+        <>
       <div className="mb-3 flex items-center justify-between">
         <p className="text-sm font-semibold">{t(locale, "sickLeaves")}</p>
         <span className="text-xs text-muted-foreground">
@@ -39,7 +45,7 @@ export function SickLeaveSection({
         </span>
       </div>
 
-      <ul className="mb-4 space-y-2">
+      <ul className="space-y-2">
         {leaves.length === 0 && <li className="text-sm text-muted-foreground">—</li>}
         {leaves.map((leave) => (
           <li
@@ -76,8 +82,11 @@ export function SickLeaveSection({
           </li>
         ))}
       </ul>
+        </>
+      )}
 
-      <form action={add} className="space-y-3 border-t border-border pt-3">
+      {showAdd && (
+      <form action={add} className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}>
         <p className="text-xs font-semibold text-muted-foreground">
           {t(locale, "addSickLeave")}
         </p>
@@ -99,6 +108,7 @@ export function SickLeaveSection({
           {t(locale, "save")}
         </Button>
       </form>
+      )}
     </section>
   );
 }

@@ -8,18 +8,32 @@ import { setEmployeeDetails } from "@/lib/actions/employees";
 import { OnboardingChecklist } from "@/components/personnel/onboarding-checklist";
 import { DocumentsSection } from "@/components/personnel/documents-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
+import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, EmployeeDocument, EmploymentType, SickLeave } from "@/types/database";
 
+const EMPLOYMENT_KEY: Record<EmploymentType, string> = {
+  full_time: "fullTime",
+  part_time: "partTime",
+  mini_job: "miniJob",
+  unknown: "unknownType",
+};
+
 export default async function EmployeeDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ edit?: string; add?: string }>;
 }) {
   const { id } = await params;
+  const sp = await searchParams;
+  const showEdit = sp.edit === "1";
+  const showAddDoc = sp.add === "doc";
+  const showAddSick = sp.add === "sick";
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
 
@@ -89,28 +103,76 @@ export default async function EmployeeDetailPage({
     });
   }
 
+  const employeeFacts: { label: string; value: string }[] = [
+    { label: t(locale, "employmentType"), value: t(locale, EMPLOYMENT_KEY[e.employment_type]) },
+    ...(e.is_driver ? [{ label: t(locale, "role"), value: t(locale, "driver") }] : []),
+    ...(e.phone ? [{ label: t(locale, "phone"), value: e.phone }] : []),
+    ...(e.birth_date ? [{ label: t(locale, "birthDate"), value: e.birth_date }] : []),
+    ...(remaining !== null
+      ? [{
+          label: t(locale, "vacationEntitlement"),
+          value: tFormat(locale, "vacationRemaining", { remaining, total: e.vacation_days_per_year ?? 0 }),
+        }]
+      : []),
+    ...(e.address ? [{ label: t(locale, "address"), value: e.address }] : []),
+  ];
+
   return (
     <div className="space-y-4">
-      <Link href="/employees" className="text-sm text-muted-foreground hover:underline">
-        ← {t(locale, "back")}
-      </Link>
-
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold">{e.full_name}</h1>
-          {e.employee_code && (
-            <p className="text-sm text-muted-foreground">{e.employee_code}</p>
-          )}
-        </div>
-        {e.archived_at && (
-          <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-            {t(locale, "archivedLabel")}
-          </span>
-        )}
+      <div className="flex items-center justify-between gap-2">
+        <Link href="/employees" className="text-sm text-muted-foreground hover:underline">
+          ← {t(locale, "back")}
+        </Link>
+        <EmployeeActionsMenu employeeId={id} />
       </div>
 
+      {/* Панели из меню «⋯» */}
+      {showAddDoc && (
+        <div className="mb-1">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-semibold">{t(locale, "addDocument")}</p>
+            <Link href={`/employees/${id}`} className="text-xs text-muted-foreground hover:underline">
+              ✕ {t(locale, "cancel")}
+            </Link>
+          </div>
+          <DocumentsSection
+            employeeId={id}
+            documents={(documents as EmployeeDocument[]) ?? []}
+            today={today}
+            locale={locale}
+            showList={false}
+            showAdd
+          />
+        </div>
+      )}
+      {showAddSick && (
+        <div className="mb-1">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-semibold">{t(locale, "addSickLeave")}</p>
+            <Link href={`/employees/${id}`} className="text-xs text-muted-foreground hover:underline">
+              ✕ {t(locale, "cancel")}
+            </Link>
+          </div>
+          <SickLeaveSection
+            employeeId={id}
+            leaves={(sickLeaves as SickLeave[]) ?? []}
+            today={today}
+            locale={locale}
+            showList={false}
+            showAdd
+          />
+        </div>
+      )}
+
+      {showEdit && (
       <section className="rounded-2xl bg-card p-4 shadow-sm">
-        <form action={updateType} className="space-y-2">
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-sm font-semibold">{t(locale, "editEmployee")}</p>
+          <Link href={`/employees/${id}`} className="text-xs text-muted-foreground hover:underline">
+            ✕ {t(locale, "cancel")}
+          </Link>
+        </div>
+        <form action={updateType} className="mb-4 space-y-2">
           <Label htmlFor="employment_type">{t(locale, "employmentType")}</Label>
           <div className="flex gap-2">
             <Select
@@ -129,11 +191,7 @@ export default async function EmployeeDetailPage({
             </Button>
           </div>
         </form>
-      </section>
-
-      <section className="rounded-2xl bg-card p-4 shadow-sm">
-        <form action={updateDetails} className="space-y-3">
-          <p className="text-sm font-semibold">{t(locale, "details")}</p>
+        <form action={updateDetails} className="space-y-3 border-t border-border pt-3">
           <div className="grid grid-cols-2 gap-2">
             <div>
               <Label htmlFor="first_name">{t(locale, "firstName")}</Label>
@@ -190,6 +248,38 @@ export default async function EmployeeDetailPage({
           </Button>
         </form>
       </section>
+      )}
+
+      {/* Карточка сотрудника — ключевая информация */}
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
+              {((e.full_name.trim().split(/\s+/)[0]?.[0] ?? "") + (e.full_name.trim().split(/\s+/)[1]?.[0] ?? "")).toUpperCase() || "?"}
+            </span>
+            <div className="min-w-0">
+              <h1 className="truncate text-xl font-extrabold leading-tight">{e.full_name}</h1>
+              {e.employee_code && <p className="text-xs text-muted-foreground">{e.employee_code}</p>}
+            </div>
+          </div>
+          {e.archived_at && (
+            <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+              {t(locale, "archivedLabel")}
+            </span>
+          )}
+        </div>
+
+        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4">
+          {employeeFacts.map((f) => (
+            <div key={f.label} className="min-w-0">
+              <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</dt>
+              <dd className="truncate text-sm font-semibold">{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+
+        {e.notes && <p className="mt-3 whitespace-pre-line text-sm text-muted-foreground">{e.notes}</p>}
+      </section>
 
       <OnboardingChecklist employeeId={id} onboarding={e.onboarding} locale={locale} />
 
@@ -198,6 +288,7 @@ export default async function EmployeeDetailPage({
         documents={(documents as EmployeeDocument[]) ?? []}
         today={today}
         locale={locale}
+        showAdd={false}
       />
 
       <SickLeaveSection
@@ -205,6 +296,7 @@ export default async function EmployeeDetailPage({
         leaves={(sickLeaves as SickLeave[]) ?? []}
         today={today}
         locale={locale}
+        showAdd={false}
       />
 
       <section className="rounded-2xl bg-card p-4 shadow-sm">
