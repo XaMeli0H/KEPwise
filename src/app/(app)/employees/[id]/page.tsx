@@ -103,6 +103,12 @@ export default async function EmployeeDetailPage({
     });
   }
 
+  // У старых записей first_name/last_name пустые, но есть full_name — разбираем его,
+  // чтобы форма редактирования была заполнена, а не пустая.
+  const nameParts = e.full_name.trim().split(/\s+/);
+  const firstNameValue = e.first_name || nameParts[0] || "";
+  const lastNameValue = e.last_name || nameParts.slice(1).join(" ") || "";
+
   const employeeFacts: { label: string; value: string }[] = [
     { label: t(locale, "employmentType"), value: t(locale, EMPLOYMENT_KEY[e.employment_type]) },
     ...(e.is_driver ? [{ label: t(locale, "role"), value: t(locale, "driver") }] : []),
@@ -195,11 +201,11 @@ export default async function EmployeeDetailPage({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <Label htmlFor="first_name">{t(locale, "firstName")}</Label>
-              <Input id="first_name" name="first_name" defaultValue={e.first_name} />
+              <Input id="first_name" name="first_name" defaultValue={firstNameValue} />
             </div>
             <div>
               <Label htmlFor="last_name">{t(locale, "lastName")}</Label>
-              <Input id="last_name" name="last_name" defaultValue={e.last_name} />
+              <Input id="last_name" name="last_name" defaultValue={lastNameValue} />
             </div>
           </div>
           <div>
