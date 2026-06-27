@@ -37,6 +37,7 @@ export function RepairForm({
   const [severity, setSeverity] = useState<RepairSeverity>(repair?.severity ?? "minor");
   const [status, setStatus] = useState<RepairStatus>(repair?.status ?? "open");
   const [isService, setIsService] = useState(repair?.is_service ?? false);
+  const [laborCost, setLaborCost] = useState(repair?.labor_cost ? String(repair.labor_cost) : "");
   const [error, setError] = useState(false);
 
   const q = vehicleSearch.trim().toLowerCase();
@@ -66,6 +67,7 @@ export function RepairForm({
           severity,
           status,
           isService,
+          laborCost: Number(laborCost) || 0,
           breakdown,
         });
         if (editing) router.push(`/maintenance/${id}`);
@@ -127,6 +129,20 @@ export function RepairForm({
           className="w-full rounded-xl border border-border bg-card p-3 text-sm"
           rows={2}
           required
+        />
+      </label>
+
+      <label className={label}>
+        {t("repairLabor")} (€)
+        <input
+          type="number"
+          inputMode="decimal"
+          step="0.01"
+          min={0}
+          value={laborCost}
+          onChange={(e) => setLaborCost(e.target.value)}
+          placeholder="0"
+          className={field}
         />
       </label>
 

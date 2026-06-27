@@ -219,6 +219,7 @@ export async function saveRepair(input: {
   severity: RepairSeverity;
   status: RepairStatus;
   isService: boolean;
+  laborCost?: number;
   breakdown?: boolean;
 }): Promise<string> {
   const session = await requireMaintenanceAccess();
@@ -234,6 +235,7 @@ export async function saveRepair(input: {
         severity: input.severity,
         status: input.status,
         is_service: input.isService,
+        ...(input.laborCost !== undefined ? { labor_cost: input.laborCost } : {}),
       })
       .eq("id", repairId)
       .eq("organization_id", orgId);
@@ -252,7 +254,7 @@ export async function saveRepair(input: {
         under_warranty: false,
         is_service: input.isService,
         status: input.status,
-        labor_cost: 0,
+        labor_cost: input.laborCost ?? 0,
         invoice_number: "",
         comment: "",
         recorded_by: session.userId,
