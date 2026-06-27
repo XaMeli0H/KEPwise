@@ -5,6 +5,7 @@ import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getRepair } from "@/lib/maintenance/query";
 import {
   updateRepair,
+  startRepairWork,
   completeRepair,
   deleteRepair,
   deleteRepairPart,
@@ -42,6 +43,7 @@ export default async function RepairDetailPage({
     "use server";
     const s = String(formData.get("status")) as RepairStatus;
     if (s === "done") await completeRepair({ id });
+    else if (s === "in_progress") await startRepairWork({ id });
     else await updateRepair({ id, status: s });
   }
   async function saveLabor(formData: FormData) {

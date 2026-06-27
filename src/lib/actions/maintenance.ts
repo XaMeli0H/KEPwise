@@ -79,6 +79,53 @@ export async function updateRepair(input: { id: string } & Partial<RepairInput>)
 }
 
 /**
+ * Начать ремонт. Кроме статуса «в процессе» — переводит машину в «На ремонте»
+ * (если она ещё не там), чтобы статус авто отражал реальность. Пишем событие.
+ */
+export async function startRepairWork(input: { id: string }) {
+  const session = await requireMaintenanceAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { data: repair, error } = await supabase
+    .from("repairs")
+    .update({ status: "in_progress" })
+    .eq("id", input.id)
+    .eq("organization_id", orgId)
+    .select("vehicle_id")
+    .single();
+  if (error) throw new Error(error.message);
+
+  const vehicleId = repair.vehicle_id as string;
+  const { data: v } = await supabase
+    .from("vehicles")
+    .select("status")
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId)
+    .single();
+  if (v && v.status !== "in_maintenance") {
+    await supabase
+      .from("vehicles")
+      .update({ status: "in_maintenance" })
+      .eq("id", vehicleId)
+      .eq("organization_id", orgId);
+    await supabase.from("vehicle_status_events").insert({
+      organization_id: orgId,
+      vehicle_id: vehicleId,
+      previous_status: v.status,
+      new_status: "in_maintenance",
+      event_type: "repair_started",
+      actor_id: session.userId,
+      comment: "",
+    });
+  }
+
+  revalidatePath("/maintenance", "layout");
+  revalidatePath(`/fleet/${vehicleId}`);
+  revalidatePath("/fleet");
+}
+
+/**
  * Завершить ремонт. Кроме статуса «готов» — освобождает машину: если она была в
  * «Простой»/«На ремонте» и других незакрытых ремонтов не осталось, переводим её в
  * «На базе» (свободна, можно назначить водителя). Пишем событие в историю.
@@ -145,6 +192,8 @@ export async function advanceRepairStage(formData: FormData) {
   const to = String(formData.get("to")) as RepairStatus;
   if (to === "done") {
     await completeRepair({ id });
+  } else if (to === "in_progress") {
+    await startRepairWork({ id });
   } else {
     await updateRepair({ id, status: to });
   }
