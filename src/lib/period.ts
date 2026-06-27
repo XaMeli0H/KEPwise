@@ -22,23 +22,22 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const lastDay = (y: number, m1: number) => new Date(Date.UTC(y, m1, 0)).getUTCDate(); // m1 = 1..12
 
 /**
- * Inclusive ISO range for the period containing `todayIso`. `all` → null (unbounded).
- * - month   → 1st…last day of the current month
- * - quarter → 1st day of the current quarter … last day of its 3rd month
- * - year    → Jan 1 … Dec 31 of the current year
+ * Скользящее окно, заканчивающееся текущим месяцем (`todayIso`). `all` → null.
+ * - month   → последний 1 месяц (текущий)
+ * - quarter → последние 3 месяца
+ * - year    → последние 12 месяцев
+ * Привязано к границам месяца, так что год всегда = 12 столбцов независимо от
+ * того, какой сейчас месяц (раньше «год» = календарный год → в июне выходило полгода).
  */
 export function periodRange(period: Period, todayIso: string): DateRange | null {
   if (period === "all") return null;
   const [y, m] = todayIso.split("-").map(Number); // m = 1..12
-
-  if (period === "month") {
-    return { from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(lastDay(y, m))}` };
-  }
-  if (period === "year") {
-    return { from: `${y}-01-01`, to: `${y}-12-31` };
-  }
-  // quarter
-  const qStart = m - ((m - 1) % 3); // 1, 4, 7, 10
-  const qEnd = qStart + 2;
-  return { from: `${y}-${pad(qStart)}-01`, to: `${y}-${pad(qEnd)}-${pad(lastDay(y, qEnd))}` };
+  const span = period === "month" ? 1 : period === "quarter" ? 3 : 12;
+  const startIdx = y * 12 + (m - 1) - (span - 1); // индекс первого месяца окна
+  const fy = Math.floor(startIdx / 12);
+  const fm = (startIdx % 12) + 1;
+  return {
+    from: `${fy}-${pad(fm)}-01`,
+    to: `${y}-${pad(m)}-${pad(lastDay(y, m))}`,
+  };
 }

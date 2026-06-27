@@ -22,7 +22,7 @@ export default async function VehicleFuelPage({
   searchParams,
 }: {
   params: Promise<{ vehicleId: string }>;
-  searchParams: Promise<{ tab?: string; period?: string }>;
+  searchParams: Promise<{ tab?: string; period?: string; year?: string }>;
 }) {
   const { vehicleId } = await params;
   const sp = await searchParams;
@@ -38,9 +38,24 @@ export default async function VehicleFuelPage({
   const tab = sp.tab === "stats" ? "stats" : "log";
   const period = isPeriod(sp.period) ? sp.period : DEFAULT_PERIOD;
 
-  // Статистика за период: считаем по уже вычисленным помесячным lPer100.
+  // Статистика за период. «Всё» — браузер по годам (12 столбцов/год + стрелки ◂▸).
   const today = new Date().toISOString().slice(0, 10);
-  const range = periodRange(period, today);
+  const dataYears = [...new Set(data.rows.map((r) => Number(r.periodMonth.slice(0, 4))))].sort(
+    (a, b) => a - b,
+  );
+  const minYear = dataYears[0] ?? Number(today.slice(0, 4));
+  const maxYear = dataYears[dataYears.length - 1] ?? Number(today.slice(0, 4));
+  const reqYear = Number(sp.year);
+  const year =
+    period === "all"
+      ? Math.min(maxYear, Math.max(minYear, Number.isFinite(reqYear) ? reqYear : maxYear))
+      : null;
+  const range =
+    period === "all"
+      ? year != null
+        ? { from: `${year}-01-01`, to: `${year}-12-31` }
+        : null
+      : periodRange(period, today);
   const inPeriod = data.rows.filter(
     (r) =>
       r.lPer100 != null &&
@@ -132,6 +147,28 @@ export default async function VehicleFuelPage({
               );
             })}
           </div>
+
+          {period === "all" && year != null && (
+            <div className="flex items-center justify-center gap-6">
+              <Link
+                href={`/fuel/${vehicleId}?tab=stats&period=all&year=${year - 1}`}
+                scroll={false}
+                aria-label="‹"
+                className={`rounded-lg px-3 py-1 text-lg leading-none ${year <= minYear ? "pointer-events-none opacity-25" : "text-muted-foreground hover:bg-muted"}`}
+              >
+                ‹
+              </Link>
+              <span className="min-w-12 text-center text-sm font-bold tabular-nums">{year}</span>
+              <Link
+                href={`/fuel/${vehicleId}?tab=stats&period=all&year=${year + 1}`}
+                scroll={false}
+                aria-label="›"
+                className={`rounded-lg px-3 py-1 text-lg leading-none ${year >= maxYear ? "pointer-events-none opacity-25" : "text-muted-foreground hover:bg-muted"}`}
+              >
+                ›
+              </Link>
+            </div>
+          )}
 
           {chartPoints.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">{t(locale, "fuelNoData")}</p>

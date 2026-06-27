@@ -14,14 +14,15 @@ describe("periodRange", () => {
     expect(periodRange("month", "2024-02-05")).toEqual({ from: "2024-02-01", to: "2024-02-29" });
   });
 
-  it("quarter → enclosing 3-month window", () => {
+  it("quarter → trailing 3-month window ending this month", () => {
     expect(periodRange("quarter", "2026-06-19")).toEqual({ from: "2026-04-01", to: "2026-06-30" });
-    expect(periodRange("quarter", "2026-01-15")).toEqual({ from: "2026-01-01", to: "2026-03-31" });
-    expect(periodRange("quarter", "2026-11-30")).toEqual({ from: "2026-10-01", to: "2026-12-31" });
+    // Jan → window crosses the year boundary back to November.
+    expect(periodRange("quarter", "2026-01-15")).toEqual({ from: "2025-11-01", to: "2026-01-31" });
+    expect(periodRange("quarter", "2026-11-30")).toEqual({ from: "2026-09-01", to: "2026-11-30" });
   });
 
-  it("year → whole calendar year", () => {
-    expect(periodRange("year", "2026-06-19")).toEqual({ from: "2026-01-01", to: "2026-12-31" });
+  it("year → trailing 12 months ending this month", () => {
+    expect(periodRange("year", "2026-06-19")).toEqual({ from: "2025-07-01", to: "2026-06-30" });
   });
 
   it("all → null (unbounded)", () => {

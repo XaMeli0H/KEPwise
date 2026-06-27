@@ -8,13 +8,16 @@ export function BarChart({
 }) {
   if (points.length === 0) return null;
   const max = Math.max(...points.map((p) => p.value), 1);
+  const showValues = points.length <= 8;
 
   return (
     <div>
       <div className="flex h-40 items-end gap-1.5">
         {points.map((p, i) => (
           <div key={i} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end">
-            <span className="mb-0.5 text-[10px] tabular-nums text-muted-foreground">{format(p.value)}</span>
+            {showValues && (
+              <span className="mb-0.5 text-[10px] tabular-nums text-muted-foreground">{format(p.value)}</span>
+            )}
             <div
               className={`w-full rounded-t ${p.danger ? "bg-danger" : "bg-accent"}`}
               style={{ height: `${Math.max(4, (p.value / max) * 82)}%` }}

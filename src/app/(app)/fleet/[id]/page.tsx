@@ -36,7 +36,7 @@ export default async function VehicleDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ add?: string; edit?: string; tab?: string; rtab?: string; period?: string }>;
+  searchParams: Promise<{ add?: string; edit?: string; tab?: string; rtab?: string; period?: string; year?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -116,9 +116,24 @@ export default async function VehicleDetailPage({
     ...(v.gls_tour_number ? [{ label: t(locale, "tour"), value: v.gls_tour_number }] : []),
   ];
 
-  // Данные для вкладки «Ремонты».
+  // Данные для вкладки «Ремонты». «Всё» — браузер по годам (12 столбцов/год).
   const repairRows = repairsData?.rows ?? [];
-  const repairRange = periodRange(period, today);
+  const repairYears = [...new Set(repairRows.map((r) => Number(r.occurred_on.slice(0, 4))))].sort(
+    (a, b) => a - b,
+  );
+  const rMinYear = repairYears[0] ?? Number(today.slice(0, 4));
+  const rMaxYear = repairYears[repairYears.length - 1] ?? Number(today.slice(0, 4));
+  const reqYear = Number(sp.year);
+  const repairYear =
+    period === "all"
+      ? Math.min(rMaxYear, Math.max(rMinYear, Number.isFinite(reqYear) ? reqYear : rMaxYear))
+      : null;
+  const repairRange =
+    period === "all"
+      ? repairYear != null
+        ? { from: `${repairYear}-01-01`, to: `${repairYear}-12-31` }
+        : null
+      : periodRange(period, today);
   const repairsInPeriod = repairRows.filter(
     (r) => !repairRange || (r.occurred_on >= repairRange.from && r.occurred_on <= repairRange.to),
   );
@@ -206,6 +221,29 @@ export default async function VehicleDetailPage({
                   );
                 })}
               </div>
+
+              {period === "all" && repairYear != null && (
+                <div className="flex items-center justify-center gap-6">
+                  <Link
+                    href={`/fleet/${id}?tab=repairs&rtab=stats&period=all&year=${repairYear - 1}`}
+                    scroll={false}
+                    aria-label="‹"
+                    className={`rounded-lg px-3 py-1 text-lg leading-none ${repairYear <= rMinYear ? "pointer-events-none opacity-25" : "text-muted-foreground hover:bg-muted"}`}
+                  >
+                    ‹
+                  </Link>
+                  <span className="min-w-12 text-center text-sm font-bold tabular-nums">{repairYear}</span>
+                  <Link
+                    href={`/fleet/${id}?tab=repairs&rtab=stats&period=all&year=${repairYear + 1}`}
+                    scroll={false}
+                    aria-label="›"
+                    className={`rounded-lg px-3 py-1 text-lg leading-none ${repairYear >= rMaxYear ? "pointer-events-none opacity-25" : "text-muted-foreground hover:bg-muted"}`}
+                  >
+                    ›
+                  </Link>
+                </div>
+              )}
+
               <div className="flex items-baseline justify-between">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">
                   {t(locale, "repairsTotal")} · {repairsInPeriod.length} {t(locale, "repairsCount")}
