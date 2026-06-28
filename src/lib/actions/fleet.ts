@@ -13,7 +13,8 @@ import type {
 
 async function requireFleetAccess() {
   const session = await getSessionContext();
-  if (!session?.membership || !session.organization) {
+  // Платформенный админ работает в активной орг без собственного членства — требуем только орг.
+  if (!session?.organization) {
     throw new Error("Unauthorized");
   }
   if (!canEditModule(session, "fleet")) {
@@ -107,13 +108,20 @@ async function syncVehicleAssignment(
   }
 }
 
-export async function createVehicle(input: VehicleFormInput) {
-  const session = await requireFleetAccess();
+export async function createVehicle(
+  input: VehicleFormInput,
+): Promise<{ ok: boolean; id?: string; error?: string }> {
+  let session;
+  try {
+    session = await requireFleetAccess();
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Forbidden" };
+  }
   const supabase = await createClient();
 
   if (input.assigned_employee_id) {
     const occ = await findDriverConflict(supabase, session.organization!.id, input.assigned_employee_id);
-    if (occ) throw new Error(`DRIVER_OCCUPIED::${occ}`);
+    if (occ) return { ok: false, error: `DRIVER_OCCUPIED::${occ}` };
   }
 
   let geoZone = input.geo_zone ?? null;
@@ -131,7 +139,7 @@ export async function createVehicle(input: VehicleFormInput) {
     .select("id")
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) return { ok: false, error: error.message };
   if (input.assigned_employee_id) {
     await syncVehicleAssignment(
       supabase,
@@ -142,16 +150,24 @@ export async function createVehicle(input: VehicleFormInput) {
     );
   }
   revalidatePath("/fleet");
-  return data.id;
+  return { ok: true, id: data.id };
 }
 
-export async function updateVehicle(id: string, input: VehicleFormInput) {
-  const session = await requireFleetAccess();
+export async function updateVehicle(
+  id: string,
+  input: VehicleFormInput,
+): Promise<{ ok: boolean; id?: string; error?: string }> {
+  let session;
+  try {
+    session = await requireFleetAccess();
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Forbidden" };
+  }
   const supabase = await createClient();
 
   if (input.assigned_employee_id) {
     const occ = await findDriverConflict(supabase, session.organization!.id, input.assigned_employee_id, id);
-    if (occ) throw new Error(`DRIVER_OCCUPIED::${occ}`);
+    if (occ) return { ok: false, error: `DRIVER_OCCUPIED::${occ}` };
   }
 
   let geoZone = input.geo_zone ?? null;
@@ -165,7 +181,7 @@ export async function updateVehicle(id: string, input: VehicleFormInput) {
     .eq("id", id)
     .eq("organization_id", session.organization!.id);
 
-  if (error) throw new Error(error.message);
+  if (error) return { ok: false, error: error.message };
   // input.assigned_employee_id может быть undefined, если форма не трогала водителя —
   // тогда историю не меняем. Меняем только когда поле явно присутствует.
   if (input.assigned_employee_id !== undefined) {
@@ -179,6 +195,7 @@ export async function updateVehicle(id: string, input: VehicleFormInput) {
   }
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${id}`);
+  return { ok: true, id };
 }
 
 export async function recordOdometer(

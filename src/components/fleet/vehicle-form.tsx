@@ -112,21 +112,15 @@ export function VehicleForm({
 
     setError(null);
     startTransition(async () => {
-      try {
-        if (vehicle) {
-          await updateVehicle(vehicle.id, input);
-          router.push(`/fleet/${vehicle.id}`);
-        } else {
-          const id = await createVehicle(input);
-          router.push(`/fleet/${id}`);
-        }
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : "";
-        const occupied = msg.match(/^DRIVER_OCCUPIED::(.+)$/);
-        setError(
-          occupied ? fmt("driverOccupied", { fleet: occupied[1] }) : t("saveFailed"),
-        );
+      const res = vehicle ? await updateVehicle(vehicle.id, input) : await createVehicle(input);
+      if (res.ok) {
+        router.push(`/fleet/${res.id ?? vehicle?.id}`);
+        return;
       }
+      const msg = res.error ?? "";
+      const occupied = msg.match(/^DRIVER_OCCUPIED::(.+)$/);
+      // Показываем реальную причину (RLS/ограничение), а не общий текст.
+      setError(occupied ? fmt("driverOccupied", { fleet: occupied[1] }) : msg || t("saveFailed"));
     });
   }
 
