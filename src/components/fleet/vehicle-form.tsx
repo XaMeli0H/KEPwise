@@ -80,7 +80,10 @@ export function VehicleForm({
     if (gen) setYear(String(gen.to ?? gen.from));
   }
 
-  function handleSubmit(formData: FormData) {
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    // onSubmit + preventDefault — иначе React сбрасывает все поля формы после отправки.
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
     const input: VehicleFormInput = {
       fleet_number: String(formData.get("fleet_number")),
       plate_number: String(formData.get("plate_number")),
@@ -110,7 +113,7 @@ export function VehicleForm({
       has_blaue_mappe: formData.get("has_blaue_mappe") === "on",
     };
 
-    if (input.year !== null && (input.year < 1900 || input.year > 2100)) {
+    if (typeof input.year === "number" && (input.year < 1900 || input.year > 2100)) {
       setError(t("yearInvalid"));
       return;
     }
@@ -130,7 +133,7 @@ export function VehicleForm({
   }
 
   return (
-    <form action={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="space-y-4">
       <div className="grid gap-3">
         <div>
           <Label htmlFor="fleet_number">{t("fleetNumber")}</Label>
@@ -346,7 +349,27 @@ export function VehicleForm({
           </div>
         </div>
       </div>
-      {error && <p className="text-sm text-danger">{error}</p>}
+      {error && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setError(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-card p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="text-base font-semibold text-danger">⚠️ {t("saveFailed")}</p>
+            <p className="mt-2 break-words text-sm text-foreground">{error}</p>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className="mt-4 w-full rounded-xl bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
       <Button type="submit" loading={pending} className="w-full">
         {t("save")}
       </Button>
