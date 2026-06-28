@@ -5,20 +5,22 @@ export const DEFAULT_TIMEZONE = "Europe/Berlin";
 
 // Европейские часовые пояса для выбора в настройках (метки — крупные города).
 export const EUROPE_TIMEZONES: { value: string; label: string }[] = [
-  { value: "Europe/Berlin", label: "Berlin / Amsterdam / Madrid / Wien (MEZ)" },
-  { value: "Europe/London", label: "London / Lissabon (WEZ)" },
-  { value: "Europe/Lisbon", label: "Lissabon (WEZ)" },
+  { value: "Europe/London", label: "London" },
+  { value: "Europe/Lisbon", label: "Lissabon" },
+  { value: "Europe/Berlin", label: "Berlin" },
   { value: "Europe/Paris", label: "Paris" },
+  { value: "Europe/Madrid", label: "Madrid" },
   { value: "Europe/Rome", label: "Rom" },
-  { value: "Europe/Warsaw", label: "Warschau (MEZ)" },
-  { value: "Europe/Prague", label: "Prag" },
+  { value: "Europe/Amsterdam", label: "Amsterdam" },
+  { value: "Europe/Warsaw", label: "Warschau" },
   { value: "Europe/Vienna", label: "Wien" },
-  { value: "Europe/Athens", label: "Athen (OEZ)" },
-  { value: "Europe/Bucharest", label: "Bukarest (OEZ)" },
-  { value: "Europe/Helsinki", label: "Helsinki (OEZ)" },
-  { value: "Europe/Kyiv", label: "Kyjiw (OEZ)" },
-  { value: "Europe/Istanbul", label: "Istanbul (TRT)" },
-  { value: "Europe/Moscow", label: "Moskau (MSK)" },
+  { value: "Europe/Prague", label: "Prag" },
+  { value: "Europe/Athens", label: "Athen" },
+  { value: "Europe/Bucharest", label: "Bukarest" },
+  { value: "Europe/Helsinki", label: "Helsinki" },
+  { value: "Europe/Kyiv", label: "Kyjiw" },
+  { value: "Europe/Istanbul", label: "Istanbul" },
+  { value: "Europe/Moscow", label: "Moskau" },
 ];
 
 function tzOr(tz?: string | null): string {

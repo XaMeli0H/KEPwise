@@ -27,7 +27,7 @@ export function TimezoneForm({ value }: { value: string }) {
       <select
         value={tz}
         onChange={(e) => setTz(e.target.value)}
-        className="min-h-11 flex-1 rounded-xl border border-border bg-card px-3 text-sm"
+        className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-card px-3 text-sm"
       >
         {options.map((z) => (
           <option key={z.value} value={z.value}>
@@ -38,7 +38,7 @@ export function TimezoneForm({ value }: { value: string }) {
       <button
         type="submit"
         disabled={pending}
-        className="min-h-11 rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+        className="min-h-11 shrink-0 rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
       >
         {t("save")}
       </button>
