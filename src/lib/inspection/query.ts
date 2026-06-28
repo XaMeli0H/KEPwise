@@ -1,7 +1,10 @@
 // src/lib/inspection/query.ts
 import { createClient } from "@/lib/supabase/server";
+import { authorNames } from "@/lib/auth/authors";
 import type { VehicleInspection } from "@/types/database";
 import { isInspectionDue, nextInspectionDue, INSPECTION_INTERVAL_MONTHS } from "./calc";
+
+export type VehicleInspectionRow = VehicleInspection & { authorName: string };
 
 export type InspectionRow = {
   vehicleId: string;
@@ -88,7 +91,7 @@ export async function getInspectionOverview(orgId: string): Promise<InspectionRo
 export async function getVehicleInspections(
   orgId: string,
   vehicleId: string,
-): Promise<VehicleInspection[]> {
+): Promise<VehicleInspectionRow[]> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("vehicle_inspections")
@@ -96,5 +99,7 @@ export async function getVehicleInspections(
     .eq("organization_id", orgId)
     .eq("vehicle_id", vehicleId)
     .order("inspected_on", { ascending: false });
-  return (data as VehicleInspection[]) ?? [];
+  const rows = (data as VehicleInspection[]) ?? [];
+  const authors = await authorNames(supabase, rows.map((r) => r.inspected_by));
+  return rows.map((r) => ({ ...r, authorName: authors.get(r.inspected_by ?? "") ?? "" }));
 }

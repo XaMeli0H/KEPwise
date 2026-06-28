@@ -1,9 +1,10 @@
 // src/lib/vehicle-tasks/query.ts
 import { createClient } from "@/lib/supabase/server";
 import { getMembers } from "@/lib/members/query";
+import { authorNames } from "@/lib/auth/authors";
 import type { VehicleTask } from "@/types/database";
 
-export type VehicleTaskRow = VehicleTask & { assigneeName: string | null };
+export type VehicleTaskRow = VehicleTask & { assigneeName: string | null; authorName: string };
 
 /** Задачи конкретного авто (открытые сверху, новые сверху). */
 export async function getVehicleTasks(orgId: string, vehicleId: string): Promise<VehicleTaskRow[]> {
@@ -18,10 +19,13 @@ export async function getVehicleTasks(orgId: string, vehicleId: string): Promise
       .order("created_at", { ascending: false }),
     getMembers(orgId),
   ]);
+  const rows = (data as VehicleTask[]) ?? [];
   const nameById = new Map(members.map((m) => [m.id, m.fullName]));
-  return ((data as VehicleTask[]) ?? []).map((t) => ({
+  const authors = await authorNames(supabase, rows.map((t) => t.created_by));
+  return rows.map((t) => ({
     ...t,
     assigneeName: t.assigned_to ? nameById.get(t.assigned_to) ?? null : null,
+    authorName: authors.get(t.created_by ?? "") ?? "",
   }));
 }
 

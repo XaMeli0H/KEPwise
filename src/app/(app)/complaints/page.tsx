@@ -124,6 +124,7 @@ function LogTab({
                     {c.overdue ? (
                       <span className="text-danger"> · ⚠ {t(locale, "complaintOverdue")}</span>
                     ) : null}
+                    {c.authorName ? ` · 👤 ${c.authorName}` : ""}
                   </p>
                 </div>
                 {c.value > 0 && <p className="shrink-0 pl-2 text-right font-semibold">{c.value.toFixed(0)} €</p>}

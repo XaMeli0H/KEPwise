@@ -74,6 +74,7 @@ export default async function RepairDetailPage({
           <p className="text-xs text-muted-foreground">
             {vehicle?.plate_number ? `№ ${vehicle.fleet_number} · ` : ""}
             {repair.occurred_on} · {t(locale, repair.severity === "major" ? "repairMajor" : "repairMinor")}
+            {repair.authorName ? ` · 👤 ${repair.authorName}` : ""}
           </p>
         </div>
         {canEdit && <RepairActionsMenu repairId={repair.id} />}

@@ -58,6 +58,7 @@ export function RepairsList({ repairs, canEdit = true }: { repairs: RepairListIt
                       {t(severityKey(r.severity))} ·{" "}
                       <span className={statusClass(r.status)}>{t(statusKey(r.status))}</span>
                       {r.under_warranty ? ` · ${t("repairWarranty")}` : ""}
+                      {r.authorName ? ` · 👤 ${r.authorName}` : ""}
                     </p>
                   </div>
                   <p className="shrink-0 pl-2 text-right font-semibold">{r.total.toFixed(0)} €</p>

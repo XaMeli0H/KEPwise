@@ -103,6 +103,7 @@ export function FuelHistoryRow({
         <p className="text-xs text-muted-foreground">
           {grp(row.odometer)} · {row.liters.toFixed(0)} {t(units.quantity)}
           {row.km != null ? ` · ${grp(row.km)} ${t("fuelKmMonth")}` : ""}
+          {row.authorName ? ` · 👤 ${row.authorName}` : ""}
         </p>
       </div>
       <div className="text-right">

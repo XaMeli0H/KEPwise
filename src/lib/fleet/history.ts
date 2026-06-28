@@ -2,6 +2,7 @@
 // (ТО/ремонт/поломка), обходы, ремонты, пробег. Источник для «кто был за рулём в
 // дату X» (для пересылки штрафов) и общей картины по авто.
 import { createClient } from "@/lib/supabase/server";
+import { authorNames } from "@/lib/auth/authors";
 import { t, type Locale } from "@/lib/i18n/messages";
 
 const STATUS_KEY: Record<string, string> = {
@@ -73,7 +74,7 @@ export async function getVehicleHistory(
       .eq("organization_id", orgId),
     supabase
       .from("vehicle_odometer_entries")
-      .select("odometer, comment, created_at")
+      .select("odometer, comment, created_at, recorded_by")
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId),
     supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
@@ -155,13 +156,20 @@ export async function getVehicleHistory(
     });
   }
 
+  const odoAuthors = await authorNames(
+    supabase,
+    (odo.data ?? []).map((o) => o.recorded_by as string | null),
+  );
   for (const o of odo.data ?? []) {
+    const author = odoAuthors.get((o.recorded_by as string) ?? "") ?? "";
     events.push({
       sort: o.created_at as string,
       date: day(o.created_at as string),
       icon: "🧭",
       title: `${o.odometer} km`,
-      detail: (o.comment as string) || "",
+      detail: [(o.comment as string) || "", author ? `👤 ${author}` : ""]
+        .filter(Boolean)
+        .join(" · "),
     });
   }
 

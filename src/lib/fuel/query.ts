@@ -2,6 +2,7 @@
 // Server-side reads + aggregation for the fuel module. Imported by server
 // components. RLS scopes rows to the caller's organization.
 import { createClient } from "@/lib/supabase/server";
+import { authorNames } from "@/lib/auth/authors";
 import type { VehicleFuelType } from "@/types/database";
 import {
   kmDriven,
@@ -23,6 +24,11 @@ export type FuelMonthRow = {
   trend: { deltaPct: number; direction: TrendDirection } | null;
   anomaly: boolean;
   isBaseline: boolean; // first month for the vehicle — no metrics yet
+  // Author of THIS entry. Each row maps 1:1 to a single fuel_entries row (entries are
+  // not aggregated by month here), so the author is unambiguous. Resolved to a name
+  // by the consumer (getVehicleFuelHistory) — empty string when unknown.
+  recordedBy: string | null;
+  authorName: string;
 };
 
 export type VehicleFuel = {
@@ -54,6 +60,7 @@ type EntryRow = {
   odometer: number;
   liters: number;
   comment: string;
+  recorded_by: string | null;
 };
 
 // Compute per-month rows for one vehicle from entries sorted ascending by month.
@@ -82,6 +89,8 @@ export function computeRows(
       trend,
       anomaly: isOverConsumption(Number(e.liters), theo),
       isBaseline: prevOdo === null,
+      recordedBy: e.recorded_by,
+      authorName: "", // filled in by getVehicleFuelHistory after name resolution
     });
     prevOdo = e.odometer;
     if (lPer100 != null) prevL = lPer100;
@@ -100,7 +109,7 @@ async function loadOrg(orgId: string) {
       .order("fleet_number"),
     supabase
       .from("fuel_entries")
-      .select("id, vehicle_id, period_month, odometer, liters, comment")
+      .select("id, vehicle_id, period_month, odometer, liters, comment, recorded_by")
       .eq("organization_id", orgId)
       .order("period_month", { ascending: true }),
   ]);
@@ -170,6 +179,10 @@ export async function getVehicleFuelHistory(orgId: string, vehicleId: string) {
     vehicle,
     entries.filter((e) => e.vehicle_id === vehicleId),
   );
+  // Resolve author names (each row maps 1:1 to a single entry, so this is unambiguous).
+  const supabase = await createClient();
+  const authors = await authorNames(supabase, rows.map((r) => r.recordedBy));
+  for (const r of rows) r.authorName = authors.get(r.recordedBy ?? "") ?? "";
   return {
     vehicle,
     previousOdometer: rows.length ? rows[rows.length - 1].odometer : vehicle.current_odometer,

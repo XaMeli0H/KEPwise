@@ -81,6 +81,7 @@ export function VehicleTasksSection({
                     {t(TYPE_KEY[task.task_type])}
                     {task.due_date ? ` · ${task.due_date}` : ""}
                     {task.assigneeName ? ` · ${task.assigneeName}` : ""}
+                    {task.authorName ? ` · 👤 ${task.authorName}` : ""}
                   </p>
                 </div>
                 <div className={`flex shrink-0 items-center gap-2 ${canEdit ? "" : "hidden"}`}>

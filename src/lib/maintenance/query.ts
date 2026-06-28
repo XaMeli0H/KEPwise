@@ -1,6 +1,7 @@
 // src/lib/maintenance/query.ts
 // Server-side reads for the maintenance module. RLS scopes to the org.
 import { createClient } from "@/lib/supabase/server";
+import { authorNames } from "@/lib/auth/authors";
 import type { Repair, RepairPart } from "@/types/database";
 import type { DateRange } from "@/lib/period";
 import { repairTotal } from "./calc";
@@ -12,6 +13,7 @@ export type RepairListItem = Repair & {
   model: string;
   partsCost: number;
   total: number;
+  authorName: string;
 };
 
 export type VehicleOption = {
@@ -46,6 +48,7 @@ export async function getRepairs(
   for (const p of parts ?? []) {
     partsByRepair.set(p.repair_id, (partsByRepair.get(p.repair_id) ?? 0) + Number(p.cost));
   }
+  const authors = await authorNames(supabase, (repairs ?? []).map((r) => r.recorded_by));
 
   return ((repairs ?? []) as Repair[]).map((r) => {
     const v = vMap.get(r.vehicle_id);
@@ -59,6 +62,7 @@ export async function getRepairs(
       model: v?.model ?? "",
       partsCost,
       total: repairTotal(Number(r.labor_cost), [{ cost: partsCost }]),
+      authorName: authors.get(r.recorded_by) ?? "",
     };
   });
 }
@@ -83,8 +87,13 @@ export async function getRepair(orgId: string, id: string) {
     .eq("id", repair.vehicle_id)
     .maybeSingle();
   const partList = (parts ?? []) as RepairPart[];
+  const authors = await authorNames(supabase, [repair.recorded_by]);
   return {
-    repair: { ...repair, labor_cost: Number(repair.labor_cost) } as Repair,
+    repair: {
+      ...repair,
+      labor_cost: Number(repair.labor_cost),
+      authorName: authors.get(repair.recorded_by) ?? "",
+    } as Repair & { authorName: string },
     parts: partList.map((p) => ({ ...p, cost: Number(p.cost) })),
     vehicle,
     total: repairTotal(

@@ -1,5 +1,6 @@
 // src/lib/complaints/query.ts
 import { createClient } from "@/lib/supabase/server";
+import { authorNames } from "@/lib/auth/authors";
 import type { Complaint } from "@/types/database";
 import type { DateRange } from "@/lib/period";
 import { isResolved, isOverdue } from "./calc";
@@ -7,6 +8,7 @@ import { isResolved, isOverdue } from "./calc";
 export type ComplaintListItem = Complaint & {
   driverName: string;
   overdue: boolean;
+  authorName: string;
 };
 
 export type DriverOption = { id: string; full_name: string };
@@ -33,12 +35,14 @@ export async function getComplaints(
   if (range) query = query.gte("occurred_on", range.from).lte("occurred_on", range.to);
   const { data } = await query.order("occurred_on", { ascending: false });
   const drivers = await loadDrivers(orgId);
+  const authors = await authorNames(supabase, (data ?? []).map((c) => c.recorded_by));
   const now = nowIso();
   return ((data ?? []) as Complaint[]).map((c) => ({
     ...c,
     value: Number(c.value),
     driverName: c.driver_id ? (drivers.get(c.driver_id) ?? "—") : "—",
     overdue: isOverdue(c.updated_at, now, isResolved(c.internal_status)),
+    authorName: authors.get(c.recorded_by) ?? "",
   }));
 }
 

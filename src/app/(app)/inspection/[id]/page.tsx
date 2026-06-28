@@ -65,7 +65,12 @@ export default async function InspectionRecordPage({
               return (
                 <li key={h.id} className="rounded-xl border border-border p-3 text-sm">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium">{h.inspected_on}</span>
+                    <span className="font-medium">
+                      {h.inspected_on}
+                      {h.authorName ? (
+                        <span className="font-normal text-muted-foreground"> · 👤 {h.authorName}</span>
+                      ) : null}
+                    </span>
                     <span className="flex items-center gap-2 text-xs text-muted-foreground">
                       {h.condition != null && <span>{h.condition}/10</span>}
                       {h.odometer != null && <span>{h.odometer.toLocaleString(locale)} km</span>}
