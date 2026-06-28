@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generatePassword } from "@/lib/auth/password";
+import { sendEmail } from "@/lib/email/send";
 import { getSessionContext } from "@/lib/auth/session";
 
 async function requirePlatform() {
@@ -14,14 +15,23 @@ async function requirePlatform() {
 }
 
 // Войти как организация (платформенный админ). Ставит куку + пишет аудит.
-export async function setActiveOrg(orgId: string, reason: string) {
+export async function setActiveOrg(
+  orgId: string,
+  reason: string,
+): Promise<{ ok: boolean; error?: string }> {
   const session = await requirePlatform();
   // DSGVO: доступ провайдера к данным клиента — только с указанной причиной (под журнал).
   const why = reason?.trim();
-  if (!why) throw new Error("Reason required");
+  if (!why) return { ok: false, error: "accessReasonPrompt" };
   const supabase = await createClient();
-  const { data: org } = await supabase.from("organizations").select("id").eq("id", orgId).maybeSingle();
-  if (!org) throw new Error("Not found");
+  const { data: org } = await supabase
+    .from("organizations")
+    .select("id, name, support_access_enabled")
+    .eq("id", orgId)
+    .maybeSingle();
+  if (!org) return { ok: false, error: "notFound" };
+  // Доступ по согласию: клиент может отключить поддержку провайдера.
+  if (!org.support_access_enabled) return { ok: false, error: "supportDisabledMsg" };
 
   const store = await cookies();
   store.set("kepwise-active-org", orgId, { httpOnly: true, sameSite: "lax", path: "/" });
@@ -31,7 +41,37 @@ export async function setActiveOrg(orgId: string, reason: string) {
     action: "enter_org",
     reason: why,
   });
+  // Уведомить владельца компании о заходе (best-effort; работает при настроенном Resend).
+  notifyOwnerOfAccess(orgId, org.name as string, why).catch(() => {});
   revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+// Письмо владельцу компании при заходе провайдера в его данные (прозрачность).
+async function notifyOwnerOfAccess(orgId: string, orgName: string, reason: string): Promise<void> {
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return;
+  }
+  const { data: owner } = await admin
+    .from("organization_members")
+    .select("user_id")
+    .eq("organization_id", orgId)
+    .eq("is_owner", true)
+    .maybeSingle();
+  if (!owner) return;
+  const { data: u } = await admin.auth.admin.getUserById(owner.user_id as string);
+  const email = u?.user?.email;
+  if (!email) return;
+  await sendEmail(
+    email,
+    `KEPwise: Support-Zugriff auf „${orgName}"`,
+    `<p>Ein KEPwise-Administrator hat auf die Daten Ihrer Firma <b>${orgName}</b> zugegriffen.</p>` +
+      `<p><b>Grund:</b> ${reason}</p>` +
+      `<p>Alle Zugriffe sehen Sie jederzeit in den Einstellungen unter „Zugriff des Anbieters auf Ihre Daten".</p>`,
+  );
 }
 
 export async function clearActiveOrg() {

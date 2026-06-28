@@ -47,7 +47,10 @@ export function OrgRow({
           onClick={() => {
             const reason = prompt(t("accessReasonPrompt"));
             if (!reason || !reason.trim()) return;
-            start(() => setActiveOrg(org.id, reason.trim()));
+            start(async () => {
+              const r = await setActiveOrg(org.id, reason.trim());
+              if (!r.ok) alert(t(r.error ?? "error"));
+            });
           }}
           className="shrink-0 rounded-xl bg-accent px-3 py-2 text-xs font-medium text-accent-foreground disabled:opacity-50"
         >

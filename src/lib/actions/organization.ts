@@ -5,6 +5,23 @@ import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, isAdmin } from "@/lib/auth/session";
 import { EUROPE_TIMEZONES } from "@/lib/i18n/datetime";
 
+// Доступ провайдера «по согласию»: клиент включает/выключает поддержку. Только админ-область.
+export async function setSupportAccess(enabled: boolean) {
+  const session = await getSessionContext();
+  if (!session || !isAdmin(session) || !session.organization) throw new Error("Forbidden");
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("organizations")
+    .update({
+      support_access_enabled: enabled,
+      // Фиксируем момент согласия при включении.
+      ...(enabled ? { support_consent_at: new Date().toISOString() } : {}),
+    })
+    .eq("id", session.organization.id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/settings");
+}
+
 // Часовой пояс компании — только админ-область. Принимаем только из списка европейских.
 export async function setOrgTimezone(timezone: string) {
   const session = await getSessionContext();
