@@ -7,7 +7,8 @@ import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ThemeSwitcher } from "@/components/layout/theme-switcher";
 import { StyleSwitcher } from "@/components/layout/style-switcher";
 import { InspectionIntervalForm } from "@/components/settings/inspection-interval-form";
-import { ChangePasswordForm } from "@/components/settings/change-password-form";
+import { CredentialField } from "@/components/settings/credential-field";
+import { changeOwnEmail, changeOwnPassword } from "@/lib/actions/auth";
 import type { Theme, UiStyle } from "@/lib/actions/theme";
 
 export default async function SettingsPage() {
@@ -25,10 +26,10 @@ export default async function SettingsPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{t(locale, "settings")}</h1>
-      <section className="rounded-2xl bg-card p-4 shadow-sm">
+      <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
         <p className="text-sm font-medium">{t(locale, "myAccount")}</p>
-        <p className="mb-3 text-xs text-muted-foreground">{session.email}</p>
-        <ChangePasswordForm />
+        <CredentialField label={t(locale, "accountEmail")} type="email" initial={session.email} action={changeOwnEmail} />
+        <CredentialField label={t(locale, "accountPassword")} type="password" placeholder="••••••" action={changeOwnPassword} />
       </section>
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-2 text-sm font-medium">{t(locale, "language")}</p>

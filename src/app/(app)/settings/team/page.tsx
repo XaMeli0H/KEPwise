@@ -52,11 +52,12 @@ export default async function TeamSettingsPage() {
       <div className="space-y-4">
         {profiles.map(({ member, profile }) => (
           <div key={member.id}>
-            <p className="text-sm font-medium">{profile?.full_name || member.user_id}</p>
-            {emailById.get(member.user_id) && (
-              <p className="mb-2 text-xs text-muted-foreground">{emailById.get(member.user_id)}</p>
-            )}
-            <MemberAccessForm member={member} viewerIsOwner={viewerIsOwner} />
+            <p className="mb-2 text-sm font-medium">{profile?.full_name || member.user_id}</p>
+            <MemberAccessForm
+              member={member}
+              viewerIsOwner={viewerIsOwner}
+              email={emailById.get(member.user_id)}
+            />
           </div>
         ))}
       </div>

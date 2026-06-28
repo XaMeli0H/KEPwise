@@ -97,12 +97,12 @@ export async function createAccount(input: {
   return { ok: true };
 }
 
-// Задать новый пароль аккаунту (старый посмотреть нельзя — только сменить).
-export async function resetMemberPassword(memberId: string, password: string) {
+// Найти user_id члена (с защитой владельца). Возвращает userId или ошибку.
+async function resolveMemberUser(
+  memberId: string,
+): Promise<{ userId?: string; error?: string }> {
   const session = await requireAdmin();
   const orgId = session.organization!.id;
-  if (password.trim().length < 6) throw new Error("password_too_short");
-
   const supabase = await createClient();
   const { data: target } = await supabase
     .from("organization_members")
@@ -110,12 +110,54 @@ export async function resetMemberPassword(memberId: string, password: string) {
     .eq("id", memberId)
     .eq("organization_id", orgId)
     .maybeSingle();
-  if (!target) throw new Error("Not found");
-  if (target.is_owner && !isOwner(session) && !session.isPlatformAdmin) throw new Error("Forbidden");
+  if (!target) return { error: "notFound" };
+  if (target.is_owner && !isOwner(session) && !session.isPlatformAdmin) return { error: "forbidden" };
+  return { userId: target.user_id as string };
+}
 
-  const admin = createAdminClient();
-  const { error } = await admin.auth.admin.updateUserById(target.user_id, { password });
-  if (error) throw new Error(error.message);
+// Задать новый пароль аккаунту (старый посмотреть нельзя — только сменить).
+export async function resetMemberPassword(
+  memberId: string,
+  password: string,
+): Promise<{ ok: boolean; error?: string }> {
+  if (password.trim().length < 6) return { ok: false, error: "passwordTooShort" };
+  const { userId, error } = await resolveMemberUser(memberId);
+  if (!userId) return { ok: false, error };
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { error: uErr } = await admin.auth.admin.updateUserById(userId, { password });
+  if (uErr) return { ok: false, error: uErr.message };
+  return { ok: true };
+}
+
+// Сменить email (логин) аккаунта — мгновенно, без подтверждения (admin API).
+export async function changeMemberEmail(
+  memberId: string,
+  email: string,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!email.trim()) return { ok: false, error: "error" };
+  const { userId, error } = await resolveMemberUser(memberId);
+  if (!userId) return { ok: false, error };
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { error: uErr } = await admin.auth.admin.updateUserById(userId, {
+    email: email.trim(),
+    email_confirm: true,
+  });
+  if (uErr) {
+    if (/registered|already|exists/i.test(uErr.message)) return { ok: false, error: "emailExists" };
+    return { ok: false, error: uErr.message };
+  }
+  revalidatePath("/settings/team");
+  return { ok: true };
 }
 
 // Деактивировать/вернуть аккаунт (владельца — нельзя).

@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    error: "Fehler",
     passwordChanged: "Passwort geändert",
     passwordTooShort: "Mind. 6 Zeichen",
     myAccount: "Mein Konto",
@@ -468,6 +469,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    error: "Ошибка",
     passwordChanged: "Пароль изменён",
     passwordTooShort: "Минимум 6 символов",
     myAccount: "Мой аккаунт",
@@ -887,6 +889,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    error: "Eroare",
     passwordChanged: "Parolă schimbată",
     passwordTooShort: "Minim 6 caractere",
     myAccount: "Contul meu",
@@ -1306,6 +1309,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    error: "Error",
     passwordChanged: "Password changed",
     passwordTooShort: "Min. 6 characters",
     myAccount: "My account",
@@ -1725,6 +1729,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    error: "Hata",
     passwordChanged: "Şifre değiştirildi",
     passwordTooShort: "En az 6 karakter",
     myAccount: "Hesabım",
@@ -2144,6 +2149,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    error: "Błąd",
     passwordChanged: "Hasło zmienione",
     passwordTooShort: "Min. 6 znaków",
     myAccount: "Moje konto",
