@@ -7,6 +7,7 @@ import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ThemeSwitcher } from "@/components/layout/theme-switcher";
 import { StyleSwitcher } from "@/components/layout/style-switcher";
 import { InspectionIntervalForm } from "@/components/settings/inspection-interval-form";
+import { TimezoneForm } from "@/components/settings/timezone-form";
 import { CredentialField } from "@/components/settings/credential-field";
 import { ChangePasswordForm } from "@/components/settings/change-password-form";
 import { changeOwnEmail } from "@/lib/actions/auth";
@@ -48,6 +49,12 @@ export default async function SettingsPage() {
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium">{t(locale, "inspectionInterval")}</p>
           <InspectionIntervalForm value={session.organization.inspection_interval_months ?? 2} />
+        </section>
+      )}
+      {isAdmin(session) && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium">{t(locale, "timezone")}</p>
+          <TimezoneForm value={session.organization.timezone ?? "Europe/Berlin"} />
         </section>
       )}
     </div>

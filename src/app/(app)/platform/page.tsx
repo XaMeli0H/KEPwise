@@ -3,6 +3,7 @@ import { getSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { formatDateTime } from "@/lib/i18n/datetime";
 import { OrgRow } from "@/components/platform/org-row";
 import { CreateOrgForm } from "@/components/platform/create-org-form";
 import type { Organization } from "@/types/database";
@@ -79,7 +80,7 @@ export default async function PlatformPage() {
                   {e.action}
                   {e.organization_id ? ` · ${orgName.get(e.organization_id) ?? "—"}` : ""}
                 </span>
-                <span className="shrink-0 tabular-nums">{e.created_at.slice(0, 16).replace("T", " ")}</span>
+                <span className="shrink-0 tabular-nums">{formatDateTime(e.created_at, session.organization?.timezone, locale)}</span>
               </li>
             ))}
           </ul>
