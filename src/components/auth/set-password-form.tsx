@@ -1,45 +1,29 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
-import { setInitialPassword } from "@/lib/actions/auth";
+import { setInitialPassword, establishInviteSession } from "@/lib/actions/auth";
 import { useI18n } from "@/lib/i18n/context";
 
 export function SetPasswordForm() {
   const { t } = useI18n();
-  const router = useRouter();
   const [ready, setReady] = useState(false);
   const [pw1, setPw1] = useState("");
   const [pw2, setPw2] = useState("");
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
 
-  // Подхватываем сессию из ссылки письма (implicit-хэш / code / token_hash) на клиенте —
-  // только так работает стандартный шаблон Supabase (без custom SMTP).
+  // Токен из ссылки приходит в URL (хэш / token_hash). Читаем на клиенте и отдаём
+  // СЕРВЕРНОМУ действию — оно ставит сессию теми же куками, что и обычный вход (без мигания).
   useEffect(() => {
-    const supabase = createClient();
     (async () => {
-      try {
-        const url = new URL(window.location.href);
-        const hash = new URLSearchParams(url.hash.replace(/^#/, ""));
-        const at = hash.get("access_token");
-        const rt = hash.get("refresh_token");
-        const code = url.searchParams.get("code");
-        const th = url.searchParams.get("token_hash");
-        const type = url.searchParams.get("type");
-        if (at && rt) {
-          await supabase.auth.setSession({ access_token: at, refresh_token: rt });
-        } else if (code) {
-          await supabase.auth.exchangeCodeForSession(code);
-        } else if (th && type) {
-          await supabase.auth.verifyOtp({
-            token_hash: th,
-            type: type as "invite" | "recovery" | "email" | "signup",
-          });
-        }
-      } catch {
-        // нет токена в ссылке — возможно сессия уже есть
+      const url = new URL(window.location.href);
+      const hash = new URLSearchParams(url.hash.replace(/^#/, ""));
+      const accessToken = hash.get("access_token") ?? undefined;
+      const refreshToken = hash.get("refresh_token") ?? undefined;
+      const tokenHash = url.searchParams.get("token_hash") ?? undefined;
+      const type = url.searchParams.get("type") ?? undefined;
+      if (accessToken || tokenHash) {
+        await establishInviteSession({ accessToken, refreshToken, tokenHash, type });
       }
       window.history.replaceState(null, "", window.location.pathname);
       setReady(true);
@@ -60,8 +44,8 @@ export function SetPasswordForm() {
         start(async () => {
           const res = await setInitialPassword(pw1);
           if (!res.ok) return setError(t(res.error ?? "error"));
-          router.push("/fleet");
-          router.refresh();
+          // Полная перезагрузка — сервер берёт свежие куки сессии, без «мигания».
+          window.location.assign("/fleet");
         });
       }}
       className="space-y-3"

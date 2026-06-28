@@ -26,6 +26,31 @@ export async function signOut() {
   redirect("/login");
 }
 
+// Установить сессию из ссылки-приглашения СЕРВЕРНО (куки те же, что при логине — без мигания).
+export async function establishInviteSession(input: {
+  accessToken?: string;
+  refreshToken?: string;
+  tokenHash?: string;
+  type?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const supabase = await createClient();
+  if (input.accessToken && input.refreshToken) {
+    const { error } = await supabase.auth.setSession({
+      access_token: input.accessToken,
+      refresh_token: input.refreshToken,
+    });
+    return error ? { ok: false, error: error.message } : { ok: true };
+  }
+  if (input.tokenHash && input.type) {
+    const { error } = await supabase.auth.verifyOtp({
+      token_hash: input.tokenHash,
+      type: input.type as "invite" | "recovery" | "email" | "signup",
+    });
+    return error ? { ok: false, error: error.message } : { ok: true };
+  }
+  return { ok: false, error: "error" };
+}
+
 // Задать СВОЙ пароль без проверки старого — для приглашённых (первый вход по ссылке).
 export async function setInitialPassword(password: string): Promise<{ ok: boolean; error?: string }> {
   if (password.trim().length < 6) return { ok: false, error: "passwordTooShort" };
