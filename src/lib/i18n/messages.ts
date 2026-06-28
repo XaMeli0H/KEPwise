@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    handledDone: "✓ erledigt",
+    markHandled: "Erledigt",
+    feedbackEmpty: "Noch keine Anfragen",
     feedbackInbox: "Anfragen und Ideen",
     feedbackSent: "Gesendet, danke!",
     describeDetailed: "Beschreiben Sie es ausführlich…",
@@ -505,6 +508,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    handledDone: "✓ обработано",
+    markHandled: "Обработать",
+    feedbackEmpty: "Обращений пока нет",
     feedbackInbox: "Обращения и идеи",
     feedbackSent: "Отправлено, спасибо!",
     describeDetailed: "Опишите подробно…",
@@ -961,6 +967,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    handledDone: "✓ rezolvat",
+    markHandled: "Rezolvă",
+    feedbackEmpty: "Încă nicio solicitare",
     feedbackInbox: "Solicitări și idei",
     feedbackSent: "Trimis, mulțumim!",
     describeDetailed: "Descrieți în detaliu…",
@@ -1417,6 +1426,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    handledDone: "✓ done",
+    markHandled: "Mark done",
+    feedbackEmpty: "No requests yet",
     feedbackInbox: "Requests and ideas",
     feedbackSent: "Sent, thank you!",
     describeDetailed: "Describe it in detail…",
@@ -1873,6 +1885,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    handledDone: "✓ tamam",
+    markHandled: "Tamam",
+    feedbackEmpty: "Henüz talep yok",
     feedbackInbox: "Talepler ve fikirler",
     feedbackSent: "Gönderildi, teşekkürler!",
     describeDetailed: "Ayrıntılı olarak açıklayın…",
@@ -2329,6 +2344,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    handledDone: "✓ załatwione",
+    markHandled: "Załatw",
+    feedbackEmpty: "Brak zgłoszeń",
     feedbackInbox: "Zgłoszenia i pomysły",
     feedbackSent: "Wysłano, dziękujemy!",
     describeDetailed: "Opisz szczegółowo…",

@@ -252,6 +252,16 @@ export async function resetOwnerPassword(
   return { ok: true, password };
 }
 
+// Пометить обращение/идею как обработанное (платформенный админ).
+export async function markFeedbackHandled(id: string, handled: boolean) {
+  await requirePlatform();
+  const admin = createAdminClient();
+  const { error } = await admin.from("feedback_messages").update({ handled }).eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/platform");
+  revalidatePath("/", "layout");
+}
+
 export async function setOrgLimit(orgId: string, limit: number) {
   const session = await requirePlatform();
   const supabase = await createClient();

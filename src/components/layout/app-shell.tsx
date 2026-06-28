@@ -46,6 +46,7 @@ export function AppShell({
   canInspection = false,
   isPlatformAdmin = false,
   activeOrgName = null,
+  feedbackCount = 0,
 }: {
   children: React.ReactNode;
   isAdmin?: boolean;
@@ -56,6 +57,7 @@ export function AppShell({
   canInspection?: boolean;
   isPlatformAdmin?: boolean;
   activeOrgName?: string | null;
+  feedbackCount?: number;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -97,11 +99,12 @@ export function AppShell({
     { href: "/import", label: t("importNav"), icon: "📥", show: isAdmin || canFuel },
     { href: "/settings/team", label: t("team"), icon: "🛡️", show: isAdmin },
     { href: "/settings/responsibilities", label: t("responsibilities"), icon: "🎯", show: isAdmin },
-    { href: "/platform", label: t("platform"), icon: "🛰️", show: isPlatformAdmin },
+    { href: "/platform", label: t("platform"), icon: "🛰️", show: isPlatformAdmin, badge: feedbackCount },
   ].filter((m) => m.show);
 
   const primary = modules.slice(0, MAX_PRIMARY);
   const overflow = modules.slice(MAX_PRIMARY);
+  const overflowBadge = overflow.reduce((s, m) => s + (("badge" in m ? m.badge : 0) ?? 0), 0);
 
   const moreActive =
     pathname.startsWith("/settings") || overflow.some((m) => pathname.startsWith(m.href));
@@ -190,8 +193,13 @@ export function AppShell({
             onClick={() => setMoreOpen(true)}
             aria-haspopup="dialog"
             aria-expanded={moreOpen}
-            className={`${tabBase} ${moreActive ? tabActive : tabIdle}`}
+            className={`relative ${tabBase} ${moreActive ? tabActive : tabIdle}`}
           >
+            {overflowBadge > 0 && (
+              <span className="absolute right-1 top-0.5 min-w-[1rem] rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white">
+                {overflowBadge}
+              </span>
+            )}
             <span className="text-xl leading-none">⋯</span>
             <span className="w-full truncate text-center">{t("more")}</span>
           </button>
@@ -221,6 +229,11 @@ export function AppShell({
                 >
                   <span className="text-lg leading-none">{item.icon}</span>
                   {item.label}
+                  {("badge" in item ? item.badge : 0) ? (
+                    <span className="ml-auto min-w-[1.25rem] rounded-full bg-red-600 px-1.5 text-center text-xs font-semibold leading-5 text-white">
+                      {"badge" in item ? item.badge : 0}
+                    </span>
+                  ) : null}
                 </Link>
               ))}
               <Link

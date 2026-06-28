@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/layout/app-shell";
 import { CanEditProvider } from "@/lib/auth/can-edit";
 import { I18nProvider } from "@/lib/i18n/context";
@@ -34,6 +35,17 @@ export default async function AppLayout({
     vehicleDocs: canEditModule(session, "fleet") || canEditModule(session, "maintenance"),
   };
 
+  // Счётчик необработанных обращений/идей — только для платформенного админа.
+  let feedbackCount = 0;
+  if (session.isPlatformAdmin) {
+    const supabase = await createClient();
+    const { count } = await supabase
+      .from("feedback_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("handled", false);
+    feedbackCount = count ?? 0;
+  }
+
   return (
     <I18nProvider locale={locale} messages={messagesFor(locale)}>
       <CanEditProvider value={editMap}>
@@ -46,6 +58,7 @@ export default async function AppLayout({
         canInspection={canInspection}
         isPlatformAdmin={session.isPlatformAdmin}
         activeOrgName={session.isPlatformAdmin ? (session.organization?.name ?? null) : null}
+        feedbackCount={feedbackCount}
       >
         {children}
       </AppShell>

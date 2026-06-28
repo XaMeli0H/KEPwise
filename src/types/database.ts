@@ -447,6 +447,7 @@ export interface FeedbackMessage {
   kind: "problem" | "idea";
   message: string;
   photo_paths: string[];
+  handled: boolean;
   created_at: string;
 }
 

@@ -8,6 +8,7 @@ import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OrgRow } from "@/components/platform/org-row";
 import { CreateOrgForm } from "@/components/platform/create-org-form";
+import { markFeedbackHandled } from "@/lib/actions/platform";
 import type { Organization, FeedbackMessage } from "@/types/database";
 
 export default async function PlatformPage() {
@@ -78,39 +79,56 @@ export default async function PlatformPage() {
         </div>
       </div>
 
-      {feedbackRows.length > 0 && (
-        <details className="rounded-2xl bg-card p-4 shadow-sm" open>
-          <summary className="cursor-pointer text-sm font-medium">{t(locale, "feedbackInbox")}</summary>
+      <details className="rounded-2xl bg-card p-4 shadow-sm" open>
+        <summary className="cursor-pointer text-sm font-medium">{t(locale, "feedbackInbox")}</summary>
+        {feedbackRows.length === 0 ? (
+          <p className="mt-2 text-xs text-muted-foreground">{t(locale, "feedbackEmpty")}</p>
+        ) : (
           <ul className="mt-3 space-y-3">
-            {feedbackRows.map((f) => (
-              <li key={f.id} className="space-y-1.5 border-t border-border pt-3 first:border-t-0 first:pt-0">
-                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span>
-                    {f.kind === "problem" ? "🛠" : "💡"} {orgName.get(f.organization_id) ?? "—"}
-                  </span>
-                  <span className="shrink-0 tabular-nums">
-                    {formatDateTime(f.created_at, session.organization?.timezone, locale)}
-                  </span>
-                </div>
-                <p className="whitespace-pre-wrap text-sm">{f.message}</p>
-                {f.photo_paths.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {f.photo_paths.map((p) => {
-                      const url = photoUrls.get(p);
-                      return url ? (
-                        <a key={p} href={url} target="_blank" rel="noopener noreferrer">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={url} alt="" className="h-14 w-14 rounded-lg object-cover" />
-                        </a>
-                      ) : null;
-                    })}
+            {[...feedbackRows]
+              .sort((a, b) => (a.handled === b.handled ? 0 : a.handled ? 1 : -1))
+              .map((f) => (
+                <li
+                  key={f.id}
+                  className={`space-y-1.5 border-t border-border pt-3 first:border-t-0 first:pt-0 ${f.handled ? "opacity-50" : ""}`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>
+                      {f.kind === "problem" ? "🛠" : "💡"} {orgName.get(f.organization_id) ?? "—"}
+                    </span>
+                    <span className="shrink-0 tabular-nums">
+                      {formatDateTime(f.created_at, session.organization?.timezone, locale)}
+                    </span>
                   </div>
-                )}
-              </li>
-            ))}
+                  <p className="whitespace-pre-wrap text-sm">{f.message}</p>
+                  {f.photo_paths.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {f.photo_paths.map((p) => {
+                        const url = photoUrls.get(p);
+                        return url ? (
+                          <a key={p} href={url} target="_blank" rel="noopener noreferrer">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={url} alt="" className="h-14 w-14 rounded-lg object-cover" />
+                          </a>
+                        ) : null;
+                      })}
+                    </div>
+                  )}
+                  <form
+                    action={async () => {
+                      "use server";
+                      await markFeedbackHandled(f.id, !f.handled);
+                    }}
+                  >
+                    <button type="submit" className="text-xs text-accent hover:underline">
+                      {f.handled ? t(locale, "handledDone") : t(locale, "markHandled")}
+                    </button>
+                  </form>
+                </li>
+              ))}
           </ul>
-        </details>
-      )}
+        )}
+      </details>
 
       {log && log.length > 0 && (
         <details className="rounded-2xl bg-card p-4 shadow-sm">
