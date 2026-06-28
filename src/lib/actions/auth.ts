@@ -48,7 +48,10 @@ export async function changeOwnPassword(
     email: user.email,
     password: oldPassword,
   });
-  if (vErr) return { ok: false, error: "wrongPassword" };
+  if (vErr) {
+    // Только реальный неверный пароль → понятный текст; иное (лимит и т.п.) — как есть.
+    return { ok: false, error: /invalid login|invalid cred/i.test(vErr.message) ? "wrongPassword" : vErr.message };
+  }
 
   const { error } = await supabase.auth.updateUser({ password: newPassword });
   if (error) return { ok: false, error: error.message };
