@@ -59,7 +59,7 @@ export async function createOrganization(input: {
       const origin = await siteOrigin();
       const { data: invited, error: iErr } = await admin.auth.admin.inviteUserByEmail(
         input.ownerEmail.trim(),
-        { redirectTo: `${origin}/auth/callback?next=/auth/set-password` },
+        { redirectTo: `${origin}/auth/callback` },
       );
       if (iErr || !invited?.user) {
         inviteError = /registered|already|exists/i.test(iErr?.message ?? "")

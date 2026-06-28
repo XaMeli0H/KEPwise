@@ -81,7 +81,7 @@ export async function inviteAccount(input: {
   const origin = await siteOrigin();
   const { data, error } = await admin.auth.admin.inviteUserByEmail(input.email.trim(), {
     data: { full_name: input.fullName.trim() },
-    redirectTo: `${origin}/auth/callback?next=/auth/set-password`,
+    redirectTo: `${origin}/auth/callback`,
   });
   if (error || !data?.user) {
     const msg = error?.message ?? "";
