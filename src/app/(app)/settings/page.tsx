@@ -2,7 +2,9 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSessionContext, isAdmin } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { formatDateTime } from "@/lib/i18n/datetime";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ThemeSwitcher } from "@/components/layout/theme-switcher";
 import { StyleSwitcher } from "@/components/layout/style-switcher";
@@ -24,6 +26,17 @@ export default async function SettingsPage() {
   const theme: Theme = store.get("kepwise-theme")?.value === "light" ? "light" : "dark";
   const sc = store.get("kepwise-style2")?.value;
   const uiStyle: UiStyle = sc === "liquid" || sc === "classic" ? sc : "liquid_black";
+
+  // Прозрачность DSGVO: владелец/админ видит, когда и зачем провайдер заходил в его данные.
+  const supabase = await createClient();
+  const { data: accessLog } = isAdmin(session)
+    ? await supabase
+        .from("platform_access_log")
+        .select("action, reason, created_at")
+        .eq("organization_id", session.organization.id)
+        .order("created_at", { ascending: false })
+        .limit(20)
+    : { data: null };
 
   return (
     <div className="space-y-4">
@@ -55,6 +68,25 @@ export default async function SettingsPage() {
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium">{t(locale, "timezone")}</p>
           <TimezoneForm value={session.organization.timezone ?? "Europe/Berlin"} />
+        </section>
+      )}
+      {isAdmin(session) && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium">🛡️ {t(locale, "providerAccessTitle")}</p>
+          {accessLog && accessLog.length > 0 ? (
+            <ul className="space-y-1 text-xs text-muted-foreground">
+              {accessLog.map((e, i) => (
+                <li key={i} className="flex justify-between gap-2">
+                  <span className="min-w-0 truncate">{e.reason || e.action}</span>
+                  <span className="shrink-0 tabular-nums">
+                    {formatDateTime(e.created_at, session.organization!.timezone, locale)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-muted-foreground">{t(locale, "providerAccessNone")}</p>
+          )}
         </section>
       )}
     </div>

@@ -44,7 +44,11 @@ export function OrgRow({
         <button
           type="button"
           disabled={pending || isActive}
-          onClick={() => start(() => setActiveOrg(org.id))}
+          onClick={() => {
+            const reason = prompt(t("accessReasonPrompt"));
+            if (!reason || !reason.trim()) return;
+            start(() => setActiveOrg(org.id, reason.trim()));
+          }}
           className="shrink-0 rounded-xl bg-accent px-3 py-2 text-xs font-medium text-accent-foreground disabled:opacity-50"
         >
           {t("enterAsOrg")}

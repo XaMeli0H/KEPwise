@@ -14,8 +14,11 @@ async function requirePlatform() {
 }
 
 // Войти как организация (платформенный админ). Ставит куку + пишет аудит.
-export async function setActiveOrg(orgId: string) {
+export async function setActiveOrg(orgId: string, reason: string) {
   const session = await requirePlatform();
+  // DSGVO: доступ провайдера к данным клиента — только с указанной причиной (под журнал).
+  const why = reason?.trim();
+  if (!why) throw new Error("Reason required");
   const supabase = await createClient();
   const { data: org } = await supabase.from("organizations").select("id").eq("id", orgId).maybeSingle();
   if (!org) throw new Error("Not found");
@@ -26,6 +29,7 @@ export async function setActiveOrg(orgId: string) {
     admin_user_id: session.userId,
     organization_id: orgId,
     action: "enter_org",
+    reason: why,
   });
   revalidatePath("/", "layout");
 }

@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    providerAccessNone: "Bisher keine Zugriffe",
+    providerAccessTitle: "Zugriff des Anbieters auf Ihre Daten",
+    accessReasonPrompt: "Grund des Zugriffs (für das Protokoll des Kunden):",
     timezone: "Zeitzone",
     yearInvalid: "Baujahr muss zwischen 1900 und 2100 liegen",
     resetPassword: "Passwort zurücksetzen",
@@ -488,6 +491,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    providerAccessNone: "Доступов пока не было",
+    providerAccessTitle: "Доступ провайдера к вашим данным",
+    accessReasonPrompt: "Причина доступа (видна клиенту в журнале):",
     timezone: "Часовой пояс",
     yearInvalid: "Год должен быть между 1900 и 2100",
     resetPassword: "Сбросить пароль",
@@ -927,6 +933,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    providerAccessNone: "Niciun acces până acum",
+    providerAccessTitle: "Accesul furnizorului la datele dvs.",
+    accessReasonPrompt: "Motivul accesului (vizibil clientului):",
     timezone: "Fus orar",
     yearInvalid: "Anul trebuie să fie între 1900 și 2100",
     resetPassword: "Resetează parola",
@@ -1366,6 +1375,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    providerAccessNone: "No access so far",
+    providerAccessTitle: "Provider access to your data",
+    accessReasonPrompt: "Reason for access (shown to the customer):",
     timezone: "Time zone",
     yearInvalid: "Year must be between 1900 and 2100",
     resetPassword: "Reset password",
@@ -1805,6 +1817,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    providerAccessNone: "Henüz erişim yok",
+    providerAccessTitle: "Sağlayıcının verilerinize erişimi",
+    accessReasonPrompt: "Erişim nedeni (müşteriye görünür):",
     timezone: "Saat dilimi",
     yearInvalid: "Yıl 1900 ile 2100 arasında olmalı",
     resetPassword: "Şifreyi sıfırla",
@@ -2244,6 +2259,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    providerAccessNone: "Brak dostępów",
+    providerAccessTitle: "Dostęp dostawcy do Twoich danych",
+    accessReasonPrompt: "Powód dostępu (widoczny dla klienta):",
     timezone: "Strefa czasowa",
     yearInvalid: "Rok musi być między 1900 a 2100",
     resetPassword: "Zresetuj hasło",
