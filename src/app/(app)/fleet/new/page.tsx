@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { VehicleForm } from "@/components/fleet/vehicle-form";
 import { getDriverOccupancy } from "@/lib/fleet/occupancy";
 import { t, resolveLocale } from "@/lib/i18n/messages";
@@ -9,7 +9,7 @@ import type { Employee } from "@/types/database";
 export default async function NewVehiclePage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!hasModuleAccess(session, "fleet")) {
+  if (!canEditModule(session, "fleet")) {
     redirect("/fleet");
   }
 

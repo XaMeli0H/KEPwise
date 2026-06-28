@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getComplaints, getComplaintDrivers } from "@/lib/complaints/query";
 import { complaintStatsByDriver, monthlyComplaintStats } from "@/lib/complaints/stats";
@@ -48,7 +48,9 @@ export default async function ComplaintsPage({
         <h1 className="text-xl font-semibold">{t(locale, "claims")}</h1>
         <SectionMenu
           items={[
-            { label: t(locale, "complaintAdd"), href: "/complaints/new", icon: "➕" },
+            ...(canEditModule(session, "claims")
+              ? [{ label: t(locale, "complaintAdd"), href: "/complaints/new", icon: "➕" }]
+              : []),
             { label: t(locale, "exportExcel"), href: "/api/complaints/export", icon: "📊" },
           ]}
         />

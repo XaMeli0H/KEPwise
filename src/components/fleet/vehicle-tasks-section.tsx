@@ -27,11 +27,13 @@ export function VehicleTasksSection({
   tasks,
   showList = true,
   showAdd = true,
+  canEdit = true,
 }: {
   vehicleId: string;
   tasks: VehicleTaskRow[];
   showList?: boolean;
   showAdd?: boolean;
+  canEdit?: boolean;
 }) {
   const { t } = useI18n();
   const [pending, startTransition] = useTransition();
@@ -81,7 +83,7 @@ export function VehicleTasksSection({
                     {task.assigneeName ? ` · ${task.assigneeName}` : ""}
                   </p>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className={`flex shrink-0 items-center gap-2 ${canEdit ? "" : "hidden"}`}>
                   <button
                     type="button"
                     disabled={pending}

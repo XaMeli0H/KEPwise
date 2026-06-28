@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getComplaintDrivers } from "@/lib/complaints/query";
 import { ComplaintForm } from "@/components/complaints/complaint-form";
@@ -7,7 +7,7 @@ import { ComplaintForm } from "@/components/complaints/complaint-form";
 export default async function NewComplaintPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "claims")) redirect("/fleet");
+  if (!canEditModule(session, "claims")) redirect("/fleet");
   const locale = resolveLocale(session.profile?.locale);
   const drivers = await getComplaintDrivers(session.organization.id);
 

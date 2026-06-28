@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, canEditModule } from "@/lib/auth/session";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,7 @@ export default async function FleetPage({
 
   const params = await searchParams;
   const locale = resolveLocale(session.profile?.locale);
+  const canEdit = canEditModule(session, "fleet");
   const supabase = await createClient();
   const orgId = session.organization.id;
 
@@ -154,7 +155,7 @@ export default async function FleetPage({
           {t(locale, "freeVehicles")}
           <span className={freeOnly ? "opacity-80" : "text-muted-foreground"}>· {freeCount}</span>
         </Link>
-        <Link href="/fleet/new">
+        <Link href="/fleet/new" className={canEdit ? "" : "hidden"}>
           <Button>{t(locale, "addVehicle")}</Button>
         </Link>
       </div>

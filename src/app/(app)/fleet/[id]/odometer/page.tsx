@@ -1,6 +1,6 @@
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { recordOdometer } from "@/lib/actions/fleet";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -15,7 +15,7 @@ export default async function OdometerPage({
   const { id } = await params;
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!hasModuleAccess(session, "fleet")) {
+  if (!canEditModule(session, "fleet")) {
     redirect("/fleet");
   }
 

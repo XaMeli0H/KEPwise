@@ -17,7 +17,7 @@ function severityKey(s: RepairSeverity) {
   return s === "major" ? "repairMajor" : "repairMinor";
 }
 
-export function RepairsList({ repairs }: { repairs: RepairListItem[] }) {
+export function RepairsList({ repairs, canEdit = true }: { repairs: RepairListItem[]; canEdit?: boolean }) {
   const { t } = useI18n();
   const [q, setQ] = useState("");
 
@@ -63,7 +63,7 @@ export function RepairsList({ repairs }: { repairs: RepairListItem[] }) {
                   <p className="shrink-0 pl-2 text-right font-semibold">{r.total.toFixed(0)} €</p>
                 </div>
               </Link>
-              {r.status !== "done" && (
+              {canEdit && r.status !== "done" && (
                 <form action={advanceRepairStage} className="flex shrink-0">
                   <input type="hidden" name="id" value={r.id} />
                   <input type="hidden" name="to" value={r.status === "open" ? "in_progress" : "done"} />

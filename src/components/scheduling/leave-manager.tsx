@@ -20,6 +20,7 @@ export function LeaveManager({
   showAddForm = true,
   showList = true,
   filterEmployeeId = "",
+  canEdit = true,
 }: {
   employees: Employee[];
   leaves: Leave[];
@@ -27,6 +28,7 @@ export function LeaveManager({
   showAddForm?: boolean;
   showList?: boolean;
   filterEmployeeId?: string;
+  canEdit?: boolean;
 }) {
   const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
 
@@ -60,22 +62,24 @@ export function LeaveManager({
           {t(locale, l.status === "approved" ? "statusApproved" : "statusPlanned")}
         </p>
       </div>
-      <div className="flex items-center gap-2">
-        <form
-          action={async () => {
-            "use server";
-            await deleteLeave({ id: l.id });
-          }}
-        >
-          <button
-            type="submit"
-            className="text-xs text-muted-foreground hover:text-red-600"
-            aria-label={t(locale, "delete")}
+      {canEdit && (
+        <div className="flex items-center gap-2">
+          <form
+            action={async () => {
+              "use server";
+              await deleteLeave({ id: l.id });
+            }}
           >
-            ✕
-          </button>
-        </form>
-      </div>
+            <button
+              type="submit"
+              className="text-xs text-muted-foreground hover:text-red-600"
+              aria-label={t(locale, "delete")}
+            >
+              ✕
+            </button>
+          </form>
+        </div>
+      )}
     </li>
   );
 

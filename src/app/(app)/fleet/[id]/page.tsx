@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, canEditModule } from "@/lib/auth/session";
 import { VehicleForm } from "@/components/fleet/vehicle-form";
 import { MakeLogo } from "@/components/fleet/make-logo";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
@@ -51,6 +51,10 @@ export default async function VehicleDetailPage({
   if (!hasModuleAccess(session, "fleet")) {
     redirect("/fleet");
   }
+  // Права на редактирование (иначе — только просмотр, кнопки скрыты).
+  const canEditFleet = canEditModule(session, "fleet");
+  const canEditMaint = canEditModule(session, "maintenance");
+  const canEditDocs = canEditFleet || canEditMaint;
 
   const supabase = await createClient();
   const orgId = session.organization.id;
@@ -159,7 +163,7 @@ export default async function VehicleDetailPage({
   return (
     <div>
       <div className="mb-3 flex items-center justify-end">
-        <VehicleActionsMenu vehicleId={id} />
+        {(canEditFleet || canEditDocs) && <VehicleActionsMenu vehicleId={id} />}
       </div>
 
       <div className="mb-4 flex gap-2">
@@ -184,16 +188,18 @@ export default async function VehicleDetailPage({
 
           {rtab === "log" ? (
             <>
-              <Link
-                href={`/maintenance/new?vehicle=${id}`}
-                className="block rounded-2xl bg-accent px-4 py-3 text-center text-sm font-medium text-accent-foreground"
-              >
-                {t(locale, "repairAdd")}
-              </Link>
+              {canEditMaint && (
+                <Link
+                  href={`/maintenance/new?vehicle=${id}`}
+                  className="block rounded-2xl bg-accent px-4 py-3 text-center text-sm font-medium text-accent-foreground"
+                >
+                  {t(locale, "repairAdd")}
+                </Link>
+              )}
               {repairRows.length === 0 ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">{t(locale, "noRepairs")}</p>
               ) : (
-                <RepairsList repairs={repairRows} />
+                <RepairsList repairs={repairRows} canEdit={canEditMaint} />
               )}
             </>
           ) : (
@@ -269,7 +275,7 @@ export default async function VehicleDetailPage({
       ) : (
       <>
       {/* Панели по действию из меню «⋯» */}
-      {showAddTask && (
+      {canEditFleet && showAddTask && (
         <div className="mb-4">
           <div className="mb-2 flex items-center justify-between">
             <p className="text-sm font-semibold">{t(locale, "addTask")}</p>
@@ -280,7 +286,7 @@ export default async function VehicleDetailPage({
           <VehicleTasksSection vehicleId={id} tasks={tasks} showList={false} showAdd />
         </div>
       )}
-      {showAddDoc && (
+      {canEditDocs && showAddDoc && (
         <div className="mb-4">
           <div className="mb-2 flex items-center justify-between">
             <p className="text-sm font-semibold">{t(locale, "addDocument")}</p>
@@ -298,7 +304,7 @@ export default async function VehicleDetailPage({
           />
         </div>
       )}
-      {showEdit && (
+      {canEditFleet && showEdit && (
         <div className="mb-4 rounded-2xl bg-card p-4 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
             <p className="text-sm font-semibold">{t(locale, "editVehicle")}</p>
@@ -342,28 +348,30 @@ export default async function VehicleDetailPage({
         </dl>
       </section>
 
-      <div className="mb-4 flex gap-2">
-        <Link href={`/fleet/${id}/odometer`} className="flex-1">
-          <Button variant="secondary" className="w-full">
-            {t(locale, "recordOdometer")}
-          </Button>
-        </Link>
-        {!v.is_archived && (
-          <form
-            action={async () => {
-              "use server";
-              await archiveVehicle(id);
-            }}
-            className="flex-1"
-          >
-            <Button type="submit" variant="danger" className="w-full">
-              {t(locale, "archive")}
+      {canEditFleet && (
+        <div className="mb-4 flex gap-2">
+          <Link href={`/fleet/${id}/odometer`} className="flex-1">
+            <Button variant="secondary" className="w-full">
+              {t(locale, "recordOdometer")}
             </Button>
-          </form>
-        )}
-      </div>
+          </Link>
+          {!v.is_archived && (
+            <form
+              action={async () => {
+                "use server";
+                await archiveVehicle(id);
+              }}
+              className="flex-1"
+            >
+              <Button type="submit" variant="danger" className="w-full">
+                {t(locale, "archive")}
+              </Button>
+            </form>
+          )}
+        </div>
+      )}
 
-      {v.replacement_suggested_vehicle_id && replacement && (
+      {canEditFleet && v.replacement_suggested_vehicle_id && replacement && (
         <div className="mb-4 rounded-2xl border border-accent/40 bg-accent/10 p-4 text-sm text-foreground">
           <p className="font-semibold">{t(locale, "replacementSuggested")}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">{t(locale, "replacementHint")}</p>
@@ -385,7 +393,7 @@ export default async function VehicleDetailPage({
         </div>
       )}
 
-      {!v.is_archived && (
+      {canEditFleet && !v.is_archived && (
         <div className="mb-4">
           {showBreakdown ? (
             <div>
@@ -416,6 +424,7 @@ export default async function VehicleDetailPage({
           vehicleId={id}
           tasks={tasks.filter((tk) => tk.status === "open")}
           showAdd={false}
+          canEdit={canEditFleet}
         />
       </div>
 
@@ -426,6 +435,7 @@ export default async function VehicleDetailPage({
           today={today}
           locale={locale}
           showAdd={false}
+          canEdit={canEditDocs}
         />
       </div>
       </>

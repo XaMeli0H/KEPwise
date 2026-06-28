@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
 import { onboardingProgress } from "@/lib/personnel/onboarding";
 import { documentStatus } from "@/lib/personnel/documents";
@@ -31,6 +31,7 @@ export default async function EmployeesPage({
   const canAccess =
     isAdmin(session) || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "hr");
   if (!canAccess) redirect("/fleet");
+  const canEdit = canEditModule(session, "fleet") || canEditModule(session, "hr");
 
   const supabase = await createClient();
   const orgId = session.organization.id;
@@ -172,9 +173,11 @@ export default async function EmployeesPage({
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{t(locale, "employees")}</h1>
-        <Link href="/employees/new">
-          <Button>{t(locale, "addEmployee")}</Button>
-        </Link>
+        {canEdit && (
+          <Link href="/employees/new">
+            <Button>{t(locale, "addEmployee")}</Button>
+          </Link>
+        )}
       </div>
 
       {/* Today's availability — tap to filter the roster, tap again to clear */}

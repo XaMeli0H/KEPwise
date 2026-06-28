@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { archiveEmployee, restoreEmployee } from "@/lib/actions/personnel";
 import { setEmployeeDetails } from "@/lib/actions/employees";
 import { EmployeePhotoForm } from "@/components/personnel/employee-photo-form";
@@ -45,6 +45,7 @@ export default async function EmployeeDetailPage({
     hasModuleAccess(session, "hr") ||
     hasModuleAccess(session, "fleet");
   if (!canAccess) redirect("/fleet");
+  const canEdit = canEditModule(session, "hr") || canEditModule(session, "fleet");
 
   const supabase = await createClient();
   const orgId = session.organization.id;
@@ -130,7 +131,7 @@ export default async function EmployeeDetailPage({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-end gap-2">
-        <EmployeeActionsMenu employeeId={id} />
+        {canEdit && <EmployeeActionsMenu employeeId={id} />}
       </div>
 
       {/* Панели из меню «⋯» */}

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { AddEmployeeForm } from "@/components/personnel/add-employee-form";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 
@@ -7,7 +7,7 @@ export default async function NewEmployeePage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   const canAccess =
-    isAdmin(session) || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "hr");
+    canEditModule(session, "fleet") || canEditModule(session, "hr");
   if (!canAccess) redirect("/fleet");
 
   const locale = resolveLocale(session.profile?.locale);

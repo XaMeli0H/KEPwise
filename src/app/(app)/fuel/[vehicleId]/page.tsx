@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getVehicleFuelHistory } from "@/lib/fuel/query";
 import { fuelUnitKeys } from "@/lib/fuel/units";
@@ -35,6 +35,7 @@ export default async function VehicleFuelPage({
 
   const fuelType = data.vehicle.fuel_type ?? "diesel";
   const per100 = t(locale, fuelUnitKeys(fuelType).per100);
+  const canEdit = canEditModule(session, "fuel");
   const tab = sp.tab === "stats" ? "stats" : "log";
   const period = isPeriod(sp.period) ? sp.period : DEFAULT_PERIOD;
 
@@ -103,11 +104,13 @@ export default async function VehicleFuelPage({
 
       {tab === "log" ? (
         <>
-          <FuelEntryForm
-            vehicleId={vehicleId}
-            previousOdometer={data.previousOdometer}
-            fuelType={fuelType}
-          />
+          {canEdit && (
+            <FuelEntryForm
+              vehicleId={vehicleId}
+              previousOdometer={data.previousOdometer}
+              fuelType={fuelType}
+            />
+          )}
 
           <section className="rounded-2xl bg-card p-4 shadow-sm">
             <p className="mb-2 text-sm font-medium">{t(locale, "fuelHistory")}</p>

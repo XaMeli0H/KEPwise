@@ -1,7 +1,7 @@
 // src/app/(app)/scheduling/page.tsx
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import {
   type AbsencePeriod,
   absentEmployeesInRange,
@@ -34,7 +34,8 @@ export default async function SchedulingPage({
     redirect("/fleet");
   }
   const sp = await searchParams;
-  const showAddLeave = sp.add === "1";
+  const canEdit = canEditModule(session, "scheduling") || canEditModule(session, "hr");
+  const showAddLeave = canEdit && sp.add === "1";
   const filterEmp = sp.emp ?? "";
 
   const supabase = await createClient();
@@ -121,7 +122,7 @@ export default async function SchedulingPage({
         <h1 className="text-xl font-semibold">{t(locale, "scheduling")}</h1>
         <SectionMenu
           items={[
-            { label: t(locale, "addLeave"), href: "/scheduling?add=1", icon: "➕" },
+            ...(canEdit ? [{ label: t(locale, "addLeave"), href: "/scheduling?add=1", icon: "➕" }] : []),
             { label: t(locale, "exportExcel"), href: "/api/scheduling/export", icon: "📊" },
           ]}
         />
@@ -160,6 +161,7 @@ export default async function SchedulingPage({
         locale={locale}
         showAddForm={false}
         filterEmployeeId={filterEmp}
+        canEdit={canEdit}
       />
     </div>
   );
