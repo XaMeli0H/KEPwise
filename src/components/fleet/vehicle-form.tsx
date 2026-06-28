@@ -110,6 +110,11 @@ export function VehicleForm({
       has_blaue_mappe: formData.get("has_blaue_mappe") === "on",
     };
 
+    if (input.year !== null && (input.year < 1900 || input.year > 2100)) {
+      setError(t("yearInvalid"));
+      return;
+    }
+
     setError(null);
     startTransition(async () => {
       const res = vehicle ? await updateVehicle(vehicle.id, input) : await createVehicle(input);
@@ -153,7 +158,7 @@ export function VehicleForm({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label htmlFor="year">{t("year")}</Label>
-                <Input id="year" name="year" type="number" defaultValue={vehicle?.year ?? ""} />
+                <Input id="year" name="year" type="number" min={1900} max={2100} defaultValue={vehicle?.year ?? ""} />
               </div>
               <div className="flex items-end">
                 <button
@@ -217,6 +222,8 @@ export function VehicleForm({
                   id="year"
                   name="year"
                   type="number"
+                  min={1900}
+                  max={2100}
                   value={year}
                   onChange={(e) => setYear(e.target.value)}
                 />

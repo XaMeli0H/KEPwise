@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    yearInvalid: "Baujahr muss zwischen 1900 und 2100 liegen",
     resetPassword: "Passwort zurücksetzen",
     deleteOrgConfirm: "Firma mit allen Daten löschen?",
     deleteOrg: "Firma löschen",
@@ -486,6 +487,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    yearInvalid: "Год должен быть между 1900 и 2100",
     resetPassword: "Сбросить пароль",
     deleteOrgConfirm: "Удалить компанию со всеми данными?",
     deleteOrg: "Удалить компанию",
@@ -923,6 +925,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    yearInvalid: "Anul trebuie să fie între 1900 și 2100",
     resetPassword: "Resetează parola",
     deleteOrgConfirm: "Ștergi firma cu toate datele?",
     deleteOrg: "Șterge firma",
@@ -1360,6 +1363,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    yearInvalid: "Year must be between 1900 and 2100",
     resetPassword: "Reset password",
     deleteOrgConfirm: "Delete company with all its data?",
     deleteOrg: "Delete company",
@@ -1797,6 +1801,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    yearInvalid: "Yıl 1900 ile 2100 arasında olmalı",
     resetPassword: "Şifreyi sıfırla",
     deleteOrgConfirm: "Şirketi tüm verileriyle sil?",
     deleteOrg: "Şirketi sil",
@@ -2234,6 +2239,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    yearInvalid: "Rok musi być między 1900 a 2100",
     resetPassword: "Zresetuj hasło",
     deleteOrgConfirm: "Usunąć firmę z wszystkimi danymi?",
     deleteOrg: "Usuń firmę",
