@@ -213,6 +213,35 @@ export async function changeMemberEmail(
   return { ok: true };
 }
 
+// Удалить аккаунт с чисткой в БД: убираем членство в этой орг; если у пользователя нет
+// других организаций — удаляем сам auth-аккаунт (каскадом чистятся profile/права). Владельца
+// и себя удалить нельзя.
+export async function deleteMember(memberId: string): Promise<{ ok: boolean; error?: string }> {
+  const session = await requireAdmin();
+  const orgId = session.organization!.id;
+  const { userId, error } = await resolveMemberUser(memberId);
+  if (!userId) return { ok: false, error };
+  if (userId === session.userId) return { ok: false, error: "error" };
+
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  await admin.from("organization_members").delete().eq("id", memberId).eq("organization_id", orgId);
+  const { data: others } = await admin
+    .from("organization_members")
+    .select("id")
+    .eq("user_id", userId)
+    .limit(1);
+  if (!others || others.length === 0) {
+    await admin.auth.admin.deleteUser(userId);
+  }
+  revalidatePath("/settings/team");
+  return { ok: true };
+}
+
 // Деактивировать/вернуть аккаунт (владельца — нельзя).
 export async function setMemberActive(memberId: string, active: boolean) {
   const session = await requireAdmin();

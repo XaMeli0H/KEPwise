@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    deleteAccountConfirm: "Konto endgültig löschen?",
+    deleteAccount: "Konto löschen",
     ownerEmail: "E-Mail des Inhabers",
     inviteHint: "Eine Einladung wird an die E-Mail gesendet",
     setYourPassword: "Passwort festlegen",
@@ -477,6 +479,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    deleteAccountConfirm: "Удалить аккаунт безвозвратно?",
+    deleteAccount: "Удалить аккаунт",
     ownerEmail: "Email владельца",
     inviteHint: "На email придёт приглашение для входа",
     setYourPassword: "Задайте пароль",
@@ -905,6 +909,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    deleteAccountConfirm: "Ștergi contul definitiv?",
+    deleteAccount: "Șterge contul",
     ownerEmail: "Email proprietar",
     inviteHint: "Se trimite o invitație pe email",
     setYourPassword: "Setează parola",
@@ -1333,6 +1339,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    deleteAccountConfirm: "Delete account permanently?",
+    deleteAccount: "Delete account",
     ownerEmail: "Owner email",
     inviteHint: "An invite link is emailed to set the password",
     setYourPassword: "Set your password",
@@ -1761,6 +1769,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    deleteAccountConfirm: "Hesabı kalıcı olarak sil?",
+    deleteAccount: "Hesabı sil",
     ownerEmail: "Sahip e-postası",
     inviteHint: "E-postaya davet gönderilir",
     setYourPassword: "Şifre belirle",
@@ -2189,6 +2199,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    deleteAccountConfirm: "Usunąć konto na zawsze?",
+    deleteAccount: "Usuń konto",
     ownerEmail: "Email właściciela",
     inviteHint: "Zaproszenie zostanie wysłane na email",
     setYourPassword: "Ustaw hasło",

@@ -6,6 +6,7 @@ import {
   setMemberActive,
   resetMemberPassword,
   changeMemberEmail,
+  deleteMember,
 } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel, type OrganizationMember } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
@@ -93,14 +94,29 @@ export function MemberAccessForm({
           placeholder="••••••"
           action={(v) => resetMemberPassword(member.id, v)}
         />
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => start(() => setMemberActive(member.id, false))}
-          className="block pt-1 text-xs text-danger hover:underline disabled:opacity-50"
-        >
-          {t("deactivate")}
-        </button>
+        <div className="flex gap-4 pt-1">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => start(() => setMemberActive(member.id, false))}
+            className="text-xs text-muted-foreground hover:underline disabled:opacity-50"
+          >
+            {t("deactivate")}
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              if (!confirm(t("deleteAccountConfirm"))) return;
+              start(async () => {
+                await deleteMember(member.id);
+              });
+            }}
+            className="text-xs text-danger hover:underline disabled:opacity-50"
+          >
+            {t("deleteAccount")}
+          </button>
+        </div>
       </div>
     </div>
   );
