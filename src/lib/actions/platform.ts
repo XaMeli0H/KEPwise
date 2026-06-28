@@ -152,6 +152,62 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
   return { ok: true };
 }
 
+// Хост: сменить email (логин) владельца компании.
+export async function setOwnerEmail(
+  orgId: string,
+  email: string,
+): Promise<{ ok: boolean; error?: string }> {
+  await requirePlatform();
+  if (!email.trim()) return { ok: false, error: "error" };
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { data: owner } = await admin
+    .from("organization_members")
+    .select("user_id")
+    .eq("organization_id", orgId)
+    .eq("is_owner", true)
+    .maybeSingle();
+  if (!owner) return { ok: false, error: "notFound" };
+  const { error } = await admin.auth.admin.updateUserById(owner.user_id as string, {
+    email: email.trim(),
+    email_confirm: true,
+  });
+  if (error) {
+    if (/registered|already|exists/i.test(error.message)) return { ok: false, error: "emailExists" };
+    return { ok: false, error: error.message };
+  }
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
+// Хост: сбросить пароль владельца компании — возвращаем новый случайный.
+export async function resetOwnerPassword(
+  orgId: string,
+): Promise<{ ok: boolean; error?: string; password?: string }> {
+  await requirePlatform();
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { data: owner } = await admin
+    .from("organization_members")
+    .select("user_id")
+    .eq("organization_id", orgId)
+    .eq("is_owner", true)
+    .maybeSingle();
+  if (!owner) return { ok: false, error: "notFound" };
+  const password = generatePassword();
+  const { error } = await admin.auth.admin.updateUserById(owner.user_id as string, { password });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, password };
+}
+
 export async function setOrgLimit(orgId: string, limit: number) {
   const session = await requirePlatform();
   const supabase = await createClient();

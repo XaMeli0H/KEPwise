@@ -1,23 +1,33 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { setActiveOrg, setOrgLimit, deleteOrganization } from "@/lib/actions/platform";
+import {
+  setActiveOrg,
+  setOrgLimit,
+  deleteOrganization,
+  setOwnerEmail,
+  resetOwnerPassword,
+} from "@/lib/actions/platform";
 import { useI18n } from "@/lib/i18n/context";
+import { CredentialField } from "@/components/settings/credential-field";
 
 export function OrgRow({
   org,
   vehicles,
   members,
+  ownerEmail,
   isActive,
 }: {
   org: { id: string; name: string; vehicle_limit: number };
   vehicles: number;
   members: number;
+  ownerEmail: string;
   isActive: boolean;
 }) {
   const { t } = useI18n();
   const [pending, start] = useTransition();
   const [limit, setLimit] = useState(String(org.vehicle_limit));
+  const [newPassword, setNewPassword] = useState<string | null>(null);
 
   return (
     <div className={`rounded-2xl bg-card p-4 shadow-sm ${isActive ? "ring-1 ring-amber-500/50" : ""}`}>
@@ -71,6 +81,49 @@ export function OrgRow({
           {t("deleteOrg")}
         </button>
       </div>
+
+      {ownerEmail && (
+        <div className="mt-3 space-y-2 border-t border-border pt-3">
+          <p className="text-xs font-medium text-muted-foreground">👤 {t("owner")}</p>
+          <CredentialField
+            label={t("accountEmail")}
+            type="email"
+            initial={ownerEmail}
+            action={(v) => setOwnerEmail(org.id, v)}
+          />
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                const r = await resetOwnerPassword(org.id);
+                if (r.ok && r.password) setNewPassword(r.password);
+              })
+            }
+            className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
+          >
+            🔑 {t("resetPassword")}
+          </button>
+          {newPassword && (
+            <div className="flex items-center gap-2">
+              <span className="w-16 shrink-0 text-xs text-muted-foreground">{t("accountPassword")}</span>
+              <input
+                readOnly
+                value={newPassword}
+                onFocus={(e) => e.target.select()}
+                className="min-h-9 flex-1 rounded-lg border border-border bg-card px-2 text-xs font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => navigator.clipboard?.writeText(newPassword).catch(() => {})}
+                className="min-h-9 shrink-0 rounded-lg bg-accent px-3 text-xs font-medium text-accent-foreground"
+              >
+                {t("copyLink")}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

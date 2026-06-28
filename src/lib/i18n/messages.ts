@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    resetPassword: "Passwort zurücksetzen",
     deleteOrgConfirm: "Firma mit allen Daten löschen?",
     deleteOrg: "Firma löschen",
     credentialsReady: "Zugang erstellt — an die Person weitergeben:",
@@ -485,6 +486,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    resetPassword: "Сбросить пароль",
     deleteOrgConfirm: "Удалить компанию со всеми данными?",
     deleteOrg: "Удалить компанию",
     credentialsReady: "Доступ создан — передайте человеку:",
@@ -921,6 +923,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    resetPassword: "Resetează parola",
     deleteOrgConfirm: "Ștergi firma cu toate datele?",
     deleteOrg: "Șterge firma",
     credentialsReady: "Acces creat — transmite persoanei:",
@@ -1357,6 +1360,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    resetPassword: "Reset password",
     deleteOrgConfirm: "Delete company with all its data?",
     deleteOrg: "Delete company",
     credentialsReady: "Account created — share with the person:",
@@ -1793,6 +1797,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    resetPassword: "Şifreyi sıfırla",
     deleteOrgConfirm: "Şirketi tüm verileriyle sil?",
     deleteOrg: "Şirketi sil",
     credentialsReady: "Hesap oluşturuldu — kişiye iletin:",
@@ -2229,6 +2234,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    resetPassword: "Zresetuj hasło",
     deleteOrgConfirm: "Usunąć firmę z wszystkimi danymi?",
     deleteOrg: "Usuń firmę",
     credentialsReady: "Konto utworzone — przekaż osobie:",

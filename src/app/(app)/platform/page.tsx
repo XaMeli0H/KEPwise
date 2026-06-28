@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { OrgRow } from "@/components/platform/org-row";
 import { CreateOrgForm } from "@/components/platform/create-org-form";
@@ -29,6 +30,23 @@ export default async function PlatformPage() {
   const mCount = count(mrows);
   const orgName = new Map((orgs as Organization[] | null)?.map((o) => [o.id, o.name]) ?? []);
 
+  // Email владельца каждой компании (для хоста): owner member → auth-почта через admin.
+  const { data: owners } = await supabase
+    .from("organization_members")
+    .select("organization_id, user_id")
+    .eq("is_owner", true);
+  const ownerEmailByOrg = new Map<string, string>();
+  try {
+    const admin = createAdminClient();
+    const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
+    const emailById = new Map((list?.users ?? []).map((u) => [u.id, u.email ?? ""]));
+    for (const o of owners ?? []) {
+      ownerEmailByOrg.set(o.organization_id as string, emailById.get(o.user_id as string) ?? "");
+    }
+  } catch {
+    /* без сервисного ключа email владельца не покажем */
+  }
+
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">🛰️ {t(locale, "platform")}</h1>
@@ -44,6 +62,7 @@ export default async function PlatformPage() {
               org={o}
               vehicles={vCount.get(o.id) ?? 0}
               members={mCount.get(o.id) ?? 0}
+              ownerEmail={ownerEmailByOrg.get(o.id) ?? ""}
               isActive={o.id === session.organization?.id}
             />
           ))}
