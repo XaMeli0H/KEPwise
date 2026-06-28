@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    serviceKeyMissing: "Service-Key fehlt (Vercel)",
+    emailExists: "E-Mail bereits registriert",
     platformAccessLog: "Letzte Zugriffe",
     vehicleLimit: "Fahrzeug-Limit",
     createOrganization: "Firma erstellen",
@@ -463,6 +465,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    serviceKeyMissing: "Сервисный ключ не настроен (Vercel)",
+    emailExists: "Этот email уже зарегистрирован",
     platformAccessLog: "Последние заходы",
     vehicleLimit: "Лимит авто",
     createOrganization: "Создать компанию",
@@ -877,6 +881,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    serviceKeyMissing: "Cheia de serviciu lipsește (Vercel)",
+    emailExists: "Email deja înregistrat",
     platformAccessLog: "Accesări recente",
     vehicleLimit: "Limită vehicule",
     createOrganization: "Creează firmă",
@@ -1291,6 +1297,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    serviceKeyMissing: "Service key not configured (Vercel)",
+    emailExists: "Email already registered",
     platformAccessLog: "Recent access",
     vehicleLimit: "Vehicle limit",
     createOrganization: "Create company",
@@ -1705,6 +1713,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    serviceKeyMissing: "Servis anahtarı yapılandırılmadı (Vercel)",
+    emailExists: "E-posta zaten kayıtlı",
     platformAccessLog: "Son erişimler",
     vehicleLimit: "Araç limiti",
     createOrganization: "Firma oluştur",
@@ -2119,6 +2129,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    serviceKeyMissing: "Brak klucza serwisowego (Vercel)",
+    emailExists: "Email już zarejestrowany",
     platformAccessLog: "Ostatnie wejścia",
     vehicleLimit: "Limit pojazdów",
     createOrganization: "Utwórz firmę",

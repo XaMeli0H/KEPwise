@@ -49,18 +49,26 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
 
 // Создать новый аккаунт для входа (логин+пароль вручную). Только админ-область;
 // право «Администрирование» в наборе доступа может выдать только владелец.
+// Возвращает результат (а не кидает) — чтобы реальная причина показывалась пользователю,
+// а не маскировалась Next в проде. error = i18n-ключ известной ошибки или сырой текст.
 export async function createAccount(input: {
   fullName: string;
   email: string;
   password: string;
   moduleAccess: ModuleAccess;
-}) {
+}): Promise<{ ok: boolean; error?: string }> {
   const session = await requireAdmin();
   const orgId = session.organization!.id;
-  const admin = createAdminClient();
+
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
 
   const access: ModuleAccess = { ...input.moduleAccess };
-  if (!isOwner(session)) delete access.admin;
+  if (!isOwner(session) && !session.isPlatformAdmin) delete access.admin;
 
   const { data: created, error: cErr } = await admin.auth.admin.createUser({
     email: input.email.trim(),
@@ -68,7 +76,11 @@ export async function createAccount(input: {
     email_confirm: true,
     user_metadata: { full_name: input.fullName.trim() },
   });
-  if (cErr || !created?.user) throw new Error(cErr?.message ?? "create_failed");
+  if (cErr || !created?.user) {
+    const msg = cErr?.message ?? "";
+    if (/registered|already|exists/i.test(msg)) return { ok: false, error: "emailExists" };
+    return { ok: false, error: msg || "create_failed" };
+  }
   const userId = created.user.id;
 
   await admin.from("profiles").upsert({ id: userId, full_name: input.fullName.trim() });
@@ -80,8 +92,9 @@ export async function createAccount(input: {
     module_access: access,
     is_active: true,
   });
-  if (mErr) throw new Error(mErr.message);
+  if (mErr) return { ok: false, error: mErr.message };
   revalidatePath("/settings/team");
+  return { ok: true };
 }
 
 // Задать новый пароль аккаунту (старый посмотреть нельзя — только сменить).

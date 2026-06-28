@@ -30,16 +30,16 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
     if (!name.trim() || !email.trim() || !password.trim()) return;
     setError("");
     start(async () => {
-      try {
-        await createAccount({ fullName: name, email, password, moduleAccess: access });
-        setOpen(false);
-        setName("");
-        setEmail("");
-        setPassword("");
-        setAccess({});
-      } catch (err) {
-        setError((err as Error).message || "error");
+      const res = await createAccount({ fullName: name, email, password, moduleAccess: access });
+      if (!res.ok) {
+        setError(t(res.error ?? "error"));
+        return;
       }
+      setOpen(false);
+      setName("");
+      setEmail("");
+      setPassword("");
+      setAccess({});
     });
   }
 
