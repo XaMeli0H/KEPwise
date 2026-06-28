@@ -23,3 +23,16 @@ export async function signOut() {
   await supabase.auth.signOut();
   redirect("/login");
 }
+
+// Сменить СВОЙ пароль (текущий пользователь). Работает без почты/SMTP.
+export async function changeOwnPassword(password: string): Promise<{ ok: boolean; error?: string }> {
+  if (password.trim().length < 6) return { ok: false, error: "passwordTooShort" };
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "unauthorized" };
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}

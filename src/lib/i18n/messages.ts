@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    passwordChanged: "Passwort geändert",
+    passwordTooShort: "Mind. 6 Zeichen",
+    myAccount: "Mein Konto",
     serviceKeyMissing: "Service-Key fehlt (Vercel)",
     emailExists: "E-Mail bereits registriert",
     platformAccessLog: "Letzte Zugriffe",
@@ -465,6 +468,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    passwordChanged: "Пароль изменён",
+    passwordTooShort: "Минимум 6 символов",
+    myAccount: "Мой аккаунт",
     serviceKeyMissing: "Сервисный ключ не настроен (Vercel)",
     emailExists: "Этот email уже зарегистрирован",
     platformAccessLog: "Последние заходы",
@@ -881,6 +887,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    passwordChanged: "Parolă schimbată",
+    passwordTooShort: "Minim 6 caractere",
+    myAccount: "Contul meu",
     serviceKeyMissing: "Cheia de serviciu lipsește (Vercel)",
     emailExists: "Email deja înregistrat",
     platformAccessLog: "Accesări recente",
@@ -1297,6 +1306,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    passwordChanged: "Password changed",
+    passwordTooShort: "Min. 6 characters",
+    myAccount: "My account",
     serviceKeyMissing: "Service key not configured (Vercel)",
     emailExists: "Email already registered",
     platformAccessLog: "Recent access",
@@ -1713,6 +1725,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    passwordChanged: "Şifre değiştirildi",
+    passwordTooShort: "En az 6 karakter",
+    myAccount: "Hesabım",
     serviceKeyMissing: "Servis anahtarı yapılandırılmadı (Vercel)",
     emailExists: "E-posta zaten kayıtlı",
     platformAccessLog: "Son erişimler",
@@ -2129,6 +2144,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    passwordChanged: "Hasło zmienione",
+    passwordTooShort: "Min. 6 znaków",
+    myAccount: "Moje konto",
     serviceKeyMissing: "Brak klucza serwisowego (Vercel)",
     emailExists: "Email już zarejestrowany",
     platformAccessLog: "Ostatnie wejścia",
