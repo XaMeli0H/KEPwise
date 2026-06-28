@@ -34,6 +34,7 @@ export function DocumentsSection({
   locale,
   showList = true,
   showAdd = true,
+  canEdit = true,
 }: {
   employeeId: string;
   documents: EmployeeDocument[];
@@ -41,6 +42,7 @@ export function DocumentsSection({
   locale: Locale;
   showList?: boolean;
   showAdd?: boolean;
+  canEdit?: boolean;
 }) {
   async function addDoc(formData: FormData) {
     "use server";
@@ -85,9 +87,12 @@ export function DocumentsSection({
                     <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE[status]}`}>
                       {t(locale, STATUS_KEY[status])}
                     </span>
-                    <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
+                    {canEdit && (
+                      <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
+                    )}
                   </div>
                 </summary>
+                {canEdit && (
                 <div className="space-y-3 border-t border-border p-3">
                   <form
                     action={async (formData: FormData) => {
@@ -137,6 +142,7 @@ export function DocumentsSection({
                     </button>
                   </form>
                 </div>
+                )}
               </details>
             </li>
           );
@@ -145,7 +151,7 @@ export function DocumentsSection({
         </>
       )}
 
-      {showAdd && (
+      {showAdd && canEdit && (
       <form action={addDoc} className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}>
         <p className="text-xs font-semibold text-muted-foreground">
           {t(locale, "addDocument")}

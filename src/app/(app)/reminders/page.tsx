@@ -2,8 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { getReminders, type Reminder, type ReminderCategory } from "@/lib/reminders/query";
+import { getReminders, visibleReminders, type Reminder, type ReminderCategory } from "@/lib/reminders/query";
 import { getDoneVehicleTasks } from "@/lib/vehicle-tasks/query";
+import { getResponsibilities } from "@/lib/responsibilities/query";
+import { createClient } from "@/lib/supabase/server";
 import type { Locale } from "@/lib/i18n/messages";
 
 function categoryLabel(c: ReminderCategory, l: Locale) {
@@ -63,10 +65,24 @@ export default async function RemindersPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
-  const [reminders, doneTasks] = await Promise.all([
-    getReminders(session.organization.id),
-    getDoneVehicleTasks(session.organization.id),
+  const orgId = session.organization.id;
+  const supabase = await createClient();
+  const [allReminders, doneTasks, responsibilities, { data: ownerRow }] = await Promise.all([
+    getReminders(orgId),
+    getDoneVehicleTasks(orgId),
+    getResponsibilities(orgId),
+    supabase.from("organization_members").select("id").eq("organization_id", orgId).eq("is_owner", true).maybeSingle(),
   ]);
+
+  // Каждому — только его уведомления (по ответственным; нет ответственного → владельцу).
+  // Платформенный админ видит все.
+  const reminders = session.isPlatformAdmin
+    ? allReminders
+    : visibleReminders(allReminders, {
+        responsibilities,
+        viewerMemberId: session.membership?.id ?? null,
+        ownerMemberId: ownerRow?.id ?? null,
+      });
 
   const action = reminders.filter((r) => r.actionRequired);
   const info = reminders.filter((r) => !r.actionRequired);

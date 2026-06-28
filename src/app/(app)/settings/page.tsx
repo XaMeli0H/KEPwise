@@ -8,7 +8,8 @@ import { ThemeSwitcher } from "@/components/layout/theme-switcher";
 import { StyleSwitcher } from "@/components/layout/style-switcher";
 import { InspectionIntervalForm } from "@/components/settings/inspection-interval-form";
 import { CredentialField } from "@/components/settings/credential-field";
-import { changeOwnEmail, changeOwnPassword } from "@/lib/actions/auth";
+import { ChangePasswordForm } from "@/components/settings/change-password-form";
+import { changeOwnEmail } from "@/lib/actions/auth";
 import type { Theme, UiStyle } from "@/lib/actions/theme";
 
 export default async function SettingsPage() {
@@ -29,7 +30,7 @@ export default async function SettingsPage() {
       <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
         <p className="text-sm font-medium">{t(locale, "myAccount")}</p>
         <CredentialField label={t(locale, "accountEmail")} type="email" initial={session.email} action={changeOwnEmail} />
-        <CredentialField label={t(locale, "accountPassword")} type="password" placeholder="••••••" action={changeOwnPassword} />
+        <ChangePasswordForm />
       </section>
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-2 text-sm font-medium">{t(locale, "language")}</p>

@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -25,15 +26,31 @@ export async function signOut() {
   redirect("/login");
 }
 
-// Сменить СВОЙ пароль (текущий пользователь). Работает без почты/SMTP.
-export async function changeOwnPassword(password: string): Promise<{ ok: boolean; error?: string }> {
-  if (password.trim().length < 6) return { ok: false, error: "passwordTooShort" };
+// Сменить СВОЙ пароль: проверяем текущий пароль, затем ставим новый. Без почты/SMTP.
+export async function changeOwnPassword(
+  oldPassword: string,
+  newPassword: string,
+): Promise<{ ok: boolean; error?: string }> {
+  if (newPassword.trim().length < 6) return { ok: false, error: "passwordTooShort" };
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "unauthorized" };
-  const { error } = await supabase.auth.updateUser({ password });
+  if (!user?.email) return { ok: false, error: "unauthorized" };
+
+  // Проверка текущего пароля — вход отдельным клиентом, не трогая сессию.
+  const verify = createSupabaseClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    { auth: { persistSession: false } },
+  );
+  const { error: vErr } = await verify.auth.signInWithPassword({
+    email: user.email,
+    password: oldPassword,
+  });
+  if (vErr) return { ok: false, error: "wrongPassword" };
+
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
   if (error) return { ok: false, error: error.message };
   return { ok: true };
 }

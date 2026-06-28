@@ -49,6 +49,11 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    passwordsMismatch: "Passwörter stimmen nicht überein",
+    wrongPassword: "Falsches Passwort",
+    repeatPassword: "Passwort wiederholen",
+    newPassword: "Neues Passwort",
+    currentPassword: "Aktuelles Passwort",
     error: "Fehler",
     passwordChanged: "Passwort geändert",
     passwordTooShort: "Mind. 6 Zeichen",
@@ -469,6 +474,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    passwordsMismatch: "Пароли не совпадают",
+    wrongPassword: "Неверный текущий пароль",
+    repeatPassword: "Повторите пароль",
+    newPassword: "Новый пароль",
+    currentPassword: "Текущий пароль",
     error: "Ошибка",
     passwordChanged: "Пароль изменён",
     passwordTooShort: "Минимум 6 символов",
@@ -889,6 +899,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    passwordsMismatch: "Parolele nu coincid",
+    wrongPassword: "Parolă incorectă",
+    repeatPassword: "Repetă parola",
+    newPassword: "Parolă nouă",
+    currentPassword: "Parola actuală",
     error: "Eroare",
     passwordChanged: "Parolă schimbată",
     passwordTooShort: "Minim 6 caractere",
@@ -1309,6 +1324,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    passwordsMismatch: "Passwords do not match",
+    wrongPassword: "Wrong current password",
+    repeatPassword: "Repeat password",
+    newPassword: "New password",
+    currentPassword: "Current password",
     error: "Error",
     passwordChanged: "Password changed",
     passwordTooShort: "Min. 6 characters",
@@ -1729,6 +1749,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    passwordsMismatch: "Şifreler eşleşmiyor",
+    wrongPassword: "Yanlış mevcut şifre",
+    repeatPassword: "Şifreyi tekrarla",
+    newPassword: "Yeni şifre",
+    currentPassword: "Mevcut şifre",
     error: "Hata",
     passwordChanged: "Şifre değiştirildi",
     passwordTooShort: "En az 6 karakter",
@@ -2149,6 +2174,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    passwordsMismatch: "Hasła nie pasują",
+    wrongPassword: "Błędne obecne hasło",
+    repeatPassword: "Powtórz hasło",
+    newPassword: "Nowe hasło",
+    currentPassword: "Obecne hasło",
     error: "Błąd",
     passwordChanged: "Hasło zmienione",
     passwordTooShort: "Min. 6 znaków",

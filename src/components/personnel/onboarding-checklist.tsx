@@ -23,10 +23,12 @@ export function OnboardingChecklist({
   employeeId,
   onboarding,
   locale,
+  canEdit = true,
 }: {
   employeeId: string;
   onboarding: Record<string, unknown>;
   locale: Locale;
+  canEdit?: boolean;
 }) {
   const progress = onboardingProgress(onboarding);
   const complete = progress.percent >= 100;
@@ -56,7 +58,8 @@ export function OnboardingChecklist({
               >
                 <button
                   type="submit"
-                  className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left text-sm hover:bg-background"
+                  disabled={!canEdit}
+                  className={`flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left text-sm ${canEdit ? "hover:bg-background" : "cursor-default"}`}
                 >
                   <span
                     className={`flex size-5 items-center justify-center rounded-full border text-xs ${

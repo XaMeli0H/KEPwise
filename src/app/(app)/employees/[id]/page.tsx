@@ -34,9 +34,6 @@ export default async function EmployeeDetailPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const showEdit = sp.edit === "1";
-  const showAddDoc = sp.add === "doc";
-  const showAddSick = sp.add === "sick";
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
 
@@ -46,6 +43,9 @@ export default async function EmployeeDetailPage({
     hasModuleAccess(session, "fleet");
   if (!canAccess) redirect("/fleet");
   const canEdit = canEditModule(session, "hr") || canEditModule(session, "fleet");
+  const showEdit = canEdit && sp.edit === "1";
+  const showAddDoc = canEdit && sp.add === "doc";
+  const showAddSick = canEdit && sp.add === "sick";
 
   const supabase = await createClient();
   const orgId = session.organization.id;
@@ -314,7 +314,7 @@ export default async function EmployeeDetailPage({
         {e.notes && <p className="mt-3 whitespace-pre-line text-sm text-muted-foreground">{e.notes}</p>}
       </section>
 
-      <OnboardingChecklist employeeId={id} onboarding={e.onboarding} locale={locale} />
+      <OnboardingChecklist employeeId={id} onboarding={e.onboarding} locale={locale} canEdit={canEdit} />
 
       <DocumentsSection
         employeeId={id}
@@ -322,6 +322,7 @@ export default async function EmployeeDetailPage({
         today={today}
         locale={locale}
         showAdd={false}
+        canEdit={canEdit}
       />
 
       <SickLeaveSection
@@ -330,33 +331,36 @@ export default async function EmployeeDetailPage({
         today={today}
         locale={locale}
         showAdd={false}
+        canEdit={canEdit}
       />
 
-      <section className="rounded-2xl bg-card p-4 shadow-sm">
-        {e.archived_at ? (
-          <form
-            action={async () => {
-              "use server";
-              await restoreEmployee({ id });
-            }}
-          >
-            <Button type="submit" variant="secondary" className="w-full">
-              {t(locale, "restoreEmployee")}
-            </Button>
-          </form>
-        ) : (
-          <form
-            action={async () => {
-              "use server";
-              await archiveEmployee({ id });
-            }}
-          >
-            <Button type="submit" variant="danger" className="w-full">
-              {t(locale, "archiveEmployee")}
-            </Button>
-          </form>
-        )}
-      </section>
+      {canEdit && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          {e.archived_at ? (
+            <form
+              action={async () => {
+                "use server";
+                await restoreEmployee({ id });
+              }}
+            >
+              <Button type="submit" variant="secondary" className="w-full">
+                {t(locale, "restoreEmployee")}
+              </Button>
+            </form>
+          ) : (
+            <form
+              action={async () => {
+                "use server";
+                await archiveEmployee({ id });
+              }}
+            >
+              <Button type="submit" variant="danger" className="w-full">
+                {t(locale, "archiveEmployee")}
+              </Button>
+            </form>
+          )}
+        </section>
+      )}
     </div>
   );
 }

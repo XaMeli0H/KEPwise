@@ -1,6 +1,6 @@
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { InspectionForm } from "@/components/inspection/inspection-form";
 import { getVehicleInspections } from "@/lib/inspection/query";
@@ -52,7 +52,9 @@ export default async function InspectionRecordPage({
         </p>
       </div>
 
-      <InspectionForm vehicleId={id} defaultOdometer={v.current_odometer} />
+      {(canEditModule(session, "inspection") || canEditModule(session, "fleet")) && (
+        <InspectionForm vehicleId={id} defaultOdometer={v.current_odometer} />
+      )}
 
       {history.length > 0 && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">

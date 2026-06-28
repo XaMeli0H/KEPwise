@@ -9,6 +9,8 @@ import { ausweisValid } from "@/lib/pqkep/calc";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
 import { isBirthdaySoon } from "@/lib/reminders/birthday";
+import { resolveResponsible } from "@/lib/responsibilities/resolve";
+import type { OrgResponsibility, ResponsibilityCategory } from "@/types/database";
 
 export type ReminderSeverity = "red" | "yellow";
 export type ReminderCategory =
@@ -43,6 +45,41 @@ function addDays(iso: string, days: number): string {
   const d = new Date(iso);
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+// Категория уведомления → категория ответственности (кому слать).
+const REMINDER_RESPONSIBILITY: Record<ReminderCategory, ResponsibilityCategory> = {
+  service: "fleet",
+  ausweis: "hr",
+  complaint: "claims",
+  fuel: "fuel",
+  task: "fleet",
+  document: "fleet",
+  birthday: "hr",
+  inspection: "inspection",
+};
+
+/**
+ * Оставить уведомления, адресованные конкретному человеку: ответственный за категорию
+ * (из настроек), а если ответственного нет — владелец компании. Чистая логика.
+ */
+export function visibleReminders(
+  reminders: Reminder[],
+  opts: {
+    responsibilities: Pick<OrgResponsibility, "category" | "member_id">[];
+    viewerMemberId: string | null;
+    ownerMemberId: string | null;
+  },
+): Reminder[] {
+  if (!opts.viewerMemberId) return [];
+  return reminders.filter((r) => {
+    const responsible = resolveResponsible(
+      REMINDER_RESPONSIBILITY[r.category],
+      opts.responsibilities,
+      opts.ownerMemberId,
+    );
+    return responsible != null && responsible === opts.viewerMemberId;
+  });
 }
 
 export async function getReminders(orgId: string): Promise<Reminder[]> {

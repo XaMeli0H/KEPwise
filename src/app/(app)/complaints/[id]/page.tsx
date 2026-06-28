@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getComplaint } from "@/lib/complaints/query";
 import { typeLabel } from "@/lib/complaints/labels";
@@ -20,6 +20,7 @@ export default async function ComplaintDetailPage({
   if (!data) notFound();
 
   const { complaint, driverName, overdue } = data;
+  const canEdit = canEditModule(session, "claims");
 
   return (
     <div className="space-y-4">
@@ -32,12 +33,14 @@ export default async function ComplaintDetailPage({
             {complaint.occurred_on} · {driverName} · {typeLabel(complaint.type, locale)}
           </p>
         </div>
-        <Link
-          href={`/complaints/${complaint.id}/edit`}
-          className="shrink-0 rounded-xl border border-border bg-card px-3 py-2 text-sm"
-        >
-          {t(locale, "edit")}
-        </Link>
+        {canEdit && (
+          <Link
+            href={`/complaints/${complaint.id}/edit`}
+            className="shrink-0 rounded-xl border border-border bg-card px-3 py-2 text-sm"
+          >
+            {t(locale, "edit")}
+          </Link>
+        )}
       </div>
 
       {overdue && (
@@ -55,7 +58,9 @@ export default async function ComplaintDetailPage({
         )}
       </section>
 
-      <StatusForm id={complaint.id} gls={complaint.gls_status} internal={complaint.internal_status} />
+      {canEdit && (
+        <StatusForm id={complaint.id} gls={complaint.gls_status} internal={complaint.internal_status} />
+      )}
     </div>
   );
 }

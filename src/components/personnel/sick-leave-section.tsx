@@ -13,6 +13,7 @@ export function SickLeaveSection({
   locale,
   showList = true,
   showAdd = true,
+  canEdit = true,
 }: {
   employeeId: string;
   leaves: SickLeave[];
@@ -20,6 +21,7 @@ export function SickLeaveSection({
   locale: Locale;
   showList?: boolean;
   showAdd?: boolean;
+  canEdit?: boolean;
 }) {
   const stats = sickLeaveStats(leaves, today);
 
@@ -58,7 +60,7 @@ export function SickLeaveSection({
                 ? `${t(locale, "sickUntil")} ${leave.ends_on}`
                 : `(${t(locale, "ongoing")})`}
             </span>
-            {!leave.ends_on && (
+            {canEdit && !leave.ends_on && (
               <form
                 action={async () => {
                   "use server";
@@ -85,7 +87,7 @@ export function SickLeaveSection({
         </>
       )}
 
-      {showAdd && (
+      {showAdd && canEdit && (
       <form action={add} className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}>
         <p className="text-xs font-semibold text-muted-foreground">
           {t(locale, "addSickLeave")}
