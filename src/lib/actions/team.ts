@@ -1,10 +1,19 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, isAdmin, isOwner } from "@/lib/auth/session";
 import { type ModuleAccess } from "@/types/database";
+
+// Базовый URL приложения (для ссылок в письмах-приглашениях).
+export async function siteOrigin(): Promise<string> {
+  const h = await headers();
+  const proto = h.get("x-forwarded-proto") ?? "https";
+  const host = h.get("host") ?? "kepwise.vercel.app";
+  return `${proto}://${host}`;
+}
 
 async function requireAdmin() {
   const session = await getSessionContext();
@@ -49,6 +58,50 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
 
 // Создать новый аккаунт для входа (логин+пароль вручную). Только админ-область;
 // право «Администрирование» в наборе доступа может выдать только владелец.
+// Пригласить сотрудника по email: создаём пользователя без пароля + шлём письмо-приглашение
+// (человек сам задаёт пароль по ссылке). Нужен настроенный SMTP в Supabase.
+export async function inviteAccount(input: {
+  fullName: string;
+  email: string;
+  moduleAccess: ModuleAccess;
+}): Promise<{ ok: boolean; error?: string }> {
+  const session = await requireAdmin();
+  const orgId = session.organization!.id;
+
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+
+  const access: ModuleAccess = { ...input.moduleAccess };
+  if (!isOwner(session) && !session.isPlatformAdmin) delete access.admin;
+
+  const origin = await siteOrigin();
+  const { data, error } = await admin.auth.admin.inviteUserByEmail(input.email.trim(), {
+    data: { full_name: input.fullName.trim() },
+    redirectTo: `${origin}/auth/callback?next=/auth/set-password`,
+  });
+  if (error || !data?.user) {
+    const msg = error?.message ?? "";
+    if (/registered|already|exists/i.test(msg)) return { ok: false, error: "emailExists" };
+    return { ok: false, error: msg || "error" };
+  }
+
+  await admin.from("profiles").upsert({ id: data.user.id, full_name: input.fullName.trim() });
+  const { error: mErr } = await admin.from("organization_members").insert({
+    organization_id: orgId,
+    user_id: data.user.id,
+    is_owner: false,
+    module_access: access,
+    is_active: true,
+  });
+  if (mErr) return { ok: false, error: mErr.message };
+  revalidatePath("/settings/team");
+  return { ok: true };
+}
+
 // Возвращает результат (а не кидает) — чтобы реальная причина показывалась пользователю,
 // а не маскировалась Next в проде. error = i18n-ключ известной ошибки или сырой текст.
 export async function createAccount(input: {

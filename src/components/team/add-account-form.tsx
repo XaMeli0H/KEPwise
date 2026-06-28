@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { createAccount } from "@/lib/actions/team";
+import { inviteAccount } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 
@@ -14,7 +14,6 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
   const [pending, start] = useTransition();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [access, setAccess] = useState<ModuleAccess>({});
   const [error, setError] = useState("");
 
@@ -27,10 +26,10 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim() || !email.trim() || !password.trim()) return;
+    if (!name.trim() || !email.trim()) return;
     setError("");
     start(async () => {
-      const res = await createAccount({ fullName: name, email, password, moduleAccess: access });
+      const res = await inviteAccount({ fullName: name, email, moduleAccess: access });
       if (!res.ok) {
         setError(t(res.error ?? "error"));
         return;
@@ -38,7 +37,6 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
       setOpen(false);
       setName("");
       setEmail("");
-      setPassword("");
       setAccess({});
     });
   }
@@ -61,7 +59,7 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
     <form onSubmit={submit} className="space-y-3 rounded-2xl border border-border bg-card p-4">
       <input className={field} placeholder={t("accountName")} value={name} onChange={(e) => setName(e.target.value)} required />
       <input className={field} type="email" placeholder={t("accountEmail")} value={email} onChange={(e) => setEmail(e.target.value)} required />
-      <input className={field} type="password" placeholder={t("accountPassword")} value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} required />
+      <p className="text-xs text-muted-foreground">{t("inviteHint")}</p>
 
       <div className="space-y-2 border-t border-border pt-3">
         {MODULES.map((m) => (

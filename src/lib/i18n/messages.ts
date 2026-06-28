@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    ownerEmail: "E-Mail des Inhabers",
+    inviteHint: "Eine Einladung wird an die E-Mail gesendet",
+    setYourPassword: "Passwort festlegen",
     passwordsMismatch: "Passwörter stimmen nicht überein",
     wrongPassword: "Falsches Passwort",
     repeatPassword: "Passwort wiederholen",
@@ -474,6 +477,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    ownerEmail: "Email владельца",
+    inviteHint: "На email придёт приглашение для входа",
+    setYourPassword: "Задайте пароль",
     passwordsMismatch: "Пароли не совпадают",
     wrongPassword: "Неверный текущий пароль",
     repeatPassword: "Повторите пароль",
@@ -899,6 +905,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    ownerEmail: "Email proprietar",
+    inviteHint: "Se trimite o invitație pe email",
+    setYourPassword: "Setează parola",
     passwordsMismatch: "Parolele nu coincid",
     wrongPassword: "Parolă incorectă",
     repeatPassword: "Repetă parola",
@@ -1324,6 +1333,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    ownerEmail: "Owner email",
+    inviteHint: "An invite link is emailed to set the password",
+    setYourPassword: "Set your password",
     passwordsMismatch: "Passwords do not match",
     wrongPassword: "Wrong current password",
     repeatPassword: "Repeat password",
@@ -1749,6 +1761,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    ownerEmail: "Sahip e-postası",
+    inviteHint: "E-postaya davet gönderilir",
+    setYourPassword: "Şifre belirle",
     passwordsMismatch: "Şifreler eşleşmiyor",
     wrongPassword: "Yanlış mevcut şifre",
     repeatPassword: "Şifreyi tekrarla",
@@ -2174,6 +2189,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    ownerEmail: "Email właściciela",
+    inviteHint: "Zaproszenie zostanie wysłane na email",
+    setYourPassword: "Ustaw hasło",
     passwordsMismatch: "Hasła nie pasują",
     wrongPassword: "Błędne obecne hasło",
     repeatPassword: "Powtórz hasło",

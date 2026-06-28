@@ -26,6 +26,19 @@ export async function signOut() {
   redirect("/login");
 }
 
+// Задать СВОЙ пароль без проверки старого — для приглашённых (первый вход по ссылке).
+export async function setInitialPassword(password: string): Promise<{ ok: boolean; error?: string }> {
+  if (password.trim().length < 6) return { ok: false, error: "passwordTooShort" };
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "unauthorized" };
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
 // Сменить СВОЙ пароль: проверяем текущий пароль, затем ставим новый. Без почты/SMTP.
 export async function changeOwnPassword(
   oldPassword: string,

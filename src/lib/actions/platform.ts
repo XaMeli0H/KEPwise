@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { siteOrigin } from "@/lib/actions/team";
 import { getSessionContext } from "@/lib/auth/session";
 
 async function requirePlatform() {
@@ -35,7 +37,11 @@ export async function clearActiveOrg() {
   revalidatePath("/", "layout");
 }
 
-export async function createOrganization(input: { name: string; vehicleLimit: number }) {
+export async function createOrganization(input: {
+  name: string;
+  vehicleLimit: number;
+  ownerEmail?: string;
+}): Promise<{ ok: boolean; error?: string }> {
   const session = await requirePlatform();
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -43,13 +49,44 @@ export async function createOrganization(input: { name: string; vehicleLimit: nu
     .insert({ name: input.name.trim(), vehicle_limit: Math.max(1, Math.round(input.vehicleLimit)) })
     .select("id")
     .single();
-  if (error) throw new Error(error.message);
+  if (error) return { ok: false, error: error.message };
+
+  // Владелец компании по email — приглашение (сам задаёт пароль).
+  let inviteError: string | undefined;
+  if (input.ownerEmail?.trim()) {
+    try {
+      const admin = createAdminClient();
+      const origin = await siteOrigin();
+      const { data: invited, error: iErr } = await admin.auth.admin.inviteUserByEmail(
+        input.ownerEmail.trim(),
+        { redirectTo: `${origin}/auth/callback?next=/auth/set-password` },
+      );
+      if (iErr || !invited?.user) {
+        inviteError = /registered|already|exists/i.test(iErr?.message ?? "")
+          ? "emailExists"
+          : iErr?.message ?? "error";
+      } else {
+        await admin.from("organization_members").insert({
+          organization_id: data.id,
+          user_id: invited.user.id,
+          is_owner: true,
+          module_access: {},
+          is_active: true,
+        });
+      }
+    } catch {
+      inviteError = "serviceKeyMissing";
+    }
+  }
+
   await supabase.from("platform_access_log").insert({
     admin_user_id: session.userId,
     organization_id: data.id,
     action: "create_org",
   });
   revalidatePath("/platform");
+  // Компания создана; если инвайт владельца не ушёл — сообщаем (компания уже есть).
+  return { ok: true, error: inviteError };
 }
 
 export async function setOrgLimit(orgId: string, limit: number) {
