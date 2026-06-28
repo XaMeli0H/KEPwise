@@ -25,6 +25,50 @@ function tzOr(tz?: string | null): string {
   return tz && tz.trim() ? tz : DEFAULT_TIMEZONE;
 }
 
+// Текущее смещение пояса от UTC в минутах (учитывает летнее время).
+export function tzOffsetMinutes(tz: string, at: Date = new Date()): number {
+  const p = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  })
+    .formatToParts(at)
+    .reduce((acc, x) => {
+      acc[x.type] = x.value;
+      return acc;
+    }, {} as Record<string, string>);
+  const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+  return Math.round((asUtc - at.getTime()) / 60000);
+}
+
+// Метка смещения: «UTC+2», «UTC+1».
+export function tzOffsetLabel(tz: string, at: Date = new Date()): string {
+  const m = tzOffsetMinutes(tz, at);
+  const sign = m >= 0 ? "+" : "-";
+  const h = Math.floor(Math.abs(m) / 60);
+  const mm = Math.abs(m) % 60;
+  return `UTC${sign}${h}${mm ? ":" + String(mm).padStart(2, "0") : ""}`;
+}
+
+// Европейские пояса с меткой смещения в начале, отсортированные по смещению.
+export function europeTimezoneOptions(at: Date = new Date()): {
+  value: string;
+  label: string;
+}[] {
+  return EUROPE_TIMEZONES.map((z) => ({
+    value: z.value,
+    label: `${tzOffsetLabel(z.value, at)} · ${z.label}`,
+    offset: tzOffsetMinutes(z.value, at),
+  }))
+    .sort((a, b) => a.offset - b.offset)
+    .map(({ value, label }) => ({ value, label }));
+}
+
 // Дата + время: «28.06.2026, 14:30» в часовом поясе компании.
 export function formatDateTime(iso: string | null | undefined, tz?: string | null, locale = "de"): string {
   if (!iso) return "";
