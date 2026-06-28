@@ -440,6 +440,16 @@ export interface AiUsage {
   updated_at: string;
 }
 
+export interface FeedbackMessage {
+  id: string;
+  organization_id: string;
+  user_id: string | null;
+  kind: "problem" | "idea";
+  message: string;
+  photo_paths: string[];
+  created_at: string;
+}
+
 export interface SessionContext {
   userId: string;
   email: string;

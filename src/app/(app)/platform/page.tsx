@@ -4,9 +4,11 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDateTime } from "@/lib/i18n/datetime";
+import { getSignedUrls } from "@/lib/storage/client";
+import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OrgRow } from "@/components/platform/org-row";
 import { CreateOrgForm } from "@/components/platform/create-org-form";
-import type { Organization } from "@/types/database";
+import type { Organization, FeedbackMessage } from "@/types/database";
 
 export default async function PlatformPage() {
   const session = await getSessionContext();
@@ -15,12 +17,18 @@ export default async function PlatformPage() {
   const locale = resolveLocale(session.profile?.locale);
 
   const supabase = await createClient();
-  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }] = await Promise.all([
+  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }] = await Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     supabase.from("vehicles").select("organization_id").eq("is_archived", false),
     supabase.from("organization_members").select("organization_id").eq("is_active", true),
     supabase.from("platform_access_log").select("*").order("created_at", { ascending: false }).limit(15),
+    supabase.from("feedback_messages").select("*").order("created_at", { ascending: false }).limit(30),
   ]);
+  const feedbackRows = (feedback as FeedbackMessage[] | null) ?? [];
+  const photoUrls = await getSignedUrls(
+    STORAGE_BUCKETS.documents,
+    feedbackRows.flatMap((f) => f.photo_paths),
+  );
 
   const count = (rows: { organization_id: string }[] | null) => {
     const m = new Map<string, number>();
@@ -69,6 +77,40 @@ export default async function PlatformPage() {
           ))}
         </div>
       </div>
+
+      {feedbackRows.length > 0 && (
+        <details className="rounded-2xl bg-card p-4 shadow-sm" open>
+          <summary className="cursor-pointer text-sm font-medium">{t(locale, "feedbackInbox")}</summary>
+          <ul className="mt-3 space-y-3">
+            {feedbackRows.map((f) => (
+              <li key={f.id} className="space-y-1.5 border-t border-border pt-3 first:border-t-0 first:pt-0">
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>
+                    {f.kind === "problem" ? "🛠" : "💡"} {orgName.get(f.organization_id) ?? "—"}
+                  </span>
+                  <span className="shrink-0 tabular-nums">
+                    {formatDateTime(f.created_at, session.organization?.timezone, locale)}
+                  </span>
+                </div>
+                <p className="whitespace-pre-wrap text-sm">{f.message}</p>
+                {f.photo_paths.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {f.photo_paths.map((p) => {
+                      const url = photoUrls.get(p);
+                      return url ? (
+                        <a key={p} href={url} target="_blank" rel="noopener noreferrer">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={url} alt="" className="h-14 w-14 rounded-lg object-cover" />
+                        </a>
+                      ) : null;
+                    })}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       {log && log.length > 0 && (
         <details className="rounded-2xl bg-card p-4 shadow-sm">

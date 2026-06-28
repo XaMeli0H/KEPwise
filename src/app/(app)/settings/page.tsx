@@ -10,7 +10,7 @@ import { ThemeSwitcher } from "@/components/layout/theme-switcher";
 import { StyleSwitcher } from "@/components/layout/style-switcher";
 import { InspectionIntervalForm } from "@/components/settings/inspection-interval-form";
 import { TimezoneForm } from "@/components/settings/timezone-form";
-import { SupportAccessForm } from "@/components/settings/support-access-form";
+import { SupportSection } from "@/components/settings/support-section";
 import { CredentialField } from "@/components/settings/credential-field";
 import { ChangePasswordForm } from "@/components/settings/change-password-form";
 import { changeOwnEmail } from "@/lib/actions/auth";
@@ -71,13 +71,13 @@ export default async function SettingsPage() {
           <TimezoneForm value={session.organization.timezone ?? "Europe/Berlin"} />
         </section>
       )}
-      {isAdmin(session) && (
-        <section className="rounded-2xl bg-card p-4 shadow-sm">
-          <p className="mb-1 text-sm font-medium">🛟 {t(locale, "supportSectionTitle")}</p>
-          <p className="mb-3 text-xs text-muted-foreground">{t(locale, "providerAccessTitle")}</p>
-          <SupportAccessForm enabled={session.organization.support_access_enabled ?? false} />
-        </section>
-      )}
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <p className="mb-3 text-sm font-medium">🛟 {t(locale, "supportSectionTitle")}</p>
+        <SupportSection
+          supportEnabled={session.organization.support_access_enabled ?? false}
+          isAdmin={isAdmin(session)}
+        />
+      </section>
       {isAdmin(session) && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium">🛡️ {t(locale, "providerAccessTitle")}</p>
