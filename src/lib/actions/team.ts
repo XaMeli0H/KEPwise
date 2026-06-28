@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, isAdmin, isOwner } from "@/lib/auth/session";
+import { generatePassword } from "@/lib/auth/password";
 import { type ModuleAccess } from "@/types/database";
 
 // Базовый URL приложения (для ссылок в письмах-приглашениях).
@@ -56,15 +57,14 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
   revalidatePath("/settings/team");
 }
 
-// Создать новый аккаунт для входа (логин+пароль вручную). Только админ-область;
-// право «Администрирование» в наборе доступа может выдать только владелец.
-// Пригласить сотрудника по email: создаём пользователя без пароля + шлём письмо-приглашение
-// (человек сам задаёт пароль по ссылке). Нужен настроенный SMTP в Supabase.
+// Создать аккаунт с готовым логином и СЛУЧАЙНЫМ паролем: человек заходит сразу (email+пароль),
+// без ссылок/установки пароля. Логин+пароль возвращаем — админ передаёт сотруднику.
+// Только админ-область; право «Администрирование» в наборе доступа может выдать только владелец.
 export async function inviteAccount(input: {
   fullName: string;
   email: string;
   moduleAccess: ModuleAccess;
-}): Promise<{ ok: boolean; error?: string; link?: string }> {
+}): Promise<{ ok: boolean; error?: string; email?: string; password?: string }> {
   const session = await requireAdmin();
   const orgId = session.organization!.id;
 
@@ -78,13 +78,13 @@ export async function inviteAccount(input: {
   const access: ModuleAccess = { ...input.moduleAccess };
   if (!isOwner(session) && !session.isPlatformAdmin) delete access.admin;
 
-  // generateLink создаёт пользователя и ВОЗВРАЩАЕТ ссылку, НЕ отправляя письмо
-  // (без лимитов встроенной почты). Ссылку показываем админу — он отдаёт сотруднику.
-  const origin = await siteOrigin();
-  const { data, error } = await admin.auth.admin.generateLink({
-    type: "invite",
-    email: input.email.trim(),
-    options: { data: { full_name: input.fullName.trim() }, redirectTo: `${origin}/auth/callback` },
+  const email = input.email.trim();
+  const password = generatePassword();
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    user_metadata: { full_name: input.fullName.trim() },
   });
   if (error || !data?.user) {
     const msg = error?.message ?? "";
@@ -102,7 +102,7 @@ export async function inviteAccount(input: {
   });
   if (mErr) return { ok: false, error: mErr.message };
   revalidatePath("/settings/team");
-  return { ok: true, link: data.properties?.action_link };
+  return { ok: true, email, password };
 }
 
 // Возвращает результат (а не кидает) — чтобы реальная причина показывалась пользователю,

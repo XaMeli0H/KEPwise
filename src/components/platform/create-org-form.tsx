@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { createOrganization } from "@/lib/actions/platform";
 import { useI18n } from "@/lib/i18n/context";
-import { InviteLinkBox } from "@/components/team/invite-link-box";
+import { CredentialsBox } from "@/components/team/credentials-box";
 
 export function CreateOrgForm() {
   const { t } = useI18n();
@@ -13,7 +13,7 @@ export function CreateOrgForm() {
   const [limit, setLimit] = useState("35");
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
-  const [link, setLink] = useState<string | null>(null);
+  const [creds, setCreds] = useState<{ email: string; password: string } | null>(null);
 
   if (!open) {
     return (
@@ -22,13 +22,13 @@ export function CreateOrgForm() {
           type="button"
           onClick={() => {
             setOpen(true);
-            setLink(null);
+            setCreds(null);
           }}
           className="w-full rounded-xl bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
         >
           ＋ {t("createOrganization")}
         </button>
-        {link && <InviteLinkBox link={link} />}
+        {creds && <CredentialsBox email={creds.email} password={creds.password} />}
       </div>
     );
   }
@@ -56,7 +56,7 @@ export function CreateOrgForm() {
           setName("");
           setOwnerEmail("");
           setLimit("35");
-          setLink(res.link ?? null);
+          setCreds(res.email && res.password ? { email: res.email, password: res.password } : null);
         });
       }}
       className="space-y-3 rounded-2xl border border-border bg-card p-4"

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { siteOrigin } from "@/lib/actions/team";
+import { generatePassword } from "@/lib/auth/password";
 import { getSessionContext } from "@/lib/auth/session";
 
 async function requirePlatform() {
@@ -41,7 +41,7 @@ export async function createOrganization(input: {
   name: string;
   vehicleLimit: number;
   ownerEmail?: string;
-}): Promise<{ ok: boolean; error?: string; link?: string }> {
+}): Promise<{ ok: boolean; error?: string; email?: string; password?: string }> {
   const session = await requirePlatform();
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -51,27 +51,30 @@ export async function createOrganization(input: {
     .single();
   if (error) return { ok: false, error: error.message };
 
-  // Владелец компании по email — генерируем ссылку-приглашение (без отправки письма).
+  // Владелец компании по email — создаём аккаунт со случайным паролем (логин+пароль вернём).
   let inviteError: string | undefined;
-  let link: string | undefined;
+  let email: string | undefined;
+  let password: string | undefined;
   if (input.ownerEmail?.trim()) {
     try {
       const admin = createAdminClient();
-      const origin = await siteOrigin();
-      const { data: invited, error: iErr } = await admin.auth.admin.generateLink({
-        type: "invite",
-        email: input.ownerEmail.trim(),
-        options: { redirectTo: `${origin}/auth/callback` },
+      const ownerEmail = input.ownerEmail.trim();
+      const pw = generatePassword();
+      const { data: created, error: iErr } = await admin.auth.admin.createUser({
+        email: ownerEmail,
+        password: pw,
+        email_confirm: true,
       });
-      if (iErr || !invited?.user) {
+      if (iErr || !created?.user) {
         inviteError = /registered|already|exists/i.test(iErr?.message ?? "")
           ? "emailExists"
           : iErr?.message ?? "error";
       } else {
-        link = invited.properties?.action_link;
+        email = ownerEmail;
+        password = pw;
         await admin.from("organization_members").insert({
           organization_id: data.id,
-          user_id: invited.user.id,
+          user_id: created.user.id,
           is_owner: true,
           module_access: {},
           is_active: true,
@@ -88,8 +91,8 @@ export async function createOrganization(input: {
     action: "create_org",
   });
   revalidatePath("/platform");
-  // Компания создана; ссылку владельца возвращаем для показа (если инвайт не удался — error).
-  return { ok: true, error: inviteError, link };
+  // Компания создана; логин+пароль владельца возвращаем для показа (если не удалось — error).
+  return { ok: true, error: inviteError, email, password };
 }
 
 export async function setOrgLimit(orgId: string, limit: number) {

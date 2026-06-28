@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { inviteAccount } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
-import { InviteLinkBox } from "@/components/team/invite-link-box";
+import { CredentialsBox } from "@/components/team/credentials-box";
 
 const MODULES = ["fleet", "inspection", "maintenance", "claims", "hr", "scheduling", "fuel"] as const;
 const MODULE_LABEL: Record<string, string> = { inspection: "walkaround" };
@@ -17,7 +17,7 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
   const [email, setEmail] = useState("");
   const [access, setAccess] = useState<ModuleAccess>({});
   const [error, setError] = useState("");
-  const [link, setLink] = useState<string | null>(null);
+  const [creds, setCreds] = useState<{ email: string; password: string } | null>(null);
 
   function setLevel(key: string, value: "" | ModuleLevel) {
     const next: ModuleAccess = { ...access };
@@ -40,7 +40,7 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
       setName("");
       setEmail("");
       setAccess({});
-      setLink(res.link ?? null);
+      setCreds(res.email && res.password ? { email: res.email, password: res.password } : null);
     });
   }
 
@@ -51,13 +51,13 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
           type="button"
           onClick={() => {
             setOpen(true);
-            setLink(null);
+            setCreds(null);
           }}
           className="w-full rounded-xl bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
         >
           ＋ {t("addAccount")}
         </button>
-        {link && <InviteLinkBox link={link} />}
+        {creds && <CredentialsBox email={creds.email} password={creds.password} />}
       </div>
     );
   }
