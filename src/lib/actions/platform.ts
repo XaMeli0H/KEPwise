@@ -44,45 +44,62 @@ export async function createOrganization(input: {
 }): Promise<{ ok: boolean; error?: string; email?: string; password?: string }> {
   const session = await requirePlatform();
   const supabase = await createClient();
+
+  // Владельца создаём ПЕРВЫМ: если email занят/ошибка — компанию не создаём (нет «сирот»).
+  let ownerUserId: string | undefined;
+  let email: string | undefined;
+  let password: string | undefined;
+  if (input.ownerEmail?.trim()) {
+    let admin;
+    try {
+      admin = createAdminClient();
+    } catch {
+      return { ok: false, error: "serviceKeyMissing" };
+    }
+    const ownerEmail = input.ownerEmail.trim();
+    const pw = generatePassword();
+    const { data: created, error: iErr } = await admin.auth.admin.createUser({
+      email: ownerEmail,
+      password: pw,
+      email_confirm: true,
+    });
+    if (iErr || !created?.user) {
+      return {
+        ok: false,
+        error: /registered|already|exists/i.test(iErr?.message ?? "")
+          ? "emailExists"
+          : iErr?.message ?? "error",
+      };
+    }
+    ownerUserId = created.user.id;
+    email = ownerEmail;
+    password = pw;
+  }
+
   const { data, error } = await supabase
     .from("organizations")
     .insert({ name: input.name.trim(), vehicle_limit: Math.max(1, Math.round(input.vehicleLimit)) })
     .select("id")
     .single();
-  if (error) return { ok: false, error: error.message };
-
-  // Владелец компании по email — создаём аккаунт со случайным паролем (логин+пароль вернём).
-  let inviteError: string | undefined;
-  let email: string | undefined;
-  let password: string | undefined;
-  if (input.ownerEmail?.trim()) {
-    try {
-      const admin = createAdminClient();
-      const ownerEmail = input.ownerEmail.trim();
-      const pw = generatePassword();
-      const { data: created, error: iErr } = await admin.auth.admin.createUser({
-        email: ownerEmail,
-        password: pw,
-        email_confirm: true,
-      });
-      if (iErr || !created?.user) {
-        inviteError = /registered|already|exists/i.test(iErr?.message ?? "")
-          ? "emailExists"
-          : iErr?.message ?? "error";
-      } else {
-        email = ownerEmail;
-        password = pw;
-        await admin.from("organization_members").insert({
-          organization_id: data.id,
-          user_id: created.user.id,
-          is_owner: true,
-          module_access: {},
-          is_active: true,
-        });
-      }
-    } catch {
-      inviteError = "serviceKeyMissing";
+  if (error) {
+    // Откат: компания не создалась — убираем уже созданного владельца, чтобы не было «сирот».
+    if (ownerUserId) {
+      try {
+        createAdminClient().auth.admin.deleteUser(ownerUserId);
+      } catch {}
     }
+    return { ok: false, error: error.message };
+  }
+
+  if (ownerUserId) {
+    const admin = createAdminClient();
+    await admin.from("organization_members").insert({
+      organization_id: data.id,
+      user_id: ownerUserId,
+      is_owner: true,
+      module_access: {},
+      is_active: true,
+    });
   }
 
   await supabase.from("platform_access_log").insert({
@@ -91,8 +108,48 @@ export async function createOrganization(input: {
     action: "create_org",
   });
   revalidatePath("/platform");
-  // Компания создана; логин+пароль владельца возвращаем для показа (если не удалось — error).
-  return { ok: true, error: inviteError, email, password };
+  return { ok: true, email, password };
+}
+
+// Удалить компанию целиком: каскадом чистятся все её данные и членства; auth-аккаунты её
+// участников удаляем, если они больше нигде не состоят. Только платформенный админ.
+export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+
+  // Соберём участников до удаления, чтобы потом подчистить их auth-аккаунты.
+  const { data: members } = await admin
+    .from("organization_members")
+    .select("user_id")
+    .eq("organization_id", orgId);
+  const userIds = [...new Set((members ?? []).map((m) => m.user_id as string))];
+
+  const { error } = await admin.from("organizations").delete().eq("id", orgId);
+  if (error) return { ok: false, error: error.message };
+
+  for (const uid of userIds) {
+    const { data: others } = await admin
+      .from("organization_members")
+      .select("id")
+      .eq("user_id", uid)
+      .limit(1);
+    if (!others || others.length === 0) {
+      await admin.auth.admin.deleteUser(uid);
+    }
+  }
+
+  await admin.from("platform_access_log").insert({
+    admin_user_id: session.userId,
+    organization_id: null,
+    action: "delete_org",
+  });
+  revalidatePath("/platform");
+  return { ok: true };
 }
 
 export async function setOrgLimit(orgId: string, limit: number) {

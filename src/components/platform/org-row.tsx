@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { setActiveOrg, setOrgLimit } from "@/lib/actions/platform";
+import { setActiveOrg, setOrgLimit, deleteOrganization } from "@/lib/actions/platform";
 import { useI18n } from "@/lib/i18n/context";
 
 export function OrgRow({
@@ -56,6 +56,19 @@ export function OrgRow({
           className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
         >
           {t("save")}
+        </button>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            if (!confirm(t("deleteOrgConfirm"))) return;
+            start(async () => {
+              await deleteOrganization(org.id);
+            });
+          }}
+          className="ml-auto min-h-9 rounded-lg px-2 text-xs text-danger hover:underline disabled:opacity-50"
+        >
+          {t("deleteOrg")}
         </button>
       </div>
     </div>

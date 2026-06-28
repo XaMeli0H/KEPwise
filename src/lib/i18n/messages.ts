@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    deleteOrgConfirm: "Firma mit allen Daten löschen?",
+    deleteOrg: "Firma löschen",
     credentialsReady: "Zugang erstellt — an die Person weitergeben:",
     copiedLink: "Kopiert ✓",
     copyLink: "Kopieren",
@@ -483,6 +485,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    deleteOrgConfirm: "Удалить компанию со всеми данными?",
+    deleteOrg: "Удалить компанию",
     credentialsReady: "Доступ создан — передайте человеку:",
     copiedLink: "Скопировано ✓",
     copyLink: "Копировать",
@@ -917,6 +921,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    deleteOrgConfirm: "Ștergi firma cu toate datele?",
+    deleteOrg: "Șterge firma",
     credentialsReady: "Acces creat — transmite persoanei:",
     copiedLink: "Copiat ✓",
     copyLink: "Copiază",
@@ -1351,6 +1357,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    deleteOrgConfirm: "Delete company with all its data?",
+    deleteOrg: "Delete company",
     credentialsReady: "Account created — share with the person:",
     copiedLink: "Copied ✓",
     copyLink: "Copy",
@@ -1785,6 +1793,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    deleteOrgConfirm: "Şirketi tüm verileriyle sil?",
+    deleteOrg: "Şirketi sil",
     credentialsReady: "Hesap oluşturuldu — kişiye iletin:",
     copiedLink: "Kopyalandı ✓",
     copyLink: "Kopyala",
@@ -2219,6 +2229,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    deleteOrgConfirm: "Usunąć firmę z wszystkimi danymi?",
+    deleteOrg: "Usuń firmę",
     credentialsReady: "Konto utworzone — przekaż osobie:",
     copiedLink: "Skopiowano ✓",
     copyLink: "Kopiuj",
