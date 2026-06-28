@@ -41,7 +41,7 @@ export async function createOrganization(input: {
   name: string;
   vehicleLimit: number;
   ownerEmail?: string;
-}): Promise<{ ok: boolean; error?: string }> {
+}): Promise<{ ok: boolean; error?: string; link?: string }> {
   const session = await requirePlatform();
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -51,21 +51,24 @@ export async function createOrganization(input: {
     .single();
   if (error) return { ok: false, error: error.message };
 
-  // Владелец компании по email — приглашение (сам задаёт пароль).
+  // Владелец компании по email — генерируем ссылку-приглашение (без отправки письма).
   let inviteError: string | undefined;
+  let link: string | undefined;
   if (input.ownerEmail?.trim()) {
     try {
       const admin = createAdminClient();
       const origin = await siteOrigin();
-      const { data: invited, error: iErr } = await admin.auth.admin.inviteUserByEmail(
-        input.ownerEmail.trim(),
-        { redirectTo: `${origin}/auth/callback` },
-      );
+      const { data: invited, error: iErr } = await admin.auth.admin.generateLink({
+        type: "invite",
+        email: input.ownerEmail.trim(),
+        options: { redirectTo: `${origin}/auth/callback` },
+      });
       if (iErr || !invited?.user) {
         inviteError = /registered|already|exists/i.test(iErr?.message ?? "")
           ? "emailExists"
           : iErr?.message ?? "error";
       } else {
+        link = invited.properties?.action_link;
         await admin.from("organization_members").insert({
           organization_id: data.id,
           user_id: invited.user.id,
@@ -85,8 +88,8 @@ export async function createOrganization(input: {
     action: "create_org",
   });
   revalidatePath("/platform");
-  // Компания создана; если инвайт владельца не ушёл — сообщаем (компания уже есть).
-  return { ok: true, error: inviteError };
+  // Компания создана; ссылку владельца возвращаем для показа (если инвайт не удался — error).
+  return { ok: true, error: inviteError, link };
 }
 
 export async function setOrgLimit(orgId: string, limit: number) {

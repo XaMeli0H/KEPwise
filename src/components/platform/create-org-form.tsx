@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { createOrganization } from "@/lib/actions/platform";
 import { useI18n } from "@/lib/i18n/context";
+import { InviteLinkBox } from "@/components/team/invite-link-box";
 
 export function CreateOrgForm() {
   const { t } = useI18n();
@@ -12,16 +13,23 @@ export function CreateOrgForm() {
   const [limit, setLimit] = useState("35");
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
+  const [link, setLink] = useState<string | null>(null);
 
   if (!open) {
     return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="w-full rounded-xl bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
-      >
-        ＋ {t("createOrganization")}
-      </button>
+      <div className="space-y-3">
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(true);
+            setLink(null);
+          }}
+          className="w-full rounded-xl bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
+        >
+          ＋ {t("createOrganization")}
+        </button>
+        {link && <InviteLinkBox link={link} />}
+      </div>
     );
   }
 
@@ -40,7 +48,7 @@ export function CreateOrgForm() {
             ownerEmail: ownerEmail.trim() || undefined,
           });
           if (res.error) {
-            // компания создана, но инвайт владельца не ушёл — показываем причину
+            // компания создана, но ссылку владельца сгенерировать не удалось — показываем причину
             setError(t(res.error));
             return;
           }
@@ -48,6 +56,7 @@ export function CreateOrgForm() {
           setName("");
           setOwnerEmail("");
           setLimit("35");
+          setLink(res.link ?? null);
         });
       }}
       className="space-y-3 rounded-2xl border border-border bg-card p-4"

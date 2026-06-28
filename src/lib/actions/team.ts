@@ -64,7 +64,7 @@ export async function inviteAccount(input: {
   fullName: string;
   email: string;
   moduleAccess: ModuleAccess;
-}): Promise<{ ok: boolean; error?: string }> {
+}): Promise<{ ok: boolean; error?: string; link?: string }> {
   const session = await requireAdmin();
   const orgId = session.organization!.id;
 
@@ -78,10 +78,13 @@ export async function inviteAccount(input: {
   const access: ModuleAccess = { ...input.moduleAccess };
   if (!isOwner(session) && !session.isPlatformAdmin) delete access.admin;
 
+  // generateLink создаёт пользователя и ВОЗВРАЩАЕТ ссылку, НЕ отправляя письмо
+  // (без лимитов встроенной почты). Ссылку показываем админу — он отдаёт сотруднику.
   const origin = await siteOrigin();
-  const { data, error } = await admin.auth.admin.inviteUserByEmail(input.email.trim(), {
-    data: { full_name: input.fullName.trim() },
-    redirectTo: `${origin}/auth/callback`,
+  const { data, error } = await admin.auth.admin.generateLink({
+    type: "invite",
+    email: input.email.trim(),
+    options: { data: { full_name: input.fullName.trim() }, redirectTo: `${origin}/auth/callback` },
   });
   if (error || !data?.user) {
     const msg = error?.message ?? "";
@@ -99,7 +102,7 @@ export async function inviteAccount(input: {
   });
   if (mErr) return { ok: false, error: mErr.message };
   revalidatePath("/settings/team");
-  return { ok: true };
+  return { ok: true, link: data.properties?.action_link };
 }
 
 // Возвращает результат (а не кидает) — чтобы реальная причина показывалась пользователю,
