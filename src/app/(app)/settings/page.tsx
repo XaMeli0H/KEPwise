@@ -17,6 +17,13 @@ import { ChangePasswordForm } from "@/components/settings/change-password-form";
 import { changeOwnEmail } from "@/lib/actions/auth";
 import type { Theme, UiStyle } from "@/lib/actions/theme";
 
+// Коды действий журнала доступа → человекочитаемые ключи.
+const ACCESS_ACTION_KEY: Record<string, string> = {
+  enter_org: "accessEnterOrg",
+  create_org: "accessCreateOrg",
+  delete_org: "accessDeleteOrg",
+};
+
 export default async function SettingsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -87,12 +94,16 @@ export default async function SettingsPage() {
       )}
       {isAdmin(session) && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
-          <p className="mb-2 text-sm font-medium">🛡️ {t(locale, "providerAccessTitle")}</p>
+          <p className="mb-1 text-sm font-medium">🛡️ {t(locale, "providerAccessTitle")}</p>
+          <p className="mb-3 text-xs text-muted-foreground">{t(locale, "providerAccessHint")}</p>
           {accessLog && accessLog.length > 0 ? (
             <ul className="space-y-1 text-xs text-muted-foreground">
               {accessLog.map((e, i) => (
                 <li key={i} className="flex justify-between gap-2">
-                  <span className="min-w-0 truncate">{e.reason || e.action}</span>
+                  <span className="min-w-0 truncate">
+                    {t(locale, ACCESS_ACTION_KEY[e.action] ?? e.action)}
+                    {e.reason ? ` · ${e.reason}` : ""}
+                  </span>
                   <span className="shrink-0 tabular-nums">
                     {formatDateTime(e.created_at, session.organization!.timezone, locale)}
                   </span>

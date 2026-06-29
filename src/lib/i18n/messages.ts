@@ -49,6 +49,11 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    providerAccessHint: "Hier sehen Sie, wann und warum der Anbieter auf Ihre Daten zugegriffen hat.",
+    dpaNotAccepted: "Noch nicht angenommen",
+    accessDeleteOrg: "Firma gelöscht",
+    accessCreateOrg: "Firma angelegt",
+    accessEnterOrg: "Zugriff auf Ihre Daten (Support)",
     dpaGateIntro: "Bitte nehmen Sie vor dem Start den Auftragsverarbeitungsvertrag (AVV) an.",
     acceptAvvBanner: "Bitte Auftragsverarbeitungsvertrag (AVV) annehmen",
     deletePermanentlyConfirm: "ALLE Daten des Mitarbeiters endgültig löschen? Diese Aktion ist unwiderruflich.",
@@ -518,6 +523,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    providerAccessHint: "Здесь видно, когда и зачем поставщик заходил в ваши данные.",
+    dpaNotAccepted: "Ещё не принят",
+    accessDeleteOrg: "Удаление компании",
+    accessCreateOrg: "Создание компании",
+    accessEnterOrg: "Вход в ваши данные (поддержка)",
     dpaGateIntro: "Прежде чем начать, примите Договор обработки данных (AVV).",
     acceptAvvBanner: "Примите Договор обработки данных (AVV)",
     deletePermanentlyConfirm: "Удалить ВСЕ данные сотрудника безвозвратно? Действие необратимо.",
@@ -987,6 +997,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    providerAccessHint: "Aici vedeți când și de ce furnizorul a accesat datele dvs.",
+    dpaNotAccepted: "Încă neacceptat",
+    accessDeleteOrg: "Firmă ștearsă",
+    accessCreateOrg: "Firmă creată",
+    accessEnterOrg: "Acces la datele dvs. (suport)",
     dpaGateIntro: "Înainte de a începe, acceptați Acordul de prelucrare a datelor (AVV).",
     acceptAvvBanner: "Acceptați Acordul de prelucrare a datelor (AVV)",
     deletePermanentlyConfirm: "Ștergeți DEFINITIV toate datele angajatului? Acțiunea este ireversibilă.",
@@ -1456,6 +1471,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    providerAccessHint: "Here you see when and why the provider accessed your data.",
+    dpaNotAccepted: "Not accepted yet",
+    accessDeleteOrg: "Company deleted",
+    accessCreateOrg: "Company created",
+    accessEnterOrg: "Access to your data (support)",
     dpaGateIntro: "Before you start, please accept the Data Processing Agreement (DPA).",
     acceptAvvBanner: "Please accept the Data Processing Agreement (DPA)",
     deletePermanentlyConfirm: "Permanently delete ALL employee data? This action is irreversible.",
@@ -1925,6 +1945,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    providerAccessHint: "Sağlayıcının verilerinize ne zaman ve neden eriştiğini burada görürsünüz.",
+    dpaNotAccepted: "Henüz kabul edilmedi",
+    accessDeleteOrg: "Şirket silindi",
+    accessCreateOrg: "Şirket oluşturuldu",
+    accessEnterOrg: "Verilerinize erişim (destek)",
     dpaGateIntro: "Başlamadan önce lütfen Veri İşleme Sözleşmesini (AVV) kabul edin.",
     acceptAvvBanner: "Veri İşleme Sözleşmesini (AVV) kabul edin",
     deletePermanentlyConfirm: "Çalışanın TÜM verilerini kalıcı olarak sil? Bu işlem geri alınamaz.",
@@ -2394,6 +2419,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    providerAccessHint: "Tu widzisz, kiedy i dlaczego dostawca uzyskał dostęp do Twoich danych.",
+    dpaNotAccepted: "Jeszcze nie zaakceptowano",
+    accessDeleteOrg: "Usunięto firmę",
+    accessCreateOrg: "Utworzono firmę",
+    accessEnterOrg: "Dostęp do Twoich danych (wsparcie)",
     dpaGateIntro: "Przed rozpoczęciem zaakceptuj umowę powierzenia (AVV).",
     acceptAvvBanner: "Zaakceptuj umowę powierzenia (AVV)",
     deletePermanentlyConfirm: "Trwale usunąć WSZYSTKIE dane pracownika? Tej operacji nie można cofnąć.",

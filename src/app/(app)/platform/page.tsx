@@ -9,6 +9,13 @@ import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OrgRow } from "@/components/platform/org-row";
 import { CreateOrgForm } from "@/components/platform/create-org-form";
 import { markFeedbackHandled } from "@/lib/actions/platform";
+
+// Коды действий журнала доступа → человекочитаемые ключи.
+const ACCESS_ACTION_KEY: Record<string, string> = {
+  enter_org: "accessEnterOrg",
+  create_org: "accessCreateOrg",
+  delete_org: "accessDeleteOrg",
+};
 import type { Organization, FeedbackMessage } from "@/types/database";
 
 export default async function PlatformPage() {
@@ -137,8 +144,9 @@ export default async function PlatformPage() {
             {log.map((e) => (
               <li key={e.id} className="flex justify-between gap-2">
                 <span>
-                  {e.action}
+                  {t(locale, ACCESS_ACTION_KEY[e.action] ?? e.action)}
                   {e.organization_id ? ` · ${orgName.get(e.organization_id) ?? "—"}` : ""}
+                  {e.reason ? ` · ${e.reason}` : ""}
                 </span>
                 <span className="shrink-0 tabular-nums">{formatDateTime(e.created_at, session.organization?.timezone, locale)}</span>
               </li>
