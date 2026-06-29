@@ -11,6 +11,7 @@ import { StyleSwitcher } from "@/components/layout/style-switcher";
 import { InspectionIntervalForm } from "@/components/settings/inspection-interval-form";
 import { TimezoneForm } from "@/components/settings/timezone-form";
 import { SupportSection } from "@/components/settings/support-section";
+import { AvvAcceptForm } from "@/components/settings/avv-accept-form";
 import { CredentialField } from "@/components/settings/credential-field";
 import { ChangePasswordForm } from "@/components/settings/change-password-form";
 import { changeOwnEmail } from "@/lib/actions/auth";
@@ -78,6 +79,12 @@ export default async function SettingsPage() {
           isAdmin={isAdmin(session)}
         />
       </section>
+      {isAdmin(session) && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium">📄 {t(locale, "dpaTitle")}</p>
+          <AvvAcceptForm acceptedAt={session.organization.avv_accepted_at} />
+        </section>
+      )}
       {isAdmin(session) && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium">🛡️ {t(locale, "providerAccessTitle")}</p>

@@ -12,6 +12,7 @@ import { OnboardingChecklist } from "@/components/personnel/onboarding-checklist
 import { DocumentsSection } from "@/components/personnel/documents-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
 import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
+import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
@@ -359,6 +360,10 @@ export default async function EmployeeDetailPage({
               </Button>
             </form>
           )}
+          {/* Права субъекта данных (DSGVO Art. 15–17): выгрузка / безвозвратное удаление. */}
+          <div className="mt-3 border-t border-border pt-3">
+            <EmployeeDataActions employeeId={id} />
+          </div>
         </section>
       )}
     </div>

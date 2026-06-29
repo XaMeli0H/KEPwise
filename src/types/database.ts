@@ -102,6 +102,9 @@ export interface Organization {
   timezone: string;
   support_access_enabled: boolean;
   support_consent_at: string | null;
+  avv_accepted_at: string | null;
+  avv_accepted_by: string | null;
+  avv_accepted_ip: string | null;
   created_at: string;
 }
 

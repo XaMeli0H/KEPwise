@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, isAdmin } from "@/lib/auth/session";
 import { EUROPE_TIMEZONES } from "@/lib/i18n/datetime";
@@ -16,6 +17,29 @@ export async function setSupportAccess(enabled: boolean) {
       support_access_enabled: enabled,
       // Фиксируем момент согласия при включении.
       ...(enabled ? { support_consent_at: new Date().toISOString() } : {}),
+    })
+    .eq("id", session.organization.id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/settings");
+}
+
+// Принятие Договора обработки данных (AVV/DPA) — только админ-область.
+// Фиксируем доказательство (когда, кто, с какого IP) для подотчётности DSGVO.
+// Повторное принятие разрешено — просто перезаписываем.
+export async function acceptAvv() {
+  const session = await getSessionContext();
+  if (!session || !isAdmin(session) || !session.organization) throw new Error("Forbidden");
+
+  const forwarded = (await headers()).get("x-forwarded-for");
+  const ip = forwarded ? forwarded.split(",")[0]!.trim() || null : null;
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("organizations")
+    .update({
+      avv_accepted_at: new Date().toISOString(),
+      avv_accepted_by: session.userId,
+      avv_accepted_ip: ip,
     })
     .eq("id", session.organization.id);
   if (error) throw new Error(error.message);
