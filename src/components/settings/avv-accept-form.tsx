@@ -41,7 +41,7 @@ export function AvvAcceptForm({ acceptedAt }: { acceptedAt: string | null }) {
         >
           {t("accept")}
         </button>
-        <a href="/datenschutz" target="_blank" className="text-xs text-muted-foreground underline">
+        <a href="/legal/avv" target="_blank" className="text-xs text-muted-foreground underline">
           {t("dpaReadMore")}
         </a>
       </div>

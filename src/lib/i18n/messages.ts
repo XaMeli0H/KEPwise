@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    acceptAvvBanner: "Bitte Auftragsverarbeitungsvertrag (AVV) annehmen",
     deletePermanentlyConfirm: "ALLE Daten des Mitarbeiters endgültig löschen? Diese Aktion ist unwiderruflich.",
     deletePermanently: "Endgültig löschen",
     exportData: "Daten exportieren",
@@ -516,6 +517,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    acceptAvvBanner: "Примите Договор обработки данных (AVV)",
     deletePermanentlyConfirm: "Удалить ВСЕ данные сотрудника безвозвратно? Действие необратимо.",
     deletePermanently: "Удалить безвозвратно",
     exportData: "Выгрузить данные",
@@ -983,6 +985,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    acceptAvvBanner: "Acceptați Acordul de prelucrare a datelor (AVV)",
     deletePermanentlyConfirm: "Ștergeți DEFINITIV toate datele angajatului? Acțiunea este ireversibilă.",
     deletePermanently: "Șterge definitiv",
     exportData: "Exportă datele",
@@ -1450,6 +1453,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    acceptAvvBanner: "Please accept the Data Processing Agreement (DPA)",
     deletePermanentlyConfirm: "Permanently delete ALL employee data? This action is irreversible.",
     deletePermanently: "Delete permanently",
     exportData: "Export data",
@@ -1917,6 +1921,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    acceptAvvBanner: "Veri İşleme Sözleşmesini (AVV) kabul edin",
     deletePermanentlyConfirm: "Çalışanın TÜM verilerini kalıcı olarak sil? Bu işlem geri alınamaz.",
     deletePermanently: "Kalıcı olarak sil",
     exportData: "Verileri dışa aktar",
@@ -2384,6 +2389,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    acceptAvvBanner: "Zaakceptuj umowę powierzenia (AVV)",
     deletePermanentlyConfirm: "Trwale usunąć WSZYSTKIE dane pracownika? Tej operacji nie można cofnąć.",
     deletePermanently: "Usuń trwale",
     exportData: "Eksportuj dane",

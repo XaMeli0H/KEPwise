@@ -59,6 +59,7 @@ export default async function AppLayout({
         isPlatformAdmin={session.isPlatformAdmin}
         activeOrgName={session.isPlatformAdmin ? (session.organization?.name ?? null) : null}
         feedbackCount={feedbackCount}
+        needsAvv={isAdmin(session) && !session.isPlatformAdmin && !session.organization?.avv_accepted_at}
       >
         {children}
       </AppShell>
