@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dpaGateIntro: "Bitte nehmen Sie vor dem Start den Auftragsverarbeitungsvertrag (AVV) an.",
     acceptAvvBanner: "Bitte Auftragsverarbeitungsvertrag (AVV) annehmen",
     deletePermanentlyConfirm: "ALLE Daten des Mitarbeiters endgültig löschen? Diese Aktion ist unwiderruflich.",
     deletePermanently: "Endgültig löschen",
@@ -517,6 +518,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dpaGateIntro: "Прежде чем начать, примите Договор обработки данных (AVV).",
     acceptAvvBanner: "Примите Договор обработки данных (AVV)",
     deletePermanentlyConfirm: "Удалить ВСЕ данные сотрудника безвозвратно? Действие необратимо.",
     deletePermanently: "Удалить безвозвратно",
@@ -985,6 +987,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dpaGateIntro: "Înainte de a începe, acceptați Acordul de prelucrare a datelor (AVV).",
     acceptAvvBanner: "Acceptați Acordul de prelucrare a datelor (AVV)",
     deletePermanentlyConfirm: "Ștergeți DEFINITIV toate datele angajatului? Acțiunea este ireversibilă.",
     deletePermanently: "Șterge definitiv",
@@ -1453,6 +1456,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dpaGateIntro: "Before you start, please accept the Data Processing Agreement (DPA).",
     acceptAvvBanner: "Please accept the Data Processing Agreement (DPA)",
     deletePermanentlyConfirm: "Permanently delete ALL employee data? This action is irreversible.",
     deletePermanently: "Delete permanently",
@@ -1921,6 +1925,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dpaGateIntro: "Başlamadan önce lütfen Veri İşleme Sözleşmesini (AVV) kabul edin.",
     acceptAvvBanner: "Veri İşleme Sözleşmesini (AVV) kabul edin",
     deletePermanentlyConfirm: "Çalışanın TÜM verilerini kalıcı olarak sil? Bu işlem geri alınamaz.",
     deletePermanently: "Kalıcı olarak sil",
@@ -2389,6 +2394,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dpaGateIntro: "Przed rozpoczęciem zaakceptuj umowę powierzenia (AVV).",
     acceptAvvBanner: "Zaakceptuj umowę powierzenia (AVV)",
     deletePermanentlyConfirm: "Trwale usunąć WSZYSTKIE dane pracownika? Tej operacji nie można cofnąć.",
     deletePermanently: "Usuń trwale",

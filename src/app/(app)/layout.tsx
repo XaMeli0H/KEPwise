@@ -6,6 +6,7 @@ import { CanEditProvider } from "@/lib/auth/can-edit";
 import { I18nProvider } from "@/lib/i18n/context";
 import { resolveLocale, messagesFor } from "@/lib/i18n/messages";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
+import { AvvGate } from "@/components/legal/avv-gate";
 
 export default async function AppLayout({
   children,
@@ -46,6 +47,18 @@ export default async function AppLayout({
     feedbackCount = count ?? 0;
   }
 
+  // Блокирующий экран при входе: владелец/админ должен принять Договор обработки данных (AVV)
+  // до начала работы. Платформенного админа и обычных сотрудников не блокируем.
+  const needsAvv =
+    isAdmin(session) && !session.isPlatformAdmin && !session.organization?.avv_accepted_at;
+  if (needsAvv) {
+    return (
+      <I18nProvider locale={locale} messages={messagesFor(locale)}>
+        <AvvGate />
+      </I18nProvider>
+    );
+  }
+
   return (
     <I18nProvider locale={locale} messages={messagesFor(locale)}>
       <CanEditProvider value={editMap}>
@@ -59,7 +72,6 @@ export default async function AppLayout({
         isPlatformAdmin={session.isPlatformAdmin}
         activeOrgName={session.isPlatformAdmin ? (session.organization?.name ?? null) : null}
         feedbackCount={feedbackCount}
-        needsAvv={isAdmin(session) && !session.isPlatformAdmin && !session.organization?.avv_accepted_at}
       >
         {children}
       </AppShell>

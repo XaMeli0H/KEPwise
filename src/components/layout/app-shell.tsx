@@ -47,7 +47,6 @@ export function AppShell({
   isPlatformAdmin = false,
   activeOrgName = null,
   feedbackCount = 0,
-  needsAvv = false,
 }: {
   children: React.ReactNode;
   isAdmin?: boolean;
@@ -59,7 +58,6 @@ export function AppShell({
   isPlatformAdmin?: boolean;
   activeOrgName?: string | null;
   feedbackCount?: number;
-  needsAvv?: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -149,16 +147,6 @@ export function AppShell({
           </Link>
         </div>
       </header>
-
-      {needsAvv && (
-        <Link
-          href="/settings"
-          className="flex shrink-0 items-center justify-between gap-2 bg-amber-500/15 px-4 py-1.5 text-xs font-medium text-amber-600 underline dark:text-amber-400"
-        >
-          <span className="truncate">⚠️ {t("acceptAvvBanner")}</span>
-          <span className="shrink-0">→</span>
-        </Link>
-      )}
 
       {isPlatformAdmin && activeOrgName && (
         <div className="flex shrink-0 items-center justify-between gap-2 bg-amber-500/15 px-4 py-1.5 text-xs text-amber-600 dark:text-amber-400">
