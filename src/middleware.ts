@@ -4,6 +4,9 @@ import { updateSession } from "@/lib/supabase/middleware";
 const PUBLIC_PATHS = [
   "/login",
   "/auth/callback",
+  // Юридические страницы — доступны без входа (ссылки с формы логина).
+  "/datenschutz",
+  "/legal",
   // PWA assets must be reachable without a session (SW precache at install,
   // browser manifest/icon fetches).
   "/offline",
