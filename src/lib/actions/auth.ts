@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -9,12 +10,49 @@ export async function signIn(formData: FormData) {
   const email = String(formData.get("email") ?? "");
   const password = String(formData.get("password") ?? "");
   const next = String(formData.get("next") ?? "/fleet");
+  const consent = formData.get("consent") === "on";
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error) {
     redirect(`/login?error=${encodeURIComponent(error.message)}`);
+  }
+
+  // Галочка согласия на входе = акцепт AVV. Фиксируем для ВЛАДЕЛЬЦА его компании
+  // (дата/кто/IP), если ещё не принято. Электронная форма по ст. 28(9).
+  if (consent) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user) {
+      const { data: m } = await supabase
+        .from("organization_members")
+        .select("organization_id")
+        .eq("user_id", user.id)
+        .eq("is_active", true)
+        .eq("is_owner", true)
+        .limit(1)
+        .maybeSingle();
+      if (m?.organization_id) {
+        const { data: org } = await supabase
+          .from("organizations")
+          .select("avv_accepted_at")
+          .eq("id", m.organization_id)
+          .maybeSingle();
+        if (org && !org.avv_accepted_at) {
+          const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+          await supabase
+            .from("organizations")
+            .update({
+              avv_accepted_at: new Date().toISOString(),
+              avv_accepted_by: user.id,
+              avv_accepted_ip: ip,
+            })
+            .eq("id", m.organization_id);
+        }
+      }
+    }
   }
 
   redirect(next);

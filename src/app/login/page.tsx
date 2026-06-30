@@ -46,6 +46,16 @@ export default async function LoginPage({
               autoComplete="current-password"
             />
           </div>
+          <label className="flex items-start gap-2 text-xs text-muted-foreground">
+            <input type="checkbox" name="consent" required className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              {t(locale, "loginConsent")} (
+              <a href="/legal/avv" target="_blank" className="underline">AVV</a>
+              {" · "}
+              <a href="/datenschutz" target="_blank" className="underline">{t(locale, "privacyShort")}</a>
+              )
+            </span>
+          </label>
           <Button type="submit" className="w-full">
             {t(locale, "login")}
           </Button>
