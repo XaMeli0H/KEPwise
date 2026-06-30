@@ -6,6 +6,7 @@ const PUBLIC_PATHS = [
   "/auth/callback",
   // Юридические страницы — доступны без входа (ссылки с формы логина).
   "/datenschutz",
+  "/impressum",
   "/legal",
   // PWA assets must be reachable without a session (SW precache at install,
   // browser manifest/icon fetches).

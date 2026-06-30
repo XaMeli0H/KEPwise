@@ -53,6 +53,8 @@ export default async function LoginPage({
               <a href="/legal/avv" target="_blank" className="underline">AVV</a>
               {" · "}
               <a href="/datenschutz" target="_blank" className="underline">{t(locale, "privacyShort")}</a>
+              {" · "}
+              <a href="/impressum" target="_blank" className="underline">Impressum</a>
               )
             </span>
           </label>

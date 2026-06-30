@@ -1,42 +1,126 @@
-// Публичная страница с текстом Договора обработки данных (AVV) — черновик для чтения перед
-// акцептом. Финализирует юрист (плейсхолдеры <…>). Вне группы (app) — доступна без логина.
+// Полный текст Договора обработки данных (AVV) по ст. 28 DSGVO — развёрнутый ЧЕРНОВИК.
+// Не юридическая консультация: перед обязывающим использованием проверить юристом/DSB и
+// заполнить плейсхолдеры <…>. Рекомендуется альтернатива — официальный шаблон ЕС (SCC,
+// Durchführungsbeschluss (EU) 2021/915), который сам по себе удовлетворяет ст. 28(3).
 export const metadata = { title: "Auftragsverarbeitungsvertrag (AVV) — KEPwise" };
+
+const SECTIONS: { h: string; p: string[] }[] = [
+  {
+    h: "Präambel",
+    p: [
+      "Dieser Vertrag konkretisiert die Pflichten der Parteien zum Datenschutz im Rahmen der Nutzung der Software KEPwise (Flottenverwaltung). Der Kunde („Verantwortlicher“) entscheidet über Zwecke und Mittel der Verarbeitung der von ihm eingegebenen personenbezogenen Daten; der Betreiber von KEPwise („Auftragsverarbeiter“) verarbeitet diese ausschließlich in dessen Auftrag (Art. 28 DSGVO).",
+      "Hinweis: Alternativ können die von der EU-Kommission angenommenen Standardvertragsklauseln für Auftragsverarbeitung (Durchführungsbeschluss (EU) 2021/915) verwendet werden; diese erfüllen Art. 28 Abs. 3 unmittelbar.",
+    ],
+  },
+  {
+    h: "§ 1 Gegenstand, Dauer und Beendigung",
+    p: [
+      "(1) Gegenstand ist die Verarbeitung personenbezogener Daten durch den Auftragsverarbeiter für den Verantwortlichen im Rahmen des Nutzungsvertrags über KEPwise.",
+      "(2) Die Laufzeit entspricht der Laufzeit des Nutzungsvertrags. Eine Kündigung des Nutzungsvertrags gilt zugleich als Kündigung dieses AVV.",
+    ],
+  },
+  {
+    h: "§ 2 Art, Umfang, Zweck der Verarbeitung; Datenarten; Betroffene",
+    p: [
+      "(1) Art und Zweck: Speicherung, Anzeige, Änderung, Auswertung, Archivierung und Löschung von Daten zum Betrieb der Flottenverwaltung (Fahrzeuge, Personal, Wartung, Beanstandungen, Tank- und Kontrolldaten).",
+      "(2) Datenarten (Anlage 1): Konto-/Anmeldedaten; Mitarbeiter-/Fahrerstammdaten (Name, Kontakt, Beschäftigung, ggf. Geburtsdatum, Urlaub); besondere Kategorien gem. Art. 9 (Krankmeldungen); Fahrzeug- und Betriebsdaten.",
+      "(3) Kreis der Betroffenen: Beschäftigte/Fahrer des Verantwortlichen sowie Nutzer der Anwendung.",
+    ],
+  },
+  {
+    h: "§ 3 Weisungsrecht (Art. 28 Abs. 3 lit. a)",
+    p: [
+      "(1) Der Auftragsverarbeiter verarbeitet personenbezogene Daten ausschließlich auf dokumentierte Weisung des Verantwortlichen, einschließlich der bestimmungsgemäßen Nutzung der Funktionen von KEPwise, sofern keine gesetzliche Pflicht zur Verarbeitung besteht.",
+      "(2) Support-/Administrationszugriffe des Auftragsverarbeiters auf Kundendaten erfolgen nur zweckgebunden, nur nach Freigabe durch den Verantwortlichen (Support-Zugriff ist standardmäßig deaktiviert), mit dokumentiertem Grund und werden protokolliert; das Protokoll ist dem Verantwortlichen einsehbar.",
+      "(3) Hält der Auftragsverarbeiter eine Weisung für rechtswidrig, informiert er den Verantwortlichen unverzüglich.",
+    ],
+  },
+  {
+    h: "§ 4 Vertraulichkeit (Art. 28 Abs. 3 lit. b)",
+    p: [
+      "Der Auftragsverarbeiter verpflichtet die zur Verarbeitung befugten Personen auf Vertraulichkeit und stellt sicher, dass sie nur auf Weisung handeln und über die einschlägigen Datenschutzpflichten unterrichtet sind.",
+    ],
+  },
+  {
+    h: "§ 5 Technisch-organisatorische Maßnahmen (Art. 28 Abs. 3 lit. c, Art. 32)",
+    p: [
+      "(1) Der Auftragsverarbeiter trifft die in Anlage 2 (TOM) beschriebenen Maßnahmen, u. a.: Mandantentrennung mittels Row Level Security; Verschlüsselung bei Übertragung (TLS) und im Ruhezustand; Zugriffskontrolle über ein Rollen-/Rechtemodell; Protokollierung sicherheitsrelevanter Vorgänge; Hosting in der EU (Frankfurt); regelmäßige Backups.",
+      "(2) Die Maßnahmen können fortentwickelt werden, sofern das Schutzniveau nicht unterschritten wird.",
+    ],
+  },
+  {
+    h: "§ 6 Unterauftragsverarbeiter (Art. 28 Abs. 2 und 4)",
+    p: [
+      "(1) Der Verantwortliche stimmt dem Einsatz der in Anlage 3 genannten Unterauftragsverarbeiter zu (derzeit: Supabase — Datenbank/Auth/Speicher, EU/Frankfurt; Vercel — Hosting, EU/Frankfurt).",
+      "(2) Wechsel oder Hinzunahme werden rechtzeitig im Voraus mitgeteilt; der Verantwortliche kann aus wichtigem Grund widersprechen.",
+      "(3) Der Auftragsverarbeiter erlegt jedem Unterauftragsverarbeiter dieselben Datenschutzpflichten auf (Art. 28 Abs. 4).",
+    ],
+  },
+  {
+    h: "§ 7 Unterstützung bei Betroffenenrechten (Art. 28 Abs. 3 lit. e)",
+    p: [
+      "Der Auftragsverarbeiter unterstützt den Verantwortlichen mit geeigneten technischen und organisatorischen Maßnahmen bei der Erfüllung von Betroffenenrechten (Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit, Widerspruch). In KEPwise stehen u. a. Export und endgültige Löschung von Mitarbeiterdaten zur Verfügung.",
+    ],
+  },
+  {
+    h: "§ 8 Unterstützung & Meldepflichten (Art. 28 Abs. 3 lit. f, Art. 33/34/35/36)",
+    p: [
+      "(1) Der Auftragsverarbeiter unterstützt den Verantwortlichen bei der Einhaltung der Pflichten aus Art. 32–36.",
+      "(2) Er meldet dem Verantwortlichen Verletzungen des Schutzes personenbezogener Daten unverzüglich nach Bekanntwerden und stellt die für dessen Meldung (72-Stunden-Frist) erforderlichen Informationen bereit.",
+    ],
+  },
+  {
+    h: "§ 9 Nachweise und Kontrollen (Art. 28 Abs. 3 lit. h)",
+    p: [
+      "Der Auftragsverarbeiter stellt dem Verantwortlichen alle zum Nachweis der Einhaltung von Art. 28 erforderlichen Informationen zur Verfügung und ermöglicht angemessene Überprüfungen (Audits), auch durch beauftragte Prüfer.",
+    ],
+  },
+  {
+    h: "§ 10 Löschung und Rückgabe (Art. 28 Abs. 3 lit. g)",
+    p: [
+      "Nach Abschluss der Leistungen löscht der Auftragsverarbeiter nach Wahl des Verantwortlichen alle personenbezogenen Daten oder gibt sie zurück und löscht vorhandene Kopien, sofern keine gesetzliche Aufbewahrungspflicht besteht (vgl. Löschkonzept).",
+    ],
+  },
+  {
+    h: "§ 11 Haftung",
+    p: [
+      "Es gilt Art. 82 DSGVO. Im Innenverhältnis tragen die Parteien die Verantwortung entsprechend ihrem Verursachungsbeitrag. <Weitere Haftungsregelungen mit Anwalt abstimmen.>",
+    ],
+  },
+  {
+    h: "§ 12 Schlussbestimmungen",
+    p: [
+      "(1) Dieser Vertrag wird in Textform/elektronischer Form geschlossen (Art. 28 Abs. 9). Die Annahme erfolgt durch ausdrückliche Bestätigung in der Anwendung; Zeitpunkt, Person und IP werden protokolliert.",
+      "(2) Es gilt deutsches Recht. <Gerichtsstand einsetzen.>",
+      "(3) Sollten einzelne Bestimmungen unwirksam sein, bleibt der übrige Vertrag wirksam.",
+      "Anlagen: 1 — Datenarten & Betroffene · 2 — TOM · 3 — Unterauftragsverarbeiter.",
+    ],
+  },
+];
 
 export default function AvvPage() {
   return (
     <main className="mx-auto max-w-2xl px-4 py-10 text-sm leading-relaxed text-foreground">
       <h1 className="mb-2 text-2xl font-semibold">Auftragsverarbeitungsvertrag (AVV)</h1>
+      <p className="mb-1 text-xs text-muted-foreground">
+        zwischen &lt;Kunde / Verantwortlicher&gt; und &lt;Betreiber KEPwise / Auftragsverarbeiter&gt;.
+      </p>
       <p className="mb-6 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-        ⚠️ Entwurf — vor verbindlicher Nutzung durch einen Anwalt prüfen und Platzhalter &lt;…&gt;
-        ausfüllen. Mit dem Klick „Annehmen“ in den Einstellungen schließt der Kunde diesen Vertrag
-        in elektronischer Form (Art. 28 Abs. 9 DSGVO).
+        ⚠️ Entwurf — keine Rechtsberatung. Vor verbindlicher Nutzung durch Anwalt/DSB prüfen,
+        Platzhalter &lt;…&gt; ausfüllen oder die offiziellen EU-Standardvertragsklauseln (Beschluss
+        (EU) 2021/915) verwenden.
       </p>
 
-      <p className="mb-4">
-        Zwischen dem Kunden (<b>Verantwortlicher</b>) und &lt;Betreiber von KEPwise&gt;
-        (<b>Auftragsverarbeiter</b>).
-      </p>
-
-      {[
-        ["§ 1 Gegenstand & Dauer", "Verarbeitung personenbezogener Daten im Rahmen der Nutzung von KEPwise; Laufzeit = Laufzeit des Nutzungsvertrags."],
-        ["§ 2 Art, Zweck, Daten, Betroffene", "Betrieb der Flottenverwaltung (Fahrzeuge, Personal, Wartung, Beanstandungen, Tank-/Kontrolldaten); Datenkategorien inkl. Mitarbeiterstammdaten und Gesundheitsdaten (Krankmeldungen, Art. 9); Betroffene: Mitarbeiter/Fahrer."],
-        ["§ 3 Weisungsgebundenheit", "Verarbeitung nur auf dokumentierte Weisung. Support-/Administrationszugriffe nur zweckgebunden, mit dokumentiertem Grund, protokolliert und für den Verantwortlichen einsehbar; standardmäßig deaktiviert, Freigabe durch den Kunden."],
-        ["§ 4 TOM (Art. 32)", "Gemäß Anlage TOM: Mandantentrennung (RLS), Verschlüsselung (TLS/at rest), Zugriffskontrolle, Protokollierung, EU-Hosting (Frankfurt)."],
-        ["§ 5 Unterauftragsverarbeiter", "Zustimmung zu den gelisteten Unterauftragsverarbeitern (Supabase, Vercel — EU); Änderungen werden mitgeteilt, Widerspruch aus wichtigem Grund möglich."],
-        ["§ 6 Pflichten", "Vertraulichkeit, Unterstützung bei Betroffenenrechten und Art. 32–36, unverzügliche Meldung von Datenschutzverletzungen, Verarbeitungsverzeichnis (Art. 30 Abs. 2)."],
-        ["§ 7 Betroffenenrechte", "Technische Unterstützung bei Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit (u. a. Export/Löschung von Mitarbeiterdaten in der App)."],
-        ["§ 8 Löschung/Rückgabe", "Nach Vertragsende Löschung oder Rückgabe nach Wahl des Verantwortlichen, vorbehaltlich gesetzlicher Aufbewahrungsfristen (HGB/AO)."],
-        ["§ 9 Nachweise", "Bereitstellung der zur Einhaltung von Art. 28 erforderlichen Informationen und Ermöglichung von Überprüfungen."],
-      ].map(([h, b]) => (
-        <section key={h} className="mb-3">
-          <h2 className="mb-1 text-base font-semibold">{h}</h2>
-          <p>{b}</p>
+      {SECTIONS.map((s) => (
+        <section key={s.h} className="mb-4">
+          <h2 className="mb-1 text-base font-semibold">{s.h}</h2>
+          {s.p.map((para, i) => (
+            <p key={i} className="mb-1.5">
+              {para}
+            </p>
+          ))}
         </section>
       ))}
-
-      <p className="mt-6 text-xs text-muted-foreground">
-        Anlagen: TOM, Liste der Unterauftragsverarbeiter (auf Anfrage).
-      </p>
     </main>
   );
 }

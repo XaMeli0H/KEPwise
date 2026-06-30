@@ -1,61 +1,134 @@
-// Публичная страница политики конфиденциальности (черновик — финализирует юрист).
-// Доступна без логина (вне группы (app)). Текст на немецком (рынок DE).
+// Datenschutzerklärung — развёрнутый ЧЕРНОВИК по ст. 13/14 DSGVO. Не юридическая консультация;
+// финализирует юрист/DSB, плейсхолдеры <…> заполнить. Публичная (вне группы (app)).
 export const metadata = { title: "Datenschutzerklärung — KEPwise" };
+
+const SECTIONS: { h: string; body: React.ReactNode }[] = [
+  {
+    h: "1. Verantwortlicher und Rollen",
+    body: (
+      <>
+        <p className="mb-1.5">
+          Verantwortlicher i. S. d. DSGVO für diese Website/Anwendung und die Konto-/Anmeldedaten:
+          &lt;Firma / Betreiber von KEPwise&gt;, &lt;Anschrift&gt;, &lt;E-Mail&gt;,
+          &lt;Telefon&gt;.
+        </p>
+        <p>
+          Für die vom Kundenunternehmen in KEPwise eingegebenen Stamm-, Fahrzeug- und Personaldaten
+          ist das jeweilige <b>Kundenunternehmen Verantwortlicher</b>; KEPwise ist insoweit
+          <b> Auftragsverarbeiter</b> (Art. 28 DSGVO) und verarbeitet diese Daten nur auf dessen
+          Weisung. Betroffene wenden sich mit Anfragen zu diesen Daten an ihren Arbeitgeber.
+        </p>
+      </>
+    ),
+  },
+  {
+    h: "2. Datenschutzbeauftragter",
+    body: <p>&lt;Name und Kontaktdaten des Datenschutzbeauftragten, sofern bestellt.&gt;</p>,
+  },
+  {
+    h: "3. Verarbeitete Daten, Zwecke und Rechtsgrundlagen",
+    body: (
+      <ul className="list-disc space-y-1 pl-5">
+        <li>Konto-/Anmeldedaten (E-Mail, Name): Bereitstellung des Zugangs und Betrieb — Art. 6 Abs. 1 lit. b/f.</li>
+        <li>Mitarbeiter-/Fahrer-, Fahrzeug-, Wartungs-, Beanstandungs-, Tankdaten: Betrieb der Flottenverwaltung im Auftrag des Kunden — Art. 6 Abs. 1 lit. b/f, im Beschäftigungskontext § 26 BDSG.</li>
+        <li>Gesundheitsbezogene Daten (Krankmeldungen, besondere Kategorie): nur im erforderlichen Umfang — Art. 9 Abs. 2 lit. b i. V. m. § 26 Abs. 3 BDSG.</li>
+        <li>Protokolldaten (Zugriffs-/Sicherheitsprotokolle): Sicherheit und Nachweisbarkeit — Art. 6 Abs. 1 lit. f, Art. 5 Abs. 2.</li>
+      </ul>
+    ),
+  },
+  {
+    h: "4. Empfänger / Auftragsverarbeiter",
+    body: (
+      <>
+        <p className="mb-1.5">
+          Eingesetzte Auftragsverarbeiter (mit AVV/DPA): <b>Supabase</b> (Datenbank, Authentifizierung,
+          Datei-Speicher; EU/Frankfurt) und <b>Vercel</b> (Hosting der Anwendung; EU/Frankfurt).
+        </p>
+        <p>Eine Weitergabe an Dritte zu eigenen Zwecken erfolgt nicht.</p>
+      </>
+    ),
+  },
+  {
+    h: "5. Übermittlung in Drittländer",
+    body: (
+      <p>
+        Die Verarbeitung erfolgt ausschließlich innerhalb der EU (Frankfurt). Eine Übermittlung in
+        Drittländer ist nicht vorgesehen. Sollte künftig ein Dienst mit Drittlandbezug eingesetzt
+        werden, erfolgt dies nur mit geeigneten Garantien (z. B. EU-Standardvertragsklauseln).
+      </p>
+    ),
+  },
+  {
+    h: "6. Speicherdauer",
+    body: (
+      <p>
+        Daten werden gelöscht, sobald sie für die Zwecke nicht mehr erforderlich sind, unter
+        Beachtung gesetzlicher Aufbewahrungsfristen (z. B. § 257 HGB, § 147 AO — i. d. R. 6 bzw. 10
+        Jahre). Einzelheiten im Löschkonzept.
+      </p>
+    ),
+  },
+  {
+    h: "7. Ihre Rechte",
+    body: (
+      <>
+        <p className="mb-1.5">
+          Sie haben das Recht auf Auskunft (Art. 15), Berichtigung (Art. 16), Löschung (Art. 17),
+          Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch
+          (Art. 21). Soweit eine Verarbeitung auf Einwilligung beruht, können Sie diese jederzeit mit
+          Wirkung für die Zukunft widerrufen.
+        </p>
+        <p>
+          Sie haben zudem das Recht auf Beschwerde bei einer Datenschutz-Aufsichtsbehörde (Art. 77),
+          insbesondere am Ort Ihres Aufenthalts oder mutmaßlichen Verstoßes.
+        </p>
+      </>
+    ),
+  },
+  {
+    h: "8. Bereitstellungspflicht",
+    body: (
+      <p>
+        Die Bereitstellung bestimmter Daten kann zur Begründung/Durchführung des Nutzungs- bzw.
+        Beschäftigungsverhältnisses erforderlich sein; ohne diese Daten kann der Dienst ggf. nicht
+        oder nur eingeschränkt erbracht werden.
+      </p>
+    ),
+  },
+  {
+    h: "9. Automatisierte Entscheidungen",
+    body: (
+      <p>
+        Eine ausschließlich automatisierte Entscheidungsfindung einschließlich Profiling i. S. d.
+        Art. 22 findet nicht statt.
+      </p>
+    ),
+  },
+  {
+    h: "10. Sicherheit",
+    body: (
+      <p>
+        Es werden technische und organisatorische Maßnahmen getroffen (u. a. Mandantentrennung per
+        Row Level Security, TLS-Verschlüsselung, Zugriffskontrolle, Protokollierung, EU-Hosting).
+      </p>
+    ),
+  },
+];
 
 export default function DatenschutzPage() {
   return (
     <main className="mx-auto max-w-2xl px-4 py-10 text-sm leading-relaxed text-foreground">
       <h1 className="mb-2 text-2xl font-semibold">Datenschutzerklärung</h1>
       <p className="mb-6 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-        ⚠️ Entwurf — vor Veröffentlichung durch einen Anwalt / Datenschutzbeauftragten prüfen und
-        die Platzhalter &lt;…&gt; ausfüllen.
+        ⚠️ Entwurf — keine Rechtsberatung. Vor Veröffentlichung durch Anwalt/DSB prüfen und
+        Platzhalter &lt;…&gt; ausfüllen.
       </p>
-
-      <h2 className="mt-6 mb-1 text-base font-semibold">1. Verantwortlicher</h2>
-      <p>&lt;Firma / Betreiber von KEPwise&gt;, &lt;Anschrift&gt;, &lt;E-Mail&gt;.</p>
-
-      <h2 className="mt-6 mb-1 text-base font-semibold">2. Rollen</h2>
-      <p>
-        Für die in KEPwise verarbeiteten Stamm-, Fahrzeug- und Personaldaten ist das jeweilige
-        Kundenunternehmen <b>Verantwortlicher</b>; KEPwise handelt als <b>Auftragsverarbeiter</b>
-        (Art. 28 DSGVO). Für Konto-/Anmeldedaten der Nutzer ist KEPwise Verantwortlicher.
-      </p>
-
-      <h2 className="mt-6 mb-1 text-base font-semibold">3. Verarbeitete Daten &amp; Zwecke</h2>
-      <ul className="list-disc pl-5">
-        <li>Konto-/Anmeldedaten (E-Mail, Name) — Bereitstellung des Zugangs.</li>
-        <li>Mitarbeiter-/Fahrerdaten, Fahrzeug-, Wartungs-, Beanstandungs- und Tankdaten — Betrieb der Flottenverwaltung.</li>
-        <li>Gesundheitsbezogene Daten (Krankmeldungen, Art. 9 DSGVO) — nur im erforderlichen Umfang.</li>
-      </ul>
-
-      <h2 className="mt-6 mb-1 text-base font-semibold">4. Rechtsgrundlagen</h2>
-      <p>
-        Art. 6 Abs. 1 lit. b/f DSGVO (Vertrag/berechtigtes Interesse); im Beschäftigungskontext
-        § 26 BDSG; besondere Kategorien gem. Art. 9 Abs. 2 lit. b DSGVO. &lt;Vom Anwalt bestätigen.&gt;
-      </p>
-
-      <h2 className="mt-6 mb-1 text-base font-semibold">5. Empfänger / Auftragsverarbeiter</h2>
-      <ul className="list-disc pl-5">
-        <li>Supabase — Datenbank/Authentifizierung/Speicher, Hosting in der EU (Frankfurt).</li>
-        <li>Vercel — Hosting der Webanwendung, EU-Region (Frankfurt).</li>
-      </ul>
-      <p>Die Verarbeitung erfolgt ausschließlich in der EU. Mit beiden bestehen DPA/AVV.</p>
-
-      <h2 className="mt-6 mb-1 text-base font-semibold">6. Speicherdauer</h2>
-      <p>
-        Daten werden gelöscht, sobald sie für die Zwecke nicht mehr erforderlich sind, unter
-        Beachtung gesetzlicher Aufbewahrungsfristen (z. B. HGB 6/10 Jahre). Siehe Löschkonzept.
-      </p>
-
-      <h2 className="mt-6 mb-1 text-base font-semibold">7. Ihre Rechte</h2>
-      <p>
-        Auskunft (Art. 15), Berichtigung (16), Löschung (17), Einschränkung (18),
-        Datenübertragbarkeit (20), Widerspruch (21) sowie Beschwerde bei einer Aufsichtsbehörde
-        (Art. 77). Anfragen an: &lt;Kontakt / Datenschutzbeauftragter&gt;.
-      </p>
-
-      <h2 className="mt-6 mb-1 text-base font-semibold">8. Datenschutzbeauftragter</h2>
-      <p>&lt;Name/Kontakt des DSB, falls bestellt&gt;.</p>
+      {SECTIONS.map((s) => (
+        <section key={s.h} className="mb-4">
+          <h2 className="mb-1 text-base font-semibold">{s.h}</h2>
+          <div>{s.body}</div>
+        </section>
+      ))}
     </main>
   );
 }
