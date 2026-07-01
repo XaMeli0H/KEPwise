@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    damageInspection: "Schadensaufnahme",
     privacyShort: "Datenschutz",
     loginConsent: "Ich akzeptiere den Auftragsverarbeitungsvertrag (AVV) und die Datenschutzerklärung",
     providerAccessHint: "Hier sehen Sie, wann und warum der Anbieter auf Ihre Daten zugegriffen hat.",
@@ -525,6 +526,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    damageInspection: "Осмотр повреждений",
     privacyShort: "Политика",
     loginConsent: "Принимаю Договор обработки данных (AVV) и Политику конфиденциальности",
     providerAccessHint: "Здесь видно, когда и зачем поставщик заходил в ваши данные.",
@@ -1001,6 +1003,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    damageInspection: "Constatare daune",
     privacyShort: "Confidențialitate",
     loginConsent: "Accept Acordul de prelucrare a datelor (AVV) și Politica de confidențialitate",
     providerAccessHint: "Aici vedeți când și de ce furnizorul a accesat datele dvs.",
@@ -1477,6 +1480,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    damageInspection: "Damage inspection",
     privacyShort: "Privacy",
     loginConsent: "I accept the Data Processing Agreement (DPA) and the Privacy Policy",
     providerAccessHint: "Here you see when and why the provider accessed your data.",
@@ -1953,6 +1957,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    damageInspection: "Hasar tespiti",
     privacyShort: "Gizlilik",
     loginConsent: "Veri İşleme Sözleşmesini (AVV) ve Gizlilik Politikasını kabul ediyorum",
     providerAccessHint: "Sağlayıcının verilerinize ne zaman ve neden eriştiğini burada görürsünüz.",
@@ -2429,6 +2434,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    damageInspection: "Ocena uszkodzeń",
     privacyShort: "Prywatność",
     loginConsent: "Akceptuję umowę powierzenia (AVV) i Politykę prywatności",
     providerAccessHint: "Tu widzisz, kiedy i dlaczego dostawca uzyskał dostęp do Twoich danych.",

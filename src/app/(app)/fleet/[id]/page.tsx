@@ -162,7 +162,15 @@ export default async function VehicleDetailPage({
 
   return (
     <div>
-      <div className="mb-3 flex items-center justify-end">
+      <div className="mb-3 flex items-center justify-end gap-2">
+        {(canEditFleet || canEditMaint) && (
+          <Link
+            href={`/fleet/${id}/damage`}
+            className="rounded-xl border border-border px-3 py-1.5 text-xs font-medium"
+          >
+            🔧 {t(locale, "damageInspection")}
+          </Link>
+        )}
         {(canEditFleet || canEditDocs) && <VehicleActionsMenu vehicleId={id} />}
       </div>
 
