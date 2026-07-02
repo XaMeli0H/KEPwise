@@ -1,6 +1,7 @@
 import { redirect, notFound } from "next/navigation";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import { VanDamageInspector } from "@/components/fleet/van-damage-inspector";
 
 export default async function VehicleDamagePage({
@@ -24,10 +25,12 @@ export default async function VehicleDamagePage({
     .maybeSingle();
   if (!vehicle) notFound();
 
+  const locale = resolveLocale(session.profile?.locale);
+
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">
-        🔧 Осмотр повреждений — {vehicle.fleet_number} · {vehicle.plate_number}
+        🔧 {t(locale, "damageInspection")} — {vehicle.fleet_number} · {vehicle.plate_number}
       </h1>
       <div className="rounded-2xl bg-card p-4 shadow-sm">
         <VanDamageInspector vehicleId={id} />
