@@ -10,10 +10,24 @@ export type VehicleView = 'front' | 'rear' | 'left' | 'right' | 'top'
 
 export type DamageSeverity = 'light' | 'medium' | 'severe'
 
+export type DamageType = 'scratch' | 'dent' | 'chip' | 'glass_crack' | 'rust' | 'other'
+
+/** zone — легаси-метка на всю панель; point/line/stroke — точечная геометрия. */
+export type MarkKind = 'zone' | 'point' | 'line' | 'stroke'
+
+/** Точка в координатах viewBox отображаемого вида (как видит пользователь). */
+export interface SketchPoint {
+  x: number
+  y: number
+}
+
 export interface DamageMark {
   view: VehicleView
   zoneId: string
   label: string
+  markKind: MarkKind
+  damageType?: DamageType | null
+  points?: SketchPoint[] | null
   severity?: DamageSeverity | null
   comment?: string | null
   photoUrl?: string | null
@@ -34,6 +48,10 @@ export interface VehicleInspectionDamageRow {
   view: VehicleView
   zone_id: string
   label: string
+  damage_type: DamageType | null
+  mark_kind: MarkKind
+  points: SketchPoint[] | null
+  source: 'manual' | 'ai'
   severity: DamageSeverity | null
   comment: string | null
   photo_url: string | null
