@@ -3,7 +3,23 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { isValidMarkGeometry } from "@/lib/fleet/damage-marks";
 import type { DamageMark, SaveInspectionResult } from "@/types/vehicle-inspection";
+
+const VIEWS = new Set(["front", "rear", "left", "right", "top"]);
+const DAMAGE_TYPES = new Set(["scratch", "dent", "chip", "glass_crack", "rust", "other"]);
+const MARK_KINDS = new Set(["zone", "point", "line", "stroke"]);
+
+function isValidMark(d: DamageMark): boolean {
+  return (
+    VIEWS.has(d.view) &&
+    MARK_KINDS.has(d.markKind) &&
+    (d.damageType == null || DAMAGE_TYPES.has(d.damageType)) &&
+    isValidMarkGeometry(d.markKind, d.points ?? null) &&
+    typeof d.zoneId === "string" && d.zoneId.length > 0 && d.zoneId.length <= 64 &&
+    typeof d.label === "string" && d.label.length > 0 && d.label.length <= 200
+  );
+}
 
 // Сохранить осмотр повреждений: запись + отметки по зонам. Мультиарендно (organization_id),
 // доступ по модулю inspection/fleet.
@@ -15,6 +31,9 @@ export async function saveVehicleInspection(
   if (!session?.organization) return { success: false, error: "unauthorized" };
   if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
     return { success: false, error: "forbidden" };
+  }
+  if (!damages.every(isValidMark)) {
+    return { success: false, error: "invalid_mark" };
   }
   const orgId = session.organization.id;
   const supabase = await createClient();
@@ -42,6 +61,9 @@ export async function saveVehicleInspection(
       view: damage.view,
       zone_id: damage.zoneId,
       label: damage.label,
+      damage_type: damage.damageType ?? null,
+      mark_kind: damage.markKind,
+      points: damage.points ?? null,
       severity: damage.severity ?? null,
       comment: damage.comment ?? null,
       photo_url: damage.photoUrl ?? null,
