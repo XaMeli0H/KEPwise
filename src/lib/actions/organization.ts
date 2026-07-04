@@ -61,6 +61,24 @@ export async function setOrgTimezone(timezone: string) {
   revalidatePath("/", "layout");
 }
 
+// Email бюро для отчётов о повреждениях — только админ-область. Пусто = не отправлять.
+export async function setDamageReportEmail(email: string) {
+  const session = await getSessionContext();
+  if (!session || !isAdmin(session) || !session.organization) throw new Error("Forbidden");
+  const value = email.trim();
+  if (value.length > 320 || (value !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))) {
+    throw new Error("Invalid email");
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("organizations")
+    .update({ damage_report_email: value === "" ? null : value })
+    .eq("id", session.organization.id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/settings");
+}
+
 // Периодичность обходов (месяцы) — только админ-область.
 export async function setInspectionInterval(months: number) {
   const session = await getSessionContext();

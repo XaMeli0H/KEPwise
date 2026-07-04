@@ -10,6 +10,7 @@ import { ThemeSwitcher } from "@/components/layout/theme-switcher";
 import { StyleSwitcher } from "@/components/layout/style-switcher";
 import { InspectionIntervalForm } from "@/components/settings/inspection-interval-form";
 import { TimezoneForm } from "@/components/settings/timezone-form";
+import { DamageReportEmailForm } from "@/components/settings/damage-report-email-form";
 import { SupportSection } from "@/components/settings/support-section";
 import { AvvAcceptForm } from "@/components/settings/avv-accept-form";
 import { CredentialField } from "@/components/settings/credential-field";
@@ -77,6 +78,12 @@ export default async function SettingsPage() {
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium">{t(locale, "timezone")}</p>
           <TimezoneForm value={session.organization.timezone ?? "Europe/Berlin"} />
+        </section>
+      )}
+      {isAdmin(session) && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium">📧 {t(locale, "dmgReportEmailLabel")}</p>
+          <DamageReportEmailForm value={session.organization.damage_report_email ?? null} />
         </section>
       )}
       <section className="rounded-2xl bg-card p-4 shadow-sm">

@@ -100,6 +100,7 @@ export interface Organization {
   vehicle_limit: number;
   inspection_interval_months: number;
   timezone: string;
+  damage_report_email: string | null;
   support_access_enabled: boolean;
   support_consent_at: string | null;
   avv_accepted_at: string | null;
