@@ -1,0 +1,259 @@
+'use client'
+
+// Хаб повреждений машины: текущее состояние (открытые метки, read-only),
+// мастера осмотра/ремонта, история сессий (доказательная база).
+
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import type {
+  DamageMark,
+  DamageResolution,
+  SignatureRole,
+} from '@/types/vehicle-inspection'
+import { useI18n } from '@/lib/i18n/context'
+import { DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS } from '@/lib/fleet/damage-marks'
+import {
+  DamageMarksEditor,
+  MarksList,
+  typeColor,
+} from '@/components/fleet/van-damage-inspector'
+import { InspectionWizard, type DriverOption } from '@/components/fleet/inspection-wizard'
+import { RepairWizard } from '@/components/fleet/repair-wizard'
+
+/** Метка из БД (с id) для хаба/ремонта. */
+export interface HubMark extends DamageMark {
+  id: string
+}
+
+export interface HubSignature {
+  role: SignatureRole
+  name: string
+  /** Подписанный (signed) URL картинки, может истечь — история всё равно читаема. */
+  url: string | null
+}
+
+export interface HubInspection {
+  id: string
+  dateStr: string
+  culpritName: string | null
+  culpritNote: string | null
+  estimate: number | null
+  estimateNote: string | null
+  marks: HubMark[]
+  signatures: HubSignature[]
+}
+
+export interface HubRepairItem {
+  mark: HubMark
+  resolution: DamageResolution
+}
+
+export interface HubRepair {
+  id: string
+  dateStr: string
+  note: string | null
+  items: HubRepairItem[]
+}
+
+export type HubHistoryEntry =
+  | { kind: 'inspection'; date: string; inspection: HubInspection }
+  | { kind: 'repair'; date: string; repair: HubRepair }
+
+interface DamageHubProps {
+  vehicleId: string
+  openMarks: HubMark[]
+  history: HubHistoryEntry[]
+  drivers: DriverOption[]
+  inspectorName: string
+}
+
+export function DamageHub({ vehicleId, openMarks, history, drivers, inspectorName }: DamageHubProps) {
+  const { t } = useI18n()
+  const router = useRouter()
+  const [screen, setScreen] = useState<'hub' | 'inspect' | 'repair'>('hub')
+
+  const done = () => {
+    setScreen('hub')
+    router.refresh()
+  }
+
+  if (screen === 'inspect') {
+    return (
+      <div className="rounded-2xl bg-card p-4 shadow-sm">
+        <InspectionWizard
+          vehicleId={vehicleId}
+          drivers={drivers}
+          inspectorName={inspectorName}
+          onCancel={() => setScreen('hub')}
+          onDone={done}
+        />
+      </div>
+    )
+  }
+
+  if (screen === 'repair') {
+    return (
+      <div className="rounded-2xl bg-card p-4 shadow-sm">
+        <RepairWizard
+          vehicleId={vehicleId}
+          openMarks={openMarks}
+          onCancel={() => setScreen('hub')}
+          onDone={done}
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl bg-card p-4 shadow-sm">
+        <DamageMarksEditor marks={openMarks} readonly withList={false} />
+        <div className="mb-2 mt-2 flex items-center justify-between text-sm text-muted-foreground">
+          <span>{t('dmgOpenDamages')}</span>
+          <span>{openMarks.length}</span>
+        </div>
+        <MarksList marks={openMarks} readonly />
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <button
+            type="button"
+            onClick={() => setScreen('inspect')}
+            className="flex-1 rounded-md bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground"
+          >
+            ＋ {t('dmgAddDamages')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setScreen('repair')}
+            disabled={openMarks.length === 0}
+            className="flex-1 rounded-md border border-border px-4 py-2.5 text-sm font-medium disabled:opacity-45"
+          >
+            🔧 {t('dmgBodyRepair')}
+          </button>
+        </div>
+      </div>
+
+      <div className="rounded-2xl bg-card p-4 shadow-sm">
+        <h2 className="mb-2 text-sm font-semibold">{t('dmgHistory')}</h2>
+        {history.length === 0 ? (
+          <p className="py-2 text-sm text-muted-foreground">—</p>
+        ) : (
+          history.map((h) =>
+            h.kind === 'inspection' ? (
+              <InspectionCard key={`i-${h.inspection.id}`} inspection={h.inspection} />
+            ) : (
+              <RepairCard key={`r-${h.repair.id}`} repair={h.repair} />
+            ),
+          )
+        )}
+      </div>
+    </div>
+  )
+}
+
+function markLine(
+  t: (key: string) => string,
+  mark: HubMark,
+  num: number,
+  extra?: React.ReactNode,
+) {
+  return (
+    <div key={mark.id} className="flex items-center gap-2.5 border-b border-border py-1.5 text-sm">
+      <span
+        className="inline-flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+        style={{ backgroundColor: typeColor(mark.damageType) }}
+      >
+        {num}
+      </span>
+      <span>{mark.damageType ? t(DAMAGE_TYPE_LABEL_KEYS[mark.damageType]) : mark.label}</span>
+      <span className="text-muted-foreground">
+        · {mark.label} · {t(VIEW_LABEL_KEYS[mark.view])}
+      </span>
+      {extra}
+    </div>
+  )
+}
+
+function InspectionCard({ inspection }: { inspection: HubInspection }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const roleLabel: Record<SignatureRole, string> = {
+    driver: t('roleDriver'),
+    inspector: t('roleInspector'),
+    witness: t('roleWitness'),
+  }
+  return (
+    <div className="mb-2 rounded-xl border border-border px-3 py-2.5">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full text-left">
+        <div className="flex items-center justify-between gap-2 text-sm">
+          <span>🔍 {t('dmgInspectionSession')} · {inspection.marks.length}</span>
+          <span className="text-muted-foreground">{inspection.dateStr}</span>
+        </div>
+        <div className="mt-0.5 text-xs text-muted-foreground">
+          {t('dmgStepCulprit')}: {inspection.culpritName ?? t('dmgCulpritUnknown')} ·{' '}
+          {t('dmgStepEstimate')}: {inspection.estimate != null ? `${inspection.estimate} €` : '—'}
+        </div>
+      </button>
+      {open && (
+        <div className="mt-2 border-t border-border pt-2">
+          {inspection.marks.map((m, i) => markLine(t, m, i + 1))}
+          {inspection.culpritNote && (
+            <p className="mt-1.5 text-sm">
+              <b>{t('comment')}:</b> {inspection.culpritNote}
+            </p>
+          )}
+          {inspection.estimateNote && (
+            <p className="mt-1 text-sm">
+              <b>{t('dmgStepEstimate')}:</b> {inspection.estimateNote}
+            </p>
+          )}
+          <p className="mt-1.5 text-sm font-medium">{t('dmgStepSignatures')}:</p>
+          {inspection.signatures.map((s) => (
+            <div key={s.role} className="mt-1 flex items-center gap-2 text-sm">
+              <span>
+                {roleLabel[s.role]} — {s.name}
+              </span>
+              {s.url && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={s.url} alt="" className="h-10 rounded-md border border-border bg-white" />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function RepairCard({ repair }: { repair: HubRepair }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mb-2 rounded-xl border border-border px-3 py-2.5">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full text-left">
+        <div className="flex items-center justify-between gap-2 text-sm">
+          <span>🔧 {t('dmgBodyRepair')} · {repair.items.length} {t('dmgClosedCount')}</span>
+          <span className="text-muted-foreground">{repair.dateStr}</span>
+        </div>
+      </button>
+      {open && (
+        <div className="mt-2 border-t border-border pt-2">
+          {repair.items.map((it, i) =>
+            markLine(
+              t,
+              it.mark,
+              i + 1,
+              <span className="ml-auto rounded-md bg-success/10 px-1.5 py-0.5 text-xs text-success">
+                {t(it.resolution === 'repaired' ? 'resolutionRepaired' : 'resolutionReplaced')}
+              </span>,
+            ),
+          )}
+          {repair.note && (
+            <p className="mt-1.5 text-sm">
+              <b>{t('comment')}:</b> {repair.note}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

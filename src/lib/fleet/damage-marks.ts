@@ -1,7 +1,26 @@
 // Чистая логика точечных меток повреждений: декимация штриха и валидация геометрии.
 // Используется и клиентом (карандаш), и server action (проверка входа). Без I/O.
 
-import type { MarkKind, SketchPoint } from '@/types/vehicle-inspection'
+import type { DamageType, MarkKind, SketchPoint, VehicleView } from '@/types/vehicle-inspection'
+
+/** i18n-ключи типов повреждений (единые для UI и писем). */
+export const DAMAGE_TYPE_LABEL_KEYS: Record<DamageType, string> = {
+  scratch: 'damageTypeScratch',
+  dent: 'damageTypeDent',
+  chip: 'damageTypeChip',
+  glass_crack: 'damageTypeGlassCrack',
+  rust: 'damageTypeRust',
+  other: 'damageTypeOther',
+}
+
+/** i18n-ключи видов схемы (единые для UI и писем). */
+export const VIEW_LABEL_KEYS: Record<VehicleView, string> = {
+  front: 'viewFront',
+  rear: 'viewRear',
+  left: 'viewLeft',
+  right: 'viewRight',
+  top: 'viewTop',
+}
 
 /** Максимум точек в одном штрихе (ограничивает размер jsonb). */
 export const MAX_STROKE_POINTS = 200

@@ -1,0 +1,117 @@
+'use client'
+
+// Мастер кузовного ремонта: выбор открытых меток + резолюция. Метки закрываются
+// ссылкой (append-only) — история осмотров не меняется.
+
+import { useState, useTransition } from 'react'
+import type { DamageResolution } from '@/types/vehicle-inspection'
+import { createBodyRepair } from '@/lib/actions/vehicle-inspection-actions'
+import { useI18n } from '@/lib/i18n/context'
+import { DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS } from '@/lib/fleet/damage-marks'
+import { typeColor } from '@/components/fleet/van-damage-inspector'
+import type { HubMark } from '@/components/fleet/damage-hub'
+
+interface RepairWizardProps {
+  vehicleId: string
+  openMarks: HubMark[]
+  onCancel: () => void
+  onDone: () => void
+}
+
+export function RepairWizard({ vehicleId, openMarks, onCancel, onDone }: RepairWizardProps) {
+  const { t } = useI18n()
+  const [selected, setSelected] = useState<Record<string, boolean>>({})
+  const [resolution, setResolution] = useState<Record<string, DamageResolution>>({})
+  const [note, setNote] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [isPending, startTransition] = useTransition()
+
+  const selectedIds = openMarks.filter((m) => selected[m.id]).map((m) => m.id)
+  const allSelected = openMarks.length > 0 && selectedIds.length === openMarks.length
+
+  function submit() {
+    setError(null)
+    startTransition(async () => {
+      const result = await createBodyRepair(vehicleId, {
+        items: selectedIds.map((id) => ({ markId: id, resolution: resolution[id] ?? 'repaired' })),
+        note: note.trim() || null,
+      })
+      if (result.success) onDone()
+      else setError(result.error ?? t('saveFailed'))
+    })
+  }
+
+  return (
+    <div>
+      <h3 className="mb-1 text-sm font-semibold">🔧 {t('dmgBodyRepair')}</h3>
+      <p className="mb-3 text-sm text-muted-foreground">{t('dmgRepairHint')}</p>
+
+      <label className="mb-2 flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={allSelected}
+          onChange={(e) => {
+            const on = e.target.checked
+            setSelected(Object.fromEntries(openMarks.map((m) => [m.id, on])))
+          }}
+          className="h-4 w-4"
+        />
+        {t('dmgSelectAll')} ({openMarks.length})
+      </label>
+
+      {openMarks.map((m, i) => (
+        <div key={m.id} className="flex items-center gap-2.5 border-b border-border py-2 text-sm">
+          <input
+            type="checkbox"
+            checked={Boolean(selected[m.id])}
+            onChange={(e) => setSelected((s) => ({ ...s, [m.id]: e.target.checked }))}
+            className="h-4 w-4"
+          />
+          <span
+            className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+            style={{ backgroundColor: typeColor(m.damageType) }}
+          >
+            {i + 1}
+          </span>
+          <span>{m.damageType ? t(DAMAGE_TYPE_LABEL_KEYS[m.damageType]) : m.label}</span>
+          <span className="text-muted-foreground">
+            · {m.label} · {t(VIEW_LABEL_KEYS[m.view])}
+          </span>
+          <select
+            disabled={!selected[m.id]}
+            value={resolution[m.id] ?? 'repaired'}
+            onChange={(e) => setResolution((r) => ({ ...r, [m.id]: e.target.value as DamageResolution }))}
+            className="ml-auto rounded-lg border border-border bg-card px-2 py-1.5 text-xs disabled:opacity-40"
+          >
+            <option value="repaired">{t('resolutionRepaired')}</option>
+            <option value="replaced">{t('resolutionReplaced')}</option>
+          </select>
+        </div>
+      ))}
+
+      <label className="mb-1 mt-3 block text-sm text-muted-foreground">{t('comment')}</label>
+      <textarea
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        rows={2}
+        className="w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm"
+      />
+
+      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+
+      <div className="mt-3 flex gap-2">
+        <button type="button" onClick={onCancel} className="flex-1 rounded-md border border-border px-4 py-2 text-sm font-medium">
+          {t('cancel')}
+        </button>
+        <button
+          type="button"
+          onClick={submit}
+          disabled={selectedIds.length === 0 || isPending}
+          className="flex-1 rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground disabled:opacity-50"
+        >
+          {isPending ? t('inspectionSaving') : `${t('dmgDoRepair')} ✓`}
+        </button>
+      </div>
+    </div>
+  )
+}

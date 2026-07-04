@@ -2,7 +2,21 @@ import { redirect, notFound } from "next/navigation";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { t, resolveLocale } from "@/lib/i18n/messages";
-import { VanDamageInspector } from "@/components/fleet/van-damage-inspector";
+import {
+  DamageHub,
+  type HubHistoryEntry,
+  type HubInspection,
+  type HubMark,
+  type HubRepair,
+} from "@/components/fleet/damage-hub";
+import type {
+  DamageResolution,
+  DamageType,
+  MarkKind,
+  SignatureRole,
+  SketchPoint,
+  VehicleView,
+} from "@/types/vehicle-inspection";
 
 export default async function VehicleDamagePage({
   params,
@@ -15,26 +29,168 @@ export default async function VehicleDamagePage({
   if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
     redirect("/fleet");
   }
-
+  const orgId = session.organization.id;
   const supabase = await createClient();
+
   const { data: vehicle } = await supabase
     .from("vehicles")
     .select("id, fleet_number, plate_number, make, model")
     .eq("id", id)
-    .eq("organization_id", session.organization.id)
+    .eq("organization_id", orgId)
     .maybeSingle();
   if (!vehicle) notFound();
 
   const locale = resolveLocale(session.profile?.locale);
+  const dateStr = (iso: string) =>
+    new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+
+  interface InspRow {
+    id: string;
+    submitted_at: string | null;
+    created_at: string;
+    culprit_note: string | null;
+    repair_cost_estimate: number | string | null;
+    estimate_note: string | null;
+    culprit: { full_name: string } | null;
+    marks: {
+      id: string;
+      view: string;
+      zone_id: string;
+      label: string;
+      damage_type: string | null;
+      mark_kind: string;
+      points: SketchPoint[] | null;
+    }[];
+    signatures: { role: string; signer_name: string; signature_path: string }[];
+  }
+
+  const [{ data: inspectionsRaw }, { data: drivers }] = await Promise.all([
+    supabase
+      .from("vehicle_damage_inspections")
+      .select(
+        "id, submitted_at, created_at, culprit_note, repair_cost_estimate, estimate_note, " +
+          "culprit:employees(full_name), " +
+          "marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points), " +
+          "signatures:vehicle_damage_signatures(role, signer_name, signature_path)",
+      )
+      .eq("vehicle_id", id)
+      .eq("organization_id", orgId)
+      .eq("status", "submitted")
+      .order("submitted_at", { ascending: false }),
+    supabase
+      .from("employees")
+      .select("id, full_name")
+      .eq("organization_id", orgId)
+      .eq("is_driver", true)
+      .is("archived_at", null)
+      .order("full_name"),
+  ]);
+
+  const inspections = (inspectionsRaw ?? []) as unknown as InspRow[];
+
+  const { data: repairsRaw } = await supabase
+    .from("vehicle_damage_repairs")
+    .select("id, created_at, note, items:vehicle_damage_repair_items(mark_id, resolution)")
+    .eq("vehicle_id", id)
+    .eq("organization_id", orgId)
+    .order("created_at", { ascending: false });
+
+  const repairs = (repairsRaw ?? []) as unknown as {
+    id: string;
+    created_at: string;
+    note: string | null;
+    items: { mark_id: string; resolution: string }[];
+  }[];
+
+  const toHubMark = (m: {
+    id: string;
+    view: string;
+    zone_id: string;
+    label: string;
+    damage_type: string | null;
+    mark_kind: string;
+    points: SketchPoint[] | null;
+  }): HubMark => ({
+    id: m.id,
+    view: m.view as VehicleView,
+    zoneId: m.zone_id,
+    label: m.label,
+    damageType: (m.damage_type as DamageType | null) ?? null,
+    markKind: m.mark_kind as MarkKind,
+    points: m.points,
+  });
+
+  const marksById = new Map<string, HubMark>();
+  const hubInspections: HubInspection[] = [];
+  for (const insp of inspections) {
+    const marks = (insp.marks ?? []).map(toHubMark);
+    marks.forEach((m) => marksById.set(m.id, m));
+    const signatures = await Promise.all(
+      (insp.signatures ?? []).map(async (s) => {
+        const { data: signedUrl } = await supabase.storage
+          .from("signatures")
+          .createSignedUrl(s.signature_path, 60 * 60);
+        return {
+          role: s.role as SignatureRole,
+          name: s.signer_name,
+          url: signedUrl?.signedUrl ?? null,
+        };
+      }),
+    );
+    hubInspections.push({
+      id: insp.id,
+      dateStr: dateStr(insp.submitted_at ?? insp.created_at),
+      culpritName:
+        insp.culprit?.full_name ?? null,
+      culpritNote: insp.culprit_note,
+      estimate: insp.repair_cost_estimate != null ? Number(insp.repair_cost_estimate) : null,
+      estimateNote: insp.estimate_note,
+      marks,
+      signatures,
+    });
+  }
+
+  const closedMarkIds = new Set<string>();
+  const hubRepairs: HubRepair[] = repairs.map((r) => {
+    const items = (r.items ?? [])
+      .map((it) => {
+        closedMarkIds.add(it.mark_id);
+        const mark = marksById.get(it.mark_id);
+        return mark ? { mark, resolution: it.resolution as DamageResolution } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+    return { id: r.id, dateStr: dateStr(r.created_at), note: r.note, items };
+  });
+
+  const openMarks = hubInspections
+    .flatMap((i) => i.marks)
+    .filter((m) => !closedMarkIds.has(m.id));
+
+  const history: HubHistoryEntry[] = [
+    ...hubInspections.map((i, idx) => ({
+      kind: "inspection" as const,
+      date: inspections[idx]?.submitted_at ?? "",
+      inspection: i,
+    })),
+    ...hubRepairs.map((r, idx) => ({
+      kind: "repair" as const,
+      date: repairs[idx]?.created_at ?? "",
+      repair: r,
+    })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
 
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">
         🔧 {t(locale, "damageInspection")} — {vehicle.fleet_number} · {vehicle.plate_number}
       </h1>
-      <div className="rounded-2xl bg-card p-4 shadow-sm">
-        <VanDamageInspector vehicleId={id} />
-      </div>
+      <DamageHub
+        vehicleId={id}
+        openMarks={openMarks}
+        history={history}
+        drivers={drivers ?? []}
+        inspectorName={session.profile?.full_name ?? "—"}
+      />
     </div>
   );
 }
