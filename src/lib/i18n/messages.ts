@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dmgReport: "Bericht",
     dmgReportEmailLabel: "E-Mail fürs Büro (Schadensberichte)",
     dmgClosedCount: "geschlossen",
     dmgOpenInApp: "In KEPwise öffnen",
@@ -617,6 +618,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dmgReport: "Отчёт",
     dmgReportEmailLabel: "Email бюро (отчёты о повреждениях)",
     dmgClosedCount: "закрыто",
     dmgOpenInApp: "Открыть в KEPwise",
@@ -1185,6 +1187,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dmgReport: "Raport",
     dmgReportEmailLabel: "Email birou (rapoarte daune)",
     dmgClosedCount: "închise",
     dmgOpenInApp: "Deschide în KEPwise",
@@ -1753,6 +1756,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dmgReport: "Report",
     dmgReportEmailLabel: "Office email (damage reports)",
     dmgClosedCount: "closed",
     dmgOpenInApp: "Open in KEPwise",
@@ -2321,6 +2325,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dmgReport: "Rapor",
     dmgReportEmailLabel: "Büro e-postası (hasar raporları)",
     dmgClosedCount: "kapatıldı",
     dmgOpenInApp: "KEPwise'da aç",
@@ -2889,6 +2894,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dmgReport: "Raport",
     dmgReportEmailLabel: "Email biura (raporty o uszkodzeniach)",
     dmgClosedCount: "zamknięte",
     dmgOpenInApp: "Otwórz w KEPwise",

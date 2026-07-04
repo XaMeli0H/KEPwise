@@ -1,14 +1,42 @@
 'use client'
 
-// Подпись пальцем/мышью на канвасе. Отдаёт PNG data URL после каждого штриха.
+// Подпись пальцем/мышью на канвасе. На экране чернила контрастны теме
+// (светлые в тёмной, тёмные в светлой); наружу (onChange → Storage/отчёт)
+// всегда уходит нормализованный PNG: тёмно-синие чернила на белом фоне.
 
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { useI18n } from '@/lib/i18n/context'
 
 const PAD_HEIGHT = 130
+/** Цвет чернил в сохранённом файле (всегда). */
+const INK_STORED: [number, number, number] = [26, 43, 109] // #1a2b6d
+const INK_LIGHT_THEME = '#1a2b6d'
+const INK_DARK_THEME = '#e8ecf5'
+
+function isDarkTheme(): boolean {
+  return typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+}
+
+/** Перекраска всех непрозрачных/нефоновых пикселей в цвет rgb (альфа сохраняется). */
+function recolor(ctx: CanvasRenderingContext2D, w: number, h: number, rgb: [number, number, number]) {
+  const img = ctx.getImageData(0, 0, w, h)
+  const d = img.data
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0) continue
+    // белый/почти белый фон нормализованного PNG считаем прозрачным
+    if (d[i] > 235 && d[i + 1] > 235 && d[i + 2] > 235) {
+      d[i + 3] = 0
+      continue
+    }
+    d[i] = rgb[0]
+    d[i + 1] = rgb[1]
+    d[i + 2] = rgb[2]
+  }
+  ctx.putImageData(img, 0, 0)
+}
 
 interface SignaturePadProps {
-  /** Уже сохранённая подпись (data URL) — рисуется при монтировании. */
+  /** Уже сохранённая подпись (нормализованный data URL) — рисуется при монтировании. */
   value: string | null
   onChange: (dataUrl: string | null) => void
 }
@@ -18,6 +46,7 @@ export function SignaturePad({ value, onChange }: SignaturePadProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drawingRef = useRef(false)
   const inkedRef = useRef(false)
+  const displayInkRef = useRef(INK_LIGHT_THEME)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -28,17 +57,31 @@ export function SignaturePad({ value, onChange }: SignaturePadProps) {
     canvas.height = PAD_HEIGHT * dpr
     const ctx = canvas.getContext('2d')!
     ctx.scale(dpr, dpr)
+    displayInkRef.current = isDarkTheme() ? INK_DARK_THEME : INK_LIGHT_THEME
     ctx.lineWidth = 2.5
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
-    ctx.strokeStyle = '#1a2b6d'
+    ctx.strokeStyle = displayInkRef.current
     if (value) {
       const img = new Image()
-      img.onload = () => ctx.drawImage(img, 0, 0, width, PAD_HEIGHT)
+      img.onload = () => {
+        // нормализованный файл → экранные чернила текущей темы
+        ctx.drawImage(img, 0, 0, width, PAD_HEIGHT)
+        const hex = displayInkRef.current
+        const rgb: [number, number, number] = [
+          parseInt(hex.slice(1, 3), 16),
+          parseInt(hex.slice(3, 5), 16),
+          parseInt(hex.slice(5, 7), 16),
+        ]
+        ctx.save()
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        recolor(ctx, canvas.width, canvas.height, rgb)
+        ctx.restore()
+      }
       img.src = value
       inkedRef.current = true
     }
-    // Перерисовываем только при монтировании: value меняется самим канвасом.
+    // Инициализация только при монтировании: value меняется самим канвасом.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -72,7 +115,23 @@ export function SignaturePad({ value, onChange }: SignaturePadProps) {
   function up() {
     if (!drawingRef.current) return
     drawingRef.current = false
-    if (inkedRef.current) onChange(canvasRef.current!.toDataURL('image/png'))
+    if (!inkedRef.current) return
+    // нормализация: тёмные чернила на белом, независимо от темы экрана
+    const src = canvasRef.current!
+    const out = document.createElement('canvas')
+    out.width = src.width
+    out.height = src.height
+    const octx = out.getContext('2d')!
+    octx.drawImage(src, 0, 0)
+    recolor(octx, out.width, out.height, INK_STORED)
+    const final = document.createElement('canvas')
+    final.width = src.width
+    final.height = src.height
+    const fctx = final.getContext('2d')!
+    fctx.fillStyle = '#ffffff'
+    fctx.fillRect(0, 0, final.width, final.height)
+    fctx.drawImage(out, 0, 0)
+    onChange(final.toDataURL('image/png'))
   }
 
   function clear() {

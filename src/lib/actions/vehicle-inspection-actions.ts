@@ -14,6 +14,10 @@ import {
   parseSignatureDataUrl,
 } from "@/lib/fleet/damage-sessions";
 import { inspectionReportEmail, repairReportEmail } from "@/lib/email/damage-report";
+import {
+  buildInspectionReportFile,
+  buildRepairReportFile,
+} from "@/lib/report/damage-report-html";
 import { sendEmail } from "@/lib/email/send";
 import { t, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import type {
@@ -238,7 +242,28 @@ export async function submitVehicleInspection(
         ),
         url: await appUrl(`/fleet/${vehicleId}/damage`),
       });
-      void sendEmail(org.damage_report_email, subject, html);
+      const stamp = orgDateStr(locale, org.timezone ?? null);
+      const file = buildInspectionReportFile(locale, {
+        orgName: session.organization.name,
+        vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
+        dateStr: stamp,
+        inspectorName: session.profile?.full_name ?? "—",
+        culpritName,
+        culpritNote: culpritNote?.trim() || null,
+        marks,
+        estimate: repairCostEstimate ?? null,
+        estimateNote: estimateNote?.trim() || null,
+        signatures: signatures.map((s) => ({
+          role: s.role,
+          name: s.name.trim(),
+          dataUrl: s.dataUrl,
+          signedAtStr: stamp,
+        })),
+        sessionId: inspection.id,
+      });
+      void sendEmail(org.damage_report_email, subject, html, [
+        { filename: file.filename, content: Buffer.from(file.html).toString("base64") },
+      ]);
     }
   } catch {
     // намеренно молча: фиксация уже в БД
@@ -284,7 +309,7 @@ export async function createBodyRepair(
   // Метки должны существовать в этой организации, на этой машине, и быть открытыми.
   const { data: markRows } = await supabase
     .from("vehicle_damage_marks")
-    .select("id, view, label, damage_type, inspection_id, vehicle_damage_inspections!inner(vehicle_id, status)")
+    .select("id, view, zone_id, label, damage_type, mark_kind, points, inspection_id, vehicle_damage_inspections!inner(vehicle_id, status)")
     .eq("organization_id", orgId)
     .in("id", markIds);
   const valid =
@@ -354,7 +379,31 @@ export async function createBodyRepair(
         note: note?.trim() || null,
         url: await appUrl(`/fleet/${vehicleId}/damage`),
       });
-      void sendEmail(org.damage_report_email, subject, html);
+      const file = buildRepairReportFile(locale, {
+        orgName: session.organization.name,
+        vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
+        dateStr: orgDateStr(locale, org.timezone ?? null),
+        performedBy: session.profile?.full_name ?? "—",
+        items: items.map((i) => {
+          const m = byId.get(i.markId)!;
+          return {
+            mark: {
+              view: m.view as never,
+              zoneId: (m as { zone_id: string }).zone_id,
+              label: m.label,
+              markKind: (m as { mark_kind: string }).mark_kind as never,
+              damageType: (m.damage_type ?? null) as never,
+              points: (m as { points: { x: number; y: number }[] | null }).points,
+            },
+            resolutionLabel: t(locale, i.resolution === "repaired" ? "resolutionRepaired" : "resolutionReplaced"),
+          };
+        }),
+        note: note?.trim() || null,
+        sessionId: repair.id,
+      });
+      void sendEmail(org.damage_report_email, subject, html, [
+        { filename: file.filename, content: Buffer.from(file.html).toString("base64") },
+      ]);
     }
   } catch {
     // намеренно молча

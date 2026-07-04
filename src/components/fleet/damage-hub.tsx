@@ -59,6 +59,21 @@ export type HubHistoryEntry =
   | { kind: 'inspection'; date: string; inspection: HubInspection }
   | { kind: 'repair'; date: string; repair: HubRepair }
 
+function ReportLink({ vehicleId, sessionId }: { vehicleId: string; sessionId: string }) {
+  const { t } = useI18n()
+  return (
+    <a
+      href={`/fleet/${vehicleId}/damage/report/${sessionId}`}
+      target="_blank"
+      rel="noopener"
+      onClick={(e) => e.stopPropagation()}
+      className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+    >
+      📄 {t('dmgReport')}
+    </a>
+  )
+}
+
 interface DamageHubProps {
   vehicleId: string
   openMarks: HubMark[]
@@ -139,9 +154,9 @@ export function DamageHub({ vehicleId, openMarks, history, drivers, inspectorNam
         ) : (
           history.map((h) =>
             h.kind === 'inspection' ? (
-              <InspectionCard key={`i-${h.inspection.id}`} inspection={h.inspection} />
+              <InspectionCard key={`i-${h.inspection.id}`} inspection={h.inspection} vehicleId={vehicleId} />
             ) : (
-              <RepairCard key={`r-${h.repair.id}`} repair={h.repair} />
+              <RepairCard key={`r-${h.repair.id}`} repair={h.repair} vehicleId={vehicleId} />
             ),
           )
         )}
@@ -173,7 +188,7 @@ function markLine(
   )
 }
 
-function InspectionCard({ inspection }: { inspection: HubInspection }) {
+function InspectionCard({ inspection, vehicleId }: { inspection: HubInspection; vehicleId: string }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const roleLabel: Record<SignatureRole, string> = {
@@ -183,16 +198,19 @@ function InspectionCard({ inspection }: { inspection: HubInspection }) {
   }
   return (
     <div className="mb-2 rounded-xl border border-border px-3 py-2.5">
-      <button type="button" onClick={() => setOpen(!open)} className="w-full text-left">
+      <div role="button" tabIndex={0} onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(!open) } }} className="w-full cursor-pointer text-left">
         <div className="flex items-center justify-between gap-2 text-sm">
           <span>🔍 {t('dmgInspectionSession')} · {inspection.marks.length}</span>
-          <span className="text-muted-foreground">{inspection.dateStr}</span>
+          <span className="flex items-center gap-2 text-muted-foreground">
+            <ReportLink vehicleId={vehicleId} sessionId={inspection.id} />
+            {inspection.dateStr}
+          </span>
         </div>
         <div className="mt-0.5 text-xs text-muted-foreground">
           {t('dmgStepCulprit')}: {inspection.culpritName ?? t('dmgCulpritUnknown')} ·{' '}
           {t('dmgStepEstimate')}: {inspection.estimate != null ? `${inspection.estimate} €` : '—'}
         </div>
-      </button>
+      </div>
       {open && (
         <div className="mt-2 border-t border-border pt-2">
           {inspection.marks.map((m, i) => markLine(t, m, i + 1))}
@@ -224,17 +242,20 @@ function InspectionCard({ inspection }: { inspection: HubInspection }) {
   )
 }
 
-function RepairCard({ repair }: { repair: HubRepair }) {
+function RepairCard({ repair, vehicleId }: { repair: HubRepair; vehicleId: string }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   return (
     <div className="mb-2 rounded-xl border border-border px-3 py-2.5">
-      <button type="button" onClick={() => setOpen(!open)} className="w-full text-left">
+      <div role="button" tabIndex={0} onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(!open) } }} className="w-full cursor-pointer text-left">
         <div className="flex items-center justify-between gap-2 text-sm">
           <span>🔧 {t('dmgBodyRepair')} · {repair.items.length} {t('dmgClosedCount')}</span>
-          <span className="text-muted-foreground">{repair.dateStr}</span>
+          <span className="flex items-center gap-2 text-muted-foreground">
+            <ReportLink vehicleId={vehicleId} sessionId={repair.id} />
+            {repair.dateStr}
+          </span>
         </div>
-      </button>
+      </div>
       {open && (
         <div className="mt-2 border-t border-border pt-2">
           {repair.items.map((it, i) =>

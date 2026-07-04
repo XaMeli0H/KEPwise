@@ -1,0 +1,179 @@
+// Файл-отчёт по сессии осмотра или ремонта: печатный HTML со схемой, метками
+// и подписями. По умолчанию открывается в браузере (печать → PDF);
+// ?download=1 отдаёт как файл. Доступ — как у модуля повреждений.
+
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { resolveLocale, t } from "@/lib/i18n/messages";
+import {
+  buildInspectionReportFile,
+  buildRepairReportFile,
+  type ReportSignature,
+} from "@/lib/report/damage-report-html";
+import type {
+  DamageMark,
+  DamageType,
+  MarkKind,
+  SignatureRole,
+  SketchPoint,
+  VehicleView,
+} from "@/types/vehicle-inspection";
+
+interface MarkRow {
+  id: string;
+  view: string;
+  zone_id: string;
+  label: string;
+  damage_type: string | null;
+  mark_kind: string;
+  points: SketchPoint[] | null;
+}
+
+function toMark(m: MarkRow): DamageMark {
+  return {
+    view: m.view as VehicleView,
+    zoneId: m.zone_id,
+    label: m.label,
+    damageType: (m.damage_type as DamageType | null) ?? null,
+    markKind: m.mark_kind as MarkKind,
+    points: m.points,
+  };
+}
+
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ id: string; reportId: string }> },
+) {
+  const { id: vehicleId, reportId } = await params;
+  const session = await getSessionContext();
+  if (!session?.organization) return new NextResponse("unauthorized", { status: 401 });
+  if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
+    return new NextResponse("forbidden", { status: 403 });
+  }
+  const orgId = session.organization.id;
+  const locale = resolveLocale(session.profile?.locale);
+  const supabase = await createClient();
+
+  const { data: vehicle } = await supabase
+    .from("vehicles")
+    .select("fleet_number, plate_number")
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!vehicle) return new NextResponse("not found", { status: 404 });
+
+  const dateStr = (iso: string) =>
+    new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+  const vehicleLabel = `${vehicle.fleet_number} · ${vehicle.plate_number}`;
+  const orgName = session.organization.name;
+
+  let file: { filename: string; html: string } | null = null;
+
+  const { data: inspection } = await supabase
+    .from("vehicle_damage_inspections")
+    .select(
+      "id, submitted_at, created_at, culprit_note, repair_cost_estimate, estimate_note, " +
+        "culprit:employees(full_name), " +
+        "marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points), " +
+        "signatures:vehicle_damage_signatures(role, signer_name, signature_path, signed_at)",
+    )
+    .eq("id", reportId)
+    .eq("vehicle_id", vehicleId)
+    .eq("organization_id", orgId)
+    .eq("status", "submitted")
+    .maybeSingle();
+
+  if (inspection) {
+    const insp = inspection as unknown as {
+      id: string;
+      submitted_at: string | null;
+      created_at: string;
+      culprit_note: string | null;
+      repair_cost_estimate: number | string | null;
+      estimate_note: string | null;
+      culprit: { full_name: string } | null;
+      marks: MarkRow[];
+      signatures: { role: string; signer_name: string; signature_path: string; signed_at: string }[];
+    };
+    const signatures: ReportSignature[] = await Promise.all(
+      insp.signatures.map(async (s) => {
+        const { data: blob } = await supabase.storage.from("signatures").download(s.signature_path);
+        const dataUrl = blob
+          ? `data:image/png;base64,${Buffer.from(await blob.arrayBuffer()).toString("base64")}`
+          : null;
+        return {
+          role: s.role as SignatureRole,
+          name: s.signer_name,
+          dataUrl,
+          signedAtStr: dateStr(s.signed_at),
+        };
+      }),
+    );
+    file = buildInspectionReportFile(locale, {
+      orgName,
+      vehicleLabel,
+      dateStr: dateStr(insp.submitted_at ?? insp.created_at),
+      inspectorName:
+        insp.signatures.find((s) => s.role === "inspector")?.signer_name ?? "—",
+      culpritName: insp.culprit?.full_name ?? null,
+      culpritNote: insp.culprit_note,
+      estimate: insp.repair_cost_estimate != null ? Number(insp.repair_cost_estimate) : null,
+      estimateNote: insp.estimate_note,
+      marks: insp.marks.map(toMark),
+      signatures,
+      sessionId: insp.id,
+    });
+  } else {
+    const { data: repair } = await supabase
+      .from("vehicle_damage_repairs")
+      .select(
+        "id, created_at, note, created_by, " +
+          "items:vehicle_damage_repair_items(resolution, mark:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points))",
+      )
+      .eq("id", reportId)
+      .eq("vehicle_id", vehicleId)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    if (repair) {
+      const rep = repair as unknown as {
+        id: string;
+        created_at: string;
+        note: string | null;
+        created_by: string | null;
+        items: { resolution: string; mark: MarkRow }[];
+      };
+      let performedBy = "—";
+      if (rep.created_by) {
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("full_name")
+          .eq("id", rep.created_by)
+          .maybeSingle();
+        performedBy = prof?.full_name ?? "—";
+      }
+      file = buildRepairReportFile(locale, {
+        orgName,
+        vehicleLabel,
+        dateStr: dateStr(rep.created_at),
+        performedBy,
+        items: rep.items.map((it) => ({
+          mark: toMark(it.mark),
+          resolutionLabel: t(locale, it.resolution === "repaired" ? "resolutionRepaired" : "resolutionReplaced"),
+        })),
+        note: rep.note,
+        sessionId: rep.id,
+      });
+    }
+  }
+
+  if (!file) return new NextResponse("not found", { status: 404 });
+
+  const download = new URL(request.url).searchParams.get("download") === "1";
+  return new NextResponse(file.html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      ...(download ? { "Content-Disposition": `attachment; filename="${file.filename}"` } : {}),
+    },
+  });
+}
