@@ -63,3 +63,64 @@ export interface SaveInspectionResult {
   inspectionId?: string
   error?: string
 }
+
+// --- Сессии осмотра (Ф2) и кузовной ремонт (Ф3) ---
+
+export type SignatureRole = 'driver' | 'inspector' | 'witness'
+
+export type DamageResolution = 'repaired' | 'replaced'
+
+/** Подпись из мастера: PNG-канвас как data URL, загружается на сервере в Storage. */
+export interface SignatureInput {
+  role: SignatureRole
+  name: string
+  dataUrl: string
+}
+
+/** Полный черновик сессии осмотра, отправляется одним server action. */
+export interface InspectionSessionPayload {
+  marks: DamageMark[]
+  culpritEmployeeId: string | null
+  culpritNote: string | null
+  signatures: SignatureInput[]
+  repairCostEstimate: number | null
+  estimateNote: string | null
+}
+
+export interface RepairItemInput {
+  markId: string
+  resolution: DamageResolution
+}
+
+export interface BodyRepairPayload {
+  items: RepairItemInput[]
+  note: string | null
+}
+
+export interface VehicleDamageSignatureRow {
+  id: string
+  inspection_id: string
+  role: SignatureRole
+  signer_employee_id: string | null
+  signer_user_id: string | null
+  signer_name: string
+  signature_path: string
+  signed_at: string
+}
+
+export interface VehicleDamageRepairRow {
+  id: string
+  vehicle_id: string
+  created_by: string | null
+  note: string | null
+  repaired_at: string
+  created_at: string
+}
+
+export interface VehicleDamageRepairItemRow {
+  id: string
+  repair_id: string
+  mark_id: string
+  resolution: DamageResolution
+  created_at: string
+}
