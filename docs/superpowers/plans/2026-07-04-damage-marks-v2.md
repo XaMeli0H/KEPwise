@@ -19,19 +19,19 @@
 
 Цель — дать пользователю пощупать флоу до реализации. Кода в репо нет, TDD не применяется, критерий приёмки — визуальная проверка в браузере + одобрение пользователя.
 
-- [ ] **Step 1: Хаб** — стартовый экран: схема с «открытыми» метками (read-only), кнопки «Добавить повреждения», «Кузовной ремонт» (disabled без открытых меток), история сессий.
-- [ ] **Step 2: Мастер осмотра, 4 шага** — (1) существующая разметка; (2) виновник: select из фейковых водителей + «не установлен» + комментарий; (3) подписи: канвасы «водитель» и «проверяющий» (обязательны), «+ свидетель» (имя + канвас, опционально), кнопка «очистить» у каждого; (4) оценка €: number input + комментарий; «Завершить» блокируется без обязательных подписей.
-- [ ] **Step 3: Подпись-канвас** — pointer events, `touch-action:none`, линия ~2.5px, экспорт dataURL (в прототипе просто хранится в памяти).
-- [ ] **Step 4: Мастер ремонта** — список открытых меток с чекбоксами (+ «выбрать все»), для выбранных резолюция «отремонтировано»/«замена», комментарий, «Провести ремонт» → метки закрываются, сессия в истории.
-- [ ] **Step 5: История + письмо** — карточка сессии раскрывается: все данные + блок «Письмо в бюро (превью)» — тот HTML, что реально уйдёт на email.
-- [ ] **Step 6: Визуальная проверка** (скриншоты каждого шага) и ссылка пользователю.
+- [x] **Step 1: Хаб** — стартовый экран: схема с «открытыми» метками (read-only), кнопки «Добавить повреждения», «Кузовной ремонт» (disabled без открытых меток), история сессий.
+- [x] **Step 2: Мастер осмотра, 4 шага** — (1) существующая разметка; (2) виновник: select из фейковых водителей + «не установлен» + комментарий; (3) подписи: канвасы «водитель» и «проверяющий» (обязательны), «+ свидетель» (имя + канвас, опционально), кнопка «очистить» у каждого; (4) оценка €: number input + комментарий; «Завершить» блокируется без обязательных подписей.
+- [x] **Step 3: Подпись-канвас** — pointer events, `touch-action:none`, линия ~2.5px, экспорт dataURL (в прототипе просто хранится в памяти).
+- [x] **Step 4: Мастер ремонта** — список открытых меток с чекбоксами (+ «выбрать все»), для выбранных резолюция «отремонтировано»/«замена», комментарий, «Провести ремонт» → метки закрываются, сессия в истории.
+- [x] **Step 5: История + письмо** — карточка сессии раскрывается: все данные + блок «Письмо в бюро (превью)» — тот HTML, что реально уйдёт на email.
+- [x] **Step 6: Визуальная проверка** (скриншоты каждого шага) и ссылка пользователю.
 
 ### Task 1: Миграция 043 — геометрия меток
 
 **Files:**
 - Create: `supabase/migrations/20260704120000_043_damage_mark_geometry.sql`
 
-- [ ] **Step 1: Написать миграцию**
+- [x] **Step 1: Написать миграцию**
 
 ```sql
 -- Точечные метки повреждений: тип, вид метки, геометрия, источник (задел под ИИ).
@@ -49,12 +49,12 @@ alter table public.vehicle_damage_marks
 update public.vehicle_damage_marks set mark_kind = 'zone' where mark_kind is null;
 ```
 
-- [ ] **Step 2: Применить локально**
+- [x] **Step 2: Применить локально**
 
 Run: `npm run db:reset`
 Expected: все миграции применяются без ошибок, включая 043.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add supabase/migrations/20260704120000_043_damage_mark_geometry.sql
@@ -67,7 +67,7 @@ git commit -m "feat(fleet): migration 043 — damage mark geometry (type, kind, 
 - Modify: `src/components/fleet/van-sketch/paths.ts` (const FRONT: строки ~189–268; makeSide: decor «зеркало» ~строки 138–140, панель `mirror` ~строка 177)
 - Test: `src/components/fleet/van-sketch/paths.test.ts`
 
-- [ ] **Step 1: Дописать в paths.test.ts падающий тест**
+- [x] **Step 1: Дописать в paths.test.ts падающий тест**
 
 ```ts
   it('side views have no mirror zone (mirrors live on the front view)', () => {
@@ -77,12 +77,12 @@ git commit -m "feat(fleet): migration 043 — damage mark geometry (type, kind, 
   })
 ```
 
-- [ ] **Step 2: Убедиться, что тест падает**
+- [x] **Step 2: Убедиться, что тест падает**
 
 Run: `npm run test:run -- van-sketch`
 Expected: FAIL — `mirror` пока есть на боковых видах.
 
-- [ ] **Step 3: paths.ts — удалить зеркало из makeSide**
+- [x] **Step 3: paths.ts — удалить зеркало из makeSide**
 
 Удалить из decor:
 ```ts
@@ -95,7 +95,7 @@ Expected: FAIL — `mirror` пока есть на боковых видах.
     { id: 'mirror', labelKey: 'zoneMirror', shape: rect(112, 72, 30, 44, 6) },
 ```
 
-- [ ] **Step 4: paths.ts — заменить const FRONT целиком** (геометрия утверждена в прототипе, `front-v2.js`)
+- [x] **Step 4: paths.ts — заменить const FRONT целиком** (геометрия утверждена в прототипе, `front-v2.js`)
 
 ```ts
 const FRONT: SketchViewData = {
@@ -179,17 +179,17 @@ const FRONT: SketchViewData = {
 }
 ```
 
-- [ ] **Step 5: Тесты зелёные**
+- [x] **Step 5: Тесты зелёные**
 
 Run: `npm run test:run -- van-sketch`
 Expected: PASS (в т.ч. legacy zone ids переда — все 8 на месте).
 
-- [ ] **Step 6: Перегенерировать печатный бланк**
+- [x] **Step 6: Перегенерировать печатный бланк**
 
 Run: `npx tsx scripts/generate-damage-sketch.ts`
 Затем PNG пересъёмкой SVG (headless-браузером открыть `public/damage-sketch.svg`, скриншот в `public/damage-sketch.png` с прежними размерами).
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/components/fleet/van-sketch/ public/damage-sketch.svg public/damage-sketch.png
@@ -203,7 +203,7 @@ git commit -m "feat(fleet): front view redrawn (van proportions, clear elements)
 - Create: `src/lib/fleet/damage-marks.ts`
 - Test: `src/lib/fleet/damage-marks.test.ts`
 
-- [ ] **Step 1: Обновить типы** (`vehicle-inspection.ts` — заменить DamageMark, дополнить Row)
+- [x] **Step 1: Обновить типы** (`vehicle-inspection.ts` — заменить DamageMark, дополнить Row)
 
 ```ts
 export type DamageType = 'scratch' | 'dent' | 'chip' | 'glass_crack' | 'rust' | 'other'
@@ -230,7 +230,7 @@ export interface DamageMark {
 
 В `VehicleInspectionDamageRow` добавить: `damage_type: DamageType | null; mark_kind: MarkKind; points: SketchPoint[] | null; source: 'manual' | 'ai'`.
 
-- [ ] **Step 2: Написать падающие тесты** `src/lib/fleet/damage-marks.test.ts`
+- [x] **Step 2: Написать падающие тесты** `src/lib/fleet/damage-marks.test.ts`
 
 ```ts
 import { describe, expect, it } from 'vitest'
@@ -272,9 +272,9 @@ describe('isValidMarkGeometry', () => {
 })
 ```
 
-- [ ] **Step 3: Убедиться, что падают** — `npm run test:run -- damage-marks` → FAIL (модуля нет).
+- [x] **Step 3: Убедиться, что падают** — `npm run test:run -- damage-marks` → FAIL (модуля нет).
 
-- [ ] **Step 4: Реализовать** `src/lib/fleet/damage-marks.ts` (чистая логика, без I/O)
+- [x] **Step 4: Реализовать** `src/lib/fleet/damage-marks.ts` (чистая логика, без I/O)
 
 ```ts
 // Чистая логика точечных меток повреждений: декимация штриха и валидация геометрии.
@@ -317,9 +317,9 @@ export function isValidMarkGeometry(kind: MarkKind, points: SketchPoint[] | null
 }
 ```
 
-- [ ] **Step 5: Тесты зелёные** — `npm run test:run -- damage-marks` → PASS.
+- [x] **Step 5: Тесты зелёные** — `npm run test:run -- damage-marks` → PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/types/vehicle-inspection.ts src/lib/fleet/damage-marks.ts src/lib/fleet/damage-marks.test.ts
@@ -331,7 +331,7 @@ git commit -m "feat(fleet): damage mark types v2 + pure geometry logic (decimati
 **Files:**
 - Modify: `src/lib/i18n/messages.ts` (через `npm run i18n:add`)
 
-- [ ] **Step 1: Добавить ключи** (каждая команда добавляет ключ во все 6 локалей)
+- [x] **Step 1: Добавить ключи** (каждая команда добавляет ключ во все 6 локалей)
 
 ```bash
 npm run i18n:add -- damageTypeScratch "Kratzer" "Царапина" "Zgârietură" "Scratch" "Çizik" "Rysa"
@@ -349,16 +349,16 @@ npm run i18n:add -- damageLineTapEnd "Endpunkt antippen" "Тапни конец 
 npm run i18n:add -- damageMarkHint "Schäden auf der Skizze markieren." "Отметь повреждения на схеме." "Marchează daunele pe schiță." "Mark the damage on the sketch." "Hasarları kroki üzerinde işaretleyin." "Zaznacz uszkodzenia na szkicu."
 ```
 
-- [ ] **Step 2: Паритет** — `npm run test:run -- messages` → PASS.
+- [x] **Step 2: Паритет** — `npm run test:run -- messages` → PASS.
 
-- [ ] **Step 3: Commit** — `git add src/lib/i18n/messages.ts && git commit -m "i18n: damage mark types and tools (6 locales)"`.
+- [x] **Step 3: Commit** — `git add src/lib/i18n/messages.ts && git commit -m "i18n: damage mark types and tools (6 locales)"`.
 
 ### Task 5: Server action — новые поля + серверная валидация
 
 **Files:**
 - Modify: `src/lib/actions/vehicle-inspection-actions.ts`
 
-- [ ] **Step 1: Обновить `saveVehicleInspection`** — маппинг rows и валидация:
+- [x] **Step 1: Обновить `saveVehicleInspection`** — маппинг rows и валидация:
 
 ```ts
 import { isValidMarkGeometry } from "@/lib/fleet/damage-marks";
@@ -387,14 +387,14 @@ for (const d of damages) {
       points: damage.points ?? null,
 ```
 
-- [ ] **Step 2: Commit** — `git add src/lib/actions/vehicle-inspection-actions.ts && git commit -m "feat(fleet): save mark geometry with server-side validation"`.
+- [x] **Step 2: Commit** — `git add src/lib/actions/vehicle-inspection-actions.ts && git commit -m "feat(fleet): save mark geometry with server-side validation"`.
 
 ### Task 6: UI — инспектор пины/линии/карандаш
 
 **Files:**
 - Modify: `src/components/fleet/van-damage-inspector.tsx` (переписывается основная часть; структура и поведение — как в утверждённом прототипе `final.html`, перенесённые на React)
 
-- [ ] **Step 1: Переписать компонент.** Ключевые элементы (полный код — в прототипе, порт 1:1):
+- [x] **Step 1: Переписать компонент.** Ключевые элементы (полный код — в прототипе, порт 1:1):
   - `DAMAGE_TYPES: {id: DamageType; labelKey; color}[]` (6 шт., цвета: scratch #e11d48, dent #d97706, chip #7c3aed, glass_crack #0284c7, rust #a16207, other #64748b) и `TOOLS: point|line|stroke`.
   - Состояние: `marks: DamageMark[]`, `activeType`, `tool`, `pendingLineStart`, `activeView`.
   - Панели рендерятся с `data-zone`/`data-zonelabel`, обработчики на `<svg>`:
@@ -405,16 +405,16 @@ for (const d of damages) {
   - Сохранение: `saveVehicleInspection(vehicleId, marks)` как раньше.
   - A11y: кнопки типов/инструментов — `aria-pressed`; у svg `role="img"` + подсказка `damageMarkHint`.
 
-- [ ] **Step 2: Тесты и линт** — `npm run test:run && npm run lint` → PASS.
+- [x] **Step 2: Тесты и линт** — `npm run test:run && npm run lint` → PASS.
 
-- [ ] **Step 3: Визуальная проверка в реальном приложении** — `npm run dev`, залогиниться сид-админом (`admin@kepwise.local` / `kepwise-demo`), `/fleet/<id>/damage`: точка/линия/карандаш на разных видах (включая зеркальный правый), удаление, сохранение; проверить строки в БД (`vehicle_damage_marks`: `mark_kind`, `points`, `damage_type`). Скриншот.
+- [x] **Step 3: Визуальная проверка в реальном приложении** — `npm run dev`, залогиниться сид-админом (`admin@kepwise.local` / `kepwise-demo`), `/fleet/<id>/damage`: точка/линия/карандаш на разных видах (включая зеркальный правый), удаление, сохранение; проверить строки в БД (`vehicle_damage_marks`: `mark_kind`, `points`, `damage_type`). Скриншот.
 
-- [ ] **Step 4: Commit** — `git add src/components/fleet/van-damage-inspector.tsx && git commit -m "feat(fleet): pins/lines/freehand damage inspector"`.
+- [x] **Step 4: Commit** — `git add src/components/fleet/van-damage-inspector.tsx && git commit -m "feat(fleet): pins/lines/freehand damage inspector"`.
 
 ### Task 7: Финальная верификация Ф1
 
-- [ ] **Step 1:** `npm run db:reset && npm run seed && npm run test:run && npm run lint && npm run build` → всё зелёное.
-- [ ] **Step 2:** Смоук в браузере на прод-сборке (`npm run build && npm start`) — полный цикл отметки и сохранения.
+- [x] **Step 1:** `npm run db:reset && npm run seed && npm run test:run && npm run lint && npm run build` → всё зелёное.
+- [x] **Step 2:** Смоук в браузере на прод-сборке (`npm run build && npm start`) — полный цикл отметки и сохранения.
 - [ ] **Step 3:** Доложить пользователю; миграцию 043 на облако — только после его OK (как обычно, через session pooler).
 
 ### После Ф1
