@@ -46,6 +46,12 @@ describe('van sketch data', () => {
     }
   })
 
+  it('side views have no mirror zone (mirrors live on the front view)', () => {
+    expect(VAN_SKETCH.left.panels.some((p) => p.id === 'mirror')).toBe(false)
+    expect(sketchForView('right').data.panels.some((p) => p.id === 'mirror')).toBe(false)
+    expect(VAN_SKETCH.front.panels.some((p) => p.id === 'mirror-left')).toBe(true)
+  })
+
   it('keeps the zone ids already stored in the DB stable', () => {
     // Отметки в vehicle_inspection_damages ссылаются на эти id — не переименовывать.
     const legacy: Record<string, string[]> = {

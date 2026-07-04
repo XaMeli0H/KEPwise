@@ -135,9 +135,6 @@ function makeSide(withSlidingDoor: boolean): SketchViewData {
     { tier: 'detail', shape: path('M 38 204 L 64 202') },
     // задний бампер
     { tier: 'detail', shape: path('M 574 234 L 596 234 M 574 234 L 574 252') },
-    // зеркало
-    { tier: 'detail', shape: path('M 164 100 L 136 90') },
-    { tier: 'detail', shape: rect(118, 78, 17, 30, 5) },
     // колёса
     { tier: 'detail', strokeWidth: 4.5, shape: circle(139, 242, 31) },
     { tier: 'detail', shape: circle(139, 242, 18) },
@@ -174,7 +171,6 @@ function makeSide(withSlidingDoor: boolean): SketchViewData {
     },
     { id: 'wheel-front', labelKey: 'zoneWheelFront', shape: circle(139, 242, 33) },
     { id: 'wheel-rear', labelKey: 'zoneWheelRear', shape: circle(482, 242, 33) },
-    { id: 'mirror', labelKey: 'zoneMirror', shape: rect(112, 72, 30, 44, 6) },
   ],
   }
 }
@@ -189,81 +185,80 @@ const SIDE_RIGHT = makeSide(true)
 const FRONT: SketchViewData = {
   viewBox: '0 0 640 320',
   decor: [
+    // кузов: высокий, почти прямоугольный, умеренно скруглённые верхние углы
     {
       tier: 'outline',
       shape: path(
-        'M 196 262 L 196 74 Q 196 44 232 44 L 408 44 Q 444 44 444 74 L 444 262 ' +
-          'Q 444 268 436 268 L 204 268 Q 196 268 196 262 Z',
+        'M 222 280 L 222 70 Q 222 42 250 42 L 390 42 Q 418 42 418 70 ' +
+          'L 418 280 Q 418 286 410 286 L 230 286 Q 222 286 222 280 Z',
       ),
     },
-    // кант высокой крыши
-    { tier: 'detail', shape: path('M 200 72 Q 220 66 320 66 Q 420 66 440 72') },
-    // лобовое стекло
+    // шов колпака высокой крыши
+    { tier: 'detail', shape: path('M 223 86 Q 320 78 417 86') },
+    // лобовое стекло: большое, почти вертикальное
     {
       tier: 'detail',
       glass: true,
       shape: path(
-        'M 224 82 L 416 82 Q 424 82 425 90 L 431 148 Q 432 156 424 156 L 216 156 ' +
-          'Q 208 156 209 148 L 215 90 Q 216 82 224 82 Z',
+        'M 244 94 L 396 94 Q 406 94 407 104 L 411 166 Q 412 174 403 174 L 237 174 ' +
+          'Q 228 174 229 166 L 233 104 Q 234 94 244 94 Z',
       ),
     },
     // дворники в парковке
-    { tier: 'detail', shape: path('M 236 151 Q 262 140 288 136 M 316 151 Q 342 140 368 136') },
-    // линия капота
-    { tier: 'detail', shape: path('M 209 166 Q 320 172 431 166') },
-    // фары
-    { tier: 'detail', shape: path('M 200 184 L 250 180 Q 258 186 252 198 L 206 202 Q 198 196 200 184 Z') },
-    { tier: 'detail', shape: path('M 440 184 L 390 180 Q 382 186 388 198 L 434 202 Q 442 196 440 184 Z') },
-    // решётка
-    { tier: 'detail', shape: rect(266, 180, 108, 26, 8) },
-    { tier: 'faint', shape: path('M 270 189 L 370 189 M 270 197 L 370 197') },
-    // бампер: кромка, воздухозаборник, противотуманки, номер
-    { tier: 'detail', shape: path('M 196 216 L 444 216') },
-    { tier: 'detail', shape: rect(274, 230, 92, 20, 5) },
-    { tier: 'detail', shape: rect(214, 232, 26, 12, 4) },
-    { tier: 'detail', shape: rect(400, 232, 26, 12, 4) },
-    { tier: 'detail', shape: rect(292, 253, 56, 12, 2) },
-    // зеркала
-    { tier: 'detail', shape: path('M 196 112 L 178 111 M 444 112 L 462 111') },
-    { tier: 'detail', shape: rect(158, 92, 20, 42, 6) },
-    { tier: 'detail', shape: rect(462, 92, 20, 42, 6) },
+    { tier: 'detail', shape: path('M 252 170 Q 284 156 314 152 M 332 170 Q 364 156 394 152') },
+    // капот: кромка снизу + боковые линии разъёма
+    { tier: 'detail', shape: path('M 227 204 L 413 204') },
+    { tier: 'faint', shape: path('M 232 178 Q 228 191 227 203 M 408 178 Q 412 191 413 203') },
+    // фары: чёткие блоки с лампой и разделителем
+    { tier: 'detail', shape: rect(228, 208, 48, 24, 6) },
+    { tier: 'detail', shape: circle(248, 220, 6.5) },
+    { tier: 'faint', shape: path('M 262 212 L 262 228') },
+    { tier: 'detail', shape: rect(364, 208, 48, 24, 6) },
+    { tier: 'detail', shape: circle(392, 220, 6.5) },
+    { tier: 'faint', shape: path('M 378 212 L 378 228') },
+    // решётка: рамка + ламели
+    { tier: 'detail', shape: rect(284, 206, 72, 28, 6) },
+    { tier: 'faint', shape: path('M 290 215 L 350 215 M 290 222 L 350 222') },
+    // бампер: верхняя кромка
+    { tier: 'detail', shape: path('M 222 240 L 418 240') },
+    // номерной знак
+    { tier: 'detail', shape: rect(291, 248, 58, 16, 2) },
+    // противотуманки
+    { tier: 'detail', shape: rect(234, 252, 24, 12, 4) },
+    { tier: 'detail', shape: rect(382, 252, 24, 12, 4) },
+    // нижний воздухозаборник
+    { tier: 'faint', shape: rect(276, 270, 88, 9, 4) },
+    // зеркала: двойные ножки + корпус
+    { tier: 'detail', shape: path('M 222 106 L 204 102 M 222 116 L 205 121') },
+    { tier: 'detail', shape: rect(186, 92, 19, 40, 5) },
+    { tier: 'detail', shape: path('M 418 106 L 436 102 M 418 116 L 435 121') },
+    { tier: 'detail', shape: rect(435, 92, 19, 40, 5) },
     // колёса под кузовом
-    { tier: 'detail', shape: path('M 208 268 L 208 282 Q 208 285 212 285 L 238 285 Q 242 285 242 282 L 242 268') },
-    { tier: 'detail', shape: path('M 398 268 L 398 282 Q 398 285 402 285 L 428 285 Q 432 285 432 282 L 432 268') },
-    { tier: 'faint', shape: path('M 150 290 L 490 290') },
+    { tier: 'detail', shape: path('M 234 286 L 234 301 Q 234 304 238 304 L 262 304 Q 266 304 266 301 L 266 286') },
+    { tier: 'detail', shape: path('M 374 286 L 374 301 Q 374 304 378 304 L 402 304 Q 406 304 406 301 L 406 286') },
+    // земля
+    { tier: 'faint', shape: path('M 176 310 L 464 310') },
   ],
   panels: [
     {
       id: 'windshield',
       labelKey: 'zoneWindshield',
       shape: path(
-        'M 224 82 L 416 82 Q 424 82 425 90 L 431 148 Q 432 156 424 156 L 216 156 ' +
-          'Q 208 156 209 148 L 215 90 Q 216 82 224 82 Z',
+        'M 244 94 L 396 94 Q 406 94 407 104 L 411 166 Q 412 174 403 174 L 237 174 ' +
+          'Q 228 174 229 166 L 233 104 Q 234 94 244 94 Z',
       ),
     },
-    {
-      id: 'hood',
-      labelKey: 'zoneHood',
-      shape: path('M 208 158 L 432 158 L 433 180 L 207 180 Z'),
-    },
-    { id: 'grille', labelKey: 'zoneGrille', shape: rect(266, 180, 108, 26, 8) },
-    {
-      id: 'headlight-left',
-      labelKey: 'zoneHeadlightLeft',
-      shape: path('M 200 184 L 250 180 Q 258 186 252 198 L 206 202 Q 198 196 200 184 Z'),
-    },
-    {
-      id: 'headlight-right',
-      labelKey: 'zoneHeadlightRight',
-      shape: path('M 440 184 L 390 180 Q 382 186 388 198 L 434 202 Q 442 196 440 184 Z'),
-    },
+    { id: 'hood', labelKey: 'zoneHood', shape: path('M 229 176 L 411 176 L 413 206 L 227 206 Z') },
+    { id: 'grille', labelKey: 'zoneGrille', shape: rect(284, 206, 72, 30, 6) },
+    { id: 'headlight-left', labelKey: 'zoneHeadlightLeft', shape: rect(226, 206, 54, 30, 6) },
+    { id: 'headlight-right', labelKey: 'zoneHeadlightRight', shape: rect(360, 206, 54, 30, 6) },
     {
       id: 'bumper-front',
       labelKey: 'zoneBumperFront',
-      shape: path('M 196 216 L 444 216 L 444 262 Q 444 268 436 268 L 204 268 Q 196 268 196 262 Z'),
+      shape: path('M 222 236 L 418 236 L 418 280 Q 418 286 410 286 L 230 286 Q 222 286 222 280 Z'),
     },
-    { id: 'mirror-left', labelKey: 'zoneMirrorLeft', shape: rect(154, 88, 28, 50, 6) },
-    { id: 'mirror-right', labelKey: 'zoneMirrorRight', shape: rect(458, 88, 28, 50, 6) },
+    { id: 'mirror-left', labelKey: 'zoneMirrorLeft', shape: rect(182, 88, 27, 48, 6) },
+    { id: 'mirror-right', labelKey: 'zoneMirrorRight', shape: rect(431, 88, 27, 48, 6) },
   ],
 }
 
