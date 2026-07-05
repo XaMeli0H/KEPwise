@@ -8,6 +8,7 @@ import {
   isValidMarkGeometry,
   DAMAGE_TYPE_LABEL_KEYS,
   VIEW_LABEL_KEYS,
+  zoneLabelKey,
 } from "@/lib/fleet/damage-marks";
 import {
   hasRequiredSignatures,
@@ -232,7 +233,7 @@ export async function submitVehicleInspection(
           num: i + 1,
           typeLabel: m.damageType ? t(locale, DAMAGE_TYPE_LABEL_KEYS[m.damageType]) : m.label,
           viewLabel: t(locale, VIEW_LABEL_KEYS[m.view]),
-          zoneLabel: m.label,
+          zoneLabel: (() => { const k = zoneLabelKey(m.view, m.zoneId); return k ? t(locale, k) : m.label })(),
         })),
         estimate: repairCostEstimate ?? null,
         estimateNote: estimateNote?.trim() || null,
@@ -284,13 +285,15 @@ export async function createBodyRepair(
   if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
     return { success: false, error: "forbidden" };
   }
-  const { items, note } = payload;
+  const { items, note, actualCost } = payload;
   const markIds = Array.isArray(items) ? items.map((i) => i.markId) : [];
   if (
     markIds.length === 0 ||
     new Set(markIds).size !== markIds.length ||
     items.some((i) => !RESOLUTIONS.has(i.resolution) || typeof i.markId !== "string") ||
-    !noteOk(note)
+    !noteOk(note) ||
+    (actualCost != null &&
+      (!Number.isFinite(actualCost) || actualCost < 0 || actualCost > 10_000_000))
   ) {
     return { success: false, error: "invalid_payload" };
   }
@@ -322,11 +325,14 @@ export async function createBodyRepair(
     );
   if (!valid) return { success: false, error: "marks_not_found" };
 
+  // Уже закрытые метки не ошибка (экран мог устареть) — просто пропускаем их.
   const { data: closed } = await supabase
     .from("vehicle_damage_repair_items")
     .select("mark_id")
     .in("mark_id", markIds);
-  if (closed && closed.length > 0) return { success: false, error: "mark_already_closed" };
+  const closedSet = new Set((closed ?? []).map((c) => c.mark_id));
+  const effectiveItems = items.filter((i) => !closedSet.has(i.markId));
+  if (effectiveItems.length === 0) return { success: false, error: "already_closed" };
 
   const { data: repair, error: repairError } = await supabase
     .from("vehicle_damage_repairs")
@@ -335,6 +341,7 @@ export async function createBodyRepair(
       vehicle_id: vehicleId,
       created_by: session.userId,
       note: note?.trim() || null,
+      actual_cost: actualCost ?? null,
     })
     .select("id")
     .single();
@@ -343,7 +350,7 @@ export async function createBodyRepair(
   }
 
   const { error: itemsError } = await supabase.from("vehicle_damage_repair_items").insert(
-    items.map((i) => ({
+    effectiveItems.map((i) => ({
       organization_id: orgId,
       repair_id: repair.id,
       mark_id: i.markId,
@@ -352,8 +359,40 @@ export async function createBodyRepair(
   );
   if (itemsError) return { success: false, error: itemsError.message };
 
+  const locale = resolveLocale(session.profile?.locale);
+  const zoneLabelOf = (view: string, zoneId: string, fallback: string) => {
+    const key = zoneLabelKey(view as never, zoneId);
+    return key ? t(locale, key) : fallback;
+  };
+
+  // Дублируем факт во вкладку «Ремонт» машины (модуль обслуживания): пометка
+  // «кузовной ремонт», фактическая стоимость. Ошибка здесь не роняет операцию —
+  // источник правды остаётся в модуле повреждений.
   try {
-    const locale = resolveLocale(session.profile?.locale);
+    const markRowById = new Map((markRows ?? []).map((m) => [m.id, m]));
+    const panels = effectiveItems
+      .map((i) => {
+        const m = markRowById.get(i.markId);
+        return m ? zoneLabelOf(m.view, (m as { zone_id: string }).zone_id, m.label) : null;
+      })
+      .filter(Boolean)
+      .join(", ");
+    await supabase.from("repairs").insert({
+      organization_id: orgId,
+      vehicle_id: vehicleId,
+      occurred_on: new Date().toISOString().slice(0, 10),
+      severity: "minor",
+      description: `${t(locale, "dmgBodyRepair")}: ${panels}`,
+      status: "done",
+      labor_cost: actualCost ?? 0,
+      comment: note?.trim() || "",
+      recorded_by: session.userId,
+    });
+  } catch {
+    // намеренно молча
+  }
+
+  try {
     const { data: org } = await supabase
       .from("organizations")
       .select("damage_report_email, timezone")
@@ -365,14 +404,15 @@ export async function createBodyRepair(
         vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
         dateStr: orgDateStr(locale, org.timezone ?? null),
         performedBy: session.profile?.full_name ?? "—",
-        items: items.map((i, idx) => {
+        actualCost: actualCost ?? null,
+        items: effectiveItems.map((i, idx) => {
           const m = byId.get(i.markId)!;
           return {
             num: idx + 1,
             typeLabel: m.damage_type
               ? t(locale, DAMAGE_TYPE_LABEL_KEYS[m.damage_type as keyof typeof DAMAGE_TYPE_LABEL_KEYS])
               : m.label,
-            zoneLabel: m.label,
+            zoneLabel: zoneLabelOf(m.view, (m as { zone_id: string }).zone_id, m.label),
             resolutionLabel: t(locale, i.resolution === "repaired" ? "resolutionRepaired" : "resolutionReplaced"),
           };
         }),
@@ -384,7 +424,8 @@ export async function createBodyRepair(
         vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
         dateStr: orgDateStr(locale, org.timezone ?? null),
         performedBy: session.profile?.full_name ?? "—",
-        items: items.map((i) => {
+        actualCost: actualCost ?? null,
+        items: effectiveItems.map((i) => {
           const m = byId.get(i.markId)!;
           return {
             mark: {

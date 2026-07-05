@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dmgActualCostLabel: "Tatsächliche Reparaturkosten, €",
+    dmgErrAlreadyClosed: "Diese Schäden sind bereits durch eine Reparatur geschlossen — Liste wurde aktualisiert.",
     dmgReport: "Bericht",
     dmgReportEmailLabel: "E-Mail fürs Büro (Schadensberichte)",
     dmgClosedCount: "geschlossen",
@@ -618,6 +620,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dmgActualCostLabel: "Фактическая стоимость ремонта, €",
+    dmgErrAlreadyClosed: "Эти повреждения уже закрыты ремонтом — список обновлён.",
     dmgReport: "Отчёт",
     dmgReportEmailLabel: "Email бюро (отчёты о повреждениях)",
     dmgClosedCount: "закрыто",
@@ -1187,6 +1191,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dmgActualCostLabel: "Cost real al reparației, €",
+    dmgErrAlreadyClosed: "Aceste daune sunt deja închise printr-o reparație — lista a fost actualizată.",
     dmgReport: "Raport",
     dmgReportEmailLabel: "Email birou (rapoarte daune)",
     dmgClosedCount: "închise",
@@ -1756,6 +1762,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dmgActualCostLabel: "Actual repair cost, €",
+    dmgErrAlreadyClosed: "These damages are already closed by a repair — the list has been refreshed.",
     dmgReport: "Report",
     dmgReportEmailLabel: "Office email (damage reports)",
     dmgClosedCount: "closed",
@@ -2325,6 +2333,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dmgActualCostLabel: "Gerçek onarım maliyeti, €",
+    dmgErrAlreadyClosed: "Bu hasarlar zaten bir onarımla kapatılmış — liste yenilendi.",
     dmgReport: "Rapor",
     dmgReportEmailLabel: "Büro e-postası (hasar raporları)",
     dmgClosedCount: "kapatıldı",
@@ -2894,6 +2904,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dmgActualCostLabel: "Rzeczywisty koszt naprawy, €",
+    dmgErrAlreadyClosed: "Te uszkodzenia zostały już zamknięte naprawą — lista została odświeżona.",
     dmgReport: "Raport",
     dmgReportEmailLabel: "Email biura (raporty o uszkodzeniach)",
     dmgClosedCount: "zamknięte",

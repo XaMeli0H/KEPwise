@@ -27,6 +27,7 @@ export interface RepairReportData {
   vehicleLabel: string
   dateStr: string
   performedBy: string
+  actualCost?: number | null
   items: { num: number; typeLabel: string; zoneLabel: string; resolutionLabel: string }[]
   note: string | null
   url: string
@@ -90,6 +91,7 @@ export function repairReportEmail(
     `<th style="${CELL_STYLE}">№</th><th style="${CELL_STYLE}">${t(locale, 'dmgColType')}</th>` +
     `<th style="${CELL_STYLE}">${t(locale, 'dmgColZone')}</th><th style="${CELL_STYLE}">${t(locale, 'dmgColStatus')}</th>` +
     `</tr>${rows}</table>` +
+    `<p>${t(locale, 'dmgActualCostLabel')}: <b>${d.actualCost != null ? `${d.actualCost} €` : '—'}</b></p>` +
     `${d.note ? `<p>${t(locale, 'comment')}: ${esc(d.note)}</p>` : ''}` +
     `<p><a href="${esc(d.url)}">${t(locale, 'dmgOpenInApp')} →</a></p>`
   return { subject, html }

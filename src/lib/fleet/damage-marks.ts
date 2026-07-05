@@ -1,7 +1,24 @@
 // Чистая логика точечных меток повреждений: декимация штриха и валидация геометрии.
 // Используется и клиентом (карандаш), и server action (проверка входа). Без I/O.
 
+import { sketchForView } from '@/components/fleet/van-sketch/paths'
 import type { DamageType, MarkKind, SketchPoint, VehicleView } from '@/types/vehicle-inspection'
+
+const ALL_VIEWS: VehicleView[] = ['front', 'rear', 'left', 'right', 'top']
+
+// zone_id → i18n-ключ панели (по каждому виду). Метка хранит label-снимок
+// на языке автора (для истории/доказательства), а UI переводит панель
+// на язык зрителя через этот словарь.
+const ZONE_LABEL_KEYS: Record<string, string> = Object.fromEntries(
+  ALL_VIEWS.flatMap((view) =>
+    sketchForView(view).data.panels.map((p) => [`${view}:${p.id}`, p.labelKey]),
+  ),
+)
+
+/** i18n-ключ панели по виду и zone_id; null для легаси-зон, которых больше нет. */
+export function zoneLabelKey(view: VehicleView, zoneId: string): string | null {
+  return ZONE_LABEL_KEYS[`${view}:${zoneId}`] ?? null
+}
 
 /** i18n-ключи типов повреждений (единые для UI и писем). */
 export const DAMAGE_TYPE_LABEL_KEYS: Record<DamageType, string> = {

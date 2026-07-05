@@ -19,7 +19,7 @@ import type {
   DamageType,
   SketchPoint,
 } from '@/types/vehicle-inspection'
-import { decimatePoints, DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS } from '@/lib/fleet/damage-marks'
+import { decimatePoints, DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS, zoneLabelKey } from '@/lib/fleet/damage-marks'
 import { useI18n } from '@/lib/i18n/context'
 import { sketchForView, type SketchShape } from '@/components/fleet/van-sketch/paths'
 
@@ -235,7 +235,7 @@ export function MarksList({
             )}
           </span>
           <span className="text-muted-foreground">
-            · {mark.label} · {t(VIEW_LABEL_KEYS[mark.view])}
+            · {zoneLabelKey(mark.view, mark.zoneId) ? t(zoneLabelKey(mark.view, mark.zoneId)!) : mark.label} · {t(VIEW_LABEL_KEYS[mark.view])}
           </span>
           {!readonly && onRemove && (
             <button

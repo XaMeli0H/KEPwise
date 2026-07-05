@@ -95,6 +95,8 @@ export interface RepairItemInput {
 export interface BodyRepairPayload {
   items: RepairItemInput[]
   note: string | null
+  /** Фактическая стоимость ремонта, € (оценка живёт на осмотре). */
+  actualCost: number | null
 }
 
 export interface VehicleDamageSignatureRow {
@@ -113,6 +115,7 @@ export interface VehicleDamageRepairRow {
   vehicle_id: string
   created_by: string | null
   note: string | null
+  actual_cost: number | null
   repaired_at: string
   created_at: string
 }

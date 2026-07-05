@@ -3,7 +3,7 @@
 // оценка, подписи (data URL). Открывается в браузере/почте, печатается в PDF.
 
 import { t, type Locale } from '@/lib/i18n/messages'
-import { DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS } from '@/lib/fleet/damage-marks'
+import { DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS, zoneLabelKey } from '@/lib/fleet/damage-marks'
 import { renderSketchSvg, reportTypeColor } from '@/lib/report/sketch-svg'
 import type { DamageMark, SignatureRole, VehicleView } from '@/types/vehicle-inspection'
 
@@ -35,6 +35,7 @@ export interface RepairReportFile {
   vehicleLabel: string
   dateStr: string
   performedBy: string
+  actualCost?: number | null
   items: { mark: DamageMark; resolutionLabel: string }[]
   note: string | null
   sessionId: string
@@ -83,7 +84,9 @@ function marksTable(locale: Locale, marks: DamageMark[], extraHeader = '', extra
   const rows = marks
     .map((m, i) => {
       const typeLabel = m.damageType ? t(locale, DAMAGE_TYPE_LABEL_KEYS[m.damageType]) : m.label
-      return `<tr><td><span class="num" style="background:${reportTypeColor(m.damageType)}">${i + 1}</span></td><td>${esc(typeLabel)}</td><td>${esc(t(locale, VIEW_LABEL_KEYS[m.view]))}</td><td>${esc(m.label)}</td>${extraCell ? `<td>${extraCell(i)}</td>` : ''}</tr>`
+      const zoneKey = zoneLabelKey(m.view, m.zoneId)
+      const zoneLabel = zoneKey ? t(locale, zoneKey) : m.label
+      return `<tr><td><span class="num" style="background:${reportTypeColor(m.damageType)}">${i + 1}</span></td><td>${esc(typeLabel)}</td><td>${esc(t(locale, VIEW_LABEL_KEYS[m.view]))}</td><td>${esc(zoneLabel)}</td>${extraCell ? `<td>${extraCell(i)}</td>` : ''}</tr>`
     })
     .join('')
   return `<table><tr><th>№</th><th>${t(locale, 'dmgColType')}</th><th>${t(locale, 'dmgColView')}</th><th>${t(locale, 'dmgColZone')}</th>${extraHeader}</tr>${rows}</table>`
@@ -121,6 +124,7 @@ export function buildRepairReportFile(locale: Locale, d: RepairReportFile): { fi
     `<h1>${t(locale, 'dmgMailRepairTitle')} — ${esc(d.vehicleLabel)}</h1>` +
     `<div class="sub">${esc(d.orgName)} · ${esc(d.dateStr)}</div>` +
     `<div class="kv"><b>${t(locale, 'dmgRepairedByLabel')}:</b> ${esc(d.performedBy)}</div>` +
+    `<div class="kv"><b>${t(locale, 'dmgActualCostLabel')}:</b> ${d.actualCost != null ? `${d.actualCost} €` : '—'}</div>` +
     (d.note ? `<div class="kv"><b>${t(locale, 'comment')}:</b> ${esc(d.note)}</div>` : '') +
     `<h2>${t(locale, 'dmgBodyRepair')} (${d.items.length})</h2>` +
     marksTable(locale, marks, `<th>${t(locale, 'dmgColStatus')}</th>`, (i) => esc(d.items[i].resolutionLabel)) +

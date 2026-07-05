@@ -128,7 +128,7 @@ export async function GET(
     const { data: repair } = await supabase
       .from("vehicle_damage_repairs")
       .select(
-        "id, created_at, note, created_by, " +
+        "id, created_at, note, actual_cost, created_by, " +
           "items:vehicle_damage_repair_items(resolution, mark:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points))",
       )
       .eq("id", reportId)
@@ -140,6 +140,7 @@ export async function GET(
         id: string;
         created_at: string;
         note: string | null;
+        actual_cost: number | string | null;
         created_by: string | null;
         items: { resolution: string; mark: MarkRow }[];
       };
@@ -157,6 +158,7 @@ export async function GET(
         vehicleLabel,
         dateStr: dateStr(rep.created_at),
         performedBy,
+        actualCost: rep.actual_cost != null ? Number(rep.actual_cost) : null,
         items: rep.items.map((it) => ({
           mark: toMark(it.mark),
           resolutionLabel: t(locale, it.resolution === "repaired" ? "resolutionRepaired" : "resolutionReplaced"),

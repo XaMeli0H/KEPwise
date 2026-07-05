@@ -7,7 +7,7 @@ import { useState, useTransition } from 'react'
 import type { DamageResolution } from '@/types/vehicle-inspection'
 import { createBodyRepair } from '@/lib/actions/vehicle-inspection-actions'
 import { useI18n } from '@/lib/i18n/context'
-import { DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS } from '@/lib/fleet/damage-marks'
+import { DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS, zoneLabelKey } from '@/lib/fleet/damage-marks'
 import { typeColor } from '@/components/fleet/van-damage-inspector'
 import type { HubMark } from '@/components/fleet/damage-hub'
 
@@ -15,7 +15,8 @@ interface RepairWizardProps {
   vehicleId: string
   openMarks: HubMark[]
   onCancel: () => void
-  onDone: () => void
+  /** Вызывается с id закрытых меток — хаб сразу убирает их из открытых. */
+  onDone: (closedMarkIds: string[]) => void
 }
 
 export function RepairWizard({ vehicleId, openMarks, onCancel, onDone }: RepairWizardProps) {
@@ -23,6 +24,7 @@ export function RepairWizard({ vehicleId, openMarks, onCancel, onDone }: RepairW
   const [selected, setSelected] = useState<Record<string, boolean>>({})
   const [resolution, setResolution] = useState<Record<string, DamageResolution>>({})
   const [note, setNote] = useState('')
+  const [actualCost, setActualCost] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
 
@@ -35,8 +37,10 @@ export function RepairWizard({ vehicleId, openMarks, onCancel, onDone }: RepairW
       const result = await createBodyRepair(vehicleId, {
         items: selectedIds.map((id) => ({ markId: id, resolution: resolution[id] ?? 'repaired' })),
         note: note.trim() || null,
+        actualCost: actualCost === '' ? null : Number(actualCost),
       })
-      if (result.success) onDone()
+      if (result.success) onDone(selectedIds)
+      else if (result.error === 'already_closed') setError(t('dmgErrAlreadyClosed'))
       else setError(result.error ?? t('saveFailed'))
     })
   }
@@ -75,7 +79,7 @@ export function RepairWizard({ vehicleId, openMarks, onCancel, onDone }: RepairW
           </span>
           <span>{m.damageType ? t(DAMAGE_TYPE_LABEL_KEYS[m.damageType]) : m.label}</span>
           <span className="text-muted-foreground">
-            · {m.label} · {t(VIEW_LABEL_KEYS[m.view])}
+            · {zoneLabelKey(m.view, m.zoneId) ? t(zoneLabelKey(m.view, m.zoneId)!) : m.label} · {t(VIEW_LABEL_KEYS[m.view])}
           </span>
           <select
             disabled={!selected[m.id]}
@@ -88,6 +92,17 @@ export function RepairWizard({ vehicleId, openMarks, onCancel, onDone }: RepairW
           </select>
         </div>
       ))}
+
+      <label className="mb-1 mt-3 block text-sm text-muted-foreground">{t('dmgActualCostLabel')}</label>
+      <input
+        type="number"
+        min={0}
+        step={10}
+        value={actualCost}
+        onChange={(e) => setActualCost(e.target.value)}
+        placeholder="0"
+        className="w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm"
+      />
 
       <label className="mb-1 mt-3 block text-sm text-muted-foreground">{t('comment')}</label>
       <textarea

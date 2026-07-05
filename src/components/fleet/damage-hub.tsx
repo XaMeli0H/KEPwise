@@ -11,7 +11,7 @@ import type {
   SignatureRole,
 } from '@/types/vehicle-inspection'
 import { useI18n } from '@/lib/i18n/context'
-import { DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS } from '@/lib/fleet/damage-marks'
+import { DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS, zoneLabelKey } from '@/lib/fleet/damage-marks'
 import {
   DamageMarksEditor,
   MarksList,
@@ -52,6 +52,7 @@ export interface HubRepair {
   id: string
   dateStr: string
   note: string | null
+  actualCost: number | null
   items: HubRepairItem[]
 }
 
@@ -82,14 +83,23 @@ interface DamageHubProps {
   inspectorName: string
 }
 
-export function DamageHub({ vehicleId, openMarks, history, drivers, inspectorName }: DamageHubProps) {
+export function DamageHub({ vehicleId, openMarks: openMarksProp, history, drivers, inspectorName }: DamageHubProps) {
   const { t } = useI18n()
   const router = useRouter()
   const [screen, setScreen] = useState<'hub' | 'inspect' | 'repair'>('hub')
+  // Закрытые только что ремонтом: вычёркиваем сразу, не дожидаясь refresh с сервера,
+  // чтобы их нельзя было выбрать для «повторного ремонта».
+  const [locallyClosed, setLocallyClosed] = useState<Set<string>>(new Set())
+  const openMarks = openMarksProp.filter((m) => !locallyClosed.has(m.id))
 
   const done = () => {
     setScreen('hub')
     router.refresh()
+  }
+
+  const repairDone = (closedMarkIds: string[]) => {
+    setLocallyClosed((prev) => new Set([...prev, ...closedMarkIds]))
+    done()
   }
 
   if (screen === 'inspect') {
@@ -114,7 +124,7 @@ export function DamageHub({ vehicleId, openMarks, history, drivers, inspectorNam
           vehicleId={vehicleId}
           openMarks={openMarks}
           onCancel={() => setScreen('hub')}
-          onDone={done}
+          onDone={repairDone}
         />
       </div>
     )
@@ -182,7 +192,7 @@ function markLine(
       </span>
       <span>{mark.damageType ? t(DAMAGE_TYPE_LABEL_KEYS[mark.damageType]) : mark.label}</span>
       <span className="text-muted-foreground">
-        · {mark.label} · {t(VIEW_LABEL_KEYS[mark.view])}
+        · {zoneLabelKey(mark.view, mark.zoneId) ? t(zoneLabelKey(mark.view, mark.zoneId)!) : mark.label} · {t(VIEW_LABEL_KEYS[mark.view])}
       </span>
       {extra}
     </div>
@@ -250,7 +260,10 @@ function RepairCard({ repair, vehicleId }: { repair: HubRepair; vehicleId: strin
     <div className="mb-2 rounded-xl border border-border px-3 py-2.5">
       <div role="button" tabIndex={0} onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(!open) } }} className="w-full cursor-pointer text-left">
         <div className="flex items-center justify-between gap-2 text-sm">
-          <span>🔧 {t('dmgBodyRepair')} · {repair.items.length} {t('dmgClosedCount')}</span>
+          <span>
+            🔧 {t('dmgBodyRepair')} · {repair.items.length} {t('dmgClosedCount')}
+            {repair.actualCost != null && <span className="text-muted-foreground"> · {repair.actualCost} €</span>}
+          </span>
           <span className="flex items-center gap-2 text-muted-foreground">
             <ReportLink vehicleId={vehicleId} sessionId={repair.id} />
             {repair.dateStr}
@@ -268,6 +281,11 @@ function RepairCard({ repair, vehicleId }: { repair: HubRepair; vehicleId: strin
                 {t(it.resolution === 'repaired' ? 'resolutionRepaired' : 'resolutionReplaced')}
               </span>,
             ),
+          )}
+          {repair.actualCost != null && (
+            <p className="mt-1.5 text-sm">
+              <b>{t('dmgActualCostLabel')}:</b> {repair.actualCost} €
+            </p>
           )}
           {repair.note && (
             <p className="mt-1.5 text-sm">

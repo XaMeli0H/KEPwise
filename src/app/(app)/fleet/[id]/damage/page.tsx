@@ -90,7 +90,7 @@ export default async function VehicleDamagePage({
 
   const { data: repairsRaw } = await supabase
     .from("vehicle_damage_repairs")
-    .select("id, created_at, note, items:vehicle_damage_repair_items(mark_id, resolution)")
+    .select("id, created_at, note, actual_cost, items:vehicle_damage_repair_items(mark_id, resolution)")
     .eq("vehicle_id", id)
     .eq("organization_id", orgId)
     .order("created_at", { ascending: false });
@@ -99,6 +99,7 @@ export default async function VehicleDamagePage({
     id: string;
     created_at: string;
     note: string | null;
+    actual_cost: number | string | null;
     items: { mark_id: string; resolution: string }[];
   }[];
 
@@ -159,7 +160,13 @@ export default async function VehicleDamagePage({
         return mark ? { mark, resolution: it.resolution as DamageResolution } : null;
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
-    return { id: r.id, dateStr: dateStr(r.created_at), note: r.note, items };
+    return {
+      id: r.id,
+      dateStr: dateStr(r.created_at),
+      note: r.note,
+      actualCost: r.actual_cost != null ? Number(r.actual_cost) : null,
+      items,
+    };
   });
 
   const openMarks = hubInspections
