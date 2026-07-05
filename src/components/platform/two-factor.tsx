@@ -10,6 +10,14 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n/context";
 
+// GoTrue отдаёт QR как SVG: либо data-URL с неэкранированным «#» (fill="#000"
+// после «#» браузер считает фрагментом → белая сетка), либо голый <svg>-XML.
+// Приводим к корректному data-URL.
+function normalizeQr(qr: string): string {
+  if (qr.startsWith("data:")) return qr.replace(/#/g, "%23");
+  return `data:image/svg+xml;utf8,${encodeURIComponent(qr)}`;
+}
+
 export function TwoFactorEnroll() {
   const { t } = useI18n();
   const router = useRouter();
@@ -40,7 +48,7 @@ export function TwoFactorEnroll() {
         return;
       }
       setFactorId(data.id);
-      setQr(data.totp.qr_code);
+      setQr(normalizeQr(data.totp.qr_code));
       setSecret(data.totp.secret);
     });
   }
