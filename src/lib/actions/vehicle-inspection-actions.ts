@@ -36,7 +36,8 @@ function isValidMark(d: DamageMark): boolean {
     (d.damageType == null || DAMAGE_TYPES.has(d.damageType)) &&
     isValidMarkGeometry(d.markKind, d.points ?? null) &&
     typeof d.zoneId === "string" && d.zoneId.length > 0 && d.zoneId.length <= 64 &&
-    typeof d.label === "string" && d.label.length > 0 && d.label.length <= 200
+    typeof d.label === "string" && d.label.length > 0 && d.label.length <= 200 &&
+    (d.source == null || d.source === "manual" || d.source === "ai")
   );
 }
 
@@ -212,6 +213,7 @@ export async function submitVehicleInspection(
     severity: m.severity ?? null,
     comment: m.comment ?? null,
     photo_url: m.photoUrl ?? null,
+    source: m.source === "ai" ? "ai" : "manual",
   }));
   const { error: marksError } = await supabase.from("vehicle_damage_marks").insert(markRows);
   if (marksError) {

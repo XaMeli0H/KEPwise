@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { importConfigured } from "@/lib/import/ai";
 import { ImportWizard } from "@/components/import/import-wizard";
 
 export default async function ImportPage() {
@@ -15,7 +16,7 @@ export default async function ImportPage() {
   if (!canAccess) redirect("/fleet");
 
   const locale = resolveLocale(session.profile?.locale);
-  const configured = Boolean(process.env.ANTHROPIC_API_KEY);
+  const configured = await importConfigured();
 
   return (
     <div>

@@ -15,6 +15,8 @@ import { AvvAcceptForm } from "@/components/settings/avv-accept-form";
 import { CredentialField } from "@/components/settings/credential-field";
 import { ChangePasswordForm } from "@/components/settings/change-password-form";
 import { changeOwnEmail } from "@/lib/actions/auth";
+import { getUsageStatus, type OrgAiUsage } from "@/lib/ai/usage-server";
+import { usagePercent } from "@/lib/ai/usage";
 import type { Theme, UiStyle } from "@/lib/actions/theme";
 
 // Коды действий журнала доступа → человекочитаемые ключи.
@@ -35,6 +37,15 @@ export default async function SettingsPage() {
   const theme: Theme = store.get("kepwise-theme")?.value === "light" ? "light" : "dark";
   const sc = store.get("kepwise-style2")?.value;
   const uiStyle: UiStyle = sc === "liquid" || sc === "classic" ? sc : "liquid_black";
+
+  // Использование ИИ за текущий месяц: показываем всем участникам; при ошибке
+  // чтения секция просто скрывается (fail-soft, гейт роута всё равно fail-closed).
+  let aiUsage: OrgAiUsage | null = null;
+  try {
+    aiUsage = await getUsageStatus(session.organization.id);
+  } catch {
+    aiUsage = null;
+  }
 
   // Прозрачность DSGVO: владелец/админ видит, когда и зачем провайдер заходил в его данные.
   const supabase = await createClient();
@@ -77,6 +88,38 @@ export default async function SettingsPage() {
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium">{t(locale, "timezone")}</p>
           <TimezoneForm value={session.organization.timezone ?? "Europe/Berlin"} />
+        </section>
+      )}
+      {aiUsage && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium">✨ {t(locale, "aiUsageTitle")}</p>
+          <div className="flex items-center gap-3">
+            <span className="text-sm tabular-nums">
+              {aiUsage.count} / {aiUsage.limit}
+            </span>
+            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-border">
+              <span
+                className={`block h-full ${
+                  aiUsage.status === "blocked"
+                    ? "bg-danger"
+                    : aiUsage.status === "warning"
+                      ? "bg-warning"
+                      : "bg-success"
+                }`}
+                style={{ width: `${usagePercent(aiUsage.count, aiUsage.limit)}%` }}
+              />
+            </span>
+          </div>
+          {aiUsage.status === "warning" && (
+            <p className="mt-2 text-xs text-warning">
+              {t(locale, "aiLimitWarning")
+                .replace("{count}", String(aiUsage.count))
+                .replace("{limit}", String(aiUsage.limit))}
+            </p>
+          )}
+          {aiUsage.status === "blocked" && (
+            <p className="mt-2 text-xs text-danger">{t(locale, "aiLimitReached")}</p>
+          )}
         </section>
       )}
       <section className="rounded-2xl bg-card p-4 shadow-sm">

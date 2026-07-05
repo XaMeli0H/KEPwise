@@ -45,9 +45,8 @@ export async function compressImage(file: File): Promise<Blob> {
   return blob
 }
 
-/** Сжимает и загружает фото; возвращает путь в бакете damage-photos. */
-export async function uploadDamagePhoto(orgId: string, file: File): Promise<string> {
-  const blob = await compressImage(file)
+/** Загружает уже сжатый JPEG-blob; возвращает путь в бакете damage-photos. */
+export async function uploadDamageBlob(orgId: string, blob: Blob): Promise<string> {
   const path = `${orgId}/damage-marks/${crypto.randomUUID()}.jpg`
   const supabase = createClient()
   const { error } = await supabase.storage
@@ -55,4 +54,9 @@ export async function uploadDamagePhoto(orgId: string, file: File): Promise<stri
     .upload(path, blob, { contentType: 'image/jpeg', upsert: false })
   if (error) throw new Error(error.message)
   return path
+}
+
+/** Сжимает и загружает фото; возвращает путь в бакете damage-photos. */
+export async function uploadDamagePhoto(orgId: string, file: File): Promise<string> {
+  return uploadDamageBlob(orgId, await compressImage(file))
 }

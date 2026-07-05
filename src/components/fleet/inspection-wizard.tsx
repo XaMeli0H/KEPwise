@@ -13,6 +13,7 @@ import { submitVehicleInspection } from '@/lib/actions/vehicle-inspection-action
 import { uploadDamagePhoto } from '@/lib/fleet/photo-upload'
 import { useI18n } from '@/lib/i18n/context'
 import { DamageMarksEditor, type PhotoStatus } from '@/components/fleet/van-damage-inspector'
+import { AiPhotoSuggest } from '@/components/fleet/ai-photo-suggest'
 import { SignaturePad } from '@/components/fleet/signature-pad'
 
 export interface DriverOption {
@@ -27,6 +28,8 @@ interface InspectionWizardProps {
   inspectorName: string
   /** Уже открытые повреждения: видны серыми, не редактируются (только ремонт). */
   existingMarks?: DamageMark[]
+  /** Vision-анализ фото доступен (настроен ключ Anthropic). */
+  aiEnabled?: boolean
   onCancel: () => void
   onDone: () => void
 }
@@ -37,6 +40,7 @@ export function InspectionWizard({
   drivers,
   inspectorName,
   existingMarks = [],
+  aiEnabled = false,
   onCancel,
   onDone,
 }: InspectionWizardProps) {
@@ -67,6 +71,26 @@ export function InspectionWizard({
       setPhotoStatuses((prev) => ({ ...prev, [index]: 'error' }))
       setError(t('saveFailed'))
     }
+  }
+
+  /** Принятые ИИ-предложения: метки в конец списка, всем — одно фото-превью. */
+  function acceptAiMarks(newMarks: DamageMark[], previewUrl: string) {
+    const base = marks.length
+    setMarks((prev) => [...prev, ...newMarks])
+    setPhotoPreviews((prev) => {
+      const next = { ...prev }
+      newMarks.forEach((_, j) => {
+        next[base + j] = previewUrl
+      })
+      return next
+    })
+    setPhotoStatuses((prev) => {
+      const next = { ...prev }
+      newMarks.forEach((_, j) => {
+        next[base + j] = 'done'
+      })
+      return next
+    })
   }
 
   const culpritDriver = drivers.find((d) => d.id === culpritId) ?? null
@@ -119,6 +143,7 @@ export function InspectionWizard({
             photoPreviews={photoPreviews}
             photoStatuses={photoStatuses}
           />
+          {aiEnabled && <AiPhotoSuggest orgId={orgId} onAccept={acceptAiMarks} />}
           {error && <p className="mt-2 text-sm text-danger">{error}</p>}
           <div className="mt-3 flex gap-2">
             <button type="button" onClick={onCancel} className={`${navBtn} flex-1 border border-border`}>

@@ -95,6 +95,17 @@ async function main() {
     console.log("Created organization:", orgId);
   }
 
+  // Демо-расход ИИ за текущий месяц — чтобы AI-панель в /platform и виджет
+  // в Настройках рендерились с ненулевыми данными в dev.
+  await supabase.from("ai_usage").upsert(
+    {
+      organization_id: orgId,
+      period_month: `${new Date().toISOString().slice(0, 7)}-01`,
+      conversation_count: 37,
+    },
+    { onConflict: "organization_id,period_month" },
+  );
+
   for (const user of USERS) {
     const userId = await ensureUser(user.email, user.password, user.name);
     await supabase.from("profiles").upsert({

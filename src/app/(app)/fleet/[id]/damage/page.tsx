@@ -1,6 +1,7 @@
 import { redirect, notFound } from "next/navigation";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
+import { damageAiConfigured } from "@/lib/ai/damage-vision";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { pickNoteTranslation, type NoteTranslations } from "@/lib/i18n/note-translations";
 import {
@@ -226,6 +227,7 @@ export default async function VehicleDamagePage({
         history={history}
         drivers={drivers ?? []}
         inspectorName={session.profile?.full_name ?? "—"}
+        aiEnabled={await damageAiConfigured()}
       />
     </div>
   );

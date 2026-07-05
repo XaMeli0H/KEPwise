@@ -252,6 +252,9 @@ export function MarksList({
             {mark.markKind === 'stroke' && (
               <span className="ml-1.5 rounded-md bg-accent/10 px-1.5 py-0.5 text-xs text-accent">{t('damageMarkKindStroke')}</span>
             )}
+            {mark.source === 'ai' && (
+              <span className="ml-1.5 rounded-md bg-accent/10 px-1.5 py-0.5 text-xs text-accent">{t('aiSourceBadge')}</span>
+            )}
           </span>
           <span className="text-muted-foreground">
             · {zoneLabelKey(mark.view, mark.zoneId) ? t(zoneLabelKey(mark.view, mark.zoneId)!) : mark.label} · {t(VIEW_LABEL_KEYS[mark.view])}

@@ -116,9 +116,11 @@ interface DamageHubProps {
   history: HubHistoryEntry[]
   drivers: DriverOption[]
   inspectorName: string
+  /** Vision-анализ фото доступен (настроен ключ Anthropic). */
+  aiEnabled?: boolean
 }
 
-export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history, drivers, inspectorName }: DamageHubProps) {
+export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history, drivers, inspectorName, aiEnabled = false }: DamageHubProps) {
   const { t } = useI18n()
   const router = useRouter()
   const [screen, setScreen] = useState<'hub' | 'inspect' | 'repair'>('hub')
@@ -146,6 +148,7 @@ export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history,
           drivers={drivers}
           inspectorName={inspectorName}
           existingMarks={openMarks}
+          aiEnabled={aiEnabled}
           onCancel={() => setScreen('hub')}
           onDone={done}
         />

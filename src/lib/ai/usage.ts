@@ -1,15 +1,25 @@
-export const AI_MONTHLY_LIMIT = 1500;
-// Warn at 80% of the limit. Derived so the two stay in sync if the limit changes.
-export const AI_WARN_THRESHOLD = Math.round(AI_MONTHLY_LIMIT * 0.8);
+// Месячная квота ИИ-вызовов. Лимит per-org (organizations.ai_monthly_limit),
+// здесь только дефолт и чистая математика статуса.
+export const AI_MONTHLY_LIMIT_DEFAULT = 1500;
+// Предупреждение с 80% лимита.
+export const AI_WARN_RATIO = 0.8;
 
 export type UsageStatus = "ok" | "warning" | "blocked";
 
-export function usageStatus(count: number): UsageStatus {
-  if (count >= AI_MONTHLY_LIMIT) return "blocked";
-  if (count >= AI_WARN_THRESHOLD) return "warning";
+export function usageStatus(
+  count: number,
+  limit: number = AI_MONTHLY_LIMIT_DEFAULT,
+): UsageStatus {
+  if (limit <= 0) return "blocked"; // 0 = ИИ выключен для организации
+  if (count >= limit) return "blocked";
+  if (count >= Math.ceil(limit * AI_WARN_RATIO)) return "warning";
   return "ok";
 }
 
-export function usagePercent(count: number): number {
-  return Math.min(100, Math.round((count / AI_MONTHLY_LIMIT) * 100));
+export function usagePercent(
+  count: number,
+  limit: number = AI_MONTHLY_LIMIT_DEFAULT,
+): number {
+  if (limit <= 0) return 100;
+  return Math.min(100, Math.round((count / limit) * 100));
 }

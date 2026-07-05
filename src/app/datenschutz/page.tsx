@@ -32,6 +32,8 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
         <li>Konto-/Anmeldedaten (E-Mail, Name): Bereitstellung des Zugangs und Betrieb — Art. 6 Abs. 1 lit. b/f.</li>
         <li>Mitarbeiter-/Fahrer-, Fahrzeug-, Wartungs-, Beanstandungs-, Tankdaten: Betrieb der Flottenverwaltung im Auftrag des Kunden — Art. 6 Abs. 1 lit. b/f, im Beschäftigungskontext § 26 BDSG.</li>
         <li>Schadensdokumentation (Schadensmarkierungen, Fotos, Verursacher-Zuordnung, handschriftliche Unterschriften von Fahrer, Prüfer und ggf. Zeugen): Beweissicherung und Geltendmachung bzw. Abwehr von Ansprüchen — Art. 6 Abs. 1 lit. b/f, im Beschäftigungskontext § 26 BDSG. Abgeschlossene Protokolle sind unveränderlich gespeichert.</li>
+        <li>KI-gestützte Fotoanalyse (optional): Schadensfotos können zur automatischen Vorerkennung von Schäden an den KI-Dienst Anthropic (Claude API) übermittelt werden. Die KI schlägt Markierungen nur vor; die Übernahme erfolgt stets durch den Nutzer. Übermittelt wird ausschließlich das Foto ohne Namens-/Personenzuordnung; keine Verwendung zum KI-Training, Aufbewahrung beim Anbieter max. 30 Tage — Art. 6 Abs. 1 lit. b/f.</li>
+        <li>Maschinelle Übersetzung von Freitext-Notizen der Schadensdokumentation (DeepL, EU): mehrsprachige Anzeige — Art. 6 Abs. 1 lit. b/f.</li>
         <li>Gesundheitsbezogene Daten (Krankmeldungen, besondere Kategorie): nur im erforderlichen Umfang — Art. 9 Abs. 2 lit. b i. V. m. § 26 Abs. 3 BDSG.</li>
         <li>Protokolldaten (Zugriffs-/Sicherheitsprotokolle): Sicherheit und Nachweisbarkeit — Art. 6 Abs. 1 lit. f, Art. 5 Abs. 2.</li>
       </ul>
@@ -43,7 +45,9 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
       <>
         <p className="mb-1.5">
           Eingesetzte Auftragsverarbeiter (mit AVV/DPA): <b>Supabase</b> (Datenbank, Authentifizierung,
-          Datei-Speicher; EU/Frankfurt) und <b>Vercel</b> (Hosting der Anwendung; EU/Frankfurt).
+          Datei-Speicher; EU/Frankfurt), <b>Vercel</b> (Hosting der Anwendung; EU/Frankfurt),
+          <b> DeepL SE</b> (maschinelle Übersetzung von Notizen; EU/Köln) sowie <b>Anthropic</b>
+          (optionale KI-Analyse von Schadensfotos; USA — siehe Abschnitt 5).
         </p>
         <p>Eine Weitergabe an Dritte zu eigenen Zwecken erfolgt nicht.</p>
       </>
@@ -53,9 +57,12 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
     h: "5. Übermittlung in Drittländer",
     body: (
       <p>
-        Die Verarbeitung erfolgt ausschließlich innerhalb der EU (Frankfurt). Eine Übermittlung in
-        Drittländer ist nicht vorgesehen. Sollte künftig ein Dienst mit Drittlandbezug eingesetzt
-        werden, erfolgt dies nur mit geeigneten Garantien (z. B. EU-Standardvertragsklauseln).
+        Datenbank, Datei-Speicher und Hosting erfolgen ausschließlich innerhalb der EU (Frankfurt).
+        Einzige Ausnahme ist die optionale KI-Fotoanalyse: hierfür werden Schadensfotos an
+        Anthropic (USA) übermittelt — auf Grundlage geeigneter Garantien (EU-Standardvertragsklauseln
+        bzw. EU-US Data Privacy Framework), ohne Verwendung zum KI-Training und mit Aufbewahrung von
+        max. 30 Tagen beim Anbieter. Besondere Kategorien personenbezogener Daten (z. B.
+        Gesundheitsdaten) werden nie an KI-Dienste übermittelt.
       </p>
     ),
   },
@@ -101,7 +108,9 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
     body: (
       <p>
         Eine ausschließlich automatisierte Entscheidungsfindung einschließlich Profiling i. S. d.
-        Art. 22 findet nicht statt.
+        Art. 22 findet nicht statt. KI-Funktionen liefern ausschließlich Vorschläge (z. B.
+        vorgeschlagene Schadensmarkierungen), die stets von einem Menschen geprüft und bestätigt
+        werden.
       </p>
     ),
   },

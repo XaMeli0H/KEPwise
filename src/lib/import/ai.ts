@@ -1,13 +1,14 @@
 // src/lib/import/ai.ts — ask Claude to classify and structure raw file content.
 import Anthropic from "@anthropic-ai/sdk";
+import { getSecret, secretConfigured } from "@/lib/platform/secrets";
 import type { ExtractedContent } from "./extract";
 import type { AnalyzeResult, VehicleCandidate, FuelCandidate } from "./schema";
 import type { VehicleClass } from "@/types/database";
 
 const MODEL = process.env.IMPORT_MODEL || "claude-sonnet-4-6";
 
-export function importConfigured(): boolean {
-  return Boolean(process.env.ANTHROPIC_API_KEY);
+export async function importConfigured(): Promise<boolean> {
+  return secretConfigured("ANTHROPIC_API_KEY");
 }
 
 const TOOL: Anthropic.Tool = {
@@ -122,7 +123,9 @@ function normalize(raw: Record<string, unknown>): AnalyzeResult {
 }
 
 export async function analyze(content: ExtractedContent): Promise<AnalyzeResult> {
-  const client = new Anthropic(); // reads ANTHROPIC_API_KEY
+  const apiKey = await getSecret("ANTHROPIC_API_KEY");
+  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
+  const client = new Anthropic({ apiKey }); // кабинет владельца → env
 
   const userContent: Anthropic.ContentBlockParam[] =
     content.kind === "pdf"

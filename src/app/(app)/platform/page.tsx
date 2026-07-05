@@ -8,13 +8,19 @@ import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OrgRow } from "@/components/platform/org-row";
 import { CreateOrgForm } from "@/components/platform/create-org-form";
+import { IntegrationsSection } from "@/components/platform/integrations-section";
+import { TwoFactorEnroll, TwoFactorChallenge } from "@/components/platform/two-factor";
 import { markFeedbackHandled } from "@/lib/actions/platform";
+import { getSecretStatuses } from "@/lib/platform/secrets";
 
 // Коды действий журнала доступа → человекочитаемые ключи.
 const ACCESS_ACTION_KEY: Record<string, string> = {
   enter_org: "accessEnterOrg",
   create_org: "accessCreateOrg",
   delete_org: "accessDeleteOrg",
+  set_ai_limit: "accessSetAiLimit",
+  set_secret: "accessSetSecret",
+  delete_secret: "accessDeleteSecret",
 };
 import type { Organization, FeedbackMessage } from "@/types/database";
 
@@ -25,12 +31,39 @@ export default async function PlatformPage() {
   const locale = resolveLocale(session.profile?.locale);
 
   const supabase = await createClient();
-  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }] = await Promise.all([
+
+  // 2FA-гейт кабинета: без зарегистрированного аутентификатора — только экран
+  // регистрации; с аутентификатором, но без пройденного челленджа — только ввод кода.
+  const [{ data: aal }, { data: factors }] = await Promise.all([
+    supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+    supabase.auth.mfa.listFactors(),
+  ]);
+  const verifiedTotp = (factors?.totp ?? []).find((f) => f.status === "verified");
+  if (!verifiedTotp) {
+    return (
+      <div className="mx-auto max-w-md space-y-4">
+        <h1 className="text-xl font-semibold">🛰️ {t(locale, "platform")}</h1>
+        <TwoFactorEnroll />
+      </div>
+    );
+  }
+  if (aal?.currentLevel !== "aal2") {
+    return (
+      <div className="mx-auto max-w-md space-y-4">
+        <h1 className="text-xl font-semibold">🛰️ {t(locale, "platform")}</h1>
+        <TwoFactorChallenge factorId={verifiedTotp.id} />
+      </div>
+    );
+  }
+
+  const periodMonth = `${new Date().toISOString().slice(0, 7)}-01`; // текущий UTC-месяц
+  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }] = await Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     supabase.from("vehicles").select("organization_id").eq("is_archived", false),
     supabase.from("organization_members").select("organization_id").eq("is_active", true),
     supabase.from("platform_access_log").select("*").order("created_at", { ascending: false }).limit(15),
     supabase.from("feedback_messages").select("*").order("created_at", { ascending: false }).limit(30),
+    supabase.from("ai_usage").select("organization_id, conversation_count").eq("period_month", periodMonth),
   ]);
   const feedbackRows = (feedback as FeedbackMessage[] | null) ?? [];
   const photoUrls = await getSignedUrls(
@@ -45,6 +78,9 @@ export default async function PlatformPage() {
   };
   const vCount = count(vrows);
   const mCount = count(mrows);
+  const aiCount = new Map<string, number>(
+    (aiRows ?? []).map((r) => [r.organization_id as string, r.conversation_count as number]),
+  );
   const orgName = new Map((orgs as Organization[] | null)?.map((o) => [o.id, o.name]) ?? []);
 
   // Email владельца каждой компании (для хоста): owner member → auth-почта через admin.
@@ -64,11 +100,15 @@ export default async function PlatformPage() {
     /* без сервисного ключа email владельца не покажем */
   }
 
+  const secretStatuses = await getSecretStatuses();
+
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">🛰️ {t(locale, "platform")}</h1>
 
       <CreateOrgForm />
+
+      <IntegrationsSection statuses={secretStatuses} />
 
       <div>
         <p className="mb-2 text-sm font-medium">{t(locale, "allOrganizations")}</p>
@@ -79,6 +119,7 @@ export default async function PlatformPage() {
               org={o}
               vehicles={vCount.get(o.id) ?? 0}
               members={mCount.get(o.id) ?? 0}
+              aiUsed={aiCount.get(o.id) ?? 0}
               ownerEmail={ownerEmailByOrg.get(o.id) ?? ""}
               isActive={o.id === session.organization?.id}
             />

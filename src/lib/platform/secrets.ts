@@ -1,0 +1,85 @@
+// Ключи внешних сервисов: сначала platform_secrets (кабинет владельца),
+// иначе env-переменная. Читается ТОЛЬКО на сервере через service-role клиент
+// (таблица закрыта RLS без политик). Короткий in-memory кэш, чтобы не ходить
+// в БД на каждый вызов ИИ/перевода.
+
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export const SECRET_NAMES = [
+  "ANTHROPIC_API_KEY",
+  "DEEPL_API_KEY",
+  "RESEND_API_KEY",
+] as const;
+export type SecretName = (typeof SECRET_NAMES)[number];
+
+const CACHE_TTL_MS = 60_000;
+const cache = new Map<SecretName, { value: string | null; at: number }>();
+
+/** Сбросить кэш (после изменения ключа в кабинете). */
+export function invalidateSecretCache(): void {
+  cache.clear();
+}
+
+async function readDbSecret(name: SecretName): Promise<string | null> {
+  try {
+    const admin = createAdminClient();
+    const { data } = await admin
+      .from("platform_secrets")
+      .select("value")
+      .eq("name", name)
+      .maybeSingle();
+    const value = typeof data?.value === "string" ? data.value.trim() : "";
+    return value || null;
+  } catch {
+    // нет сервисного ключа / нет таблицы — работаем от env
+    return null;
+  }
+}
+
+/** Значение ключа: кабинет владельца → env → null. */
+export async function getSecret(name: SecretName): Promise<string | null> {
+  const hit = cache.get(name);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+    return hit.value ?? process.env[name] ?? null;
+  }
+  const dbValue = await readDbSecret(name);
+  cache.set(name, { value: dbValue, at: Date.now() });
+  return dbValue ?? process.env[name] ?? null;
+}
+
+export async function secretConfigured(name: SecretName): Promise<boolean> {
+  return Boolean(await getSecret(name));
+}
+
+export type SecretSource = "cabinet" | "env" | "none";
+
+/** Статус для UI кабинета: источник + маска (значение целиком не отдаём никогда). */
+export async function getSecretStatuses(): Promise<
+  { name: SecretName; source: SecretSource; mask: string | null }[]
+> {
+  const dbValues = new Map<string, string>();
+  try {
+    const admin = createAdminClient();
+    const { data } = await admin.from("platform_secrets").select("name, value");
+    for (const row of data ?? []) {
+      if (typeof row.value === "string" && row.value.trim()) {
+        dbValues.set(row.name as string, row.value.trim());
+      }
+    }
+  } catch {
+    /* без сервисного ключа покажем только env-статусы */
+  }
+
+  return SECRET_NAMES.map((name) => {
+    const dbValue = dbValues.get(name);
+    const envValue = process.env[name]?.trim();
+    const value = dbValue ?? envValue ?? null;
+    const source: SecretSource = dbValue ? "cabinet" : envValue ? "env" : "none";
+    return { name, source, mask: value ? maskSecret(value) : null };
+  });
+}
+
+export function maskSecret(value: string): string {
+  if (value.length <= 8) return "••••";
+  return `${value.slice(0, 6)}…${value.slice(-4)}`;
+}

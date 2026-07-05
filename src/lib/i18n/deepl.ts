@@ -3,6 +3,7 @@
 // null — перевод никогда не блокирует сохранение доказательства.
 
 import { LOCALES, type Locale } from '@/lib/i18n/messages'
+import { getSecret } from '@/lib/platform/secrets'
 import type { NoteTranslations } from '@/lib/i18n/note-translations'
 
 const DEEPL_TARGET: Record<Locale, string> = {
@@ -17,9 +18,10 @@ const DEEPL_TARGET: Record<Locale, string> = {
 export async function translateNote(
   text: string | null | undefined,
 ): Promise<NoteTranslations | null> {
-  const key = process.env.DEEPL_API_KEY
   const clean = text?.trim()
-  if (!key || !clean) return null
+  if (!clean) return null
+  const key = await getSecret('DEEPL_API_KEY') // кабинет владельца → env
+  if (!key) return null
   const endpoint = key.endsWith(':fx')
     ? 'https://api-free.deepl.com/v2/translate'
     : 'https://api.deepl.com/v2/translate'

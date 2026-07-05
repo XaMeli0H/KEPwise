@@ -31,6 +31,8 @@ export interface DamageMark {
   severity?: DamageSeverity | null
   comment?: string | null
   photoUrl?: string | null
+  /** Происхождение метки: предложена ИИ и подтверждена человеком — 'ai'. */
+  source?: 'manual' | 'ai'
 }
 
 export interface VehicleInspectionRow {

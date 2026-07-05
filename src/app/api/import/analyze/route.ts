@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   ) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
-  if (!importConfigured()) {
+  if (!(await importConfigured())) {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
 

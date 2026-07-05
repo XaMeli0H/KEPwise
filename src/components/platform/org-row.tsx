@@ -4,30 +4,39 @@ import { useState, useTransition } from "react";
 import {
   setActiveOrg,
   setOrgLimit,
+  setOrgAiLimit,
   deleteOrganization,
   setOwnerEmail,
   resetOwnerPassword,
 } from "@/lib/actions/platform";
 import { useI18n } from "@/lib/i18n/context";
+import { usagePercent, usageStatus } from "@/lib/ai/usage";
 import { CredentialField } from "@/components/settings/credential-field";
 
 export function OrgRow({
   org,
   vehicles,
   members,
+  aiUsed,
   ownerEmail,
   isActive,
 }: {
-  org: { id: string; name: string; vehicle_limit: number };
+  org: { id: string; name: string; vehicle_limit: number; ai_monthly_limit: number };
   vehicles: number;
   members: number;
+  aiUsed: number;
   ownerEmail: string;
   isActive: boolean;
 }) {
   const { t } = useI18n();
   const [pending, start] = useTransition();
   const [limit, setLimit] = useState(String(org.vehicle_limit));
+  const [aiLimit, setAiLimit] = useState(String(org.ai_monthly_limit));
   const [newPassword, setNewPassword] = useState<string | null>(null);
+
+  const aiStatus = usageStatus(aiUsed, org.ai_monthly_limit);
+  const aiBarColor =
+    aiStatus === "blocked" ? "bg-danger" : aiStatus === "warning" ? "bg-warning" : "bg-success";
 
   return (
     <div className={`rounded-2xl bg-card p-4 shadow-sm ${isActive ? "ring-1 ring-amber-500/50" : ""}`}>
@@ -86,6 +95,34 @@ export function OrgRow({
           className="ml-auto min-h-9 rounded-lg px-2 text-xs text-danger hover:underline disabled:opacity-50"
         >
           {t("deleteOrg")}
+        </button>
+      </div>
+
+      <div className="mt-2 flex items-center gap-2">
+        <label className="text-xs text-muted-foreground">🤖 {t("aiMonthlyLimit")}</label>
+        <span className="text-xs tabular-nums text-muted-foreground">
+          {aiUsed}/{org.ai_monthly_limit}
+        </span>
+        <span className="h-1 w-20 overflow-hidden rounded-full bg-border">
+          <span
+            className={`block h-full ${aiBarColor}`}
+            style={{ width: `${usagePercent(aiUsed, org.ai_monthly_limit)}%` }}
+          />
+        </span>
+        <input
+          type="number"
+          min={0}
+          value={aiLimit}
+          onChange={(e) => setAiLimit(e.target.value)}
+          className="min-h-9 w-20 rounded-lg border border-border bg-card px-2 text-sm"
+        />
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => start(() => setOrgAiLimit(org.id, Number(aiLimit) || 0))}
+          className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
+        >
+          {t("save")}
         </button>
       </div>
 

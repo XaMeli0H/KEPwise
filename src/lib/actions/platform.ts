@@ -7,10 +7,21 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { generatePassword } from "@/lib/auth/password";
 import { sendEmail } from "@/lib/email/send";
 import { getSessionContext } from "@/lib/auth/session";
+import {
+  SECRET_NAMES,
+  invalidateSecretCache,
+} from "@/lib/platform/secrets";
 
 async function requirePlatform() {
   const session = await getSessionContext();
   if (!session?.isPlatformAdmin) throw new Error("Forbidden");
+  // 2FA: если у админа зарегистрирован аутентификатор, платформенные действия
+  // требуют завершённого челленджа (aal2) в текущей сессии.
+  const supabase = await createClient();
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
+    throw new Error("Forbidden");
+  }
   return session;
 }
 
@@ -274,6 +285,86 @@ export async function setOrgLimit(orgId: string, limit: number) {
     admin_user_id: session.userId,
     organization_id: orgId,
     action: "set_limit",
+  });
+  revalidatePath("/platform");
+}
+
+// Ключ внешнего сервиса из кабинета владельца. Значение никогда не логируем и
+// не возвращаем; в журнал доступа пишем только имя ключа.
+export async function setPlatformSecret(
+  name: string,
+  value: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  if (!(SECRET_NAMES as readonly string[]).includes(name)) {
+    return { ok: false, error: "error" };
+  }
+  const v = value.trim();
+  if (!v || v.length > 500) return { ok: false, error: "error" };
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { error } = await admin.from("platform_secrets").upsert({
+    name,
+    value: v,
+    updated_by: session.userId,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) return { ok: false, error: error.message };
+  await admin.from("platform_access_log").insert({
+    admin_user_id: session.userId,
+    organization_id: null,
+    action: "set_secret",
+    reason: name,
+  });
+  invalidateSecretCache();
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
+// Убрать ключ из кабинета (сервис вернётся к env-переменной, если она задана).
+export async function deletePlatformSecret(
+  name: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  if (!(SECRET_NAMES as readonly string[]).includes(name)) {
+    return { ok: false, error: "error" };
+  }
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { error } = await admin.from("platform_secrets").delete().eq("name", name);
+  if (error) return { ok: false, error: error.message };
+  await admin.from("platform_access_log").insert({
+    admin_user_id: session.userId,
+    organization_id: null,
+    action: "delete_secret",
+    reason: name,
+  });
+  invalidateSecretCache();
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
+// Месячный лимит ИИ-вызовов организации. 0 = ИИ выключен для орг.
+export async function setOrgAiLimit(orgId: string, limit: number) {
+  const session = await requirePlatform();
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("organizations")
+    .update({ ai_monthly_limit: Math.max(0, Math.round(limit)) })
+    .eq("id", orgId);
+  if (error) throw new Error(error.message);
+  await supabase.from("platform_access_log").insert({
+    admin_user_id: session.userId,
+    organization_id: orgId,
+    action: "set_ai_limit",
   });
   revalidatePath("/platform");
 }

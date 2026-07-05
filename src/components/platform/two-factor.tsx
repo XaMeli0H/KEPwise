@@ -1,0 +1,175 @@
+"use client";
+
+// 2FA (TOTP) для платформенного админа — родной MFA Supabase.
+// EnrollCard: регистрация аутентификатора (QR + код). ChallengeCard: ввод кода
+// при входе (сессия aal1 → aal2). После успеха router.refresh() перечитывает
+// серверные гейты.
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import { useI18n } from "@/lib/i18n/context";
+
+export function TwoFactorEnroll() {
+  const { t } = useI18n();
+  const router = useRouter();
+  const supabase = createClient();
+  const [pending, start] = useTransition();
+  const [factorId, setFactorId] = useState<string | null>(null);
+  const [qr, setQr] = useState<string | null>(null);
+  const [secret, setSecret] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  function begin() {
+    setError(null);
+    start(async () => {
+      // Убираем незавершённые попытки регистрации, чтобы enroll не падал
+      const { data: existing } = await supabase.auth.mfa.listFactors();
+      for (const f of existing?.all ?? []) {
+        if (f.status === "unverified") {
+          await supabase.auth.mfa.unenroll({ factorId: f.id });
+        }
+      }
+      const { data, error: err } = await supabase.auth.mfa.enroll({
+        factorType: "totp",
+        friendlyName: "KEPwise Platform",
+      });
+      if (err || !data) {
+        setError(err?.message ?? t("error"));
+        return;
+      }
+      setFactorId(data.id);
+      setQr(data.totp.qr_code);
+      setSecret(data.totp.secret);
+    });
+  }
+
+  function verify() {
+    if (!factorId) return;
+    setError(null);
+    start(async () => {
+      const { data: ch, error: chErr } = await supabase.auth.mfa.challenge({ factorId });
+      if (chErr || !ch) {
+        setError(chErr?.message ?? t("error"));
+        return;
+      }
+      const { error: vErr } = await supabase.auth.mfa.verify({
+        factorId,
+        challengeId: ch.id,
+        code: code.trim(),
+      });
+      if (vErr) {
+        setError(t("twoFaInvalidCode"));
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="rounded-2xl bg-card p-4 shadow-sm">
+      <p className="mb-1 text-sm font-medium">🔐 {t("twoFaTitle")}</p>
+      <p className="mb-3 text-xs text-muted-foreground">{t("twoFaEnrollHint")}</p>
+      {!qr ? (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={begin}
+          className="min-h-11 rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+        >
+          {t("twoFaStart")}
+        </button>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-xs text-muted-foreground">{t("twoFaScanQr")}</p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={qr} alt="TOTP QR" className="h-44 w-44 rounded-lg bg-white p-2" />
+          {secret && (
+            <p className="break-all font-mono text-xs text-muted-foreground">{secret}</p>
+          )}
+          <div className="flex items-center gap-2">
+            <input
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder={t("twoFaCodePlaceholder")}
+              className="min-h-11 w-32 rounded-lg border border-border bg-card px-3 text-center font-mono text-lg tracking-widest"
+            />
+            <button
+              type="button"
+              disabled={pending || code.trim().length < 6}
+              onClick={verify}
+              className="min-h-11 rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+            >
+              {t("twoFaVerify")}
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+    </div>
+  );
+}
+
+export function TwoFactorChallenge({ factorId }: { factorId: string }) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const supabase = createClient();
+  const [pending, start] = useTransition();
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  function verify() {
+    setError(null);
+    start(async () => {
+      const { data: ch, error: chErr } = await supabase.auth.mfa.challenge({ factorId });
+      if (chErr || !ch) {
+        setError(chErr?.message ?? t("error"));
+        return;
+      }
+      const { error: vErr } = await supabase.auth.mfa.verify({
+        factorId,
+        challengeId: ch.id,
+        code: code.trim(),
+      });
+      if (vErr) {
+        setError(t("twoFaInvalidCode"));
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="rounded-2xl bg-card p-4 shadow-sm">
+      <p className="mb-1 text-sm font-medium">🔐 {t("twoFaTitle")}</p>
+      <p className="mb-3 text-xs text-muted-foreground">{t("twoFaChallengeHint")}</p>
+      <div className="flex items-center gap-2">
+        <input
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && code.trim().length >= 6) verify();
+          }}
+          placeholder={t("twoFaCodePlaceholder")}
+          className="min-h-11 w-32 rounded-lg border border-border bg-card px-3 text-center font-mono text-lg tracking-widest"
+        />
+        <button
+          type="button"
+          disabled={pending || code.trim().length < 6}
+          onClick={verify}
+          className="min-h-11 rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+        >
+          {t("twoFaVerify")}
+        </button>
+      </div>
+      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+    </div>
+  );
+}
