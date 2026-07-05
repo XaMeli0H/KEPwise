@@ -4,6 +4,10 @@ import { createClient } from "@/lib/supabase/server";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { pickNoteTranslation, type NoteTranslations } from "@/lib/i18n/note-translations";
 import {
+  backfillInspectionNoteTranslations,
+  backfillRepairNoteTranslation,
+} from "@/lib/fleet/note-backfill";
+import {
   DamageHub,
   type HubHistoryEntry,
   type HubInspection,
@@ -142,6 +146,8 @@ export default async function VehicleDamagePage({
       }),
     );
     marks.forEach((m) => marksById.set(m.id, m));
+    // Старые сессии без кэша перевода — дозаполняем лениво (только пустой кэш).
+    const noteI18n = await backfillInspectionNoteTranslations(supabase, insp);
     const signatures = await Promise.all(
       (insp.signatures ?? []).map(async (s) => {
         const { data: signedUrl } = await supabase.storage
@@ -160,33 +166,36 @@ export default async function VehicleDamagePage({
       culpritName:
         insp.culprit?.full_name ?? null,
       culpritNote: insp.culprit_note,
-      culpritNoteTr: pickNoteTranslation(insp.culprit_note_i18n, locale, insp.culprit_note),
+      culpritNoteTr: pickNoteTranslation(noteI18n.culprit, locale, insp.culprit_note),
       estimate: insp.repair_cost_estimate != null ? Number(insp.repair_cost_estimate) : null,
       estimateNote: insp.estimate_note,
-      estimateNoteTr: pickNoteTranslation(insp.estimate_note_i18n, locale, insp.estimate_note),
+      estimateNoteTr: pickNoteTranslation(noteI18n.estimate, locale, insp.estimate_note),
       marks,
       signatures,
     });
   }
 
   const closedMarkIds = new Set<string>();
-  const hubRepairs: HubRepair[] = repairs.map((r) => {
-    const items = (r.items ?? [])
-      .map((it) => {
-        closedMarkIds.add(it.mark_id);
-        const mark = marksById.get(it.mark_id);
-        return mark ? { mark, resolution: it.resolution as DamageResolution } : null;
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
-    return {
-      id: r.id,
-      dateStr: dateStr(r.created_at),
-      note: r.note,
-      noteTr: pickNoteTranslation(r.note_i18n, locale, r.note),
-      actualCost: r.actual_cost != null ? Number(r.actual_cost) : null,
-      items,
-    };
-  });
+  const hubRepairs: HubRepair[] = await Promise.all(
+    repairs.map(async (r) => {
+      const items = (r.items ?? [])
+        .map((it) => {
+          closedMarkIds.add(it.mark_id);
+          const mark = marksById.get(it.mark_id);
+          return mark ? { mark, resolution: it.resolution as DamageResolution } : null;
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+      const noteI18n = await backfillRepairNoteTranslation(supabase, r);
+      return {
+        id: r.id,
+        dateStr: dateStr(r.created_at),
+        note: r.note,
+        noteTr: pickNoteTranslation(noteI18n, locale, r.note),
+        actualCost: r.actual_cost != null ? Number(r.actual_cost) : null,
+        items,
+      };
+    }),
+  );
 
   const openMarks = hubInspections
     .flatMap((i) => i.marks)

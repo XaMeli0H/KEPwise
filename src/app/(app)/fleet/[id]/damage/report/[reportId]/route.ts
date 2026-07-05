@@ -8,6 +8,10 @@ import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { pickNoteTranslation, type NoteTranslations } from "@/lib/i18n/note-translations";
 import {
+  backfillInspectionNoteTranslations,
+  backfillRepairNoteTranslation,
+} from "@/lib/fleet/note-backfill";
+import {
   buildInspectionReportFile,
   buildRepairReportFile,
   type ReportSignature,
@@ -145,6 +149,8 @@ export async function GET(
       marks: MarkRow[];
       signatures: { role: string; signer_name: string; signature_path: string; signed_at: string }[];
     };
+    // Старые сессии без кэша перевода — дозаполняем лениво (только пустой кэш).
+    const noteI18n = await backfillInspectionNoteTranslations(supabase, insp);
     const signatures: ReportSignature[] = await Promise.all(
       insp.signatures.map(async (s) => {
         const { data: blob } = await supabase.storage.from("signatures").download(s.signature_path);
@@ -169,10 +175,10 @@ export async function GET(
         insp.signatures.find((s) => s.role === "inspector")?.signer_name ?? "—",
       culpritName: insp.culprit?.full_name ?? null,
       culpritNote: insp.culprit_note,
-      culpritNoteTr: pickNoteTranslation(insp.culprit_note_i18n, locale, insp.culprit_note),
+      culpritNoteTr: pickNoteTranslation(noteI18n.culprit, locale, insp.culprit_note),
       estimate: insp.repair_cost_estimate != null ? Number(insp.repair_cost_estimate) : null,
       estimateNote: insp.estimate_note,
-      estimateNoteTr: pickNoteTranslation(insp.estimate_note_i18n, locale, insp.estimate_note),
+      estimateNoteTr: pickNoteTranslation(noteI18n.estimate, locale, insp.estimate_note),
       marks: insp.marks.map(toMark),
       signatures,
       sessionId: insp.id,
@@ -220,7 +226,7 @@ export async function GET(
           resolutionLabel: t(locale, it.resolution === "repaired" ? "resolutionRepaired" : "resolutionReplaced"),
         })),
         note: rep.note,
-        noteTr: pickNoteTranslation(rep.note_i18n, locale, rep.note),
+        noteTr: pickNoteTranslation(await backfillRepairNoteTranslation(supabase, rep), locale, rep.note),
         sessionId: rep.id,
       }, buildOpts);
     }
