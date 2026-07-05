@@ -49,6 +49,10 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    deleteVehicleForeverConfirm: "Fahrzeug {plate} ENDGÜLTIG löschen? Alle Daten (Tanken, Kilometerstände, Schadensprotokolle, Dokumente) werden unwiderruflich gelöscht. Diese Aktion kann NICHT rückgängig gemacht werden!",
+    deleteVehicleForever: "Endgültig löschen",
+    importDuplicatesSkipped: "Übersprungen (Duplikate)",
+    importDuplicate: "Duplikat",
     importSecDamages: "Schäden (offene)",
     importSecLeaves: "Urlaube",
     importSecFuel: "Tanken (Monate)",
@@ -669,6 +673,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    deleteVehicleForeverConfirm: "УДАЛИТЬ машину {plate} НАВСЕГДА? Все её данные (топливо, пробеги, протоколы повреждений, документы) будут стёрты безвозвратно. Это действие НЕЛЬЗЯ отменить!",
+    deleteVehicleForever: "Удалить навсегда",
+    importDuplicatesSkipped: "Пропущено (дубли)",
+    importDuplicate: "дубль",
     importSecDamages: "Повреждения (открытые)",
     importSecLeaves: "Отпуска",
     importSecFuel: "Топливо (месяцы)",
@@ -1289,6 +1297,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    deleteVehicleForeverConfirm: "Ștergeți DEFINITIV vehiculul {plate}? Toate datele (alimentări, kilometraje, procese-verbale de daune, documente) vor fi șterse ireversibil. Această acțiune NU poate fi anulată!",
+    deleteVehicleForever: "Șterge definitiv",
+    importDuplicatesSkipped: "Omise (duplicate)",
+    importDuplicate: "duplicat",
     importSecDamages: "Daune (deschise)",
     importSecLeaves: "Concedii",
     importSecFuel: "Alimentări (luni)",
@@ -1909,6 +1921,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    deleteVehicleForeverConfirm: "PERMANENTLY delete vehicle {plate}? All its data (fuel, odometer, damage protocols, documents) will be erased irreversibly. This action CANNOT be undone!",
+    deleteVehicleForever: "Delete forever",
+    importDuplicatesSkipped: "Skipped (duplicates)",
+    importDuplicate: "duplicate",
     importSecDamages: "Damages (open)",
     importSecLeaves: "Leaves",
     importSecFuel: "Fuel (months)",
@@ -2529,6 +2545,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    deleteVehicleForeverConfirm: "{plate} aracı KALICI olarak silinsin mi? Tüm verileri (yakıt, kilometre, hasar tutanakları, belgeler) geri alınamaz şekilde silinecek. Bu işlem GERİ ALINAMAZ!",
+    deleteVehicleForever: "Kalıcı olarak sil",
+    importDuplicatesSkipped: "Atlandı (kopyalar)",
+    importDuplicate: "kopya",
     importSecDamages: "Hasarlar (açık)",
     importSecLeaves: "İzinler",
     importSecFuel: "Yakıt (aylar)",
@@ -3149,6 +3169,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    deleteVehicleForeverConfirm: "TRWALE usunąć pojazd {plate}? Wszystkie jego dane (paliwo, przebiegi, protokoły uszkodzeń, dokumenty) zostaną nieodwracalnie usunięte. Tej akcji NIE można cofnąć!",
+    deleteVehicleForever: "Usuń na zawsze",
+    importDuplicatesSkipped: "Pominięto (duplikaty)",
+    importDuplicate: "duplikat",
     importSecDamages: "Uszkodzenia (otwarte)",
     importSecLeaves: "Urlopy",
     importSecFuel: "Paliwo (miesiące)",

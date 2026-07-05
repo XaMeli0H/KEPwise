@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, canEditModule, isAdmin } from "@/lib/auth/session";
 import { resolvePostalZone } from "@/lib/fleet/geozone";
 import type {
   VehicleStatus,
@@ -331,6 +331,38 @@ export async function restoreVehicle(vehicleId: string) {
 
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${vehicleId}`);
+}
+
+// Безвозвратное удаление машины ИЗ АРХИВА. Только админ организации; активную
+// машину удалить нельзя (сначала архив). Каскадом уходят все связанные записи
+// (топливо, одометр, осмотры/метки, назначения, документы) — действие
+// необратимо, UI обязан показать явное предупреждение.
+export async function deleteVehiclePermanently(
+  vehicleId: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requireFleetAccess();
+  if (!isAdmin(session)) return { ok: false, error: "forbidden" };
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { data: vehicle } = await supabase
+    .from("vehicles")
+    .select("id, is_archived")
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!vehicle) return { ok: false, error: "vehicle_not_found" };
+  if (!vehicle.is_archived) return { ok: false, error: "not_archived" };
+
+  const { error } = await supabase
+    .from("vehicles")
+    .delete()
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId);
+  if (error) return { ok: false, error: error.message };
+
+  revalidatePath("/fleet");
+  return { ok: true };
 }
 
 export async function archiveVehicle(vehicleId: string) {

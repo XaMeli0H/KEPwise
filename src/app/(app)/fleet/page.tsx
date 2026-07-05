@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, canEditModule, isAdmin } from "@/lib/auth/session";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
+import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
 import { Button } from "@/components/ui/button";
-import { restoreVehicle } from "@/lib/actions/fleet";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import type {
   Employee,
@@ -225,16 +225,11 @@ export default async function FleetPage({
                     {a.archived_at ? ` · ${a.archived_at.slice(0, 10)}` : ""}
                   </p>
                 </Link>
-                <form
-                  action={async () => {
-                    "use server";
-                    await restoreVehicle(a.id);
-                  }}
-                >
-                  <Button type="submit" variant="secondary" className="shrink-0">
-                    {t(locale, "restoreToFleet")}
-                  </Button>
-                </form>
+                <ArchivedVehicleActions
+                  vehicleId={a.id}
+                  plate={a.plate_number}
+                  canDelete={isAdmin(session)}
+                />
               </div>
             ))}
           </div>

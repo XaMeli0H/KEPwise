@@ -5,6 +5,77 @@ import { createClient } from "@/lib/supabase/server";
 import { detectKind, extract } from "@/lib/import/extract";
 import { analyze, importConfigured } from "@/lib/import/ai";
 import { getUsageStatus } from "@/lib/ai/usage-server";
+import {
+  markDuplicates,
+  normRef,
+  type ExistingData,
+} from "@/lib/import/duplicates";
+
+// Существующие данные организации для разметки дублей в предпросмотре.
+async function loadExisting(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+): Promise<ExistingData> {
+  const [vehicles, employees, fuel, leaves, marks] = await Promise.all([
+    supabase.from("vehicles").select("id, plate_number, fleet_number").eq("organization_id", orgId),
+    supabase.from("employees").select("id, full_name, employee_code").eq("organization_id", orgId),
+    supabase.from("fuel_entries").select("vehicle_id, period_month").eq("organization_id", orgId),
+    supabase.from("leaves").select("employee_id, starts_on").eq("organization_id", orgId),
+    supabase.from("vehicle_damage_marks").select("comment, inspection_id, organization_id").eq("organization_id", orgId),
+  ]);
+
+  const vehicleRefs = new Set<string>();
+  const vehicleIdByRef = new Map<string, string>();
+  for (const v of vehicles.data ?? []) {
+    for (const ref of [v.plate_number, v.fleet_number]) {
+      if (ref) {
+        vehicleRefs.add(normRef(ref));
+        vehicleIdByRef.set(normRef(ref), v.id);
+      }
+    }
+  }
+  const employeeRefs = new Set<string>();
+  const employeeIdByRef = new Map<string, string>();
+  for (const e of employees.data ?? []) {
+    for (const ref of [e.full_name, e.employee_code]) {
+      if (ref) {
+        employeeRefs.add(normRef(ref));
+        employeeIdByRef.set(normRef(ref), e.id);
+      }
+    }
+  }
+
+  // Метки → id машины через инспекции (marks не хранят vehicle_id напрямую)
+  const damageKeys = new Set<string>();
+  const inspectionIds = [...new Set((marks.data ?? []).map((m) => m.inspection_id))];
+  if (inspectionIds.length) {
+    const { data: inspections } = await supabase
+      .from("vehicle_damage_inspections")
+      .select("id, vehicle_id")
+      .in("id", inspectionIds);
+    const vehicleByInspection = new Map(
+      (inspections ?? []).map((i) => [i.id, i.vehicle_id as string]),
+    );
+    for (const m of marks.data ?? []) {
+      const vid = vehicleByInspection.get(m.inspection_id);
+      if (vid && m.comment) damageKeys.add(`${vid}:${normRef(m.comment)}`);
+    }
+  }
+
+  return {
+    vehicleRefs,
+    vehicleIdByRef,
+    employeeRefs,
+    employeeIdByRef,
+    fuelMonths: new Set(
+      (fuel.data ?? []).map((f) => `${f.vehicle_id}:${f.period_month}`),
+    ),
+    leaveKeys: new Set(
+      (leaves.data ?? []).map((l) => `${l.employee_id}:${l.starts_on}`),
+    ),
+    damageKeys,
+  };
+}
 
 export const maxDuration = 60;
 
@@ -60,10 +131,11 @@ export async function POST(req: Request) {
         ),
       ),
     );
-    const { tokens, ...result } = await analyze(parts, orgId);
+    const { tokens, ...rawResult } = await analyze(parts, orgId);
 
-    // Считаем только успешные анализы; ошибка учёта не роняет ответ.
+    // Разметка дублей: что уже есть в базе — бейдж в предпросмотре.
     const supabase = await createClient();
+    const result = markDuplicates(rawResult, await loadExisting(supabase, orgId));
     const { error: rpcError } = await supabase.rpc("increment_ai_usage", {
       org_id: orgId,
       in_tokens: tokens.inputTokens,

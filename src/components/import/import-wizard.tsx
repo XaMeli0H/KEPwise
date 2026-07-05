@@ -142,7 +142,16 @@ export function ImportWizard() {
         setError(t(map[data?.error] ?? "importFailed"));
         return;
       }
-      setResult(data as AnalyzeResult);
+      const analyzed = data as AnalyzeResult;
+      // Дубли исключаем сразу — их видно по бейджу, галочку вернуть нельзя
+      const pre = new Set<string>();
+      for (const s of IMPORT_SECTIONS) {
+        analyzed[s].forEach((row, i) => {
+          if ((row as { duplicate?: boolean }).duplicate) pre.add(`${s}:${i}`);
+        });
+      }
+      setExcluded(pre);
+      setResult(analyzed);
     } catch {
       setError(t("importFailed"));
     } finally {
@@ -234,6 +243,7 @@ export function ImportWizard() {
                   {rows.map((row, i) => {
                     const key = `${s}:${i}`;
                     const off = excluded.has(key);
+                    const dup = Boolean((row as { duplicate?: boolean }).duplicate);
                     return (
                       <li
                         key={key}
@@ -242,10 +252,16 @@ export function ImportWizard() {
                         <input
                           type="checkbox"
                           checked={!off}
+                          disabled={dup}
                           onChange={() => toggle(key)}
                           className="mt-0.5"
                         />
                         <span className="min-w-0 break-words">
+                          {dup && (
+                            <span className="mr-1.5 rounded-md bg-warning/15 px-1.5 py-0.5 font-medium text-warning">
+                              {t("importDuplicate")}
+                            </span>
+                          )}
                           {rowText(s, row as Record<string, unknown>)}
                         </span>
                       </li>
@@ -278,6 +294,11 @@ export function ImportWizard() {
                   {SECTION_ICON[s]} {t(SECTION_TITLE_KEY[s])} — {t("importInserted")}:{" "}
                   <b>{sec.inserted}</b> · {t("importSkipped")}: {sec.skipped}
                 </p>
+                {sec.duplicates.length > 0 && (
+                  <p className="text-xs text-warning">
+                    🔁 {t("importDuplicatesSkipped")}: {sec.duplicates.join(", ")}
+                  </p>
+                )}
                 {sec.errors.length > 0 && (
                   <details className="text-xs text-danger">
                     <summary>

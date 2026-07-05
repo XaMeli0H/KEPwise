@@ -29,7 +29,7 @@ const norm = (s: string) => s.toUpperCase().replace(/\s+/g, "");
 type Db = Awaited<ReturnType<typeof createClient>>;
 
 function section(): SectionSummary {
-  return { inserted: 0, skipped: 0, errors: [] };
+  return { inserted: 0, skipped: 0, duplicates: [], errors: [] };
 }
 
 async function employeeMap(supabase: Db, orgId: string): Promise<Map<string, string>> {
@@ -76,6 +76,7 @@ async function importEmployees(
     }
     const key = norm(name);
     if (existing.has(key) || seen.has(key)) {
+      out.duplicates.push(name);
       out.skipped++;
       continue;
     }
@@ -170,6 +171,7 @@ async function importVehiclesSection(
     }
     const key = norm(fleet);
     if (taken.has(key) || seen.has(key)) {
+      out.duplicates.push(fleet);
       out.skipped++;
       continue;
     }
@@ -273,7 +275,27 @@ async function importFuelSection(
   for (const ref of unmatched) out.errors.push(`Vehicle not found: ${ref}`);
   out.skipped += unmatched.length;
 
-  const toInsert = months.map((m) => ({
+  // Существующие месяцы — в отчёт как дубли (по-человечески, не молча).
+  const { data: existingMonths } = await supabase
+    .from("fuel_entries")
+    .select("vehicle_id, period_month")
+    .eq("organization_id", orgId);
+  const existingKeys = new Set(
+    (existingMonths ?? []).map((e) => `${e.vehicle_id}:${e.period_month}`),
+  );
+  const refById = new Map([...vehicles.entries()].map(([ref, id]) => [id, ref]));
+  const fresh = months.filter((m) => {
+    if (existingKeys.has(`${m.vehicleId}:${m.periodMonth}`)) {
+      out.duplicates.push(
+        `${refById.get(m.vehicleId) ?? m.vehicleId} ${m.periodMonth.slice(0, 7)}`,
+      );
+      out.skipped++;
+      return false;
+    }
+    return true;
+  });
+
+  const toInsert = fresh.map((m) => ({
     organization_id: orgId,
     vehicle_id: m.vehicleId,
     period_month: m.periodMonth,
@@ -326,6 +348,7 @@ async function importLeavesSection(
     }
     const key = `${eid}:${r.starts_on}`;
     if (dup.has(key)) {
+      out.duplicates.push(`${r.employee_ref} ${r.starts_on}`);
       out.skipped++;
       continue;
     }
@@ -456,6 +479,7 @@ export async function importAll(payload: ImportPayload): Promise<ImportSummary> 
   const denied = (rows: unknown[]): SectionSummary => ({
     inserted: 0,
     skipped: rows.length,
+    duplicates: [],
     errors: ["no permission"],
   });
 

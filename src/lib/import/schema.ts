@@ -16,7 +16,10 @@ export const IMPORT_SECTIONS = [
 ] as const;
 export type ImportSection = (typeof IMPORT_SECTIONS)[number];
 
-export type VehicleCandidate = {
+/** Помечается сервером при анализе: такая запись уже есть в базе. */
+type Dup = { duplicate?: boolean };
+
+export type VehicleCandidate = Dup & {
   fleet_number?: string;
   plate_number?: string;
   vin?: string;
@@ -33,7 +36,7 @@ export type VehicleCandidate = {
   tour_number?: string; // → tours (создаётся при отсутствии) + vehicles.tour_id
 };
 
-export type EmployeeCandidate = {
+export type EmployeeCandidate = Dup & {
   full_name?: string;
   employee_code?: string;
   phone?: string;
@@ -43,14 +46,14 @@ export type EmployeeCandidate = {
   vehicle_ref?: string; // закреплённая машина (номер/бортовой)
 };
 
-export type FuelCandidate = {
+export type FuelCandidate = Dup & {
   vehicle_ref?: string; // plate or fleet number used to match an existing vehicle
   period_month?: string; // normalized to YYYY-MM (из дат отдельных заправок)
   odometer?: number;
   liters?: number;
 };
 
-export type LeaveCandidate = {
+export type LeaveCandidate = Dup & {
   employee_ref?: string; // имя/код сотрудника
   starts_on?: string; // YYYY-MM-DD
   ends_on?: string; // YYYY-MM-DD
@@ -58,7 +61,7 @@ export type LeaveCandidate = {
   note?: string;
 };
 
-export type DamageCandidate = {
+export type DamageCandidate = Dup & {
   vehicle_ref?: string;
   description?: string;
   damage_type?: DamageType;
@@ -83,6 +86,8 @@ export type AnalyzeResult = {
 export type SectionSummary = {
   inserted: number;
   skipped: number;
+  /** Что пропущено именно как дубль (человекочитаемые ссылки). */
+  duplicates: string[];
   errors: string[];
 };
 
