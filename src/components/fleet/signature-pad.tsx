@@ -174,9 +174,12 @@ export function SignaturePad({ value, onChange }: SignaturePadProps) {
 }
 
 // ---------------------------------------------------------------------------
-// Полноэкранная подпись. В портрете холст повёрнут на 90° (подпись вдоль
-// длинной стороны телефона), в ландшафте — без поворота.
+// Полноэкранная подпись. Вся раскладка (кнопки + холст) собрана «в ландшафте»
+// и в портрете поворачивается на 90° единым блоком — кнопки остаются над
+// холстом в ориентации подписи и не дезориентируют.
 // ---------------------------------------------------------------------------
+
+const CONTROLS_H = 52
 
 function FullscreenSignature({
   onDone,
@@ -189,29 +192,25 @@ function FullscreenSignature({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drawingRef = useRef(false)
   const inkedRef = useRef(false)
-  const portraitRef = useRef(false)
+  // Размеры считаем один раз при открытии (оверлей живёт недолго).
+  const [dims] = useState(() => {
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    const portrait = vh > vw
+    return {
+      portrait,
+      // логический холст: длинная сторона экрана × короткая (минус кнопки/отступы)
+      L: (portrait ? vh : vw) - 24,
+      S: (portrait ? vw : vh) - CONTROLS_H - 36,
+    }
+  })
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const vw = window.innerWidth
-    const vh = window.innerHeight
-    const portrait = vh > vw
-    portraitRef.current = portrait
-    // логический холст: длинная сторона экрана × короткая (минус место под кнопки)
-    const L = (portrait ? vh : vw) - 24
-    const S = (portrait ? vw : vh) - 88
-    canvas.width = L
-    canvas.height = S
-    canvas.style.width = `${L}px`
-    canvas.style.height = `${S}px`
-    if (portrait) {
-      canvas.style.transform = 'rotate(90deg)'
-      canvas.style.transformOrigin = 'center'
-    }
     const ctx = canvas.getContext('2d')!
     ctx.fillStyle = PAPER
-    ctx.fillRect(0, 0, L, S)
+    ctx.fillRect(0, 0, dims.L, dims.S)
     ctx.lineWidth = 3
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
@@ -220,12 +219,13 @@ function FullscreenSignature({
     return () => {
       document.body.style.overflow = ''
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const pos = (e: ReactPointerEvent<HTMLCanvasElement>): [number, number] => {
     const rect = canvasRef.current!.getBoundingClientRect()
-    if (portraitRef.current) {
-      // холст повёрнут на 90° по часовой: localX = вниз по экрану, localY = влево
+    if (dims.portrait) {
+      // блок повёрнут на 90° по часовой: localX = вниз по экрану, localY = влево
       return [e.clientY - rect.top, rect.right - e.clientX]
     }
     return [e.clientX - rect.left, e.clientY - rect.top]
@@ -270,41 +270,55 @@ function FullscreenSignature({
       className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden"
       style={{ backgroundColor: PAPER }}
     >
-      <canvas
-        ref={canvasRef}
-        style={{ touchAction: 'none' }}
-        onPointerDown={down}
-        onPointerMove={move}
-        onPointerUp={up}
-        onPointerCancel={up}
-      />
-      <div className="absolute left-0 right-0 top-0 flex items-center justify-between gap-2 px-3 py-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-lg px-3 py-1.5 text-sm"
-          style={{ backgroundColor: '#f0f1f4', color: '#5b6472' }}
+      {/* весь блок собран «в ландшафте»; в портрете поворачивается целиком */}
+      <div style={dims.portrait ? { transform: 'rotate(90deg)' } : undefined}>
+        <div
+          className="flex items-center justify-between gap-2 pb-2"
+          style={{ width: dims.L, height: CONTROLS_H }}
         >
-          ✕
-        </button>
-        <div className="flex gap-2">
           <button
             type="button"
-            onClick={clearFull}
+            onClick={onCancel}
             className="rounded-lg px-3 py-1.5 text-sm"
             style={{ backgroundColor: '#f0f1f4', color: '#5b6472' }}
           >
-            {t('dmgClearSignature')}
+            ✕
           </button>
-          <button
-            type="button"
-            onClick={() => onDone(inkedRef.current ? canvasRef.current!.toDataURL('image/png') : null)}
-            className="rounded-lg px-4 py-1.5 text-sm font-semibold text-white"
-            style={{ backgroundColor: '#2563eb' }}
-          >
-            {t('save')} ✓
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={clearFull}
+              className="rounded-lg px-3 py-1.5 text-sm"
+              style={{ backgroundColor: '#f0f1f4', color: '#5b6472' }}
+            >
+              {t('dmgClearSignature')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onDone(inkedRef.current ? canvasRef.current!.toDataURL('image/png') : null)}
+              className="rounded-lg px-4 py-1.5 text-sm font-semibold text-white"
+              style={{ backgroundColor: '#2563eb' }}
+            >
+              {t('save')} ✓
+            </button>
+          </div>
         </div>
+        <canvas
+          ref={canvasRef}
+          width={dims.L}
+          height={dims.S}
+          style={{
+            width: dims.L,
+            height: dims.S,
+            touchAction: 'none',
+            border: '1.5px dashed #c3c9d1',
+            borderRadius: 12,
+          }}
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={up}
+        />
       </div>
     </div>,
     document.body,

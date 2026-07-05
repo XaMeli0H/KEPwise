@@ -58,6 +58,12 @@ interface DamageMarksEditorProps {
   readonly?: boolean
   /** Показывать список меток под схемой (по умолчанию да). */
   withList?: boolean
+  /**
+   * Уже зафиксированные (открытые) повреждения: рисуются серыми и
+   * некликабельными — их закрывает только «Кузовной ремонт». Нумерация
+   * новых меток продолжается после них.
+   */
+  existingMarks?: DamageMark[]
 }
 
 export function DamageMarksEditor({
@@ -65,6 +71,7 @@ export function DamageMarksEditor({
   onChange,
   readonly = false,
   withList = true,
+  existingMarks = [],
 }: DamageMarksEditorProps) {
   const { t } = useI18n()
   const [activeView, setActiveView] = useState<VehicleView>('front')
@@ -166,6 +173,7 @@ export function DamageMarksEditor({
       <div className={withList ? 'mb-4' : ''}>
         <VehicleSvgView
           view={activeView}
+          existingMarks={existingMarks}
           marks={marks}
           tool={tool}
           activeType={activeType}
@@ -181,7 +189,12 @@ export function DamageMarksEditor({
       </div>
 
       {withList && (
-        <MarksList marks={marks} readonly={readonly} onRemove={removeMark} />
+        <MarksList
+          marks={marks}
+          readonly={readonly}
+          onRemove={removeMark}
+          numberOffset={existingMarks.length}
+        />
       )}
     </div>
   )
@@ -191,10 +204,12 @@ export function MarksList({
   marks,
   readonly,
   onRemove,
+  numberOffset = 0,
 }: {
   marks: DamageMark[]
   readonly?: boolean
   onRemove?: (index: number) => void
+  numberOffset?: number
 }) {
   const { t } = useI18n()
   if (marks.length === 0) {
@@ -208,7 +223,7 @@ export function MarksList({
             className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
             style={{ backgroundColor: typeColor(mark.damageType) }}
           >
-            {i + 1}
+            {numberOffset + i + 1}
           </span>
           <span>
             {mark.damageType ? t(DAMAGE_TYPE_LABEL_KEYS[mark.damageType]) : mark.label}
@@ -284,6 +299,7 @@ function zoneFromEventTarget(target: EventTarget | null): { zoneId: string; labe
 
 interface VehicleSvgViewProps {
   view: VehicleView
+  existingMarks: DamageMark[]
   marks: DamageMark[]
   tool: 'point' | 'line' | 'stroke'
   activeType: DamageType
@@ -299,6 +315,7 @@ interface VehicleSvgViewProps {
 
 function VehicleSvgView({
   view,
+  existingMarks,
   marks,
   tool,
   activeType,
@@ -439,9 +456,17 @@ function VehicleSvgView({
       {mirrored ? <g transform={`translate(${vbWidth},0) scale(-1,1)`}>{body}</g> : body}
 
       <g>
+        {existingMarks.map((mark, i) =>
+          mark.view === view ? <MarkEl key={`ex-${i}`} mark={mark} num={i + 1} dimmed /> : null,
+        )}
         {marks.map((mark, i) =>
           mark.view === view ? (
-            <MarkEl key={i} mark={mark} num={i + 1} onRemove={readonly ? undefined : () => removeMark(i)} />
+            <MarkEl
+              key={i}
+              mark={mark}
+              num={existingMarks.length + i + 1}
+              onRemove={readonly ? undefined : () => removeMark(i)}
+            />
           ) : null,
         )}
         {pendingLineStart && pendingLineStart.view === view && (
@@ -471,8 +496,19 @@ function VehicleSvgView({
   )
 }
 
-function MarkEl({ mark, num, onRemove }: { mark: DamageMark; num: number; onRemove?: () => void }) {
-  const color = typeColor(mark.damageType)
+function MarkEl({
+  mark,
+  num,
+  onRemove,
+  dimmed = false,
+}: {
+  mark: DamageMark
+  num: number
+  onRemove?: () => void
+  /** Уже зафиксированная метка: серая, некликабельная (закрывается только ремонтом). */
+  dimmed?: boolean
+}) {
+  const color = dimmed ? '#98a2b3' : typeColor(mark.damageType)
   const points = mark.points ?? []
   const remove = onRemove
     ? (e: ReactMouseEvent) => {
@@ -500,13 +536,15 @@ function MarkEl({ mark, num, onRemove }: { mark: DamageMark; num: number; onRemo
     </g>
   )
 
+  const wrapProps = dimmed ? { opacity: 0.45, pointerEvents: 'none' as const } : {}
+
   if (mark.markKind === 'point' && points.length === 1) {
-    return pin(points[0].x, points[0].y)
+    return <g {...wrapProps}>{pin(points[0].x, points[0].y)}</g>
   }
   if (mark.markKind === 'line' && points.length === 2) {
     const [a, b] = points
     return (
-      <g>
+      <g {...wrapProps}>
         <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={color} strokeWidth={3.5} strokeLinecap="round" {...interactive} />
         {pin((a.x + b.x) / 2, (a.y + b.y) / 2)}
       </g>
@@ -514,7 +552,7 @@ function MarkEl({ mark, num, onRemove }: { mark: DamageMark; num: number; onRemo
   }
   if (mark.markKind === 'stroke' && points.length >= 2) {
     return (
-      <g>
+      <g {...wrapProps}>
         <polyline
           points={points.map((p) => `${p.x},${p.y}`).join(' ')}
           fill="none"

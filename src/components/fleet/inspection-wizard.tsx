@@ -23,6 +23,8 @@ interface InspectionWizardProps {
   vehicleId: string
   drivers: DriverOption[]
   inspectorName: string
+  /** Уже открытые повреждения: видны серыми, не редактируются (только ремонт). */
+  existingMarks?: DamageMark[]
   onCancel: () => void
   onDone: () => void
 }
@@ -31,6 +33,7 @@ export function InspectionWizard({
   vehicleId,
   drivers,
   inspectorName,
+  existingMarks = [],
   onCancel,
   onDone,
 }: InspectionWizardProps) {
@@ -89,7 +92,7 @@ export function InspectionWizard({
 
       {step === 1 && (
         <>
-          <DamageMarksEditor marks={marks} onChange={setMarks} />
+          <DamageMarksEditor marks={marks} onChange={setMarks} existingMarks={existingMarks} />
           <div className="mt-3 flex gap-2">
             <button type="button" onClick={onCancel} className={`${navBtn} flex-1 border border-border`}>
               {t('cancel')}

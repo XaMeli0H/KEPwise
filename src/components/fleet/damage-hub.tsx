@@ -99,6 +99,7 @@ export function DamageHub({ vehicleId, openMarks, history, drivers, inspectorNam
           vehicleId={vehicleId}
           drivers={drivers}
           inspectorName={inspectorName}
+          existingMarks={openMarks}
           onCancel={() => setScreen('hub')}
           onDone={done}
         />
