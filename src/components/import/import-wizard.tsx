@@ -17,6 +17,9 @@ import {
   type ImportSummary,
   type ImportPayload,
 } from "@/lib/import/schema";
+import { MISSING_FIELD_LABEL_KEYS } from "@/lib/import/completeness";
+
+type Annotated = { duplicate?: boolean; missing?: string[] };
 
 // Адаптивный вход: таблицы, документы, текст и фото/скриншоты таблиц.
 // HEIC с айфона конвертируется на клиенте перед отправкой.
@@ -106,12 +109,15 @@ export function ImportWizard() {
   // Исключённые строки: "section:index"
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [summary, setSummary] = useState<ImportSummary | null>(null);
+  // «Дозаполнить вручную»: импортированные строки с пустыми полезными полями
+  const [fillLater, setFillLater] = useState<string[]>([]);
   const [pending, startTransition] = useTransition();
 
   function reset() {
     setResult(null);
     setError(null);
     setSummary(null);
+    setFillLater([]);
     setExcluded(new Set());
   }
 
@@ -184,6 +190,20 @@ export function ImportWizard() {
           result[s].filter((_, i) => !excluded.has(`${s}:${i}`)),
         ]),
       ) as unknown as ImportPayload;
+      // Памятка «дозаполнить»: что из импортируемого осталось с пустыми полями
+      const todo: string[] = [];
+      for (const s of IMPORT_SECTIONS) {
+        for (const row of payload[s]) {
+          const { missing } = row as Annotated;
+          if (missing?.length) {
+            const ref = rowText(s, row as Record<string, unknown>).split(" · ")[0];
+            todo.push(
+              `${ref} — ${missing.map((f) => t(MISSING_FIELD_LABEL_KEYS[f] ?? f)).join(", ")}`,
+            );
+          }
+        }
+      }
+      setFillLater(todo);
       setSummary(await importAll(payload));
     });
   }
@@ -243,7 +263,7 @@ export function ImportWizard() {
                   {rows.map((row, i) => {
                     const key = `${s}:${i}`;
                     const off = excluded.has(key);
-                    const dup = Boolean((row as { duplicate?: boolean }).duplicate);
+                    const { duplicate: dup, missing } = row as Annotated;
                     return (
                       <li
                         key={key}
@@ -263,6 +283,14 @@ export function ImportWizard() {
                             </span>
                           )}
                           {rowText(s, row as Record<string, unknown>)}
+                          {!dup && missing && missing.length > 0 && (
+                            <span className="ml-1.5 text-muted-foreground">
+                              ✎ {t("importFillLater")}:{" "}
+                              {missing
+                                .map((f) => t(MISSING_FIELD_LABEL_KEYS[f] ?? f))
+                                .join(", ")}
+                            </span>
+                          )}
                         </span>
                       </li>
                     );
@@ -285,6 +313,18 @@ export function ImportWizard() {
       {summary && (
         <div className="space-y-2 rounded-2xl bg-card p-4 text-sm shadow-sm">
           <p className="font-semibold text-success">{t("importDone")}</p>
+          {fillLater.length > 0 && (
+            <details className="rounded-xl bg-warning/10 p-2 text-xs" open>
+              <summary className="cursor-pointer font-medium text-warning">
+                ✎ {t("importFillLater")} ({fillLater.length})
+              </summary>
+              <ul className="mt-1 list-disc pl-4 text-muted-foreground">
+                {fillLater.slice(0, 30).map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            </details>
+          )}
           {IMPORT_SECTIONS.map((s) => {
             const sec = summary[s];
             if (!sec) return null;

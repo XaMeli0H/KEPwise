@@ -1,0 +1,47 @@
+// Чистая разметка неполных строк импорта: каких полезных полей не хватает.
+// Строка всё равно импортируется (пустые значения допустимы) — но человек,
+// делающий импорт, сразу видит, что дозаполнить вручную. Без I/O.
+
+import type { AnalyzeResult } from "./schema";
+
+/** id → i18n-ключ подписи поля (ключи уже существуют во всех 6 локалях). */
+export const MISSING_FIELD_LABEL_KEYS: Record<string, string> = {
+  phone: "phone",
+  employed_since: "employedSince",
+  vin: "vin",
+  year: "year",
+  odometer: "odometer",
+};
+
+function missingOf(pairs: [string, unknown][]): string[] | undefined {
+  const missing = pairs
+    .filter(([, v]) => v == null || v === "")
+    .map(([field]) => field);
+  return missing.length ? missing : undefined;
+}
+
+/** Помечает кандидатов `missing: [...]`; в остальном результат не меняется. */
+export function markMissing(result: AnalyzeResult): AnalyzeResult {
+  return {
+    ...result,
+    vehicles: result.vehicles.map((r) => ({
+      ...r,
+      missing: missingOf([
+        ["vin", r.vin],
+        ["year", r.year],
+        ["odometer", r.current_odometer],
+      ]),
+    })),
+    employees: result.employees.map((r) => ({
+      ...r,
+      missing: missingOf([
+        ["phone", r.phone],
+        ["employed_since", r.employed_since],
+      ]),
+    })),
+    fuel: result.fuel.map((r) => ({
+      ...r,
+      missing: missingOf([["odometer", r.odometer]]),
+    })),
+  };
+}

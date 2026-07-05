@@ -10,6 +10,7 @@ import {
   normRef,
   type ExistingData,
 } from "@/lib/import/duplicates";
+import { markMissing } from "@/lib/import/completeness";
 
 // Существующие данные организации для разметки дублей в предпросмотре.
 async function loadExisting(
@@ -136,7 +137,9 @@ export async function POST(req: Request) {
 
     // Разметка дублей: что уже есть в базе — бейдж в предпросмотре.
     const supabase = await createClient();
-    const result = markDuplicates(rawResult, await loadExisting(supabase, orgId));
+    const result = markMissing(
+      markDuplicates(rawResult, await loadExisting(supabase, orgId)),
+    );
     const { error: rpcError } = await supabase.rpc("increment_ai_usage", {
       org_id: orgId,
       in_tokens: tokens.inputTokens,

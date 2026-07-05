@@ -16,8 +16,8 @@ export const IMPORT_SECTIONS = [
 ] as const;
 export type ImportSection = (typeof IMPORT_SECTIONS)[number];
 
-/** Помечается сервером при анализе: такая запись уже есть в базе. */
-type Dup = { duplicate?: boolean };
+/** Серверные пометки анализа: дубль и список незаполненных полезных полей. */
+type Dup = { duplicate?: boolean; missing?: string[] };
 
 export type VehicleCandidate = Dup & {
   fleet_number?: string;
