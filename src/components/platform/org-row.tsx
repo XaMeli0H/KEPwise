@@ -5,6 +5,7 @@ import {
   setActiveOrg,
   setOrgLimit,
   setOrgAiLimit,
+  setOrgAiTokenLimit,
   setOrgSecret,
   deleteOrgSecret,
   deleteOrganization,
@@ -31,7 +32,13 @@ export function OrgRow({
   ownerEmail,
   isActive,
 }: {
-  org: { id: string; name: string; vehicle_limit: number; ai_monthly_limit: number };
+  org: {
+    id: string;
+    name: string;
+    vehicle_limit: number;
+    ai_monthly_limit: number;
+    ai_token_limit: number;
+  };
   vehicles: number;
   members: number;
   aiUsed: number;
@@ -45,12 +52,17 @@ export function OrgRow({
   const [pending, start] = useTransition();
   const [limit, setLimit] = useState(String(org.vehicle_limit));
   const [aiLimit, setAiLimit] = useState(String(org.ai_monthly_limit));
+  const [aiTokenLimit, setAiTokenLimit] = useState(String(org.ai_token_limit));
   const [orgKey, setOrgKey] = useState("");
   const [newPassword, setNewPassword] = useState<string | null>(null);
 
   const aiStatus = usageStatus(aiUsed, org.ai_monthly_limit);
   const aiBarColor =
     aiStatus === "blocked" ? "bg-danger" : aiStatus === "warning" ? "bg-warning" : "bg-success";
+  const tokensUsed = aiTokens.input + aiTokens.output;
+  const tokenStatus = usageStatus(tokensUsed, org.ai_token_limit);
+  const tokenBarColor =
+    tokenStatus === "blocked" ? "bg-danger" : tokenStatus === "warning" ? "bg-warning" : "bg-success";
 
   return (
     <div className={`rounded-2xl bg-card p-4 shadow-sm ${isActive ? "ring-1 ring-amber-500/50" : ""}`}>
@@ -140,11 +152,37 @@ export function OrgRow({
         </button>
       </div>
 
-      {(aiTokens.input > 0 || aiTokens.output > 0) && (
-        <p className="mt-1 text-xs tabular-nums text-muted-foreground">
-          {t("aiTokensMonth")}: ↓{fmtTokens(aiTokens.input)} · ↑{fmtTokens(aiTokens.output)}
-        </p>
-      )}
+      <div className="mt-2 flex items-center gap-2">
+        <label className="text-xs text-muted-foreground">🎟️ {t("aiTokensMonth")}</label>
+        <span className="text-xs tabular-nums text-muted-foreground">
+          {fmtTokens(tokensUsed)}/{fmtTokens(org.ai_token_limit)}
+          {tokensUsed > 0 && (
+            <> (↓{fmtTokens(aiTokens.input)} ↑{fmtTokens(aiTokens.output)})</>
+          )}
+        </span>
+        <span className="h-1 w-20 overflow-hidden rounded-full bg-border">
+          <span
+            className={`block h-full ${tokenBarColor}`}
+            style={{ width: `${usagePercent(tokensUsed, org.ai_token_limit)}%` }}
+          />
+        </span>
+        <input
+          type="number"
+          min={0}
+          step={100000}
+          value={aiTokenLimit}
+          onChange={(e) => setAiTokenLimit(e.target.value)}
+          className="min-h-9 w-28 rounded-lg border border-border bg-card px-2 text-sm"
+        />
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => start(() => setOrgAiTokenLimit(org.id, Number(aiTokenLimit) || 0))}
+          className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
+        >
+          {t("save")}
+        </button>
+      </div>
 
       <div className="mt-2 flex items-center gap-2">
         <label className="shrink-0 text-xs text-muted-foreground">🔑 {t("orgAiKey")}</label>

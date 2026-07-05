@@ -1,18 +1,95 @@
 // src/components/import/import-wizard.tsx
 "use client";
 
+// Мастер импорта: файл → ИИ раскладывает по разделам (машины / сотрудники /
+// топливо / отпуска / повреждения) → человек снимает галочки с лишнего →
+// один коммит пишет всё в порядке зависимостей.
+
 import { useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
-import { importVehicles, importFuel } from "@/lib/actions/import";
-import type {
-  AnalyzeResult,
-  ImportSummary,
-  VehicleCandidate,
-  FuelCandidate,
+import { importAll } from "@/lib/actions/import";
+import {
+  IMPORT_SECTIONS,
+  type ImportSection,
+  type AnalyzeResult,
+  type ImportSummary,
+  type ImportPayload,
 } from "@/lib/import/schema";
 
 const ACCEPT = ".xlsx,.xls,.csv,.pdf,.docx,.doc";
+
+const SECTION_TITLE_KEY: Record<ImportSection, string> = {
+  vehicles: "importSecVehicles",
+  employees: "importSecEmployees",
+  fuel: "importSecFuel",
+  leaves: "importSecLeaves",
+  damages: "importSecDamages",
+};
+
+const SECTION_ICON: Record<ImportSection, string> = {
+  vehicles: "🚚",
+  employees: "👥",
+  fuel: "⛽",
+  leaves: "🗓️",
+  damages: "🔧",
+};
+
+/** Компактная строка предпросмотра — все ключевые поля одной строкой. */
+function rowText(sectionKey: ImportSection, row: Record<string, unknown>): string {
+  const p = (v: unknown) => (v == null || v === "" ? null : String(v));
+  switch (sectionKey) {
+    case "vehicles":
+      return [
+        p(row.fleet_number) ?? p(row.plate_number),
+        p(row.plate_number),
+        [p(row.make), p(row.model)].filter(Boolean).join(" "),
+        p(row.year),
+        p(row.current_odometer) && `${p(row.current_odometer)} km`,
+        p(row.driver_ref),
+        p(row.tour_number),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "employees":
+      return [
+        p(row.full_name),
+        p(row.employee_code),
+        p(row.employed_since),
+        p(row.vehicle_ref),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "fuel":
+      return [
+        p(row.vehicle_ref),
+        p(row.period_month),
+        p(row.liters) && `${p(row.liters)} L`,
+        p(row.odometer) && `${p(row.odometer)} km`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "leaves":
+      return [
+        p(row.employee_ref),
+        `${p(row.starts_on) ?? "?"} → ${p(row.ends_on) ?? "?"}`,
+        p(row.leave_type),
+        p(row.note),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "damages":
+      return [
+        p(row.vehicle_ref),
+        p(row.damage_type),
+        row.view && row.zone_id ? `${row.view}/${row.zone_id}` : null,
+        p(row.description),
+        row.resolved === true ? "✓" : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+  }
+}
 
 export function ImportWizard() {
   const { t } = useI18n();
@@ -20,7 +97,8 @@ export function ImportWizard() {
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState<AnalyzeResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [excluded, setExcluded] = useState<Set<number>>(new Set());
+  // Исключённые строки: "section:index"
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -44,6 +122,7 @@ export function ImportWizard() {
         const map: Record<string, string> = {
           not_configured: "importNotConfigured",
           unsupported: "importUnsupported",
+          ai_limit_reached: "aiLimitReached",
         };
         setError(t(map[data?.error] ?? "importFailed"));
         return;
@@ -56,41 +135,34 @@ export function ImportWizard() {
     }
   }
 
-  function toggle(i: number) {
+  function toggle(key: string) {
     setExcluded((prev) => {
       const n = new Set(prev);
-      if (n.has(i)) n.delete(i);
-      else n.add(i);
+      if (n.has(key)) n.delete(key);
+      else n.add(key);
       return n;
     });
   }
 
+  const selectedCount = result
+    ? IMPORT_SECTIONS.reduce(
+        (sum, s) => sum + result[s].filter((_, i) => !excluded.has(`${s}:${i}`)).length,
+        0,
+      )
+    : 0;
+
   function onImport() {
     if (!result) return;
     startTransition(async () => {
-      if (result.entity === "vehicles") {
-        const rows = result.vehicles.filter((_, i) => !excluded.has(i));
-        setSummary(await importVehicles(rows));
-      } else if (result.entity === "fuel") {
-        const rows = result.fuel.filter((_, i) => !excluded.has(i));
-        setSummary(await importFuel(rows));
-      }
+      const payload = Object.fromEntries(
+        IMPORT_SECTIONS.map((s) => [
+          s,
+          result[s].filter((_, i) => !excluded.has(`${s}:${i}`)),
+        ]),
+      ) as unknown as ImportPayload;
+      setSummary(await importAll(payload));
     });
   }
-
-  const entityLabel =
-    result?.entity === "vehicles"
-      ? t("fleet")
-      : result?.entity === "fuel"
-        ? t("fuel")
-        : t("importUnknown");
-
-  const rows =
-    result?.entity === "vehicles"
-      ? result.vehicles
-      : result?.entity === "fuel"
-        ? result.fuel
-        : [];
 
   return (
     <div className="space-y-4">
@@ -113,128 +185,94 @@ export function ImportWizard() {
         {error && <p className="text-sm text-danger">{error}</p>}
       </div>
 
-      {result && (
-        <div className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-            <span>
-              {t("importDetected")}: <strong>{entityLabel}</strong>
-            </span>
+      {result && !summary && (
+        <>
+          <div className="rounded-2xl bg-card p-4 text-sm shadow-sm">
             <span className="text-muted-foreground">
               {t("importConfidence")}: {Math.round(result.confidence * 100)}%
             </span>
-          </div>
-          {result.notes && (
-            <p className="text-xs text-muted-foreground">
-              {t("importNotes")}: {result.notes}
-            </p>
-          )}
-
-          {rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("importNoRows")}</p>
-          ) : (
-            <>
-              <p className="text-sm font-semibold">
-                {t("importPreview")} ({rows.length - excluded.size})
+            {result.notes && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t("importNotes")}: {result.notes}
               </p>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="text-left text-muted-foreground">
-                      <th className="p-1"></th>
-                      {result.entity === "vehicles" ? (
-                        <>
-                          <th className="p-1">{t("fleetNumber")}</th>
-                          <th className="p-1">{t("plateNumber")}</th>
-                          <th className="p-1">{t("vin")}</th>
-                          <th className="p-1">{t("make")}</th>
-                          <th className="p-1">{t("model")}</th>
-                          <th className="p-1">{t("vehicleClass")}</th>
-                          <th className="p-1">{t("year")}</th>
-                          <th className="p-1">{t("fuelOdometer")}</th>
-                        </>
-                      ) : (
-                        <>
-                          <th className="p-1">{t("plateNumber")}</th>
-                          <th className="p-1">{t("fuelMonth")}</th>
-                          <th className="p-1">{t("fuelOdometer")}</th>
-                          <th className="p-1">{t("fuelLiters")}</th>
-                        </>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row, i) => {
-                      const off = excluded.has(i);
-                      const v = row as VehicleCandidate;
-                      const f = row as FuelCandidate;
-                      return (
-                        <tr
-                          key={i}
-                          className={`border-t border-border ${off ? "opacity-40" : ""}`}
-                        >
-                          <td className="p-1">
-                            <input
-                              type="checkbox"
-                              checked={!off}
-                              onChange={() => toggle(i)}
-                            />
-                          </td>
-                          {result.entity === "vehicles" ? (
-                            <>
-                              <td className="p-1">{v.fleet_number}</td>
-                              <td className="p-1">{v.plate_number}</td>
-                              <td className="p-1">{v.vin}</td>
-                              <td className="p-1">{v.make}</td>
-                              <td className="p-1">{v.model}</td>
-                              <td className="p-1">{v.vehicle_class}</td>
-                              <td className="p-1">{v.year}</td>
-                              <td className="p-1">{v.current_odometer}</td>
-                            </>
-                          ) : (
-                            <>
-                              <td className="p-1">{f.vehicle_ref}</td>
-                              <td className="p-1">{f.period_month}</td>
-                              <td className="p-1">{f.odometer}</td>
-                              <td className="p-1">{f.liters}</td>
-                            </>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <Button
-                onClick={onImport}
-                disabled={pending || rows.length - excluded.size === 0}
-                className="w-full"
-              >
-                {pending ? t("importImporting") : t("importConfirm")}
-              </Button>
-            </>
+            )}
+            {selectedCount === 0 && (
+              <p className="mt-2 text-sm text-muted-foreground">{t("importNoRows")}</p>
+            )}
+          </div>
+
+          {IMPORT_SECTIONS.map((s) => {
+            const rows = result[s];
+            if (!rows.length) return null;
+            const active = rows.filter((_, i) => !excluded.has(`${s}:${i}`)).length;
+            return (
+              <details key={s} className="rounded-2xl bg-card p-4 shadow-sm" open>
+                <summary className="cursor-pointer text-sm font-semibold">
+                  {SECTION_ICON[s]} {t(SECTION_TITLE_KEY[s])} ({active}/{rows.length})
+                </summary>
+                <ul className="mt-2">
+                  {rows.map((row, i) => {
+                    const key = `${s}:${i}`;
+                    const off = excluded.has(key);
+                    return (
+                      <li
+                        key={key}
+                        className={`flex items-start gap-2 border-t border-border py-1.5 text-xs ${off ? "opacity-40" : ""}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={!off}
+                          onChange={() => toggle(key)}
+                          className="mt-0.5"
+                        />
+                        <span className="min-w-0 break-words">
+                          {rowText(s, row as Record<string, unknown>)}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
+            );
+          })}
+
+          {selectedCount > 0 && (
+            <Button onClick={onImport} disabled={pending} className="w-full">
+              {pending
+                ? t("importImporting")
+                : `${t("importConfirm")} (${selectedCount})`}
+            </Button>
           )}
-        </div>
+        </>
       )}
 
       {summary && (
-        <div className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
+        <div className="space-y-2 rounded-2xl bg-card p-4 text-sm shadow-sm">
           <p className="font-semibold text-success">{t("importDone")}</p>
-          <p>
-            {t("importInserted")}: {summary.inserted} · {t("importSkipped")}:{" "}
-            {summary.skipped}
-          </p>
-          {summary.errors.length > 0 && (
-            <details className="text-xs text-danger">
-              <summary>
-                {t("importErrors")} ({summary.errors.length})
-              </summary>
-              <ul className="mt-1 list-disc pl-4">
-                {summary.errors.slice(0, 20).map((e, i) => (
-                  <li key={i}>{e}</li>
-                ))}
-              </ul>
-            </details>
-          )}
+          {IMPORT_SECTIONS.map((s) => {
+            const sec = summary[s];
+            if (!sec) return null;
+            return (
+              <div key={s} className="border-t border-border pt-2 first:border-t-0">
+                <p>
+                  {SECTION_ICON[s]} {t(SECTION_TITLE_KEY[s])} — {t("importInserted")}:{" "}
+                  <b>{sec.inserted}</b> · {t("importSkipped")}: {sec.skipped}
+                </p>
+                {sec.errors.length > 0 && (
+                  <details className="text-xs text-danger">
+                    <summary>
+                      {t("importErrors")} ({sec.errors.length})
+                    </summary>
+                    <ul className="mt-1 list-disc pl-4">
+                      {sec.errors.slice(0, 20).map((e, i) => (
+                        <li key={i}>{e}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

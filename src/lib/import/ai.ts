@@ -1,28 +1,60 @@
 // src/lib/import/ai.ts — ask Claude to classify and structure raw file content.
+// Файл может содержать НЕСКОЛЬКО сущностей сразу (вкладки Excel): машины,
+// сотрудники, заправки, отпуска, повреждения — модель заполняет все разделы.
 import Anthropic from "@anthropic-ai/sdk";
 import { getOrgSecret, orgSecretConfigured } from "@/lib/platform/secrets";
+import { sketchForView } from "@/components/fleet/van-sketch/paths";
+import { zoneLabelKey } from "@/lib/fleet/damage-marks";
 import type { ExtractedContent } from "./extract";
-import type { AnalyzeResult, VehicleCandidate, FuelCandidate } from "./schema";
-import type { VehicleClass } from "@/types/database";
+import type {
+  AnalyzeResult,
+  VehicleCandidate,
+  EmployeeCandidate,
+  FuelCandidate,
+  LeaveCandidate,
+  DamageCandidate,
+} from "./schema";
+import type { VehicleClass, VehicleFuelType } from "@/types/database";
+import type {
+  DamageSeverity,
+  DamageType,
+  VehicleView,
+} from "@/types/vehicle-inspection";
 
-const MODEL = process.env.IMPORT_MODEL || "claude-sonnet-4-6";
+// Импорт — редкая операция онбординга: качество важнее цены, поэтому Opus.
+const MODEL = process.env.IMPORT_MODEL || "claude-opus-4-8";
 
 /** Ключ ищется по цепочке: ключ организации → кабинет владельца → env. */
 export async function importConfigured(organizationId: string): Promise<boolean> {
   return orgSecretConfigured(organizationId, "ANTHROPIC_API_KEY");
 }
 
+const VIEWS: VehicleView[] = ["front", "rear", "left", "right", "top"];
+
+function zoneCatalog(): string {
+  return VIEWS.map((view) => {
+    const zones = sketchForView(view)
+      .data.panels.map((p) => p.id)
+      .join(", ");
+    return `- view "${view}": [${zones}]`;
+  }).join("\n");
+}
+
 const TOOL: Anthropic.Tool = {
   name: "report_data",
   description:
-    "Report the structured fleet data extracted from the uploaded file. " +
-    "Fill only the array matching the detected entity; leave the other empty.",
+    "Report ALL structured fleet data found in the uploaded file. The file may " +
+    "contain several entity types at once (e.g. Excel sheets) — fill every " +
+    "matching array; leave arrays with no data empty.",
   input_schema: {
     type: "object",
     properties: {
-      entity: { type: "string", enum: ["vehicles", "fuel", "unknown"] },
-      confidence: { type: "number", description: "0..1 confidence in the classification" },
-      notes: { type: "string", description: "Short note about assumptions or problems" },
+      confidence: { type: "number", description: "0..1 overall confidence" },
+      notes: {
+        type: "string",
+        description:
+          "Short note about assumptions, skipped columns or problems (in the file's language)",
+      },
       vehicles: {
         type: "array",
         items: {
@@ -34,8 +66,32 @@ const TOOL: Anthropic.Tool = {
             make: { type: "string" },
             model: { type: "string" },
             vehicle_class: { type: "string", enum: ["N1", "N2", "N3", "M1", "other"] },
+            fuel_type: { type: "string", enum: ["diesel", "petrol", "electric"] },
             year: { type: "integer" },
             current_odometer: { type: "number" },
+            avg_fuel_consumption: { type: "number", description: "L/100km rated" },
+            warranty_until: { type: "string", description: "YYYY-MM-DD" },
+            tuv_until: { type: "string", description: "TÜV/HU valid until, YYYY-MM-DD" },
+            driver_ref: { type: "string", description: "Assigned driver name or code" },
+            tour_number: { type: "string", description: "Tour/route number" },
+          },
+        },
+      },
+      employees: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            full_name: { type: "string" },
+            employee_code: { type: "string" },
+            phone: { type: "string" },
+            employed_since: { type: "string", description: "YYYY-MM-DD" },
+            employment_type: {
+              type: "string",
+              enum: ["full_time", "part_time", "mini_job", "unknown"],
+            },
+            ausweis_number: { type: "string", description: "GLS Ausweis number" },
+            vehicle_ref: { type: "string", description: "Assigned vehicle plate/number" },
           },
         },
       },
@@ -44,28 +100,75 @@ const TOOL: Anthropic.Tool = {
         items: {
           type: "object",
           properties: {
-            vehicle_ref: { type: "string", description: "Plate or fleet number to match a vehicle" },
-            period_month: { type: "string", description: "Month as YYYY-MM" },
-            odometer: { type: "number" },
+            vehicle_ref: { type: "string", description: "Plate or fleet number" },
+            period_month: {
+              type: "string",
+              description: "Month YYYY-MM (derive from fill date if daily rows)",
+            },
+            odometer: { type: "number", description: "End-of-month odometer if present" },
             liters: { type: "number" },
           },
         },
       },
+      leaves: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            employee_ref: { type: "string", description: "Employee name or code" },
+            starts_on: { type: "string", description: "YYYY-MM-DD" },
+            ends_on: { type: "string", description: "YYYY-MM-DD" },
+            leave_type: { type: "string", enum: ["vacation", "unpaid", "other"] },
+            note: { type: "string", description: "e.g. approver, comments" },
+          },
+        },
+      },
+      damages: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            vehicle_ref: { type: "string" },
+            description: { type: "string", description: "Original damage description" },
+            damage_type: {
+              type: "string",
+              enum: ["scratch", "dent", "chip", "glass_crack", "rust", "other"],
+            },
+            view: { type: "string", enum: ["front", "rear", "left", "right", "top"] },
+            zone_id: {
+              type: "string",
+              description: "Zone id from the catalog for the chosen view",
+            },
+            severity: { type: "string", enum: ["light", "medium", "severe"] },
+            driver_ref: { type: "string", description: "Responsible driver" },
+            noted_on: { type: "string", description: "YYYY-MM-DD" },
+            resolved: { type: "boolean" },
+          },
+        },
+      },
     },
-    required: ["entity", "vehicles", "fuel"],
+    required: ["confidence", "notes", "vehicles", "employees", "fuel", "leaves", "damages"],
   },
 };
 
-const SYSTEM = `You ingest messy fleet/logistics files for a German delivery company and map them to two target entities:
-- "vehicles": fleet_number, plate_number, vin, make, model, vehicle_class (EU class N1/N2/N3/M1; vans/light ≤3.5t are usually N1), year, current_odometer (km).
-- "fuel": monthly per-vehicle records — vehicle_ref (plate or fleet number), period_month (YYYY-MM), odometer (km), liters.
+function systemPrompt(): string {
+  return `You ingest messy fleet/logistics files for a German delivery company. Files may contain SEVERAL data sets at once (Excel sheets are marked "# Sheet: <name>"). Map every sheet/section to the matching entity array:
+
+- vehicles: fleet_number, plate_number, vin, make, model, vehicle_class (N1/N2/N3/M1; vans ≤3.5t usually N1), fuel_type, year, current_odometer (km), avg_fuel_consumption (L/100km), warranty_until, tuv_until (TÜV/HU/ITP date), driver_ref (assigned driver), tour_number.
+- employees/drivers: full_name, employee_code, phone, employed_since, employment_type (unbefristet/nedeterminat → unknown unless hours stated; Vollzeit → full_time; Teilzeit → part_time; Minijob → mini_job), ausweis_number, vehicle_ref.
+- fuel: monthly per-vehicle totals. If the file lists individual fills with dates, aggregate them: one row per vehicle per month, liters = sum of that month's fills, period_month = YYYY-MM. Include odometer only if the file has end-of-month km.
+- leaves: employee_ref, starts_on, ends_on, leave_type (annual/vacation → vacation; unbezahlt/unpaid → unpaid; else other), note (put approver etc. here).
+- damages: body damage records. Map the free-text location to the van sketch catalog — pick the best view and zone_id EXACTLY from:
+${zoneCatalog()}
+  damage_type: scratch (Kratzer/zgârietură), dent (Delle/adâncitură), chip (Steinschlag), glass_crack, rust, else other. Keep the original text in description. resolved=true only if explicitly marked done.
 
 Rules:
-- Decide which single entity the file represents and set "entity".
-- Map columns intelligently regardless of header language (German/Russian/Romanian/English/Turkish/Polish) or order.
-- Normalize: numbers as plain numbers (strip units, handle , or . decimals), months to YYYY-MM, plates uppercased without spaces.
+- Headers may be in German/Russian/Romanian/English/Turkish/Polish, any order.
+- Normalize: numbers plain (strip units, ',' or '.' decimals), dates to YYYY-MM-DD, months to YYYY-MM, plates uppercased without spaces.
 - Skip header/total/empty rows. Never invent values — omit unknown fields.
-- Put rows only in the matching array; leave the other empty. Always call report_data.`;
+- Mention in notes any columns you could not map (e.g. fuel card, clothing size, cost €).
+- Always call report_data.`;
+}
 
 function num(v: unknown): number | undefined {
   if (typeof v === "number" && Number.isFinite(v)) return v;
@@ -82,51 +185,111 @@ function str(v: unknown): string | undefined {
   return undefined;
 }
 
+function pick<T extends string>(v: unknown, allowed: readonly T[]): T | undefined {
+  const s = str(v);
+  return s && (allowed as readonly string[]).includes(s) ? (s as T) : undefined;
+}
+
+function dateStr(v: unknown): string | undefined {
+  const s = str(v);
+  return s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : undefined;
+}
+
 const CLASSES: VehicleClass[] = ["N1", "N2", "N3", "M1", "other"];
-function vclass(v: unknown): VehicleClass | undefined {
-  const s = str(v)?.toUpperCase();
-  return s && (CLASSES as string[]).includes(s) ? (s as VehicleClass) : undefined;
+const FUEL_TYPES: VehicleFuelType[] = ["diesel", "petrol", "electric"];
+const DAMAGE_TYPES: DamageType[] = ["scratch", "dent", "chip", "glass_crack", "rust", "other"];
+const SEVERITIES: DamageSeverity[] = ["light", "medium", "severe"];
+const EMPLOYMENT = ["full_time", "part_time", "mini_job", "unknown"] as const;
+
+function ref(v: unknown): string | undefined {
+  return str(v)?.toUpperCase().replace(/\s+/g, "");
+}
+
+function rows(v: unknown): Record<string, unknown>[] {
+  return Array.isArray(v) ? (v as Record<string, unknown>[]) : [];
 }
 
 function normalize(raw: Record<string, unknown>): AnalyzeResult {
-  const entity =
-    raw.entity === "vehicles" || raw.entity === "fuel" ? raw.entity : "unknown";
+  const vehicles: VehicleCandidate[] = rows(raw.vehicles).map((r) => ({
+    fleet_number: str(r.fleet_number),
+    plate_number: ref(r.plate_number),
+    vin: str(r.vin),
+    make: str(r.make),
+    model: str(r.model),
+    vehicle_class: pick(r.vehicle_class, CLASSES),
+    fuel_type: pick(r.fuel_type, FUEL_TYPES),
+    year: num(r.year),
+    current_odometer: num(r.current_odometer),
+    avg_fuel_consumption: num(r.avg_fuel_consumption),
+    warranty_until: dateStr(r.warranty_until),
+    tuv_until: dateStr(r.tuv_until),
+    driver_ref: str(r.driver_ref),
+    tour_number: str(r.tour_number),
+  }));
 
-  const vehicles: VehicleCandidate[] = Array.isArray(raw.vehicles)
-    ? (raw.vehicles as Record<string, unknown>[]).map((r) => ({
-        fleet_number: str(r.fleet_number),
-        plate_number: str(r.plate_number)?.toUpperCase().replace(/\s+/g, ""),
-        vin: str(r.vin),
-        make: str(r.make),
-        model: str(r.model),
-        vehicle_class: vclass(r.vehicle_class),
-        year: num(r.year),
-        current_odometer: num(r.current_odometer),
-      }))
-    : [];
+  const employees: EmployeeCandidate[] = rows(raw.employees).map((r) => ({
+    full_name: str(r.full_name),
+    employee_code: str(r.employee_code),
+    phone: str(r.phone),
+    employed_since: dateStr(r.employed_since),
+    employment_type: pick(r.employment_type, EMPLOYMENT),
+    ausweis_number: str(r.ausweis_number),
+    vehicle_ref: ref(r.vehicle_ref),
+  }));
 
-  const fuel: FuelCandidate[] = Array.isArray(raw.fuel)
-    ? (raw.fuel as Record<string, unknown>[]).map((r) => ({
-        vehicle_ref: str(r.vehicle_ref)?.toUpperCase().replace(/\s+/g, ""),
-        period_month: str(r.period_month)?.slice(0, 7),
-        odometer: num(r.odometer),
-        liters: num(r.liters),
-      }))
-    : [];
+  const fuel: FuelCandidate[] = rows(raw.fuel).map((r) => ({
+    vehicle_ref: ref(r.vehicle_ref),
+    period_month: str(r.period_month)?.slice(0, 7),
+    odometer: num(r.odometer),
+    liters: num(r.liters),
+  }));
+
+  const leaves: LeaveCandidate[] = rows(raw.leaves).map((r) => ({
+    employee_ref: str(r.employee_ref),
+    starts_on: dateStr(r.starts_on),
+    ends_on: dateStr(r.ends_on),
+    leave_type: pick(r.leave_type, ["vacation", "unpaid", "other"] as const),
+    note: str(r.note),
+  }));
+
+  const damages: DamageCandidate[] = rows(raw.damages).map((r) => {
+    const view = pick(r.view, VIEWS);
+    const zoneId = str(r.zone_id);
+    // Зона обязана существовать в каталоге выбранного вида, иначе отбрасываем пару
+    const zoneOk = view && zoneId ? zoneLabelKey(view, zoneId) != null : false;
+    return {
+      vehicle_ref: ref(r.vehicle_ref),
+      description: str(r.description),
+      damage_type: pick(r.damage_type, DAMAGE_TYPES) ?? "other",
+      view: zoneOk ? view : undefined,
+      zone_id: zoneOk ? zoneId : undefined,
+      severity: pick(r.severity, SEVERITIES),
+      driver_ref: str(r.driver_ref),
+      noted_on: dateStr(r.noted_on),
+      resolved: r.resolved === true,
+    };
+  });
 
   return {
-    entity,
     confidence: typeof raw.confidence === "number" ? raw.confidence : 0,
     notes: str(raw.notes) ?? "",
     vehicles,
+    employees,
     fuel,
+    leaves,
+    damages,
   };
+}
+
+export interface ImportTokenUsage {
+  inputTokens: number;
+  outputTokens: number;
 }
 
 export async function analyze(
   content: ExtractedContent,
   organizationId: string,
-): Promise<AnalyzeResult> {
+): Promise<AnalyzeResult & { tokens: ImportTokenUsage }> {
   const apiKey = await getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
   const client = new Anthropic({ apiKey }); // ключ орги → кабинет → env
@@ -144,8 +307,8 @@ export async function analyze(
 
   const msg = await client.messages.create({
     model: MODEL,
-    max_tokens: 8000,
-    system: SYSTEM,
+    max_tokens: 16000,
+    system: systemPrompt(),
     tools: [TOOL],
     tool_choice: { type: "tool", name: "report_data" },
     messages: [{ role: "user", content: userContent }],
@@ -155,5 +318,11 @@ export async function analyze(
   if (!block || block.type !== "tool_use") {
     throw new Error("Model did not return structured data");
   }
-  return normalize(block.input as Record<string, unknown>);
+  return {
+    ...normalize(block.input as Record<string, unknown>),
+    tokens: {
+      inputTokens: msg.usage?.input_tokens ?? 0,
+      outputTokens: msg.usage?.output_tokens ?? 0,
+    },
+  };
 }

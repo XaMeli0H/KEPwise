@@ -12,17 +12,15 @@ const TARGET_BYTES = 500 * 1024
 const QUALITIES = [0.82, 0.7, 0.58, 0.45]
 
 async function toBitmap(file: File): Promise<ImageBitmap> {
-  const isHeic = /hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name)
-  if (!isHeic) {
-    try {
-      return await createImageBitmap(file)
-    } catch {
-      // возможно всё-таки HEIC без mime — пробуем конвертер ниже
-    }
+  // Сначала пробуем нативное декодирование (Safari умеет HEIC сам).
+  try {
+    return await createImageBitmap(file)
+  } catch {
+    // Chrome не декодирует HEIC — конвертируем на клиенте современным libheif
+    // (heic-to; чанк грузится по требованию). Понимает айфоновские HEIC/HEIF.
   }
-  // Chrome не декодирует HEIC — конвертируем на клиенте (чанк грузится по требованию)
-  const { default: heic2any } = await import('heic2any')
-  const jpeg = (await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.85 })) as Blob
+  const { heicTo } = await import('heic-to')
+  const jpeg = await heicTo({ blob: file, type: 'image/jpeg', quality: 0.85 })
   return createImageBitmap(jpeg)
 }
 

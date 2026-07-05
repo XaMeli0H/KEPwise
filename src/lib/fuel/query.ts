@@ -16,7 +16,7 @@ import {
 export type FuelMonthRow = {
   id: string;
   periodMonth: string; // YYYY-MM-01
-  odometer: number;
+  odometer: number | null; // null — импорт без км (метрики не считаются)
   liters: number;
   comment: string;
   km: number | null;
@@ -57,7 +57,7 @@ type EntryRow = {
   id: string;
   vehicle_id: string;
   period_month: string;
-  odometer: number;
+  odometer: number | null;
   liters: number;
   comment: string;
   recorded_by: string | null;
@@ -74,7 +74,9 @@ export function computeRows(
   let prevL: number | null = null;
 
   for (const e of entries) {
-    const km = kmDriven(e.odometer, prevOdo);
+    // Месяц без одометра (импорт): км/расход не считаем, база сбрасывается —
+    // после «дыры» следующий месяц снова baseline, чтобы не занижать л/100км.
+    const km = e.odometer != null ? kmDriven(e.odometer, prevOdo) : null;
     const lPer100 = litersPer100(e.liters, km);
     const trend = consumptionTrend(lPer100, prevL);
     const theo = theoreticalLiters(km, vehicle.avg_fuel_consumption);
@@ -185,7 +187,8 @@ export async function getVehicleFuelHistory(orgId: string, vehicleId: string) {
   for (const r of rows) r.authorName = authors.get(r.recordedBy ?? "") ?? "";
   return {
     vehicle,
-    previousOdometer: rows.length ? rows[rows.length - 1].odometer : vehicle.current_odometer,
+    previousOdometer:
+      (rows.length ? rows[rows.length - 1].odometer : null) ?? vehicle.current_odometer,
     rows: rows.reverse(), // newest first for display
   };
 }

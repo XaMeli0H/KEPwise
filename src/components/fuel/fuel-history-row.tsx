@@ -26,7 +26,7 @@ export function FuelHistoryRow({
   const router = useRouter();
   const [pending, start] = useTransition();
   const [editing, setEditing] = useState(false);
-  const [odometer, setOdometer] = useState(String(row.odometer));
+  const [odometer, setOdometer] = useState(String(row.odometer ?? ""));
   const [liters, setLiters] = useState(String(row.liters));
 
   const dir = row.trend?.direction;
@@ -101,7 +101,7 @@ export function FuelHistoryRow({
       <div>
         <p className="font-medium">{row.periodMonth.slice(0, 7)}</p>
         <p className="text-xs text-muted-foreground">
-          {grp(row.odometer)} · {row.liters.toFixed(0)} {t(units.quantity)}
+          {row.odometer != null ? grp(row.odometer) : "—"} · {row.liters.toFixed(0)} {t(units.quantity)}
           {row.km != null ? ` · ${grp(row.km)} ${t("fuelKmMonth")}` : ""}
           {row.authorName ? ` · 👤 ${row.authorName}` : ""}
         </p>

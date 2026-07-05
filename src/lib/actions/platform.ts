@@ -425,6 +425,23 @@ export async function deleteOrgSecret(
   return { ok: true };
 }
 
+// Месячный лимит ИИ по токенам (вход+выход). 0 = ИИ выключен для орг.
+export async function setOrgAiTokenLimit(orgId: string, limit: number) {
+  const session = await requirePlatform();
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("organizations")
+    .update({ ai_token_limit: Math.max(0, Math.round(limit)) })
+    .eq("id", orgId);
+  if (error) throw new Error(error.message);
+  await supabase.from("platform_access_log").insert({
+    admin_user_id: session.userId,
+    organization_id: orgId,
+    action: "set_ai_limit",
+  });
+  revalidatePath("/platform");
+}
+
 // Месячный лимит ИИ-вызовов организации. 0 = ИИ выключен для орг.
 export async function setOrgAiLimit(orgId: string, limit: number) {
   const session = await requirePlatform();

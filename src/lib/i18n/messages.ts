@@ -49,6 +49,11 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    importSecDamages: "Schäden (offene)",
+    importSecLeaves: "Urlaube",
+    importSecFuel: "Tanken (Monate)",
+    importSecEmployees: "Mitarbeiter",
+    importSecVehicles: "Fahrzeuge",
     aiPhotoFormatHint: "Foto konnte nicht verarbeitet werden. Versuchen Sie JPEG/PNG (in Fotos: Datei → Exportieren → JPEG).",
     accessDeleteOrgSecret: "Firmen-API-Schlüssel entfernt",
     accessSetOrgSecret: "Firmen-API-Schlüssel geändert",
@@ -664,6 +669,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    importSecDamages: "Повреждения (открытые)",
+    importSecLeaves: "Отпуска",
+    importSecFuel: "Топливо (месяцы)",
+    importSecEmployees: "Сотрудники",
+    importSecVehicles: "Машины",
     aiPhotoFormatHint: "Не удалось обработать фото. Попробуйте JPEG/PNG (в «Фото»: Файл → Экспортировать → JPEG).",
     accessDeleteOrgSecret: "Удалён ключ API компании",
     accessSetOrgSecret: "Изменён ключ API компании",
@@ -1279,6 +1289,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    importSecDamages: "Daune (deschise)",
+    importSecLeaves: "Concedii",
+    importSecFuel: "Alimentări (luni)",
+    importSecEmployees: "Angajați",
+    importSecVehicles: "Vehicule",
     aiPhotoFormatHint: "Fotografia nu a putut fi procesată. Încercați JPEG/PNG (în Poze: Fișier → Exportă → JPEG).",
     accessDeleteOrgSecret: "Cheie API a firmei eliminată",
     accessSetOrgSecret: "Cheie API a firmei modificată",
@@ -1894,6 +1909,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    importSecDamages: "Damages (open)",
+    importSecLeaves: "Leaves",
+    importSecFuel: "Fuel (months)",
+    importSecEmployees: "Employees",
+    importSecVehicles: "Vehicles",
     aiPhotoFormatHint: "Could not process the photo. Try JPEG/PNG (in Photos: File → Export → JPEG).",
     accessDeleteOrgSecret: "Company API key removed",
     accessSetOrgSecret: "Company API key changed",
@@ -2509,6 +2529,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    importSecDamages: "Hasarlar (açık)",
+    importSecLeaves: "İzinler",
+    importSecFuel: "Yakıt (aylar)",
+    importSecEmployees: "Çalışanlar",
+    importSecVehicles: "Araçlar",
     aiPhotoFormatHint: "Fotoğraf işlenemedi. JPEG/PNG deneyin (Fotoğraflar: Dosya → Dışa Aktar → JPEG).",
     accessDeleteOrgSecret: "Şirket API anahtarı kaldırıldı",
     accessSetOrgSecret: "Şirket API anahtarı değiştirildi",
@@ -3124,6 +3149,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    importSecDamages: "Uszkodzenia (otwarte)",
+    importSecLeaves: "Urlopy",
+    importSecFuel: "Paliwo (miesiące)",
+    importSecEmployees: "Pracownicy",
+    importSecVehicles: "Pojazdy",
     aiPhotoFormatHint: "Nie udało się przetworzyć zdjęcia. Spróbuj JPEG/PNG (w Zdjęciach: Plik → Eksportuj → JPEG).",
     accessDeleteOrgSecret: "Usunięto klucz API firmy",
     accessSetOrgSecret: "Zmieniono klucz API firmy",

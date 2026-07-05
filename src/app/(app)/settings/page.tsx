@@ -110,6 +110,10 @@ export default async function SettingsPage() {
               />
             </span>
           </div>
+          <p className="mt-1.5 text-xs tabular-nums text-muted-foreground">
+            🎟️ {t(locale, "aiTokensMonth")}: {aiUsage.tokens.toLocaleString()} /{" "}
+            {aiUsage.tokenLimit.toLocaleString()}
+          </p>
           {aiUsage.status === "warning" && (
             <p className="mt-2 text-xs text-warning">
               {t(locale, "aiLimitWarning")

@@ -102,6 +102,8 @@ async function main() {
       organization_id: orgId,
       period_month: `${new Date().toISOString().slice(0, 7)}-01`,
       conversation_count: 37,
+      input_tokens: 84_000,
+      output_tokens: 21_500,
     },
     { onConflict: "organization_id,period_month" },
   );

@@ -3,6 +3,7 @@ import {
   AI_MONTHLY_LIMIT_DEFAULT,
   usagePercent,
   usageStatus,
+  worstStatus,
 } from "./usage";
 
 describe("usageStatus (spec M8: default 1500 limit, 80% warn)", () => {
@@ -34,6 +35,22 @@ describe("usageStatus with per-org limits", () => {
   it("limit 0 or negative blocks AI entirely", () => {
     expect(usageStatus(0, 0)).toBe("blocked");
     expect(usageStatus(0, -5)).toBe("blocked");
+  });
+});
+
+describe("worstStatus (лимиты вызовов и токенов комбинируются)", () => {
+  it("returns the worst of the statuses", () => {
+    expect(worstStatus("ok", "ok")).toBe("ok");
+    expect(worstStatus("ok", "warning")).toBe("warning");
+    expect(worstStatus("warning", "blocked")).toBe("blocked");
+    expect(worstStatus("blocked", "ok")).toBe("blocked");
+  });
+  it("last request through, next one blocked (граница по токенам)", () => {
+    const tokenLimit = 100_000;
+    // до лимита: запрос проходит…
+    expect(usageStatus(99_500, tokenLimit)).toBe("warning");
+    // …и добивает счётчик за лимит; следующая проверка блокирует
+    expect(usageStatus(104_200, tokenLimit)).toBe("blocked");
   });
 });
 

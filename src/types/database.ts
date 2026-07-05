@@ -99,6 +99,7 @@ export interface Organization {
   name: string;
   vehicle_limit: number;
   ai_monthly_limit: number;
+  ai_token_limit: number;
   inspection_interval_months: number;
   timezone: string;
   damage_report_email: string | null;

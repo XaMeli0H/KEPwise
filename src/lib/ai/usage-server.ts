@@ -2,7 +2,9 @@
 import { createClient } from "@/lib/supabase/server";
 import {
   AI_MONTHLY_LIMIT_DEFAULT,
+  AI_TOKEN_LIMIT_DEFAULT,
   usageStatus,
+  worstStatus,
   type UsageStatus,
 } from "./usage";
 
@@ -15,6 +17,9 @@ function currentPeriodMonth(): string {
 export interface OrgAiUsage {
   count: number;
   limit: number;
+  tokens: number; // вход+выход за месяц
+  tokenLimit: number;
+  /** Худший из статусов по вызовам и по токенам. */
   status: UsageStatus;
 }
 
@@ -25,13 +30,13 @@ export async function getUsageStatus(
   const [usageRes, orgRes] = await Promise.all([
     supabase
       .from("ai_usage")
-      .select("conversation_count")
+      .select("conversation_count, input_tokens, output_tokens")
       .eq("organization_id", organizationId)
       .eq("period_month", currentPeriodMonth())
       .maybeSingle(),
     supabase
       .from("organizations")
-      .select("ai_monthly_limit")
+      .select("ai_monthly_limit, ai_token_limit")
       .eq("id", organizationId)
       .maybeSingle(),
   ]);
@@ -46,6 +51,17 @@ export async function getUsageStatus(
   }
 
   const count = usageRes.data?.conversation_count ?? 0;
+  const tokens =
+    Number(usageRes.data?.input_tokens ?? 0) +
+    Number(usageRes.data?.output_tokens ?? 0);
   const limit = orgRes.data?.ai_monthly_limit ?? AI_MONTHLY_LIMIT_DEFAULT;
-  return { count, limit, status: usageStatus(count, limit) };
+  const tokenLimit = orgRes.data?.ai_token_limit ?? AI_TOKEN_LIMIT_DEFAULT;
+
+  return {
+    count,
+    limit,
+    tokens,
+    tokenLimit,
+    status: worstStatus(usageStatus(count, limit), usageStatus(tokens, tokenLimit)),
+  };
 }
