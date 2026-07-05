@@ -87,7 +87,8 @@ async function importEmployees(
         organization_id: orgId,
         full_name: name,
         employee_code: r.employee_code?.trim() || key.slice(0, 12),
-        phone: r.phone ?? null,
+        // phone/text-поля в employees not null default '' — null их ломает
+        phone: r.phone ?? "",
         employed_since: r.employed_since ?? null,
         employment_type: r.employment_type ?? "unknown",
         is_driver: true,
