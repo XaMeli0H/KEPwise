@@ -66,7 +66,11 @@ interface DamageMarksEditorProps {
   existingMarks?: DamageMark[]
   onAddPhoto?: (index: number, file: File) => void
   photoPreviews?: Record<number, string>
+  photoStatuses?: Record<number, PhotoStatus>
 }
+
+/** Статус загрузки фото метки — для наглядной индикации в списке. */
+export type PhotoStatus = 'uploading' | 'done' | 'error'
 
 export function DamageMarksEditor({
   marks,
@@ -76,6 +80,7 @@ export function DamageMarksEditor({
   existingMarks = [],
   onAddPhoto,
   photoPreviews,
+  photoStatuses,
 }: DamageMarksEditorProps) {
   const { t } = useI18n()
   const [activeView, setActiveView] = useState<VehicleView>('front')
@@ -200,6 +205,7 @@ export function DamageMarksEditor({
           numberOffset={existingMarks.length}
           onAddPhoto={onAddPhoto}
           photoPreviews={photoPreviews}
+          photoStatuses={photoStatuses}
         />
       )}
     </div>
@@ -213,6 +219,7 @@ export function MarksList({
   numberOffset = 0,
   onAddPhoto,
   photoPreviews,
+  photoStatuses,
 }: {
   marks: DamageMark[]
   readonly?: boolean
@@ -221,6 +228,7 @@ export function MarksList({
   /** Загрузка фото к метке (мастер осмотра). */
   onAddPhoto?: (index: number, file: File) => void
   photoPreviews?: Record<number, string>
+  photoStatuses?: Record<number, PhotoStatus>
 }) {
   const { t } = useI18n()
   if (marks.length === 0) {
@@ -254,10 +262,28 @@ export function MarksList({
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={photoPreviews[i]} alt="" className="h-7 w-7 rounded-md object-cover" />
               )}
+              {photoStatuses?.[i] === 'uploading' && (
+                <span aria-label={t('dmgPhotoUploading')} className="animate-pulse text-xs text-muted-foreground">
+                  ⏳
+                </span>
+              )}
+              {photoStatuses?.[i] === 'done' && (
+                <span aria-label={t('dmgPhotoDone')} className="text-sm font-bold text-success">
+                  ✓
+                </span>
+              )}
+              {photoStatuses?.[i] === 'error' && (
+                <span aria-label={t('dmgPhotoError')} className="text-sm font-bold text-danger">
+                  ✕
+                </span>
+              )}
               {onAddPhoto && (
                 <label
                   aria-label={t('dmgPhoto')}
-                  className="cursor-pointer rounded-lg border border-border px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+                  className={
+                    'rounded-lg border border-border px-2 py-1 text-xs text-muted-foreground hover:text-foreground ' +
+                    (photoStatuses?.[i] === 'uploading' ? 'pointer-events-none opacity-50' : 'cursor-pointer')
+                  }
                 >
                   📷
                   <input

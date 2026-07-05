@@ -12,7 +12,7 @@ import type {
 import { submitVehicleInspection } from '@/lib/actions/vehicle-inspection-actions'
 import { uploadDamagePhoto } from '@/lib/fleet/photo-upload'
 import { useI18n } from '@/lib/i18n/context'
-import { DamageMarksEditor } from '@/components/fleet/van-damage-inspector'
+import { DamageMarksEditor, type PhotoStatus } from '@/components/fleet/van-damage-inspector'
 import { SignaturePad } from '@/components/fleet/signature-pad'
 
 export interface DriverOption {
@@ -52,15 +52,19 @@ export function InspectionWizard({
   const [estimateNote, setEstimateNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [photoPreviews, setPhotoPreviews] = useState<Record<number, string>>({})
+  const [photoStatuses, setPhotoStatuses] = useState<Record<number, PhotoStatus>>({})
   const [isPending, startTransition] = useTransition()
 
   async function addPhoto(index: number, file: File) {
     setError(null)
+    setPhotoStatuses((prev) => ({ ...prev, [index]: 'uploading' }))
     try {
       const path = await uploadDamagePhoto(orgId, file)
       setMarks((prev) => prev.map((m, i) => (i === index ? { ...m, photoUrl: path } : m)))
       setPhotoPreviews((prev) => ({ ...prev, [index]: URL.createObjectURL(file) }))
+      setPhotoStatuses((prev) => ({ ...prev, [index]: 'done' }))
     } catch {
+      setPhotoStatuses((prev) => ({ ...prev, [index]: 'error' }))
       setError(t('saveFailed'))
     }
   }
@@ -113,6 +117,7 @@ export function InspectionWizard({
             existingMarks={existingMarks}
             onAddPhoto={addPhoto}
             photoPreviews={photoPreviews}
+            photoStatuses={photoStatuses}
           />
           {error && <p className="mt-2 text-sm text-danger">{error}</p>}
           <div className="mt-3 flex gap-2">

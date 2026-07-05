@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dmgPhotoError: "Foto-Upload fehlgeschlagen",
+    dmgPhotoDone: "Foto hochgeladen",
+    dmgPhotoUploading: "Foto wird hochgeladen",
     empAssignedVehicle: "Zugewiesenes Fahrzeug",
     dmgShare: "Teilen",
     dmgPhoto: "Foto",
@@ -623,6 +626,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dmgPhotoError: "Не удалось загрузить фото",
+    dmgPhotoDone: "Фото загружено",
+    dmgPhotoUploading: "Фото загружается",
     empAssignedVehicle: "Закреплённая машина",
     dmgShare: "Поделиться",
     dmgPhoto: "Фото",
@@ -1197,6 +1203,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dmgPhotoError: "Încărcarea fotografiei a eșuat",
+    dmgPhotoDone: "Fotografie încărcată",
+    dmgPhotoUploading: "Fotografia se încarcă",
     empAssignedVehicle: "Vehicul alocat",
     dmgShare: "Distribuie",
     dmgPhoto: "Foto",
@@ -1771,6 +1780,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dmgPhotoError: "Photo upload failed",
+    dmgPhotoDone: "Photo uploaded",
+    dmgPhotoUploading: "Photo uploading",
     empAssignedVehicle: "Assigned vehicle",
     dmgShare: "Share",
     dmgPhoto: "Photo",
@@ -2345,6 +2357,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dmgPhotoError: "Fotoğraf yüklenemedi",
+    dmgPhotoDone: "Fotoğraf yüklendi",
+    dmgPhotoUploading: "Fotoğraf yükleniyor",
     empAssignedVehicle: "Atanan araç",
     dmgShare: "Paylaş",
     dmgPhoto: "Fotoğraf",
@@ -2919,6 +2934,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dmgPhotoError: "Nie udało się przesłać zdjęcia",
+    dmgPhotoDone: "Zdjęcie przesłane",
+    dmgPhotoUploading: "Trwa przesyłanie zdjęcia",
     empAssignedVehicle: "Przypisany pojazd",
     dmgShare: "Udostępnij",
     dmgPhoto: "Zdjęcie",
