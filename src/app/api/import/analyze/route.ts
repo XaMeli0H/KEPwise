@@ -77,7 +77,8 @@ async function loadExisting(
   };
 }
 
-export const maxDuration = 60;
+// Большие/многофайловые импорты на Opus могут думать дольше минуты.
+export const maxDuration = 300;
 
 export async function POST(req: Request) {
   const session = await getSessionContext();

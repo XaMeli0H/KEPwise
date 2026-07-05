@@ -3,6 +3,7 @@ import {
   MAX_AI_MARKS,
   normalizeAiMarks,
   viewBoxSize,
+  zoneBBox,
 } from "./damage-vision-normalize";
 
 const validMark = {
@@ -63,17 +64,38 @@ describe("normalizeAiMarks", () => {
     expect(marks[0].severity).toBeNull();
   });
 
-  it("clamps points into the view's viewBox and drops non-finite points", () => {
+  it("drops non-finite points and snaps out-of-zone points into the zone", () => {
     const { marks } = normalizeAiMarks({
       marks: [
-        { ...validMark, point: { x: -50, y: 9999 } },
+        { ...validMark, point: { x: -50, y: 9999 } }, // мимо кузова → центр зоны
         { ...validMark, point: { x: "abc", y: 10 } },
         { ...validMark, point: undefined },
       ],
     });
     expect(marks).toHaveLength(1);
-    const { width, height } = viewBoxSize("left");
-    expect(marks[0].point).toEqual({ x: 0, y: height });
+    const box = zoneBBox("left", "door-front")!;
+    const p = marks[0].point;
+    expect(p.x).toBeGreaterThanOrEqual(box.minX);
+    expect(p.x).toBeLessThanOrEqual(box.maxX);
+    expect(p.y).toBeGreaterThanOrEqual(box.minY);
+    expect(p.y).toBeLessThanOrEqual(box.maxY);
+  });
+
+  it("keeps points that are already inside the zone", () => {
+    const box = zoneBBox("left", "door-front")!;
+    const inside = { x: (box.minX + box.maxX) / 2 + 3, y: (box.minY + box.maxY) / 2 - 2 };
+    const { marks } = normalizeAiMarks({ marks: [{ ...validMark, point: inside }] });
+    expect(marks[0].point).toEqual(inside);
+  });
+
+  it("mirrors the zone bbox for the right view (метки в экранных координатах)", () => {
+    const left = zoneBBox("left", "fender-front")!;
+    const right = zoneBBox("right", "fender-front")!;
+    const { width } = viewBoxSize("right");
+    // Переднее крыло слева на виде left → справа на виде right
+    expect(right.minX).toBeCloseTo(width - left.maxX, 5);
+    expect(right.maxX).toBeCloseTo(width - left.minX, 5);
+    expect(right.minY).toBe(left.minY);
     expect(width).toBe(640);
   });
 

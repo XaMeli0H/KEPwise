@@ -7,7 +7,7 @@ import { getUsageStatus } from "@/lib/ai/usage-server";
 import { usageStatus } from "@/lib/ai/usage";
 import type { VehicleView } from "@/types/vehicle-inspection";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const VIEWS: VehicleView[] = ["front", "rear", "left", "right", "top"];
 

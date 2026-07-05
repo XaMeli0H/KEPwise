@@ -92,7 +92,7 @@ ${viewCatalog()}
 Rules:
 - Identify each DISTINCT visible damage on the van body and report one mark per damage (at most ${MAX_AI_MARKS}).
 - For each mark pick the single best matching view and a zone_id EXACTLY from that view's list.
-- point = approximate damage location in that view's viewBox coordinates (x right, y down). The sliding door exists only on the right side.
+- point = approximate damage location in that view's viewBox coordinates (x right, y down). The point MUST lie inside the chosen zone's area on the sketch. The sliding door exists only on the right side.
 - Never invent damage: dirt, rain drops, reflections and shadows are NOT damage. When unsure, lower confidence or omit the mark.
 - If the photo does not show a vehicle or shows no damage, set no_damage_visible=true and marks=[].
 - Always call report_damage_marks. No prose.`;

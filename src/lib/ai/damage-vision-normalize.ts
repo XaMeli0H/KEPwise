@@ -1,7 +1,7 @@
 // Чистая нормализация ответа Vision-модели в предложения меток повреждений.
 // Без I/O: валидация вида/зоны/типа, клэмп точки в viewBox вида, cap количества.
 
-import { sketchForView } from '@/components/fleet/van-sketch/paths'
+import { sketchForView, type SketchShape } from '@/components/fleet/van-sketch/paths'
 import { zoneLabelKey } from '@/lib/fleet/damage-marks'
 import type {
   DamageSeverity,
@@ -49,6 +49,69 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
+interface BBox {
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
+}
+
+// Габарит формы панели. Для path — приближение по всем координатам команд
+// (у наших фигур команды абсолютные M/L/Q, этого достаточно).
+function shapeBBox(shape: SketchShape): BBox | null {
+  if (shape.kind === 'rect') {
+    return { minX: shape.x, minY: shape.y, maxX: shape.x + shape.w, maxY: shape.y + shape.h }
+  }
+  if (shape.kind === 'circle') {
+    return {
+      minX: shape.cx - shape.r,
+      minY: shape.cy - shape.r,
+      maxX: shape.cx + shape.r,
+      maxY: shape.cy + shape.r,
+    }
+  }
+  const nums = shape.d.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? []
+  if (nums.length < 4) return null
+  const xs: number[] = []
+  const ys: number[] = []
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    xs.push(nums[i])
+    ys.push(nums[i + 1])
+  }
+  return {
+    minX: Math.min(...xs),
+    minY: Math.min(...ys),
+    maxX: Math.max(...xs),
+    maxY: Math.max(...ys),
+  }
+}
+
+/**
+ * Габарит зоны в ОТОБРАЖАЕМЫХ координатах вида. Правая сторона рендерится
+ * зеркалированием боковой геометрии, а метки живут в координатах экрана —
+ * поэтому для 'right' bbox отражается по X относительно ширины viewBox.
+ */
+export function zoneBBox(view: VehicleView, zoneId: string): BBox | null {
+  const { data, mirrored } = sketchForView(view)
+  const panel = data.panels.find((p) => p.id === zoneId)
+  if (!panel) return null
+  const box = shapeBBox(panel.shape)
+  if (!box) return null
+  if (!mirrored) return box
+  const { width } = viewBoxSize(view)
+  return { minX: width - box.maxX, minY: box.minY, maxX: width - box.minX, maxY: box.maxY }
+}
+
+/** Точка внутри зоны: чужие/кривые координаты модели снапим в центр зоны. */
+function snapToZone(point: SketchPoint, view: VehicleView, zoneId: string): SketchPoint {
+  const box = zoneBBox(view, zoneId)
+  if (!box) return point
+  const inside =
+    point.x >= box.minX && point.x <= box.maxX && point.y >= box.minY && point.y <= box.maxY
+  if (inside) return point
+  return { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 }
+}
+
 export function normalizeAiMarks(raw: unknown): AiAnalysisResult {
   if (typeof raw !== 'object' || raw === null) {
     return { marks: [], noDamageVisible: false }
@@ -85,10 +148,11 @@ export function normalizeAiMarks(raw: unknown): AiAnalysisResult {
     const y = Number(rawPoint?.y)
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue
     const { width, height } = viewBoxSize(view)
-    const point: SketchPoint = {
-      x: clamp(x, 0, width),
-      y: clamp(y, 0, height),
-    }
+    const point = snapToZone(
+      { x: clamp(x, 0, width), y: clamp(y, 0, height) },
+      view,
+      zoneId,
+    )
 
     const conf = Number(m.confidence)
     const confidence = Number.isFinite(conf) ? clamp(conf, 0, 1) : 0.5
