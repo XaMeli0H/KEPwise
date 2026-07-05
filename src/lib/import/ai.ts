@@ -5,7 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { getOrgSecret, orgSecretConfigured } from "@/lib/platform/secrets";
 import { sketchForView } from "@/components/fleet/van-sketch/paths";
 import { zoneLabelKey } from "@/lib/fleet/damage-marks";
-import type { ExtractedContent } from "./extract";
+import type { ExtractedPart } from "./extract";
 import type {
   AnalyzeResult,
   VehicleCandidate,
@@ -287,23 +287,38 @@ export interface ImportTokenUsage {
 }
 
 export async function analyze(
-  content: ExtractedContent,
+  parts: ExtractedPart[],
   organizationId: string,
 ): Promise<AnalyzeResult & { tokens: ImportTokenUsage }> {
   const apiKey = await getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
   const client = new Anthropic({ apiKey }); // ключ орги → кабинет → env
 
-  const userContent: Anthropic.ContentBlockParam[] =
-    content.kind === "pdf"
-      ? [
-          {
-            type: "document",
-            source: { type: "base64", media_type: "application/pdf", data: content.base64 },
-          },
-          { type: "text", text: "Extract the data and call report_data." },
-        ]
-      : [{ type: "text", text: content.text }];
+  // Несколько файлов = несколько блоков одного сообщения; каждый подписан
+  // именем файла, чтобы модель понимала границы источников.
+  const userContent: Anthropic.ContentBlockParam[] = [];
+  for (const part of parts) {
+    if (part.kind === "text") {
+      userContent.push({ type: "text", text: `# File: ${part.name}\n${part.text}` });
+    } else if (part.kind === "pdf") {
+      userContent.push({ type: "text", text: `# File: ${part.name}` });
+      userContent.push({
+        type: "document",
+        source: { type: "base64", media_type: "application/pdf", data: part.base64 },
+      });
+    } else {
+      userContent.push({ type: "text", text: `# File: ${part.name}` });
+      userContent.push({
+        type: "image",
+        source: {
+          type: "base64",
+          media_type: part.mediaType as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
+          data: part.base64,
+        },
+      });
+    }
+  }
+  userContent.push({ type: "text", text: "Extract the data from all files and call report_data." });
 
   const msg = await client.messages.create({
     model: MODEL,

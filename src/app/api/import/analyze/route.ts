@@ -35,20 +35,32 @@ export async function POST(req: Request) {
   }
 
   const form = await req.formData();
-  const file = form.get("file");
-  if (!(file instanceof File)) {
+  const files = form.getAll("file").filter((f): f is File => f instanceof File);
+  if (files.length === 0) {
     return Response.json({ error: "no_file" }, { status: 400 });
   }
-
-  const kind = detectKind(file.name, file.type);
-  if (kind === "unsupported") {
-    return Response.json({ error: "unsupported" }, { status: 415 });
+  // Границы запроса: до 10 файлов и ~20 МБ суммарно за один анализ.
+  if (files.length > 10 || files.reduce((s, f) => s + f.size, 0) > 20 * 1024 * 1024) {
+    return Response.json({ error: "too_large" }, { status: 413 });
+  }
+  for (const file of files) {
+    if (detectKind(file.name, file.type) === "unsupported") {
+      return Response.json({ error: "unsupported", detail: file.name }, { status: 415 });
+    }
   }
 
   try {
-    const buf = Buffer.from(await file.arrayBuffer());
-    const content = await extract(buf, kind);
-    const { tokens, ...result } = await analyze(content, orgId);
+    const parts = await Promise.all(
+      files.map(async (file) =>
+        extract(
+          Buffer.from(await file.arrayBuffer()),
+          detectKind(file.name, file.type),
+          file.name,
+          file.type,
+        ),
+      ),
+    );
+    const { tokens, ...result } = await analyze(parts, orgId);
 
     // Считаем только успешные анализы; ошибка учёта не роняет ответ.
     const supabase = await createClient();

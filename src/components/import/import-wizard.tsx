@@ -9,6 +9,7 @@ import { useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
 import { importAll } from "@/lib/actions/import";
+import { compressImage } from "@/lib/fleet/photo-upload";
 import {
   IMPORT_SECTIONS,
   type ImportSection,
@@ -17,7 +18,12 @@ import {
   type ImportPayload,
 } from "@/lib/import/schema";
 
-const ACCEPT = ".xlsx,.xls,.csv,.pdf,.docx,.doc";
+// Адаптивный вход: таблицы, документы, текст и фото/скриншоты таблиц.
+// HEIC с айфона конвертируется на клиенте перед отправкой.
+const ACCEPT = ".xlsx,.xls,.csv,.pdf,.docx,.doc,.txt,.md,.png,.jpg,.jpeg,.webp,.heic,.heif,image/*";
+
+const isImage = (f: File) =>
+  /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|hei[cf])$/i.test(f.name);
 
 const SECTION_TITLE_KEY: Record<ImportSection, string> = {
   vehicles: "importSecVehicles",
@@ -93,7 +99,7 @@ function rowText(sectionKey: ImportSection, row: Record<string, unknown>): strin
 
 export function ImportWizard() {
   const { t } = useI18n();
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState<AnalyzeResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -110,18 +116,27 @@ export function ImportWizard() {
   }
 
   async function onAnalyze() {
-    if (!file) return;
+    if (!files.length) return;
     setAnalyzing(true);
     reset();
     try {
       const fd = new FormData();
-      fd.append("file", file);
+      for (const f of files) {
+        if (isImage(f)) {
+          // Фото/скриншот (в т.ч. HEIC) → сжатый JPEG: дешевле и надёжнее для модели
+          const jpeg = await compressImage(f);
+          fd.append("file", jpeg, f.name.replace(/\.[^.]+$/, "") + ".jpg");
+        } else {
+          fd.append("file", f);
+        }
+      }
       const res = await fetch("/api/import/analyze", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) {
         const map: Record<string, string> = {
           not_configured: "importNotConfigured",
           unsupported: "importUnsupported",
+          too_large: "importUnsupported",
           ai_limit_reached: "aiLimitReached",
         };
         setError(t(map[data?.error] ?? "importFailed"));
@@ -167,19 +182,24 @@ export function ImportWizard() {
   return (
     <div className="space-y-4">
       <div className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-        <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
+        <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-dashed border-border px-4 py-3 text-center text-sm text-muted-foreground">
           <input
             type="file"
             accept={ACCEPT}
+            multiple
             className="hidden"
             onChange={(e) => {
-              setFile(e.target.files?.[0] ?? null);
+              setFiles(Array.from(e.target.files ?? []));
               reset();
             }}
           />
-          {file ? file.name : t("importPickFile")}
+          {files.length === 0
+            ? t("importPickFile")
+            : files.length === 1
+              ? files[0].name
+              : `${files[0].name} +${files.length - 1}`}
         </label>
-        <Button onClick={onAnalyze} disabled={!file || analyzing} className="w-full">
+        <Button onClick={onAnalyze} disabled={!files.length || analyzing} className="w-full">
           {analyzing ? t("importAnalyzing") : t("importAnalyze")}
         </Button>
         {error && <p className="text-sm text-danger">{error}</p>}
