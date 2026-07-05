@@ -66,6 +66,11 @@ interface DamageMarksEditorProps {
   existingMarks?: DamageMark[]
   /** Непринятые предложения ИИ: пунктирный «призрак» с подписью «ИИ». */
   previewMarks?: DamageMark[]
+  /**
+   * Режим «указать точно» (правка предложения ИИ): клик по схеме не добавляет
+   * метку, а передаёт позицию наружу (view, zoneId, labelKey, точка).
+   */
+  onPickPoint?: ((view: VehicleView, zoneId: string, labelKey: string, point: SketchPoint) => void) | null
   onAddPhoto?: (index: number, file: File) => void
   photoPreviews?: Record<number, string>
   photoStatuses?: Record<number, PhotoStatus>
@@ -81,6 +86,7 @@ export function DamageMarksEditor({
   withList = true,
   existingMarks = [],
   previewMarks = [],
+  onPickPoint = null,
   onAddPhoto,
   photoPreviews,
   photoStatuses,
@@ -191,6 +197,7 @@ export function DamageMarksEditor({
       <div className={withList ? 'mb-4' : ''}>
         <VehicleSvgView
           previewMarks={previewMarks}
+          onPickPoint={onPickPoint}
           view={activeView}
           existingMarks={existingMarks}
           marks={marks}
@@ -378,6 +385,7 @@ interface VehicleSvgViewProps {
   view: VehicleView
   existingMarks: DamageMark[]
   previewMarks?: DamageMark[]
+  onPickPoint?: ((view: VehicleView, zoneId: string, labelKey: string, point: SketchPoint) => void) | null
   marks: DamageMark[]
   tool: 'point' | 'line' | 'stroke'
   activeType: DamageType
@@ -395,6 +403,7 @@ function VehicleSvgView({
   view,
   existingMarks,
   previewMarks = [],
+  onPickPoint = null,
   marks,
   tool,
   activeType,
@@ -414,7 +423,16 @@ function VehicleSvgView({
   const [, , vbWidth] = data.viewBox.split(' ').map(Number)
 
   function handleClick(e: ReactMouseEvent<SVGSVGElement>) {
-    if (readonly || tool === 'stroke' || !svgRef.current) return
+    if (readonly || !svgRef.current) return
+    // Режим «указать точно»: клик уточняет позицию предложения ИИ, метку не добавляет
+    if (onPickPoint) {
+      const zone = zoneFromEventTarget(e.target)
+      if (!zone) return
+      const p = svgPointFromClient(svgRef.current, e.clientX, e.clientY)
+      onPickPoint(view, zone.zoneId, zone.labelKey, p)
+      return
+    }
+    if (tool === 'stroke') return
     const zone = zoneFromEventTarget(e.target)
     if (!zone) return
     const label = t(zone.labelKey)
@@ -442,7 +460,7 @@ function VehicleSvgView({
   }
 
   function handlePointerDown(e: ReactPointerEvent<SVGSVGElement>) {
-    if (readonly || tool !== 'stroke' || !svgRef.current) return
+    if (readonly || onPickPoint || tool !== 'stroke' || !svgRef.current) return
     const zone = zoneFromEventTarget(e.target)
     if (!zone) return
     e.preventDefault()

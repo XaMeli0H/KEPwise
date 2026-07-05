@@ -13,7 +13,7 @@ import { submitVehicleInspection } from '@/lib/actions/vehicle-inspection-action
 import { uploadDamagePhoto } from '@/lib/fleet/photo-upload'
 import { useI18n } from '@/lib/i18n/context'
 import { DamageMarksEditor, type PhotoStatus } from '@/components/fleet/van-damage-inspector'
-import { AiPhotoSuggest } from '@/components/fleet/ai-photo-suggest'
+import { AiPhotoSuggest, type SketchPickFn } from '@/components/fleet/ai-photo-suggest'
 import { SignaturePad } from '@/components/fleet/signature-pad'
 
 export interface DriverOption {
@@ -59,6 +59,8 @@ export function InspectionWizard({
   const [photoStatuses, setPhotoStatuses] = useState<Record<number, PhotoStatus>>({})
   // Непринятые предложения ИИ — «призраки» на эскизе
   const [aiPreview, setAiPreview] = useState<DamageMark[]>([])
+  // Режим ✎ «указать точно»: клик по схеме уточняет позицию предложения
+  const [aiPick, setAiPick] = useState<SketchPickFn | null>(null)
   const [isPending, startTransition] = useTransition()
 
   async function addPhoto(index: number, file: File) {
@@ -145,9 +147,15 @@ export function InspectionWizard({
             photoPreviews={photoPreviews}
             photoStatuses={photoStatuses}
             previewMarks={aiPreview}
+            onPickPoint={aiPick}
           />
           {aiEnabled && (
-            <AiPhotoSuggest orgId={orgId} onAccept={acceptAiMarks} onPreview={setAiPreview} />
+            <AiPhotoSuggest
+              orgId={orgId}
+              onAccept={acceptAiMarks}
+              onPreview={setAiPreview}
+              onPickModeChange={(fn) => setAiPick(() => fn)}
+            />
           )}
           {error && <p className="mt-2 text-sm text-danger">{error}</p>}
           <div className="mt-3 flex gap-2">

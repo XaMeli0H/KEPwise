@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    aiPickHint: "Tippen Sie auf die Skizze — die Markierung springt genau dorthin",
     aiEdit: "Korrigieren",
     importFillLater: "Manuell nachpflegen",
     aiPhotoUnreadable: "Foto konnte nicht gelesen werden (liegt vermutlich noch in iCloud). Ziehen Sie es zuerst auf den Schreibtisch oder in „Dateien\" und wählen Sie es von dort.",
@@ -676,6 +677,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    aiPickHint: "Нажми на схему — метка встанет ровно туда",
     aiEdit: "Поправить",
     importFillLater: "Дозаполнить вручную",
     aiPhotoUnreadable: "Не удалось прочитать файл — вероятно, фото ещё в iCloud. Перетащите его на рабочий стол (или сохраните в «Файлы») и выберите оттуда.",
@@ -1303,6 +1305,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    aiPickHint: "Atinge schița — marcajul se va muta exact acolo",
     aiEdit: "Corectează",
     importFillLater: "De completat manual",
     aiPhotoUnreadable: "Fișierul nu a putut fi citit — probabil fotografia este încă în iCloud. Trageți-o pe desktop (sau salvați în „Fișiere\") și alegeți de acolo.",
@@ -1930,6 +1933,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    aiPickHint: "Tap the sketch — the mark will move exactly there",
     aiEdit: "Edit",
     importFillLater: "Fill in manually",
     aiPhotoUnreadable: "Could not read the file — the photo is probably still in iCloud. Drag it to the Desktop (or save to Files) and pick it from there.",
@@ -2557,6 +2561,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    aiPickHint: "Krokiye dokun — işaret tam oraya taşınır",
     aiEdit: "Düzelt",
     importFillLater: "Elle tamamlanacak",
     aiPhotoUnreadable: "Dosya okunamadı — fotoğraf muhtemelen hâlâ iCloud'da. Önce masaüstüne sürükleyin (veya Dosyalar'a kaydedin) ve oradan seçin.",
@@ -3184,6 +3189,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    aiPickHint: "Dotknij szkicu — znacznik przeskoczy dokładnie tam",
     aiEdit: "Popraw",
     importFillLater: "Do uzupełnienia ręcznie",
     aiPhotoUnreadable: "Nie udało się odczytać pliku — zdjęcie prawdopodobnie jest jeszcze w iCloud. Przeciągnij je na pulpit (lub zapisz w Plikach) i wybierz stamtąd.",

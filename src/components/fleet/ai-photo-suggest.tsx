@@ -27,12 +27,21 @@ interface AiUsageInfo {
   status: 'ok' | 'warning' | 'blocked'
 }
 
+export type SketchPickFn = (
+  view: VehicleView,
+  zoneId: string,
+  labelKey: string,
+  point: { x: number; y: number },
+) => void
+
 interface AiPhotoSuggestProps {
   orgId: string
   /** Принятые предложения (уже как DamageMark) + предпросмотр фото. */
   onAccept: (marks: DamageMark[], previewUrl: string) => void
   /** Непринятые предложения — «призраки» на эскизе (подписаны «ИИ»). */
   onPreview?: (marks: DamageMark[]) => void
+  /** Режим ✎: отдаёт обработчик «клик по схеме = точная позиция» (или null). */
+  onPickModeChange?: (fn: SketchPickFn | null) => void
 }
 
 type Phase = 'idle' | 'analyzing' | 'suggesting'
@@ -59,7 +68,12 @@ function zonesOf(view: VehicleView): { id: string; labelKey: string }[] {
   return sketchForView(view).data.panels.map((p) => ({ id: p.id, labelKey: p.labelKey }))
 }
 
-export function AiPhotoSuggest({ orgId, onAccept, onPreview }: AiPhotoSuggestProps) {
+export function AiPhotoSuggest({
+  orgId,
+  onAccept,
+  onPreview,
+  onPickModeChange,
+}: AiPhotoSuggestProps) {
   const { t } = useI18n()
   const [phase, setPhase] = useState<Phase>('idle')
   const [suggestions, setSuggestions] = useState<Sug[]>([])
@@ -90,6 +104,26 @@ export function AiPhotoSuggest({ orgId, onAccept, onPreview }: AiPhotoSuggestPro
     onPreview?.(suggestions.map(toMark))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suggestions, photoUrl])
+
+  // Режим ✎: клик по схеме уточняет позицию редактируемого предложения
+  useEffect(() => {
+    if (editIdx == null) {
+      onPickModeChange?.(null)
+      return
+    }
+    const idx = editIdx
+    onPickModeChange?.((view, zoneId, labelKey, point) => {
+      setSuggestions((prev) =>
+        prev.map((s, i) =>
+          i === idx
+            ? { ...s, view, zoneId, labelKey, markKind: 'point', points: [point], edited: true }
+            : s,
+        ),
+      )
+    })
+    return () => onPickModeChange?.(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editIdx])
 
   if (hidden) return null
 
@@ -332,6 +366,9 @@ export function AiPhotoSuggest({ orgId, onAccept, onPreview }: AiPhotoSuggestPro
                 </button>
               </div>
 
+              {editIdx === i && (
+                <p className="mt-1.5 text-xs text-accent">👉 {t('aiPickHint')}</p>
+              )}
               {editIdx === i && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <select

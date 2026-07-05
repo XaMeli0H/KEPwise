@@ -44,12 +44,17 @@ async function photosOf(
   for (let i = 0; i < rows.length; i++) {
     const path = rows[i].photo_url;
     if (!path) continue;
-    const { data: blob } = await supabase.storage.from("damage-photos").download(path);
+    const { data: blob, error } = await supabase.storage
+      .from("damage-photos")
+      .download(path);
     if (blob) {
       out.push({
         num: i + 1,
         dataUrl: `data:image/jpeg;base64,${Buffer.from(await blob.arrayBuffer()).toString("base64")}`,
       });
+    } else {
+      // Диагностика «фото нет в отчёте»: путь есть, но объект не скачался
+      console.error("[damage-report] photo download failed:", path, error?.message);
     }
   }
   return out;
