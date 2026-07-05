@@ -120,10 +120,20 @@ export function AiPhotoSuggest({ orgId, onAccept }: AiPhotoSuggestProps) {
     } catch (e) {
       console.error('[ai-photo-suggest]', e) // диагностика: compress/upload/analyze
       setPhase('idle')
-      // Завис/упал этап сжатия (обычно HEIC из «Фото» Apple) — подсказываем формат.
+      // Файл нечитаем (обычно фото в iCloud, выбранное через «Медиа → Фото») —
+      // просим сохранить локально. Иначе: сбой сжатия/HEIC — подсказываем формат.
+      const unreadable = e instanceof DOMException && e.name === 'NotReadableError'
       const isCompress = e instanceof Error && e.message === 'timeout:compress'
       const isHeic = /hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name)
-      setNotice(t(isCompress || isHeic ? 'aiPhotoFormatHint' : 'aiUnavailable'))
+      setNotice(
+        t(
+          unreadable
+            ? 'aiPhotoUnreadable'
+            : isCompress || isHeic
+              ? 'aiPhotoFormatHint'
+              : 'aiUnavailable',
+        ),
+      )
     }
   }
 

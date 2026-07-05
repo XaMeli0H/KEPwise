@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    aiPhotoUnreadable: "Foto konnte nicht gelesen werden (liegt vermutlich noch in iCloud). Ziehen Sie es zuerst auf den Schreibtisch oder in „Dateien\" und wählen Sie es von dort.",
     deleteVehicleForeverConfirm: "Fahrzeug {plate} ENDGÜLTIG löschen? Alle Daten (Tanken, Kilometerstände, Schadensprotokolle, Dokumente) werden unwiderruflich gelöscht. Diese Aktion kann NICHT rückgängig gemacht werden!",
     deleteVehicleForever: "Endgültig löschen",
     importDuplicatesSkipped: "Übersprungen (Duplikate)",
@@ -673,6 +674,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    aiPhotoUnreadable: "Не удалось прочитать файл — вероятно, фото ещё в iCloud. Перетащите его на рабочий стол (или сохраните в «Файлы») и выберите оттуда.",
     deleteVehicleForeverConfirm: "УДАЛИТЬ машину {plate} НАВСЕГДА? Все её данные (топливо, пробеги, протоколы повреждений, документы) будут стёрты безвозвратно. Это действие НЕЛЬЗЯ отменить!",
     deleteVehicleForever: "Удалить навсегда",
     importDuplicatesSkipped: "Пропущено (дубли)",
@@ -1297,6 +1299,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    aiPhotoUnreadable: "Fișierul nu a putut fi citit — probabil fotografia este încă în iCloud. Trageți-o pe desktop (sau salvați în „Fișiere\") și alegeți de acolo.",
     deleteVehicleForeverConfirm: "Ștergeți DEFINITIV vehiculul {plate}? Toate datele (alimentări, kilometraje, procese-verbale de daune, documente) vor fi șterse ireversibil. Această acțiune NU poate fi anulată!",
     deleteVehicleForever: "Șterge definitiv",
     importDuplicatesSkipped: "Omise (duplicate)",
@@ -1921,6 +1924,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    aiPhotoUnreadable: "Could not read the file — the photo is probably still in iCloud. Drag it to the Desktop (or save to Files) and pick it from there.",
     deleteVehicleForeverConfirm: "PERMANENTLY delete vehicle {plate}? All its data (fuel, odometer, damage protocols, documents) will be erased irreversibly. This action CANNOT be undone!",
     deleteVehicleForever: "Delete forever",
     importDuplicatesSkipped: "Skipped (duplicates)",
@@ -2545,6 +2549,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    aiPhotoUnreadable: "Dosya okunamadı — fotoğraf muhtemelen hâlâ iCloud'da. Önce masaüstüne sürükleyin (veya Dosyalar'a kaydedin) ve oradan seçin.",
     deleteVehicleForeverConfirm: "{plate} aracı KALICI olarak silinsin mi? Tüm verileri (yakıt, kilometre, hasar tutanakları, belgeler) geri alınamaz şekilde silinecek. Bu işlem GERİ ALINAMAZ!",
     deleteVehicleForever: "Kalıcı olarak sil",
     importDuplicatesSkipped: "Atlandı (kopyalar)",
@@ -3169,6 +3174,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    aiPhotoUnreadable: "Nie udało się odczytać pliku — zdjęcie prawdopodobnie jest jeszcze w iCloud. Przeciągnij je na pulpit (lub zapisz w Plikach) i wybierz stamtąd.",
     deleteVehicleForeverConfirm: "TRWALE usunąć pojazd {plate}? Wszystkie jego dane (paliwo, przebiegi, protokoły uszkodzeń, dokumenty) zostaną nieodwracalnie usunięte. Tej akcji NIE można cofnąć!",
     deleteVehicleForever: "Usuń na zawsze",
     importDuplicatesSkipped: "Pominięto (duplikaty)",
