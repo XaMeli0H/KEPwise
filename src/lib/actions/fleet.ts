@@ -108,6 +108,76 @@ async function syncVehicleAssignment(
   }
 }
 
+// Назначение машины со страницы сотрудника — зеркало выбора водителя в форме авто.
+// Пишет в то же поле vehicles.assigned_employee_id, поэтому обе стороны всегда
+// синхронны; история фиксируется в vehicle_assignments как обычно.
+export async function assignVehicleToEmployee(
+  employeeId: string,
+  vehicleId: string | null,
+): Promise<{ ok: boolean; error?: string }> {
+  let session;
+  try {
+    session = await requireFleetAccess();
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Forbidden" };
+  }
+  const orgId = session.organization!.id;
+  const supabase = await createClient();
+
+  const { data: employee } = await supabase
+    .from("employees")
+    .select("id")
+    .eq("id", employeeId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!employee) return { ok: false, error: "employee_not_found" };
+
+  const { data: current } = await supabase
+    .from("vehicles")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("assigned_employee_id", employeeId)
+    .eq("is_archived", false)
+    .maybeSingle();
+
+  if (current?.id === vehicleId) return { ok: true };
+
+  // снять сотрудника с текущей машины
+  if (current) {
+    const { error } = await supabase
+      .from("vehicles")
+      .update({ assigned_employee_id: null })
+      .eq("id", current.id)
+      .eq("organization_id", orgId);
+    if (error) return { ok: false, error: error.message };
+    await syncVehicleAssignment(supabase, orgId, current.id, null, session.userId);
+  }
+
+  // посадить на новую (если она была занята другим — тот снимается, история закроется)
+  if (vehicleId) {
+    const { data: vehicle } = await supabase
+      .from("vehicles")
+      .select("id, is_archived")
+      .eq("id", vehicleId)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    if (!vehicle || vehicle.is_archived) return { ok: false, error: "vehicle_not_found" };
+    const { error } = await supabase
+      .from("vehicles")
+      .update({ assigned_employee_id: employeeId })
+      .eq("id", vehicleId)
+      .eq("organization_id", orgId);
+    if (error) return { ok: false, error: error.message };
+    await syncVehicleAssignment(supabase, orgId, vehicleId, employeeId, session.userId);
+    revalidatePath(`/fleet/${vehicleId}`);
+  }
+  if (current) revalidatePath(`/fleet/${current.id}`);
+  revalidatePath("/fleet");
+  revalidatePath(`/employees/${employeeId}`);
+  revalidatePath("/employees");
+  return { ok: true };
+}
+
 export async function createVehicle(
   input: VehicleFormInput,
 ): Promise<{ ok: boolean; id?: string; error?: string }> {

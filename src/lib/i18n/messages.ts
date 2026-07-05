@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    empAssignedVehicle: "Zugewiesenes Fahrzeug",
     dmgShare: "Teilen",
     dmgPhoto: "Foto",
     dmgActualCostLabel: "Tatsächliche Reparaturkosten, €",
@@ -622,6 +623,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    empAssignedVehicle: "Закреплённая машина",
     dmgShare: "Поделиться",
     dmgPhoto: "Фото",
     dmgActualCostLabel: "Фактическая стоимость ремонта, €",
@@ -1195,6 +1197,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    empAssignedVehicle: "Vehicul alocat",
     dmgShare: "Distribuie",
     dmgPhoto: "Foto",
     dmgActualCostLabel: "Cost real al reparației, €",
@@ -1768,6 +1771,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    empAssignedVehicle: "Assigned vehicle",
     dmgShare: "Share",
     dmgPhoto: "Photo",
     dmgActualCostLabel: "Actual repair cost, €",
@@ -2341,6 +2345,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    empAssignedVehicle: "Atanan araç",
     dmgShare: "Paylaş",
     dmgPhoto: "Fotoğraf",
     dmgActualCostLabel: "Gerçek onarım maliyeti, €",
@@ -2914,6 +2919,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    empAssignedVehicle: "Przypisany pojazd",
     dmgShare: "Udostępnij",
     dmgPhoto: "Zdjęcie",
     dmgActualCostLabel: "Rzeczywisty koszt naprawy, €",

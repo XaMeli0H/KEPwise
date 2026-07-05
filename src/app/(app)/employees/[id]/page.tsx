@@ -13,6 +13,7 @@ import { DocumentsSection } from "@/components/personnel/documents-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
 import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
 import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
+import { EmployeeVehicleForm } from "@/components/personnel/employee-vehicle-form";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
@@ -128,6 +129,23 @@ export default async function EmployeeDetailPage({
       : []),
     ...(e.address ? [{ label: t(locale, "address"), value: e.address }] : []),
   ];
+
+  const { data: orgVehicles } = await supabase
+    .from("vehicles")
+    .select("id, fleet_number, plate_number, assigned_employee_id, employee:employees(full_name)")
+    .eq("organization_id", session.organization.id)
+    .eq("is_archived", false)
+    .order("fleet_number");
+  const vehicleOptions = (orgVehicles ?? []).map((v) => ({
+    id: v.id as string,
+    label: `${v.fleet_number} · ${v.plate_number}`,
+    occupiedBy:
+      v.assigned_employee_id && v.assigned_employee_id !== id
+        ? ((v.employee as unknown as { full_name: string } | null)?.full_name ?? null)
+        : null,
+  }));
+  const currentVehicleId =
+    (orgVehicles ?? []).find((v) => v.assigned_employee_id === id)?.id ?? null;
 
   return (
     <div className="space-y-4">
@@ -314,6 +332,17 @@ export default async function EmployeeDetailPage({
 
         {e.notes && <p className="mt-3 whitespace-pre-line text-sm text-muted-foreground">{e.notes}</p>}
       </section>
+
+      {canEditModule(session, "fleet") && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium">🚐 {t(locale, "empAssignedVehicle")}</p>
+          <EmployeeVehicleForm
+            employeeId={id}
+            vehicles={vehicleOptions}
+            currentVehicleId={currentVehicleId}
+          />
+        </section>
+      )}
 
       <OnboardingChecklist employeeId={id} onboarding={e.onboarding} locale={locale} canEdit={canEdit} />
 

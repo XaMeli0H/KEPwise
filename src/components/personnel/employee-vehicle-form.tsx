@@ -1,0 +1,67 @@
+'use client'
+
+// Закрепление машины за сотрудником — зеркало выбора водителя в форме авто.
+// Обе стороны пишут в одно поле, поэтому всегда синхронны.
+
+import { useState, useTransition } from 'react'
+import { assignVehicleToEmployee } from '@/lib/actions/fleet'
+import { useI18n } from '@/lib/i18n/context'
+
+export interface VehicleOption {
+  id: string
+  label: string
+  /** Имя текущего водителя, если машина занята другим. */
+  occupiedBy: string | null
+}
+
+export function EmployeeVehicleForm({
+  employeeId,
+  vehicles,
+  currentVehicleId,
+}: {
+  employeeId: string
+  vehicles: VehicleOption[]
+  currentVehicleId: string | null
+}) {
+  const { t } = useI18n()
+  const [value, setValue] = useState(currentVehicleId ?? '')
+  const [pending, start] = useTransition()
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  function save(next: string) {
+    setValue(next)
+    setError(null)
+    start(async () => {
+      const res = await assignVehicleToEmployee(employeeId, next || null)
+      if (res.ok) {
+        setSaved(true)
+        setTimeout(() => setSaved(false), 1500)
+      } else {
+        setError(res.error ?? t('saveFailed'))
+        setValue(currentVehicleId ?? '')
+      }
+    })
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <select
+        value={value}
+        disabled={pending}
+        onChange={(e) => save(e.target.value)}
+        className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-card px-3 text-sm disabled:opacity-60"
+      >
+        <option value="">—</option>
+        {vehicles.map((v) => (
+          <option key={v.id} value={v.id}>
+            {v.label}
+            {v.occupiedBy && v.id !== currentVehicleId ? ` · ${v.occupiedBy}` : ''}
+          </option>
+        ))}
+      </select>
+      {saved && <span className="text-sm text-success">✓</span>}
+      {error && <span className="text-sm text-danger">✕</span>}
+    </div>
+  )
+}

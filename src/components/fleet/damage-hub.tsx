@@ -4,6 +4,7 @@
 // мастера осмотра/ремонта, история сессий (доказательная база).
 
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import type {
   DamageMark,
@@ -62,16 +63,45 @@ export type HubHistoryEntry =
 
 function ReportLink({ vehicleId, sessionId }: { vehicleId: string; sessionId: string }) {
   const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const url = `/fleet/${vehicleId}/damage/report/${sessionId}`
   return (
-    <a
-      href={`/fleet/${vehicleId}/damage/report/${sessionId}`}
-      target="_blank"
-      rel="noopener"
-      onClick={(e) => e.stopPropagation()}
-      className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
-    >
-      📄 {t('dmgReport')}
-    </a>
+    <>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          setOpen(true)
+        }}
+        className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+      >
+        📄 {t('dmgReport')}
+      </button>
+      {open &&
+        createPortal(
+          <div className="fixed inset-0 z-[100] flex flex-col bg-black/60" onClick={() => setOpen(false)}>
+            <div
+              className="mx-auto flex h-full w-full max-w-3xl flex-col overflow-hidden bg-white sm:my-4 sm:h-[calc(100%-2rem)] sm:rounded-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-black/10 px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="rounded-lg bg-black/5 px-3 py-1.5 text-sm text-black/70"
+                >
+                  ← {t('back')}
+                </button>
+                <a href={url} target="_blank" rel="noopener" className="text-xs text-black/50 underline">
+                  ↗
+                </a>
+              </div>
+              <iframe src={url} title={t('dmgReport')} className="h-full w-full flex-1" allow="web-share" />
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   )
 }
 

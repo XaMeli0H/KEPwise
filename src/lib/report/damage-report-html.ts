@@ -90,6 +90,8 @@ function baseDoc(locale: Locale, title: string, body: string, sessionId: string,
 </style></head><body>${body}
 <footer>KEPwise · ${esc(title)} · ID ${esc(sessionId)}</footer>
 <div class="noprint"><button onclick="__share()">${t(locale, 'dmgShare')}</button></div>
+<div class="noprint" id="__back" style="left:16px;right:auto;display:none"><button style="background:#f0f1f4;color:#3c4453;box-shadow:none" onclick="history.length>1?history.back():location.assign(location.pathname.replace(/\/report\/.*$/,''))">←</button></div>
+<script>if(window.self===window.top){document.getElementById('__back').style.display='block'}</script>
 <script>
 async function __share(){
   var btn=document.querySelector('.noprint button');
