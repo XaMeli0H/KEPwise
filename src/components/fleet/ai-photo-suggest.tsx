@@ -1,19 +1,24 @@
 'use client'
 
-// Кнопка «Анализ фото ИИ» в шаге 1 мастера осмотра: фото → сжатие →
-// параллельно загрузка в Storage и Vision-анализ → карточки-предложения →
-// подтверждённые становятся обычными метками (source:'ai').
+// Кнопка «Анализ фото ИИ» в шаге 1 мастера осмотра: до 3 фото → сжатие →
+// параллельно загрузка в Storage и Vision-анализ → карточки-предложения.
+// Предложения видны «призраками» на эскизе ДО принятия (onPreview), вердикт
+// можно поправить (тип/вид/зона) прямо в карточке. Каждое действие человека
+// (принял/поправил/отклонил) пишется в ai_feedback — материал обучения ИИ.
 // Fail-soft: любая ошибка/лимит не мешает ручной разметке.
 
-import { useState } from 'react'
-import type { DamageMark } from '@/types/vehicle-inspection'
+import { useEffect, useState } from 'react'
+import type { DamageMark, DamageType, VehicleView } from '@/types/vehicle-inspection'
 import type { AiMarkSuggestion } from '@/lib/ai/damage-vision-normalize'
+import { zoneBBox } from '@/lib/ai/damage-vision-normalize'
+import { sketchForView } from '@/components/fleet/van-sketch/paths'
 import { compressImage, uploadDamageBlob } from '@/lib/fleet/photo-upload'
 import {
   DAMAGE_TYPE_LABEL_KEYS,
   VIEW_LABEL_KEYS,
 } from '@/lib/fleet/damage-marks'
 import { DAMAGE_TYPE_COLORS } from '@/components/fleet/van-damage-inspector'
+import { logAiFeedback } from '@/lib/actions/ai-feedback'
 import { useI18n } from '@/lib/i18n/context'
 
 interface AiUsageInfo {
@@ -26,9 +31,17 @@ interface AiPhotoSuggestProps {
   orgId: string
   /** Принятые предложения (уже как DamageMark) + предпросмотр фото. */
   onAccept: (marks: DamageMark[], previewUrl: string) => void
+  /** Непринятые предложения — «призраки» на эскизе (подписаны «ИИ»). */
+  onPreview?: (marks: DamageMark[]) => void
 }
 
 type Phase = 'idle' | 'analyzing' | 'suggesting'
+
+/** Предложение + снимок оригинала для обучающей обратной связи. */
+type Sug = AiMarkSuggestion & { original: AiMarkSuggestion; edited: boolean }
+
+const ALL_VIEWS: VehicleView[] = ['front', 'rear', 'left', 'right', 'top']
+const ALL_TYPES = Object.keys(DAMAGE_TYPE_LABEL_KEYS) as DamageType[]
 
 /** Общий предохранитель: сжатие+загрузка+анализ дольше 90с = ошибка, не вечный спиннер. */
 const ANALYZE_TIMEOUT_MS = 90_000
@@ -42,15 +55,41 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   ])
 }
 
-export function AiPhotoSuggest({ orgId, onAccept }: AiPhotoSuggestProps) {
+function zonesOf(view: VehicleView): { id: string; labelKey: string }[] {
+  return sketchForView(view).data.panels.map((p) => ({ id: p.id, labelKey: p.labelKey }))
+}
+
+export function AiPhotoSuggest({ orgId, onAccept, onPreview }: AiPhotoSuggestProps) {
   const { t } = useI18n()
   const [phase, setPhase] = useState<Phase>('idle')
-  const [suggestions, setSuggestions] = useState<AiMarkSuggestion[]>([])
+  const [suggestions, setSuggestions] = useState<Sug[]>([])
+  const [editIdx, setEditIdx] = useState<number | null>(null)
   const [photoUrl, setPhotoUrl] = useState<string | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
   const [hidden, setHidden] = useState(false)
+
+  function toMark(s: AiMarkSuggestion): DamageMark {
+    return {
+      view: s.view,
+      zoneId: s.zoneId,
+      label: t(s.labelKey),
+      markKind: s.markKind,
+      damageType: s.damageType,
+      points: s.points,
+      severity: s.severity,
+      comment: null,
+      photoUrl,
+      source: 'ai',
+    }
+  }
+
+  // «Призраки» на эскизе: все непринятые предложения
+  useEffect(() => {
+    onPreview?.(suggestions.map(toMark))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggestions, photoUrl])
 
   if (hidden) return null
 
@@ -59,6 +98,7 @@ export function AiPhotoSuggest({ orgId, onAccept }: AiPhotoSuggestProps) {
     setNotice(null)
     setWarning(null)
     setSuggestions([])
+    setEditIdx(null)
     setPhase('analyzing')
     try {
       // До 3 фото одного повреждения: общий план (позиция) + крупные (детали)
@@ -121,7 +161,7 @@ export function AiPhotoSuggest({ orgId, onAccept }: AiPhotoSuggestProps) {
 
       setPhotoUrl(path)
       setPreviewUrl(URL.createObjectURL(blobs[0]))
-      setSuggestions(data.marks)
+      setSuggestions(data.marks.map((m) => ({ ...m, original: m, edited: false })))
       setPhase('suggesting')
     } catch (e) {
       console.error('[ai-photo-suggest]', e) // диагностика: compress/upload/analyze
@@ -143,35 +183,67 @@ export function AiPhotoSuggest({ orgId, onAccept }: AiPhotoSuggestProps) {
     }
   }
 
-  function toMark(s: AiMarkSuggestion): DamageMark {
-    return {
-      view: s.view,
-      zoneId: s.zoneId,
-      label: t(s.labelKey),
-      markKind: s.markKind,
-      damageType: s.damageType,
-      points: s.points,
-      severity: s.severity,
-      comment: null,
-      photoUrl,
-      source: 'ai',
-    }
+  /** Правка вердикта: смена вида/зоны переносит метку в центр новой зоны. */
+  function edit(index: number, patch: Partial<Pick<Sug, 'damageType' | 'view' | 'zoneId'>>) {
+    setSuggestions((prev) =>
+      prev.map((s, i) => {
+        if (i !== index) return s
+        const view = patch.view ?? s.view
+        // Смена вида — зона может не существовать на новом виде: берём первую
+        const zones = zonesOf(view)
+        const zoneId =
+          patch.zoneId ?? (zones.some((z) => z.id === s.zoneId) ? s.zoneId : zones[0].id)
+        const labelKey = zones.find((z) => z.id === zoneId)?.labelKey ?? s.labelKey
+        const zoneChanged = view !== s.view || zoneId !== s.zoneId
+        const box = zoneChanged ? zoneBBox(view, zoneId) : null
+        return {
+          ...s,
+          ...patch,
+          view,
+          zoneId,
+          labelKey,
+          // Геометрию от ИИ сохраняем, только если зона не менялась
+          markKind: zoneChanged ? 'point' : s.markKind,
+          points:
+            zoneChanged && box
+              ? [{ x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 }]
+              : s.points,
+          edited: true,
+        }
+      }),
+    )
+  }
+
+  function finish(rest: Sug[]) {
+    setSuggestions(rest)
+    setEditIdx(null)
+    if (rest.length === 0) setPhase('idle')
   }
 
   function accept(indices: number[]) {
     if (!previewUrl) return
-    const accepted = indices.map((i) => toMark(suggestions[i]))
-    onAccept(accepted, previewUrl)
-    const rest = suggestions.filter((_, i) => !indices.includes(i))
-    setSuggestions(rest)
-    if (rest.length === 0) setPhase('idle')
+    const chosen = indices.map((i) => suggestions[i])
+    onAccept(chosen.map(toMark), previewUrl)
+    for (const s of chosen) {
+      // Обучающая история: что предложил ИИ и что в итоге принял человек
+      void logAiFeedback({
+        kind: 'damage_photo',
+        action: s.edited ? 'edited' : 'accepted',
+        suggestion: s.original,
+        final: { view: s.view, zoneId: s.zoneId, damageType: s.damageType },
+      })
+    }
+    finish(suggestions.filter((_, i) => !indices.includes(i)))
   }
 
   function dismiss(index: number) {
-    const rest = suggestions.filter((_, i) => i !== index)
-    setSuggestions(rest)
-    if (rest.length === 0) setPhase('idle')
+    const s = suggestions[index]
+    void logAiFeedback({ kind: 'damage_photo', action: 'dismissed', suggestion: s.original })
+    finish(suggestions.filter((_, i) => i !== index))
   }
+
+  const selectCls =
+    'min-h-9 rounded-lg border border-border bg-card px-2 text-xs min-w-0'
 
   return (
     <div className="mt-3 rounded-lg border border-border bg-card/50 p-3">
@@ -215,35 +287,90 @@ export function AiPhotoSuggest({ orgId, onAccept }: AiPhotoSuggestProps) {
             )}
           </div>
           {suggestions.map((s, i) => (
-            <div
-              key={`${s.view}-${s.zoneId}-${i}`}
-              className="flex items-center gap-2.5 border-b border-border py-2 text-sm"
-            >
-              <span
-                className="h-2.5 w-2.5 shrink-0 rounded-full"
-                style={{ backgroundColor: DAMAGE_TYPE_COLORS[s.damageType] }}
-              />
-              <span className="min-w-0 flex-1">
-                {t(DAMAGE_TYPE_LABEL_KEYS[s.damageType])}
-                <span className="text-muted-foreground">
-                  {' '}· {t(s.labelKey)} · {t(VIEW_LABEL_KEYS[s.view])}
+            <div key={i} className="border-b border-border py-2 text-sm">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: DAMAGE_TYPE_COLORS[s.damageType] }}
+                />
+                <span className="min-w-0 flex-1">
+                  {t(DAMAGE_TYPE_LABEL_KEYS[s.damageType])}
+                  <span className="text-muted-foreground">
+                    {' '}· {t(s.labelKey)} · {t(VIEW_LABEL_KEYS[s.view])}
+                  </span>
+                  {s.edited && (
+                    <span className="ml-1.5 rounded-md bg-accent/10 px-1.5 py-0.5 text-xs text-accent">
+                      ✎
+                    </span>
+                  )}
                 </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => accept([i])}
-                className="rounded-md bg-accent px-2.5 py-1.5 text-xs font-medium text-accent-foreground"
-              >
-                ✓ {t('aiAccept')}
-              </button>
-              <button
-                type="button"
-                onClick={() => dismiss(i)}
-                aria-label={t('aiDismiss')}
-                className="p-1.5 text-muted-foreground hover:text-foreground"
-              >
-                ✕
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setEditIdx(editIdx === i ? null : i)}
+                  aria-label={t('aiEdit')}
+                  className={
+                    'rounded-md border border-border px-2 py-1.5 text-xs ' +
+                    (editIdx === i ? 'bg-card font-semibold' : 'text-muted-foreground')
+                  }
+                >
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  onClick={() => accept([i])}
+                  className="rounded-md bg-accent px-2.5 py-1.5 text-xs font-medium text-accent-foreground"
+                >
+                  ✓ {t('aiAccept')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dismiss(i)}
+                  aria-label={t('aiDismiss')}
+                  className="p-1.5 text-muted-foreground hover:text-foreground"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {editIdx === i && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <select
+                    value={s.damageType}
+                    onChange={(e) => edit(i, { damageType: e.target.value as DamageType })}
+                    className={selectCls}
+                    aria-label={t('damagesLabel')}
+                  >
+                    {ALL_TYPES.map((dt) => (
+                      <option key={dt} value={dt}>
+                        {t(DAMAGE_TYPE_LABEL_KEYS[dt])}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={s.view}
+                    onChange={(e) => edit(i, { view: e.target.value as VehicleView })}
+                    className={selectCls}
+                    aria-label={t('vanDiagram')}
+                  >
+                    {ALL_VIEWS.map((v) => (
+                      <option key={v} value={v}>
+                        {t(VIEW_LABEL_KEYS[v])}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={s.zoneId}
+                    onChange={(e) => edit(i, { zoneId: e.target.value })}
+                    className={selectCls}
+                  >
+                    {zonesOf(s.view).map((z) => (
+                      <option key={z.id} value={z.id}>
+                        {t(z.labelKey)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
           ))}
           {suggestions.length > 1 && (

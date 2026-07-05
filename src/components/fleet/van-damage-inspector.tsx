@@ -64,6 +64,8 @@ interface DamageMarksEditorProps {
    * новых меток продолжается после них.
    */
   existingMarks?: DamageMark[]
+  /** Непринятые предложения ИИ: пунктирный «призрак» с подписью «ИИ». */
+  previewMarks?: DamageMark[]
   onAddPhoto?: (index: number, file: File) => void
   photoPreviews?: Record<number, string>
   photoStatuses?: Record<number, PhotoStatus>
@@ -78,6 +80,7 @@ export function DamageMarksEditor({
   readonly = false,
   withList = true,
   existingMarks = [],
+  previewMarks = [],
   onAddPhoto,
   photoPreviews,
   photoStatuses,
@@ -110,6 +113,7 @@ export function DamageMarksEditor({
       <div role="tablist" aria-label={t('vanDiagram')} className="flex flex-wrap gap-2 border-b border-border pb-3 mb-3">
         {ALL_VIEWS.map((view) => {
           const count = countFor(view)
+          const previews = previewMarks.filter((m) => m.view === view).length
           return (
             <button
               key={view}
@@ -127,6 +131,11 @@ export function DamageMarksEditor({
               {count > 0 && (
                 <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-danger/15 text-danger text-xs font-medium px-1.5 min-w-5">
                   {count}
+                </span>
+              )}
+              {previews > 0 && (
+                <span className="ml-1 inline-flex items-center justify-center rounded-full bg-accent/15 text-accent text-xs font-medium px-1.5 min-w-5">
+                  ✨{previews}
                 </span>
               )}
             </button>
@@ -181,6 +190,7 @@ export function DamageMarksEditor({
 
       <div className={withList ? 'mb-4' : ''}>
         <VehicleSvgView
+          previewMarks={previewMarks}
           view={activeView}
           existingMarks={existingMarks}
           marks={marks}
@@ -367,6 +377,7 @@ function zoneFromEventTarget(target: EventTarget | null): { zoneId: string; labe
 interface VehicleSvgViewProps {
   view: VehicleView
   existingMarks: DamageMark[]
+  previewMarks?: DamageMark[]
   marks: DamageMark[]
   tool: 'point' | 'line' | 'stroke'
   activeType: DamageType
@@ -383,6 +394,7 @@ interface VehicleSvgViewProps {
 function VehicleSvgView({
   view,
   existingMarks,
+  previewMarks = [],
   marks,
   tool,
   activeType,
@@ -536,6 +548,9 @@ function VehicleSvgView({
             />
           ) : null,
         )}
+        {previewMarks.map((mark, i) =>
+          mark.view === view ? <PreviewMarkEl key={`ai-${i}`} mark={mark} /> : null,
+        )}
         {pendingLineStart && pendingLineStart.view === view && (
           <circle
             cx={pendingLineStart.x}
@@ -560,6 +575,54 @@ function VehicleSvgView({
         )}
       </g>
     </svg>
+  )
+}
+
+/** Непринятое предложение ИИ: пунктирный «призрак» с бейджем «ИИ». */
+function PreviewMarkEl({ mark }: { mark: DamageMark }) {
+  const { t } = useI18n()
+  const color = typeColor(mark.damageType)
+  const points = mark.points ?? []
+  if (points.length === 0) return null
+  const anchor = points[0]
+  return (
+    <g pointerEvents="none" opacity={0.9}>
+      {points.length >= 2 ? (
+        <polyline
+          points={points.map((p) => `${p.x},${p.y}`).join(' ')}
+          fill="none"
+          stroke={color}
+          strokeWidth={2.5}
+          strokeDasharray="5 4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : (
+        <circle
+          cx={anchor.x}
+          cy={anchor.y}
+          r={10}
+          fill="none"
+          stroke={color}
+          strokeWidth={2.5}
+          strokeDasharray="4 3"
+        />
+      )}
+      <g>
+        <rect x={anchor.x + 8} y={anchor.y - 22} rx={4} width={26} height={15} fill={color} />
+        <text
+          x={anchor.x + 21}
+          y={anchor.y - 14}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill="#fff"
+          fontSize={9.5}
+          fontWeight={700}
+        >
+          {t('aiSourceBadge')}
+        </text>
+      </g>
+    </g>
   )
 }
 

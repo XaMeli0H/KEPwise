@@ -57,6 +57,8 @@ export function InspectionWizard({
   const [error, setError] = useState<string | null>(null)
   const [photoPreviews, setPhotoPreviews] = useState<Record<number, string>>({})
   const [photoStatuses, setPhotoStatuses] = useState<Record<number, PhotoStatus>>({})
+  // Непринятые предложения ИИ — «призраки» на эскизе
+  const [aiPreview, setAiPreview] = useState<DamageMark[]>([])
   const [isPending, startTransition] = useTransition()
 
   async function addPhoto(index: number, file: File) {
@@ -142,8 +144,11 @@ export function InspectionWizard({
             onAddPhoto={addPhoto}
             photoPreviews={photoPreviews}
             photoStatuses={photoStatuses}
+            previewMarks={aiPreview}
           />
-          {aiEnabled && <AiPhotoSuggest orgId={orgId} onAccept={acceptAiMarks} />}
+          {aiEnabled && (
+            <AiPhotoSuggest orgId={orgId} onAccept={acceptAiMarks} onPreview={setAiPreview} />
+          )}
           {error && <p className="mt-2 text-sm text-danger">{error}</p>}
           <div className="mt-3 flex gap-2">
             <button type="button" onClick={onCancel} className={`${navBtn} flex-1 border border-border`}>
