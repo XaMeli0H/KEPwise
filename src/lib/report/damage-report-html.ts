@@ -54,6 +54,19 @@ function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 }
 
+// Имя файла: только ASCII (Content-Disposition), номер машины + дата/время фиксации.
+function safeName(s: string): string {
+  return s
+    .normalize('NFKD')
+    .replace(/[^A-Za-z0-9.]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+function reportFilename(kind: 'damage' | 'repair', vehicleLabel: string, dateStr: string): string {
+  return `kepwise-${kind}-${safeName(vehicleLabel)}-${safeName(dateStr)}.html`
+}
+
 function photosBlock(locale: Locale, photos?: ReportPhoto[]): string {
   if (!photos?.length) return ''
   const imgs = photos
@@ -66,7 +79,35 @@ function photosBlock(locale: Locale, photos?: ReportPhoto[]): string {
   return `<h2>${t(locale, 'dmgPhoto')}</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">${imgs}</div>`
 }
 
-function baseDoc(locale: Locale, title: string, body: string, sessionId: string, filename: string, sha256?: string | null): string {
+// chrome (кнопки «Поделиться»/«←» + скрипты) — только в онлайн-просмотре;
+// скачиваемый/отправляемый файл и снапшот-улика остаются чистыми.
+function baseDoc(
+  locale: Locale,
+  title: string,
+  body: string,
+  sessionId: string,
+  sha256: string | null | undefined,
+  chrome: { filename: string } | null,
+): string {
+  const chromeHtml = chrome
+    ? `
+<div class="noprint"><button onclick="__share()">${t(locale, 'dmgShare')}</button></div>
+<div class="noprint" id="__back" style="left:16px;right:auto;display:none"><button style="background:#f0f1f4;color:#3c4453;box-shadow:none" onclick="history.length>1?history.back():location.assign(location.pathname.replace(/\\/report\\/.*$/,''))">←</button></div>
+<script>if(window.self===window.top){document.getElementById('__back').style.display='block'}</script>
+<script>
+async function __share(){
+  var btn=document.querySelector('.noprint button');
+  try{
+    var r=await fetch(location.pathname+'?download=1');
+    var b=await r.blob();
+    var f=new File([b],'${chrome.filename}',{type:'text/html'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:document.title});return}
+  }catch(e){}
+  try{await navigator.share({title:document.title,url:location.href});return}catch(e){}
+  try{await navigator.clipboard.writeText(location.href);btn.textContent='✓';setTimeout(function(){btn.textContent='${t(locale, 'dmgShare')}'},1500)}catch(e){}
+}
+</script>`
+    : ''
   return `<!DOCTYPE html><html lang="${locale}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="only light"><title>${esc(title)}</title>
@@ -92,23 +133,7 @@ function baseDoc(locale: Locale, title: string, body: string, sessionId: string,
   .noprint button { border: 0; border-radius: 12px; background: #2563eb; color: #fff; font-size: 14px; font-weight: 600; padding: 11px 16px; cursor: pointer; box-shadow: 0 4px 14px rgba(37,99,235,.35); }
   @media print { body { padding: 0; } .noprint { display: none; } }
 </style></head><body>${body}
-<footer>KEPwise · ${esc(title)} · ID ${esc(sessionId)}${sha256 ? ` · SHA-256 ${esc(sha256)}` : ''}</footer>
-<div class="noprint"><button onclick="__share()">${t(locale, 'dmgShare')}</button></div>
-<div class="noprint" id="__back" style="left:16px;right:auto;display:none"><button style="background:#f0f1f4;color:#3c4453;box-shadow:none" onclick="history.length>1?history.back():location.assign(location.pathname.replace(/\/report\/.*$/,''))">←</button></div>
-<script>if(window.self===window.top){document.getElementById('__back').style.display='block'}</script>
-<script>
-async function __share(){
-  var btn=document.querySelector('.noprint button');
-  try{
-    var r=await fetch(location.pathname+'?download=1');
-    var b=await r.blob();
-    var f=new File([b],'${filename}',{type:'text/html'});
-    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:document.title});return}
-  }catch(e){}
-  try{await navigator.share({title:document.title,url:location.href});return}catch(e){}
-  try{await navigator.clipboard.writeText(location.href);btn.textContent='✓';setTimeout(function(){btn.textContent='${t(locale, 'dmgShare')}'},1500)}catch(e){}
-}
-</script></body></html>`
+<footer>KEPwise · ${esc(title)} · ID ${esc(sessionId)}${sha256 ? ` · SHA-256 ${esc(sha256)}` : ''}</footer>${chromeHtml}</body></html>`
 }
 
 function sketchBlocks(locale: Locale, marks: DamageMark[]): string {
@@ -133,7 +158,16 @@ function marksTable(locale: Locale, marks: DamageMark[], extraHeader = '', extra
   return `<table><tr><th>№</th><th>${t(locale, 'dmgColType')}</th><th>${t(locale, 'dmgColView')}</th><th>${t(locale, 'dmgColZone')}</th>${extraHeader}</tr>${rows}</table>`
 }
 
-export function buildInspectionReportFile(locale: Locale, d: InspectionReportFile): { filename: string; html: string } {
+export interface ReportBuildOptions {
+  /** Онлайн-просмотр: добавить кнопки «Поделиться»/«←». Файл для отправки/снапшота — без них. */
+  interactive?: boolean
+}
+
+export function buildInspectionReportFile(
+  locale: Locale,
+  d: InspectionReportFile,
+  opts: ReportBuildOptions = {},
+): { filename: string; html: string } {
   const roleLabel: Record<SignatureRole, string> = {
     driver: t(locale, 'roleDriver'),
     inspector: t(locale, 'roleInspector'),
@@ -156,12 +190,23 @@ export function buildInspectionReportFile(locale: Locale, d: InspectionReportFil
       )
       .join('') +
     photosBlock(locale, d.photos)
-  const filename = `kepwise-damage-report-${d.sessionId.slice(0, 8)}.html`
-  const html = baseDoc(locale, `${t(locale, 'dmgMailInspectionTitle')} — ${d.vehicleLabel}`, body, d.sessionId, filename, d.sha256)
+  const filename = reportFilename('damage', d.vehicleLabel, d.dateStr)
+  const html = baseDoc(
+    locale,
+    `${t(locale, 'dmgMailInspectionTitle')} — ${d.vehicleLabel} — ${d.dateStr}`,
+    body,
+    d.sessionId,
+    d.sha256,
+    opts.interactive ? { filename } : null,
+  )
   return { filename, html }
 }
 
-export function buildRepairReportFile(locale: Locale, d: RepairReportFile): { filename: string; html: string } {
+export function buildRepairReportFile(
+  locale: Locale,
+  d: RepairReportFile,
+  opts: ReportBuildOptions = {},
+): { filename: string; html: string } {
   const marks = d.items.map((i) => i.mark)
   const body =
     `<h1>${t(locale, 'dmgMailRepairTitle')} — ${esc(d.vehicleLabel)}</h1>` +
@@ -173,7 +218,14 @@ export function buildRepairReportFile(locale: Locale, d: RepairReportFile): { fi
     marksTable(locale, marks, `<th>${t(locale, 'dmgColStatus')}</th>`, (i) => esc(d.items[i].resolutionLabel)) +
     sketchBlocks(locale, marks) +
     photosBlock(locale, d.photos)
-  const filename = `kepwise-repair-report-${d.sessionId.slice(0, 8)}.html`
-  const html = baseDoc(locale, `${t(locale, 'dmgMailRepairTitle')} — ${d.vehicleLabel}`, body, d.sessionId, filename, d.sha256)
+  const filename = reportFilename('repair', d.vehicleLabel, d.dateStr)
+  const html = baseDoc(
+    locale,
+    `${t(locale, 'dmgMailRepairTitle')} — ${d.vehicleLabel} — ${d.dateStr}`,
+    body,
+    d.sessionId,
+    d.sha256,
+    opts.interactive ? { filename } : null,
+  )
   return { filename, html }
 }

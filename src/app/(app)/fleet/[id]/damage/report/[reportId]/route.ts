@@ -110,6 +110,10 @@ export async function GET(
     .maybeSingle();
   const sha256 = hashRow?.sha256 ?? null;
 
+  // Скачиваемый файл — чистый (без кнопок), онлайн-просмотр — с «Поделиться»/«←».
+  const download = url.searchParams.get("download") === "1";
+  const buildOpts = { interactive: !download };
+
   let file: { filename: string; html: string } | null = null;
 
   const { data: inspection } = await supabase
@@ -167,7 +171,7 @@ export async function GET(
       marks: insp.marks.map(toMark),
       signatures,
       sessionId: insp.id,
-    });
+    }, buildOpts);
   } else {
     const { data: repair } = await supabase
       .from("vehicle_damage_repairs")
@@ -211,13 +215,12 @@ export async function GET(
         })),
         note: rep.note,
         sessionId: rep.id,
-      });
+      }, buildOpts);
     }
   }
 
   if (!file) return new NextResponse("not found", { status: 404 });
 
-  const download = url.searchParams.get("download") === "1";
   return new NextResponse(file.html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
