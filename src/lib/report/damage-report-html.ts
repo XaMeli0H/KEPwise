@@ -106,14 +106,18 @@ function baseDoc(
 <script>
 async function __share(){
   var btn=document.querySelector('.noprint button');
+  if(btn.disabled)return; // защита от двойного тапа — иначе уходят два файла
+  btn.disabled=true;btn.textContent='…';
   try{
-    var r=await fetch(location.pathname+'?download=1');
-    var b=await r.blob();
-    var f=new File([b],'${chrome.filename}',{type:'text/html'});
-    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:document.title});return}
-  }catch(e){}
-  try{await navigator.share({title:document.title,url:location.href});return}catch(e){}
-  try{await navigator.clipboard.writeText(location.href);btn.textContent='✓';setTimeout(function(){btn.textContent='${t(locale, 'dmgShare')}'},1500)}catch(e){}
+    try{
+      var r=await fetch(location.pathname+'?download=1');
+      var b=await r.blob();
+      var f=new File([b],'${chrome.filename}',{type:'text/html'});
+      if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:document.title});return}
+    }catch(e){if(e&&e.name==='AbortError')return}
+    try{await navigator.share({title:document.title,url:location.href});return}catch(e){if(e&&e.name==='AbortError')return}
+    try{await navigator.clipboard.writeText(location.href);btn.textContent='✓';await new Promise(function(s){setTimeout(s,1500)})}catch(e){}
+  }finally{btn.disabled=false;btn.textContent='${t(locale, 'dmgShare')}'}
 }
 </script>`
     : ''
