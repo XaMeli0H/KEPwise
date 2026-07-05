@@ -83,3 +83,78 @@ export function maskSecret(value: string): string {
   if (value.length <= 8) return "••••";
   return `${value.slice(0, 6)}…${value.slice(-4)}`;
 }
+
+// ---------------------------------------------------------------------------
+// Per-org ключи (organization_secrets): ключ орги → ключ кабинета → env.
+// ---------------------------------------------------------------------------
+
+const orgCache = new Map<string, { value: string | null; at: number }>();
+
+export function invalidateOrgSecretCache(): void {
+  orgCache.clear();
+}
+
+async function readOrgDbSecret(
+  organizationId: string,
+  name: SecretName,
+): Promise<string | null> {
+  try {
+    const admin = createAdminClient();
+    const { data } = await admin
+      .from("organization_secrets")
+      .select("value")
+      .eq("organization_id", organizationId)
+      .eq("name", name)
+      .maybeSingle();
+    const value = typeof data?.value === "string" ? data.value.trim() : "";
+    return value || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Значение ключа для организации: ключ орги → кабинет → env → null. */
+export async function getOrgSecret(
+  organizationId: string,
+  name: SecretName,
+): Promise<string | null> {
+  const cacheKey = `${organizationId}:${name}`;
+  const hit = orgCache.get(cacheKey);
+  let orgValue: string | null;
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+    orgValue = hit.value;
+  } else {
+    orgValue = await readOrgDbSecret(organizationId, name);
+    orgCache.set(cacheKey, { value: orgValue, at: Date.now() });
+  }
+  return orgValue ?? (await getSecret(name));
+}
+
+export async function orgSecretConfigured(
+  organizationId: string,
+  name: SecretName,
+): Promise<boolean> {
+  return Boolean(await getOrgSecret(organizationId, name));
+}
+
+/** Маски per-org ключей для карточек /platform (значения не отдаём никогда). */
+export async function getOrgSecretMasks(
+  name: SecretName,
+): Promise<Map<string, string>> {
+  const masks = new Map<string, string>();
+  try {
+    const admin = createAdminClient();
+    const { data } = await admin
+      .from("organization_secrets")
+      .select("organization_id, value")
+      .eq("name", name);
+    for (const row of data ?? []) {
+      if (typeof row.value === "string" && row.value.trim()) {
+        masks.set(row.organization_id as string, maskSecret(row.value.trim()));
+      }
+    }
+  } catch {
+    /* без сервисного ключа масок не будет */
+  }
+  return masks;
+}

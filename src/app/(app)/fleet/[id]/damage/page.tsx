@@ -227,7 +227,7 @@ export default async function VehicleDamagePage({
         history={history}
         drivers={drivers ?? []}
         inspectorName={session.profile?.full_name ?? "—"}
-        aiEnabled={await damageAiConfigured()}
+        aiEnabled={await damageAiConfigured(orgId)}
       />
     </div>
   );

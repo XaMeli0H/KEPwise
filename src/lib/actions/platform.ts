@@ -10,6 +10,7 @@ import { getSessionContext } from "@/lib/auth/session";
 import {
   SECRET_NAMES,
   invalidateSecretCache,
+  invalidateOrgSecretCache,
 } from "@/lib/platform/secrets";
 
 async function requirePlatform() {
@@ -348,6 +349,78 @@ export async function deletePlatformSecret(
     reason: name,
   });
   invalidateSecretCache();
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
+// Свой ключ сервиса у организации (per-org биллинг Anthropic и т. п.).
+// Значение не логируем; в аудит — имя ключа и организация.
+export async function setOrgSecret(
+  orgId: string,
+  name: string,
+  value: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  if (!(SECRET_NAMES as readonly string[]).includes(name)) {
+    return { ok: false, error: "error" };
+  }
+  const v = value.trim();
+  if (!v || v.length > 500) return { ok: false, error: "error" };
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { error } = await admin.from("organization_secrets").upsert(
+    {
+      organization_id: orgId,
+      name,
+      value: v,
+      updated_by: session.userId,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "organization_id,name" },
+  );
+  if (error) return { ok: false, error: error.message };
+  await admin.from("platform_access_log").insert({
+    admin_user_id: session.userId,
+    organization_id: orgId,
+    action: "set_org_secret",
+    reason: name,
+  });
+  invalidateOrgSecretCache();
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
+export async function deleteOrgSecret(
+  orgId: string,
+  name: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  if (!(SECRET_NAMES as readonly string[]).includes(name)) {
+    return { ok: false, error: "error" };
+  }
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { error } = await admin
+    .from("organization_secrets")
+    .delete()
+    .eq("organization_id", orgId)
+    .eq("name", name);
+  if (error) return { ok: false, error: error.message };
+  await admin.from("platform_access_log").insert({
+    admin_user_id: session.userId,
+    organization_id: orgId,
+    action: "delete_org_secret",
+    reason: name,
+  });
+  invalidateOrgSecretCache();
   revalidatePath("/platform");
   return { ok: true };
 }

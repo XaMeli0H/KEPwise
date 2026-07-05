@@ -16,7 +16,7 @@ export default async function ImportPage() {
   if (!canAccess) redirect("/fleet");
 
   const locale = resolveLocale(session.profile?.locale);
-  const configured = await importConfigured();
+  const configured = await importConfigured(session.organization.id);
 
   return (
     <div>

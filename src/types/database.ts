@@ -441,6 +441,8 @@ export interface AiUsage {
   organization_id: string;
   period_month: string;
   conversation_count: number;
+  input_tokens: number;
+  output_tokens: number;
   created_at: string;
   updated_at: string;
 }

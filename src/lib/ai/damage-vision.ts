@@ -5,7 +5,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { sketchForView } from "@/components/fleet/van-sketch/paths";
-import { getSecret, secretConfigured } from "@/lib/platform/secrets";
+import { getOrgSecret, orgSecretConfigured } from "@/lib/platform/secrets";
 import type { VehicleView } from "@/types/vehicle-inspection";
 import {
   normalizeAiMarks,
@@ -15,8 +15,9 @@ import {
 
 const MODEL = process.env.DAMAGE_MODEL || "claude-opus-4-8";
 
-export async function damageAiConfigured(): Promise<boolean> {
-  return secretConfigured("ANTHROPIC_API_KEY");
+/** Ключ ищется по цепочке: ключ организации → кабинет владельца → env. */
+export async function damageAiConfigured(organizationId: string): Promise<boolean> {
+  return orgSecretConfigured(organizationId, "ANTHROPIC_API_KEY");
 }
 
 const VIEWS: VehicleView[] = ["front", "rear", "left", "right", "top"];
@@ -97,17 +98,23 @@ Rules:
 - Always call report_damage_marks. No prose.`;
 }
 
+export interface AiTokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
 /**
  * Анализ JPEG-фото повреждения. viewHint — вид, открытый у водителя в мастере
  * (подсказка, не ограничение: модель может выбрать другой вид).
  */
 export async function analyzeDamagePhoto(
+  organizationId: string,
   jpeg: Buffer,
   viewHint?: VehicleView,
-): Promise<AiAnalysisResult> {
-  const apiKey = await getSecret("ANTHROPIC_API_KEY");
+): Promise<AiAnalysisResult & { tokens: AiTokenUsage }> {
+  const apiKey = await getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
-  const client = new Anthropic({ apiKey }); // кабинет владельца → env
+  const client = new Anthropic({ apiKey }); // ключ орги → кабинет → env
 
   const content: Anthropic.ContentBlockParam[] = [
     {
@@ -140,5 +147,11 @@ export async function analyzeDamagePhoto(
   if (!block || block.type !== "tool_use") {
     throw new Error("Model did not return structured damage marks");
   }
-  return normalizeAiMarks(block.input);
+  return {
+    ...normalizeAiMarks(block.input),
+    tokens: {
+      inputTokens: msg.usage?.input_tokens ?? 0,
+      outputTokens: msg.usage?.output_tokens ?? 0,
+    },
+  };
 }

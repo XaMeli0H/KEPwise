@@ -11,7 +11,7 @@ import { CreateOrgForm } from "@/components/platform/create-org-form";
 import { IntegrationsSection } from "@/components/platform/integrations-section";
 import { TwoFactorEnroll, TwoFactorChallenge } from "@/components/platform/two-factor";
 import { markFeedbackHandled } from "@/lib/actions/platform";
-import { getSecretStatuses } from "@/lib/platform/secrets";
+import { getSecretStatuses, getOrgSecretMasks } from "@/lib/platform/secrets";
 
 // Коды действий журнала доступа → человекочитаемые ключи.
 const ACCESS_ACTION_KEY: Record<string, string> = {
@@ -21,6 +21,8 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   set_ai_limit: "accessSetAiLimit",
   set_secret: "accessSetSecret",
   delete_secret: "accessDeleteSecret",
+  set_org_secret: "accessSetOrgSecret",
+  delete_org_secret: "accessDeleteOrgSecret",
 };
 import type { Organization, FeedbackMessage } from "@/types/database";
 
@@ -63,7 +65,10 @@ export default async function PlatformPage() {
     supabase.from("organization_members").select("organization_id").eq("is_active", true),
     supabase.from("platform_access_log").select("*").order("created_at", { ascending: false }).limit(15),
     supabase.from("feedback_messages").select("*").order("created_at", { ascending: false }).limit(30),
-    supabase.from("ai_usage").select("organization_id, conversation_count").eq("period_month", periodMonth),
+    supabase
+      .from("ai_usage")
+      .select("organization_id, conversation_count, input_tokens, output_tokens")
+      .eq("period_month", periodMonth),
   ]);
   const feedbackRows = (feedback as FeedbackMessage[] | null) ?? [];
   const photoUrls = await getSignedUrls(
@@ -78,9 +83,17 @@ export default async function PlatformPage() {
   };
   const vCount = count(vrows);
   const mCount = count(mrows);
-  const aiCount = new Map<string, number>(
-    (aiRows ?? []).map((r) => [r.organization_id as string, r.conversation_count as number]),
+  const aiUsageByOrg = new Map(
+    (aiRows ?? []).map((r) => [
+      r.organization_id as string,
+      {
+        count: (r.conversation_count as number) ?? 0,
+        inputTokens: Number(r.input_tokens ?? 0),
+        outputTokens: Number(r.output_tokens ?? 0),
+      },
+    ]),
   );
+  const anthropicMasks = await getOrgSecretMasks("ANTHROPIC_API_KEY");
   const orgName = new Map((orgs as Organization[] | null)?.map((o) => [o.id, o.name]) ?? []);
 
   // Email владельца каждой компании (для хоста): owner member → auth-почта через admin.
@@ -119,7 +132,12 @@ export default async function PlatformPage() {
               org={o}
               vehicles={vCount.get(o.id) ?? 0}
               members={mCount.get(o.id) ?? 0}
-              aiUsed={aiCount.get(o.id) ?? 0}
+              aiUsed={aiUsageByOrg.get(o.id)?.count ?? 0}
+              aiTokens={{
+                input: aiUsageByOrg.get(o.id)?.inputTokens ?? 0,
+                output: aiUsageByOrg.get(o.id)?.outputTokens ?? 0,
+              }}
+              anthropicKeyMask={anthropicMasks.get(o.id) ?? null}
               ownerEmail={ownerEmailByOrg.get(o.id) ?? ""}
               isActive={o.id === session.organization?.id}
             />

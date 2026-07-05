@@ -19,11 +19,10 @@ export async function POST(req: Request) {
   ) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
-  if (!(await damageAiConfigured())) {
+  const orgId = session.organization.id;
+  if (!(await damageAiConfigured(orgId))) {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
-
-  const orgId = session.organization.id;
   let usage;
   try {
     usage = await getUsageStatus(orgId);
@@ -51,7 +50,7 @@ export async function POST(req: Request) {
 
   try {
     const buf = Buffer.from(await file.arrayBuffer());
-    const result = await analyzeDamagePhoto(buf, viewHint);
+    const { tokens, ...result } = await analyzeDamagePhoto(orgId, buf, viewHint);
 
     // Считаем только успешные анализы. Ошибка учёта не должна ронять ответ,
     // но обязана попасть в логи.
@@ -59,7 +58,11 @@ export async function POST(req: Request) {
     const supabase = await createClient();
     const { data: newCount, error: rpcError } = await supabase.rpc(
       "increment_ai_usage",
-      { org_id: orgId },
+      {
+        org_id: orgId,
+        in_tokens: tokens.inputTokens,
+        out_tokens: tokens.outputTokens,
+      },
     );
     if (rpcError) {
       console.error("increment_ai_usage failed:", rpcError.message);

@@ -49,6 +49,11 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    accessDeleteOrgSecret: "Firmen-API-Schlüssel entfernt",
+    accessSetOrgSecret: "Firmen-API-Schlüssel geändert",
+    aiTokensMonth: "Tokens diesen Monat",
+    orgAiKeyShared: "gemeinsamer Schlüssel",
+    orgAiKey: "Eigener Anthropic-Schlüssel",
     twoFaInvalidCode: "Falscher Code — bitte erneut versuchen",
     twoFaChallengeHint: "Geben Sie den 6-stelligen Code aus Ihrer Authenticator-App ein, um fortzufahren.",
     twoFaVerify: "Bestätigen",
@@ -658,6 +663,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    accessDeleteOrgSecret: "Удалён ключ API компании",
+    accessSetOrgSecret: "Изменён ключ API компании",
+    aiTokensMonth: "Токены за месяц",
+    orgAiKeyShared: "общий ключ",
+    orgAiKey: "Свой ключ Anthropic",
     twoFaInvalidCode: "Неверный код — попробуйте ещё раз",
     twoFaChallengeHint: "Введите 6-значный код из приложения-аутентификатора, чтобы продолжить.",
     twoFaVerify: "Подтвердить",
@@ -1267,6 +1277,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    accessDeleteOrgSecret: "Cheie API a firmei eliminată",
+    accessSetOrgSecret: "Cheie API a firmei modificată",
+    aiTokensMonth: "Tokeni luna aceasta",
+    orgAiKeyShared: "cheie comună",
+    orgAiKey: "Cheie Anthropic proprie",
     twoFaInvalidCode: "Cod greșit — încercați din nou",
     twoFaChallengeHint: "Introduceți codul din 6 cifre din aplicația de autentificare pentru a continua.",
     twoFaVerify: "Confirmă",
@@ -1876,6 +1891,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    accessDeleteOrgSecret: "Company API key removed",
+    accessSetOrgSecret: "Company API key changed",
+    aiTokensMonth: "Tokens this month",
+    orgAiKeyShared: "shared key",
+    orgAiKey: "Own Anthropic key",
     twoFaInvalidCode: "Invalid code — please try again",
     twoFaChallengeHint: "Enter the 6-digit code from your authenticator app to continue.",
     twoFaVerify: "Verify",
@@ -2485,6 +2505,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    accessDeleteOrgSecret: "Şirket API anahtarı kaldırıldı",
+    accessSetOrgSecret: "Şirket API anahtarı değiştirildi",
+    aiTokensMonth: "Bu ayki tokenler",
+    orgAiKeyShared: "ortak anahtar",
+    orgAiKey: "Kendi Anthropic anahtarı",
     twoFaInvalidCode: "Geçersiz kod — lütfen tekrar deneyin",
     twoFaChallengeHint: "Devam etmek için doğrulayıcı uygulamanızdaki 6 haneli kodu girin.",
     twoFaVerify: "Doğrula",
@@ -3094,6 +3119,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    accessDeleteOrgSecret: "Usunięto klucz API firmy",
+    accessSetOrgSecret: "Zmieniono klucz API firmy",
+    aiTokensMonth: "Tokeny w tym miesiącu",
+    orgAiKeyShared: "klucz wspólny",
+    orgAiKey: "Własny klucz Anthropic",
     twoFaInvalidCode: "Nieprawidłowy kod — spróbuj ponownie",
     twoFaChallengeHint: "Aby kontynuować, wpisz 6-cyfrowy kod z aplikacji uwierzytelniającej.",
     twoFaVerify: "Potwierdź",

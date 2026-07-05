@@ -5,6 +5,8 @@ import {
   setActiveOrg,
   setOrgLimit,
   setOrgAiLimit,
+  setOrgSecret,
+  deleteOrgSecret,
   deleteOrganization,
   setOwnerEmail,
   resetOwnerPassword,
@@ -13,11 +15,19 @@ import { useI18n } from "@/lib/i18n/context";
 import { usagePercent, usageStatus } from "@/lib/ai/usage";
 import { CredentialField } from "@/components/settings/credential-field";
 
+function fmtTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(n);
+}
+
 export function OrgRow({
   org,
   vehicles,
   members,
   aiUsed,
+  aiTokens,
+  anthropicKeyMask,
   ownerEmail,
   isActive,
 }: {
@@ -25,6 +35,9 @@ export function OrgRow({
   vehicles: number;
   members: number;
   aiUsed: number;
+  aiTokens: { input: number; output: number };
+  /** Маска per-org ключа Anthropic; null — у орги нет своего ключа. */
+  anthropicKeyMask: string | null;
   ownerEmail: string;
   isActive: boolean;
 }) {
@@ -32,6 +45,7 @@ export function OrgRow({
   const [pending, start] = useTransition();
   const [limit, setLimit] = useState(String(org.vehicle_limit));
   const [aiLimit, setAiLimit] = useState(String(org.ai_monthly_limit));
+  const [orgKey, setOrgKey] = useState("");
   const [newPassword, setNewPassword] = useState<string | null>(null);
 
   const aiStatus = usageStatus(aiUsed, org.ai_monthly_limit);
@@ -120,6 +134,54 @@ export function OrgRow({
           type="button"
           disabled={pending}
           onClick={() => start(() => setOrgAiLimit(org.id, Number(aiLimit) || 0))}
+          className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
+        >
+          {t("save")}
+        </button>
+      </div>
+
+      {(aiTokens.input > 0 || aiTokens.output > 0) && (
+        <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+          {t("aiTokensMonth")}: ↓{fmtTokens(aiTokens.input)} · ↑{fmtTokens(aiTokens.output)}
+        </p>
+      )}
+
+      <div className="mt-2 flex items-center gap-2">
+        <label className="shrink-0 text-xs text-muted-foreground">🔑 {t("orgAiKey")}</label>
+        {anthropicKeyMask ? (
+          <>
+            <span className="text-xs tabular-nums text-success">{anthropicKeyMask}</span>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => start(async () => {
+                const r = await deleteOrgSecret(org.id, "ANTHROPIC_API_KEY");
+                if (!r.ok) alert(t(r.error ?? "error"));
+              })}
+              className="min-h-9 rounded-lg px-2 text-xs text-danger hover:underline disabled:opacity-50"
+            >
+              {t("secretRemove")}
+            </button>
+          </>
+        ) : (
+          <span className="text-xs text-muted-foreground">{t("orgAiKeyShared")}</span>
+        )}
+        <input
+          type="password"
+          value={orgKey}
+          onChange={(e) => setOrgKey(e.target.value)}
+          placeholder={t("secretPlaceholder")}
+          autoComplete="off"
+          className="min-h-9 min-w-0 flex-1 rounded-lg border border-border bg-card px-2 text-sm"
+        />
+        <button
+          type="button"
+          disabled={pending || !orgKey.trim()}
+          onClick={() => start(async () => {
+            const r = await setOrgSecret(org.id, "ANTHROPIC_API_KEY", orgKey);
+            if (!r.ok) alert(t(r.error ?? "error"));
+            else setOrgKey("");
+          })}
           className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
         >
           {t("save")}

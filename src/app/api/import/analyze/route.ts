@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   ) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
-  if (!(await importConfigured())) {
+  if (!(await importConfigured(session.organization.id))) {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
 
@@ -32,7 +32,7 @@ export async function POST(req: Request) {
   try {
     const buf = Buffer.from(await file.arrayBuffer());
     const content = await extract(buf, kind);
-    const result = await analyze(content);
+    const result = await analyze(content, session.organization.id);
     return Response.json(result);
   } catch (e) {
     return Response.json(
