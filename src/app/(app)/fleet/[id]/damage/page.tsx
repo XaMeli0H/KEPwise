@@ -2,6 +2,7 @@ import { redirect, notFound } from "next/navigation";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { t, resolveLocale } from "@/lib/i18n/messages";
+import { pickNoteTranslation, type NoteTranslations } from "@/lib/i18n/note-translations";
 import {
   DamageHub,
   type HubHistoryEntry,
@@ -49,8 +50,10 @@ export default async function VehicleDamagePage({
     submitted_at: string | null;
     created_at: string;
     culprit_note: string | null;
+    culprit_note_i18n: NoteTranslations | null;
     repair_cost_estimate: number | string | null;
     estimate_note: string | null;
+    estimate_note_i18n: NoteTranslations | null;
     culprit: { full_name: string } | null;
     marks: {
       id: string;
@@ -69,7 +72,7 @@ export default async function VehicleDamagePage({
     supabase
       .from("vehicle_damage_inspections")
       .select(
-        "id, submitted_at, created_at, culprit_note, repair_cost_estimate, estimate_note, " +
+        "id, submitted_at, created_at, culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, " +
           "culprit:employees(full_name), " +
           "marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points, photo_url), " +
           "signatures:vehicle_damage_signatures(role, signer_name, signature_path)",
@@ -91,7 +94,7 @@ export default async function VehicleDamagePage({
 
   const { data: repairsRaw } = await supabase
     .from("vehicle_damage_repairs")
-    .select("id, created_at, note, actual_cost, items:vehicle_damage_repair_items(mark_id, resolution)")
+    .select("id, created_at, note, note_i18n, actual_cost, items:vehicle_damage_repair_items(mark_id, resolution)")
     .eq("vehicle_id", id)
     .eq("organization_id", orgId)
     .order("created_at", { ascending: false });
@@ -100,6 +103,7 @@ export default async function VehicleDamagePage({
     id: string;
     created_at: string;
     note: string | null;
+    note_i18n: NoteTranslations | null;
     actual_cost: number | string | null;
     items: { mark_id: string; resolution: string }[];
   }[];
@@ -156,8 +160,10 @@ export default async function VehicleDamagePage({
       culpritName:
         insp.culprit?.full_name ?? null,
       culpritNote: insp.culprit_note,
+      culpritNoteTr: pickNoteTranslation(insp.culprit_note_i18n, locale, insp.culprit_note),
       estimate: insp.repair_cost_estimate != null ? Number(insp.repair_cost_estimate) : null,
       estimateNote: insp.estimate_note,
+      estimateNoteTr: pickNoteTranslation(insp.estimate_note_i18n, locale, insp.estimate_note),
       marks,
       signatures,
     });
@@ -176,6 +182,7 @@ export default async function VehicleDamagePage({
       id: r.id,
       dateStr: dateStr(r.created_at),
       note: r.note,
+      noteTr: pickNoteTranslation(r.note_i18n, locale, r.note),
       actualCost: r.actual_cost != null ? Number(r.actual_cost) : null,
       items,
     };

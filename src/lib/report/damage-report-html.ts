@@ -30,9 +30,12 @@ export interface InspectionReportFile {
   inspectorName: string
   culpritName: string | null
   culpritNote: string | null
+  /** Машинный перевод на язык зрителя; в документе оригинал первичен. */
+  culpritNoteTr?: string | null
   marks: DamageMark[]
   estimate: number | null
   estimateNote: string | null
+  estimateNoteTr?: string | null
   signatures: ReportSignature[]
   sessionId: string
 }
@@ -47,6 +50,7 @@ export interface RepairReportFile {
   actualCost?: number | null
   items: { mark: DamageMark; resolutionLabel: string }[]
   note: string | null
+  noteTr?: string | null
   sessionId: string
 }
 
@@ -65,6 +69,11 @@ function safeName(s: string): string {
 
 function reportFilename(kind: 'damage' | 'repair', vehicleLabel: string, dateStr: string): string {
   return `kepwise-${kind}-${safeName(vehicleLabel)}-${safeName(dateStr)}.html`
+}
+
+// Машинный перевод заметки: курсивом после оригинала, с явной пометкой.
+function trNote(locale: Locale, tr: string | null | undefined): string {
+  return tr ? ` <i style="color:#667085">(${t(locale, 'dmgTranslated')}: ${esc(tr)})</i>` : ''
 }
 
 function photosBlock(locale: Locale, photos?: ReportPhoto[]): string {
@@ -177,8 +186,8 @@ export function buildInspectionReportFile(
     `<h1>${t(locale, 'dmgMailInspectionTitle')} — ${esc(d.vehicleLabel)}</h1>` +
     `<div class="sub">${esc(d.orgName)} · ${esc(d.dateStr)}</div>` +
     `<div class="kv"><b>${t(locale, 'roleInspector')}:</b> ${esc(d.inspectorName)}</div>` +
-    `<div class="kv"><b>${t(locale, 'dmgStepCulprit')}:</b> ${esc(d.culpritName ?? t(locale, 'dmgCulpritUnknown'))}${d.culpritNote ? ` — ${esc(d.culpritNote)}` : ''}</div>` +
-    `<div class="kv"><b>${t(locale, 'dmgEstimateLabel')}:</b> ${d.estimate != null ? `${d.estimate} €` : '—'}${d.estimateNote ? ` (${esc(d.estimateNote)})` : ''}</div>` +
+    `<div class="kv"><b>${t(locale, 'dmgStepCulprit')}:</b> ${esc(d.culpritName ?? t(locale, 'dmgCulpritUnknown'))}${d.culpritNote ? ` — ${esc(d.culpritNote)}${trNote(locale, d.culpritNoteTr)}` : ''}</div>` +
+    `<div class="kv"><b>${t(locale, 'dmgEstimateLabel')}:</b> ${d.estimate != null ? `${d.estimate} €` : '—'}${d.estimateNote ? ` (${esc(d.estimateNote)})${trNote(locale, d.estimateNoteTr)}` : ''}</div>` +
     `<h2>${t(locale, 'damagesLabel')} (${d.marks.length})</h2>` +
     marksTable(locale, d.marks) +
     sketchBlocks(locale, d.marks) +
@@ -213,7 +222,7 @@ export function buildRepairReportFile(
     `<div class="sub">${esc(d.orgName)} · ${esc(d.dateStr)}</div>` +
     `<div class="kv"><b>${t(locale, 'dmgRepairedByLabel')}:</b> ${esc(d.performedBy)}</div>` +
     `<div class="kv"><b>${t(locale, 'dmgActualCostLabel')}:</b> ${d.actualCost != null ? `${d.actualCost} €` : '—'}</div>` +
-    (d.note ? `<div class="kv"><b>${t(locale, 'comment')}:</b> ${esc(d.note)}</div>` : '') +
+    (d.note ? `<div class="kv"><b>${t(locale, 'comment')}:</b> ${esc(d.note)}${trNote(locale, d.noteTr)}</div>` : '') +
     `<h2>${t(locale, 'dmgBodyRepair')} (${d.items.length})</h2>` +
     marksTable(locale, marks, `<th>${t(locale, 'dmgColStatus')}</th>`, (i) => esc(d.items[i].resolutionLabel)) +
     sketchBlocks(locale, marks) +

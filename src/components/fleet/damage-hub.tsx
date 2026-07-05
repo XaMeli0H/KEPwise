@@ -38,8 +38,11 @@ export interface HubInspection {
   dateStr: string
   culpritName: string | null
   culpritNote: string | null
+  /** Машинный перевод заметки на язык зрителя (оригинал — первичен). */
+  culpritNoteTr?: string | null
   estimate: number | null
   estimateNote: string | null
+  estimateNoteTr?: string | null
   marks: HubMark[]
   signatures: HubSignature[]
 }
@@ -53,6 +56,7 @@ export interface HubRepair {
   id: string
   dateStr: string
   note: string | null
+  noteTr?: string | null
   actualCost: number | null
   items: HubRepairItem[]
 }
@@ -272,11 +276,21 @@ function InspectionCard({ inspection, vehicleId }: { inspection: HubInspection; 
           {inspection.culpritNote && (
             <p className="mt-1.5 text-sm">
               <b>{t('comment')}:</b> {inspection.culpritNote}
+              {inspection.culpritNoteTr && (
+                <span className="block text-xs italic text-muted-foreground">
+                  {t('dmgTranslated')}: {inspection.culpritNoteTr}
+                </span>
+              )}
             </p>
           )}
           {inspection.estimateNote && (
             <p className="mt-1 text-sm">
               <b>{t('dmgStepEstimate')}:</b> {inspection.estimateNote}
+              {inspection.estimateNoteTr && (
+                <span className="block text-xs italic text-muted-foreground">
+                  {t('dmgTranslated')}: {inspection.estimateNoteTr}
+                </span>
+              )}
             </p>
           )}
           <p className="mt-1.5 text-sm font-medium">{t('dmgStepSignatures')}:</p>
@@ -334,6 +348,11 @@ function RepairCard({ repair, vehicleId }: { repair: HubRepair; vehicleId: strin
           {repair.note && (
             <p className="mt-1.5 text-sm">
               <b>{t('comment')}:</b> {repair.note}
+              {repair.noteTr && (
+                <span className="block text-xs italic text-muted-foreground">
+                  {t('dmgTranslated')}: {repair.noteTr}
+                </span>
+              )}
             </p>
           )}
         </div>

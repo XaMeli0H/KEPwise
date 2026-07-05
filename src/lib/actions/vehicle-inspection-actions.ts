@@ -10,6 +10,7 @@ import {
   parseSignatureDataUrl,
 } from "@/lib/fleet/damage-sessions";
 import { t, resolveLocale, type Locale } from "@/lib/i18n/messages";
+import { translateNote } from "@/lib/i18n/deepl";
 import {
   buildInspectionReportFile,
   buildRepairReportFile,
@@ -167,6 +168,13 @@ export async function submitVehicleInspection(
     if (!culprit) return { success: false, error: "culprit_not_found" };
   }
 
+  // Машинный перевод заметок (DeepL) — кэш пишется вместе с записью;
+  // null (нет ключа/ошибка) не мешает фиксации.
+  const [culpritNoteI18n, estimateNoteI18n] = await Promise.all([
+    translateNote(culpritNote),
+    translateNote(estimateNote),
+  ]);
+
   // Черновик: пока сессия draft, её можно откатить при любой ошибке ниже.
   const { data: inspection, error: inspectionError } = await supabase
     .from("vehicle_damage_inspections")
@@ -177,8 +185,10 @@ export async function submitVehicleInspection(
       status: "draft",
       culprit_employee_id: culpritEmployeeId ?? null,
       culprit_note: culpritNote?.trim() || null,
+      culprit_note_i18n: culpritNoteI18n,
       repair_cost_estimate: repairCostEstimate ?? null,
       estimate_note: estimateNote?.trim() || null,
+      estimate_note_i18n: estimateNoteI18n,
     })
     .select("id")
     .single();
@@ -355,6 +365,8 @@ export async function createBodyRepair(
   const effectiveItems = items.filter((i) => !closedSet.has(i.markId));
   if (effectiveItems.length === 0) return { success: false, error: "already_closed" };
 
+  const noteI18n = await translateNote(note);
+
   const { data: repair, error: repairError } = await supabase
     .from("vehicle_damage_repairs")
     .insert({
@@ -362,6 +374,7 @@ export async function createBodyRepair(
       vehicle_id: vehicleId,
       created_by: session.userId,
       note: note?.trim() || null,
+      note_i18n: noteI18n,
       actual_cost: actualCost ?? null,
     })
     .select("id")

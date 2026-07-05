@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dmgTranslated: "Übersetzung",
     dmgPhotoError: "Foto-Upload fehlgeschlagen",
     dmgPhotoDone: "Foto hochgeladen",
     dmgPhotoUploading: "Foto wird hochgeladen",
@@ -626,6 +627,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dmgTranslated: "Перевод",
     dmgPhotoError: "Не удалось загрузить фото",
     dmgPhotoDone: "Фото загружено",
     dmgPhotoUploading: "Фото загружается",
@@ -1203,6 +1205,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dmgTranslated: "Traducere",
     dmgPhotoError: "Încărcarea fotografiei a eșuat",
     dmgPhotoDone: "Fotografie încărcată",
     dmgPhotoUploading: "Fotografia se încarcă",
@@ -1780,6 +1783,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dmgTranslated: "Translation",
     dmgPhotoError: "Photo upload failed",
     dmgPhotoDone: "Photo uploaded",
     dmgPhotoUploading: "Photo uploading",
@@ -2357,6 +2361,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dmgTranslated: "Çeviri",
     dmgPhotoError: "Fotoğraf yüklenemedi",
     dmgPhotoDone: "Fotoğraf yüklendi",
     dmgPhotoUploading: "Fotoğraf yükleniyor",
@@ -2934,6 +2939,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dmgTranslated: "Tłumaczenie",
     dmgPhotoError: "Nie udało się przesłać zdjęcia",
     dmgPhotoDone: "Zdjęcie przesłane",
     dmgPhotoUploading: "Trwa przesyłanie zdjęcia",
