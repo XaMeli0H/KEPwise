@@ -66,6 +66,18 @@ const TOOL: Anthropic.Tool = {
               description:
                 "Approximate damage location in the chosen view's viewBox coordinates",
             },
+            box: {
+              type: "object",
+              properties: {
+                x: { type: "number" },
+                y: { type: "number" },
+                w: { type: "number" },
+                h: { type: "number" },
+              },
+              required: ["x", "y", "w", "h"],
+              description:
+                "Tight bounding box of the damaged AREA in viewBox coordinates (preferred over a bare point when the damage has visible extent)",
+            },
             confidence: {
               type: "number",
               description: "0..1 confidence this damage is real and located correctly",
@@ -92,7 +104,9 @@ ${viewCatalog()}
 Rules:
 - Identify each DISTINCT visible damage on the van body and report one mark per damage (at most ${MAX_AI_MARKS}).
 - For each mark pick the single best matching view and a zone_id EXACTLY from that view's list.
-- point = approximate damage location in that view's viewBox coordinates (x right, y down). The point MUST lie inside the chosen zone's area on the sketch. The sliding door exists only on the right side.
+- LEFT vs RIGHT side (critical, do not guess). PRIMARY cue for these vans: a large sliding cargo door in the side wall means it is the RIGHT side; NO sliding door means the LEFT (driver, EU) side. Secondary cue: on the LEFT side the nose/cab points to the LEFT of the frame, on the RIGHT side — to the RIGHT. The fuel filler is on the left side. If the photo doesn't show enough to be sure, pick the more likely side but lower confidence.
+- point = approximate damage location in that view's viewBox coordinates (x right, y down). The point MUST lie inside the chosen zone's area on the sketch.
+- box = tight bounding box of the damaged area in the same coordinates — provide it whenever the damage has visible extent (scratch along a door, large dent); it will be drawn as an outline.
 - Never invent damage: dirt, rain drops, reflections and shadows are NOT damage. When unsure, lower confidence or omit the mark.
 - If the photo does not show a vehicle or shows no damage, set no_damage_visible=true and marks=[].
 - Always call report_damage_marks. No prose.`;
@@ -104,12 +118,13 @@ export interface AiTokenUsage {
 }
 
 /**
- * Анализ JPEG-фото повреждения. viewHint — вид, открытый у водителя в мастере
- * (подсказка, не ограничение: модель может выбрать другой вид).
+ * Анализ фото повреждения (1–3 JPEG одного и того же повреждения/машины:
+ * общий план даёт позицию, крупный — тип/серьёзность). viewHint — вид,
+ * открытый у водителя в мастере (подсказка, не ограничение).
  */
 export async function analyzeDamagePhoto(
   organizationId: string,
-  jpeg: Buffer,
+  jpegs: Buffer[],
   viewHint?: VehicleView,
 ): Promise<AiAnalysisResult & { tokens: AiTokenUsage }> {
   const apiKey = await getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
@@ -117,20 +132,26 @@ export async function analyzeDamagePhoto(
   const client = new Anthropic({ apiKey }); // ключ орги → кабинет → env
 
   const content: Anthropic.ContentBlockParam[] = [
-    {
-      type: "image",
-      source: {
-        type: "base64",
-        media_type: "image/jpeg",
-        data: jpeg.toString("base64"),
-      },
-    },
+    ...jpegs.map(
+      (jpeg): Anthropic.ContentBlockParam => ({
+        type: "image",
+        source: {
+          type: "base64",
+          media_type: "image/jpeg",
+          data: jpeg.toString("base64"),
+        },
+      }),
+    ),
     {
       type: "text",
       text:
+        (jpegs.length > 1
+          ? "The photos show the SAME vehicle/damage: wide shots give the location on the vehicle, close-ups give the damage type and severity — combine them. "
+          : "") +
         (viewHint && VIEWS.includes(viewHint)
           ? `The driver is currently on the "${viewHint}" view of the sketch. `
-          : "") + "Analyze the photo and call report_damage_marks.",
+          : "") +
+        "Analyze the photo(s) and call report_damage_marks.",
     },
   ];
 

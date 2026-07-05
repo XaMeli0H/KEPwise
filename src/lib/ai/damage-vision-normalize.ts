@@ -16,7 +16,9 @@ export interface AiMarkSuggestion {
   labelKey: string
   damageType: DamageType
   severity: DamageSeverity | null
-  point: SketchPoint
+  /** 'stroke' — обводка области (модель дала габарит), 'point' — одиночная точка. */
+  markKind: 'point' | 'stroke'
+  points: SketchPoint[]
   confidence: number
 }
 
@@ -112,6 +114,40 @@ function snapToZone(point: SketchPoint, view: VehicleView, zoneId: string): Sket
   return { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 }
 }
 
+const ELLIPSE_POINTS = 16
+const MIN_EXTENT = 8 // меньше — рисуем точку, овал будет неразличим
+
+/**
+ * Габарит повреждения от модели → овальная обводка (штрих «карандаша»).
+ * Бокс пересекается с областью зоны; вырожденный размер → null (будет точка).
+ */
+function boxToStroke(
+  raw: { x: number; y: number; w: number; h: number },
+  view: VehicleView,
+  zoneId: string,
+): SketchPoint[] | null {
+  const zone = zoneBBox(view, zoneId)
+  if (!zone) return null
+  const minX = Math.max(raw.x, zone.minX)
+  const minY = Math.max(raw.y, zone.minY)
+  const maxX = Math.min(raw.x + raw.w, zone.maxX)
+  const maxY = Math.min(raw.y + raw.h, zone.maxY)
+  if (maxX - minX < MIN_EXTENT && maxY - minY < MIN_EXTENT) return null
+  const cx = (minX + maxX) / 2
+  const cy = (minY + maxY) / 2
+  const rx = Math.max((maxX - minX) / 2, MIN_EXTENT / 2)
+  const ry = Math.max((maxY - minY) / 2, MIN_EXTENT / 2)
+  const points: SketchPoint[] = []
+  for (let i = 0; i <= ELLIPSE_POINTS; i++) {
+    const a = (i / ELLIPSE_POINTS) * Math.PI * 2
+    points.push({
+      x: Math.round((cx + rx * Math.cos(a)) * 10) / 10,
+      y: Math.round((cy + ry * Math.sin(a)) * 10) / 10,
+    })
+  }
+  return points
+}
+
 export function normalizeAiMarks(raw: unknown): AiAnalysisResult {
   if (typeof raw !== 'object' || raw === null) {
     return { marks: [], noDamageVisible: false }
@@ -154,10 +190,38 @@ export function normalizeAiMarks(raw: unknown): AiAnalysisResult {
       zoneId,
     )
 
+    // Габарит области (если модель его дала и он валиден) → обводка-овал
+    const rawBox = m.box as { x?: unknown; y?: unknown; w?: unknown; h?: unknown } | undefined
+    let stroke: SketchPoint[] | null = null
+    if (
+      rawBox &&
+      [rawBox.x, rawBox.y, rawBox.w, rawBox.h].every((v) => Number.isFinite(Number(v)))
+    ) {
+      stroke = boxToStroke(
+        {
+          x: Number(rawBox.x),
+          y: Number(rawBox.y),
+          w: Math.max(0, Number(rawBox.w)),
+          h: Math.max(0, Number(rawBox.h)),
+        },
+        view,
+        zoneId,
+      )
+    }
+
     const conf = Number(m.confidence)
     const confidence = Number.isFinite(conf) ? clamp(conf, 0, 1) : 0.5
 
-    marks.push({ view, zoneId, labelKey, damageType, severity, point, confidence })
+    marks.push({
+      view,
+      zoneId,
+      labelKey,
+      damageType,
+      severity,
+      markKind: stroke ? 'stroke' : 'point',
+      points: stroke ?? [point],
+      confidence,
+    })
   }
 
   return { marks, noDamageVisible }

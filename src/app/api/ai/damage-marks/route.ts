@@ -38,9 +38,12 @@ export async function POST(req: Request) {
   }
 
   const form = await req.formData();
-  const file = form.get("file");
-  if (!(file instanceof File)) {
+  const files = form.getAll("file").filter((f): f is File => f instanceof File);
+  if (files.length === 0) {
     return Response.json({ error: "no_file" }, { status: 400 });
+  }
+  if (files.length > 3 || files.reduce((s, f) => s + f.size, 0) > 5 * 1024 * 1024) {
+    return Response.json({ error: "too_large" }, { status: 413 });
   }
   const viewRaw = form.get("view");
   const viewHint =
@@ -49,8 +52,10 @@ export async function POST(req: Request) {
       : undefined;
 
   try {
-    const buf = Buffer.from(await file.arrayBuffer());
-    const { tokens, ...result } = await analyzeDamagePhoto(orgId, buf, viewHint);
+    const bufs = await Promise.all(
+      files.map(async (f) => Buffer.from(await f.arrayBuffer())),
+    );
+    const { tokens, ...result } = await analyzeDamagePhoto(orgId, bufs, viewHint);
 
     // Считаем только успешные анализы. Ошибка учёта не должна ронять ответ,
     // но обязана попасть в логи.

@@ -54,19 +54,25 @@ export function AiPhotoSuggest({ orgId, onAccept }: AiPhotoSuggestProps) {
 
   if (hidden) return null
 
-  async function analyze(file: File) {
+  async function analyze(files: File[]) {
+    const file = files[0]
     setNotice(null)
     setWarning(null)
     setSuggestions([])
     setPhase('analyzing')
     try {
-      const blob = await withTimeout(compressImage(file), 30_000, 'compress')
+      // До 3 фото одного повреждения: общий план (позиция) + крупные (детали)
+      const blobs: Blob[] = []
+      for (const f of files.slice(0, 3)) {
+        blobs.push(await withTimeout(compressImage(f), 30_000, 'compress'))
+      }
       const form = new FormData()
-      form.append('file', blob, 'photo.jpg')
+      for (const b of blobs) form.append('file', b, 'photo.jpg')
 
       const [path, res] = await withTimeout(
         Promise.all([
-          uploadDamageBlob(orgId, blob),
+          // К меткам прикрепляется первое фото (обычно общий план)
+          uploadDamageBlob(orgId, blobs[0]),
           fetch('/api/ai/damage-marks', {
             method: 'POST',
             body: form,
@@ -114,7 +120,7 @@ export function AiPhotoSuggest({ orgId, onAccept }: AiPhotoSuggestProps) {
       }
 
       setPhotoUrl(path)
-      setPreviewUrl(URL.createObjectURL(blob))
+      setPreviewUrl(URL.createObjectURL(blobs[0]))
       setSuggestions(data.marks)
       setPhase('suggesting')
     } catch (e) {
@@ -142,9 +148,9 @@ export function AiPhotoSuggest({ orgId, onAccept }: AiPhotoSuggestProps) {
       view: s.view,
       zoneId: s.zoneId,
       label: t(s.labelKey),
-      markKind: 'point',
+      markKind: s.markKind,
       damageType: s.damageType,
-      points: [s.point],
+      points: s.points,
       severity: s.severity,
       comment: null,
       photoUrl,
@@ -184,12 +190,12 @@ export function AiPhotoSuggest({ orgId, onAccept }: AiPhotoSuggestProps) {
           <input
             type="file"
             accept="image/*"
-            capture="environment"
+            multiple
             className="hidden"
             disabled={phase === 'analyzing'}
             onChange={(e) => {
-              const file = e.target.files?.[0]
-              if (file) void analyze(file)
+              const files = Array.from(e.target.files ?? [])
+              if (files.length) void analyze(files)
               e.target.value = ''
             }}
           />

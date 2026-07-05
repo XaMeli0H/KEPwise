@@ -31,9 +31,41 @@ describe("normalizeAiMarks", () => {
       labelKey: "zoneDoorFront",
       damageType: "scratch",
       severity: "light",
-      point: { x: 200, y: 150 },
+      markKind: "point",
+      points: [{ x: 200, y: 150 }],
       confidence: 0.9,
     });
+  });
+
+  it("turns a valid box into an ellipse stroke clipped to the zone", () => {
+    const zone = zoneBBox("left", "door-front")!;
+    const { marks } = normalizeAiMarks({
+      marks: [
+        {
+          ...validMark,
+          box: { x: zone.minX + 5, y: zone.minY + 5, w: 60, h: 30 },
+        },
+      ],
+    });
+    expect(marks[0].markKind).toBe("stroke");
+    expect(marks[0].points.length).toBeGreaterThanOrEqual(10);
+    for (const p of marks[0].points) {
+      expect(p.x).toBeGreaterThanOrEqual(zone.minX - 1);
+      expect(p.x).toBeLessThanOrEqual(zone.maxX + 1);
+      expect(p.y).toBeGreaterThanOrEqual(zone.minY - 1);
+      expect(p.y).toBeLessThanOrEqual(zone.maxY + 1);
+    }
+  });
+
+  it("degenerate or out-of-zone box falls back to a point", () => {
+    const { marks } = normalizeAiMarks({
+      marks: [
+        { ...validMark, box: { x: 200, y: 150, w: 2, h: 2 } }, // слишком мал
+        { ...validMark, box: { x: -500, y: -500, w: 10, h: 10 } }, // вне зоны
+      ],
+    });
+    expect(marks[0].markKind).toBe("point");
+    expect(marks[1].markKind).toBe("point");
   });
 
   it("drops marks with unknown view or zone", () => {
@@ -74,7 +106,7 @@ describe("normalizeAiMarks", () => {
     });
     expect(marks).toHaveLength(1);
     const box = zoneBBox("left", "door-front")!;
-    const p = marks[0].point;
+    const p = marks[0].points[0];
     expect(p.x).toBeGreaterThanOrEqual(box.minX);
     expect(p.x).toBeLessThanOrEqual(box.maxX);
     expect(p.y).toBeGreaterThanOrEqual(box.minY);
@@ -85,7 +117,7 @@ describe("normalizeAiMarks", () => {
     const box = zoneBBox("left", "door-front")!;
     const inside = { x: (box.minX + box.maxX) / 2 + 3, y: (box.minY + box.maxY) / 2 - 2 };
     const { marks } = normalizeAiMarks({ marks: [{ ...validMark, point: inside }] });
-    expect(marks[0].point).toEqual(inside);
+    expect(marks[0].points[0]).toEqual(inside);
   });
 
   it("mirrors the zone bbox for the right view (метки в экранных координатах)", () => {
