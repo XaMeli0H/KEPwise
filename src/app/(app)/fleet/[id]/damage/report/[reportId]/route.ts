@@ -28,6 +28,26 @@ interface MarkRow {
   damage_type: string | null;
   mark_kind: string;
   points: SketchPoint[] | null;
+  photo_url?: string | null;
+}
+
+async function photosOf(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  rows: MarkRow[],
+): Promise<{ num: number; dataUrl: string }[]> {
+  const out: { num: number; dataUrl: string }[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const path = rows[i].photo_url;
+    if (!path) continue;
+    const { data: blob } = await supabase.storage.from("damage-photos").download(path);
+    if (blob) {
+      out.push({
+        num: i + 1,
+        dataUrl: `data:image/jpeg;base64,${Buffer.from(await blob.arrayBuffer()).toString("base64")}`,
+      });
+    }
+  }
+  return out;
 }
 
 function toMark(m: MarkRow): DamageMark {
@@ -75,7 +95,7 @@ export async function GET(
     .select(
       "id, submitted_at, created_at, culprit_note, repair_cost_estimate, estimate_note, " +
         "culprit:employees(full_name), " +
-        "marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points), " +
+        "marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points, photo_url), " +
         "signatures:vehicle_damage_signatures(role, signer_name, signature_path, signed_at)",
     )
     .eq("id", reportId)
@@ -111,6 +131,7 @@ export async function GET(
       }),
     );
     file = buildInspectionReportFile(locale, {
+      photos: await photosOf(supabase, insp.marks),
       orgName,
       vehicleLabel,
       dateStr: dateStr(insp.submitted_at ?? insp.created_at),
@@ -129,7 +150,7 @@ export async function GET(
       .from("vehicle_damage_repairs")
       .select(
         "id, created_at, note, actual_cost, created_by, " +
-          "items:vehicle_damage_repair_items(resolution, mark:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points))",
+          "items:vehicle_damage_repair_items(resolution, mark:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points, photo_url))",
       )
       .eq("id", reportId)
       .eq("vehicle_id", vehicleId)
@@ -154,6 +175,7 @@ export async function GET(
         performedBy = prof?.full_name ?? "—";
       }
       file = buildRepairReportFile(locale, {
+        photos: await photosOf(supabase, rep.items.map((it) => it.mark)),
         orgName,
         vehicleLabel,
         dateStr: dateStr(rep.created_at),

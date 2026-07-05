@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dmgShare: "Teilen",
+    dmgPhoto: "Foto",
     dmgActualCostLabel: "Tatsächliche Reparaturkosten, €",
     dmgErrAlreadyClosed: "Diese Schäden sind bereits durch eine Reparatur geschlossen — Liste wurde aktualisiert.",
     dmgReport: "Bericht",
@@ -620,6 +622,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dmgShare: "Поделиться",
+    dmgPhoto: "Фото",
     dmgActualCostLabel: "Фактическая стоимость ремонта, €",
     dmgErrAlreadyClosed: "Эти повреждения уже закрыты ремонтом — список обновлён.",
     dmgReport: "Отчёт",
@@ -1191,6 +1195,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dmgShare: "Distribuie",
+    dmgPhoto: "Foto",
     dmgActualCostLabel: "Cost real al reparației, €",
     dmgErrAlreadyClosed: "Aceste daune sunt deja închise printr-o reparație — lista a fost actualizată.",
     dmgReport: "Raport",
@@ -1762,6 +1768,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dmgShare: "Share",
+    dmgPhoto: "Photo",
     dmgActualCostLabel: "Actual repair cost, €",
     dmgErrAlreadyClosed: "These damages are already closed by a repair — the list has been refreshed.",
     dmgReport: "Report",
@@ -2333,6 +2341,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dmgShare: "Paylaş",
+    dmgPhoto: "Fotoğraf",
     dmgActualCostLabel: "Gerçek onarım maliyeti, €",
     dmgErrAlreadyClosed: "Bu hasarlar zaten bir onarımla kapatılmış — liste yenilendi.",
     dmgReport: "Rapor",
@@ -2904,6 +2914,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dmgShare: "Udostępnij",
+    dmgPhoto: "Zdjęcie",
     dmgActualCostLabel: "Rzeczywisty koszt naprawy, €",
     dmgErrAlreadyClosed: "Te uszkodzenia zostały już zamknięte naprawą — lista została odświeżona.",
     dmgReport: "Raport",

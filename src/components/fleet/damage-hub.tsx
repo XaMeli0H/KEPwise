@@ -77,13 +77,14 @@ function ReportLink({ vehicleId, sessionId }: { vehicleId: string; sessionId: st
 
 interface DamageHubProps {
   vehicleId: string
+  orgId: string
   openMarks: HubMark[]
   history: HubHistoryEntry[]
   drivers: DriverOption[]
   inspectorName: string
 }
 
-export function DamageHub({ vehicleId, openMarks: openMarksProp, history, drivers, inspectorName }: DamageHubProps) {
+export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history, drivers, inspectorName }: DamageHubProps) {
   const { t } = useI18n()
   const router = useRouter()
   const [screen, setScreen] = useState<'hub' | 'inspect' | 'repair'>('hub')
@@ -107,6 +108,7 @@ export function DamageHub({ vehicleId, openMarks: openMarksProp, history, driver
       <div className="rounded-2xl bg-card p-4 shadow-sm">
         <InspectionWizard
           vehicleId={vehicleId}
+          orgId={orgId}
           drivers={drivers}
           inspectorName={inspectorName}
           existingMarks={openMarks}
@@ -194,6 +196,18 @@ function markLine(
       <span className="text-muted-foreground">
         · {zoneLabelKey(mark.view, mark.zoneId) ? t(zoneLabelKey(mark.view, mark.zoneId)!) : mark.label} · {t(VIEW_LABEL_KEYS[mark.view])}
       </span>
+      {mark.photoUrl && (
+        <a
+          href={mark.photoUrl}
+          target="_blank"
+          rel="noopener"
+          onClick={(e) => e.stopPropagation()}
+          className="text-xs"
+          aria-label={t('dmgPhoto')}
+        >
+          📷
+        </a>
+      )}
       {extra}
     </div>
   )

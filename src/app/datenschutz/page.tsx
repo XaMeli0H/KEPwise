@@ -31,6 +31,7 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
       <ul className="list-disc space-y-1 pl-5">
         <li>Konto-/Anmeldedaten (E-Mail, Name): Bereitstellung des Zugangs und Betrieb — Art. 6 Abs. 1 lit. b/f.</li>
         <li>Mitarbeiter-/Fahrer-, Fahrzeug-, Wartungs-, Beanstandungs-, Tankdaten: Betrieb der Flottenverwaltung im Auftrag des Kunden — Art. 6 Abs. 1 lit. b/f, im Beschäftigungskontext § 26 BDSG.</li>
+        <li>Schadensdokumentation (Schadensmarkierungen, Fotos, Verursacher-Zuordnung, handschriftliche Unterschriften von Fahrer, Prüfer und ggf. Zeugen): Beweissicherung und Geltendmachung bzw. Abwehr von Ansprüchen — Art. 6 Abs. 1 lit. b/f, im Beschäftigungskontext § 26 BDSG. Abgeschlossene Protokolle sind unveränderlich gespeichert.</li>
         <li>Gesundheitsbezogene Daten (Krankmeldungen, besondere Kategorie): nur im erforderlichen Umfang — Art. 9 Abs. 2 lit. b i. V. m. § 26 Abs. 3 BDSG.</li>
         <li>Protokolldaten (Zugriffs-/Sicherheitsprotokolle): Sicherheit und Nachweisbarkeit — Art. 6 Abs. 1 lit. f, Art. 5 Abs. 2.</li>
       </ul>

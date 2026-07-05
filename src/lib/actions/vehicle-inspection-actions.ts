@@ -1,26 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
-import {
-  isValidMarkGeometry,
-  DAMAGE_TYPE_LABEL_KEYS,
-  VIEW_LABEL_KEYS,
-  zoneLabelKey,
-} from "@/lib/fleet/damage-marks";
+import { isValidMarkGeometry, zoneLabelKey } from "@/lib/fleet/damage-marks";
 import {
   hasRequiredSignatures,
   parseSignatureDataUrl,
 } from "@/lib/fleet/damage-sessions";
-import { inspectionReportEmail, repairReportEmail } from "@/lib/email/damage-report";
-import {
-  buildInspectionReportFile,
-  buildRepairReportFile,
-} from "@/lib/report/damage-report-html";
-import { sendEmail } from "@/lib/email/send";
-import { t, resolveLocale, type Locale } from "@/lib/i18n/messages";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import type {
   DamageMark,
   SaveInspectionResult,
@@ -50,20 +38,7 @@ function noteOk(v: string | null | undefined): boolean {
   return v == null || (typeof v === "string" && v.length <= MAX_NOTE);
 }
 
-async function appUrl(path: string): Promise<string> {
-  const h = await headers();
-  const host = h.get("host") ?? "kepwise.vercel.app";
-  const proto = host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https";
-  return `${proto}://${host}${path}`;
-}
 
-function orgDateStr(locale: Locale, timezone: string | null): string {
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: "short",
-    timeStyle: "short",
-    timeZone: timezone ?? "Europe/Berlin",
-  }).format(new Date());
-}
 
 /**
  * Завершённая сессия осмотра одним действием: осмотр (draft) → метки → подписи
@@ -104,6 +79,15 @@ export async function submitVehicleInspection(
   }
 
   const orgId = session.organization.id;
+  if (
+    marks.some(
+      (m) =>
+        m.photoUrl != null &&
+        (typeof m.photoUrl !== "string" || m.photoUrl.length > 300 || !m.photoUrl.startsWith(`${orgId}/`)),
+    )
+  ) {
+    return { success: false, error: "invalid_photo" };
+  }
   const supabase = await createClient();
 
   const { data: vehicle } = await supabase
@@ -205,71 +189,6 @@ export async function submitVehicleInspection(
     return { success: false, error: submitError.message };
   }
 
-  // Письмо в бюро — уведомление, не источник правды: ошибки не роняют сохранение.
-  try {
-    const locale = resolveLocale(session.profile?.locale);
-    const { data: org } = await supabase
-      .from("organizations")
-      .select("damage_report_email, timezone")
-      .eq("id", orgId)
-      .maybeSingle();
-    if (org?.damage_report_email) {
-      let culpritName: string | null = null;
-      if (culpritEmployeeId) {
-        const { data: emp } = await supabase
-          .from("employees")
-          .select("full_name")
-          .eq("id", culpritEmployeeId)
-          .maybeSingle();
-        culpritName = emp?.full_name ?? null;
-      }
-      const { subject, html } = inspectionReportEmail(locale, {
-        vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
-        dateStr: orgDateStr(locale, org.timezone ?? null),
-        inspectorName: session.profile?.full_name ?? "—",
-        culpritName,
-        culpritNote: culpritNote?.trim() || null,
-        marks: marks.map((m, i) => ({
-          num: i + 1,
-          typeLabel: m.damageType ? t(locale, DAMAGE_TYPE_LABEL_KEYS[m.damageType]) : m.label,
-          viewLabel: t(locale, VIEW_LABEL_KEYS[m.view]),
-          zoneLabel: (() => { const k = zoneLabelKey(m.view, m.zoneId); return k ? t(locale, k) : m.label })(),
-        })),
-        estimate: repairCostEstimate ?? null,
-        estimateNote: estimateNote?.trim() || null,
-        signatureLines: signatures.map(
-          (s) =>
-            `${t(locale, s.role === "driver" ? "roleDriver" : s.role === "inspector" ? "roleInspector" : "roleWitness")} (${s.name.trim()}) ✓`,
-        ),
-        url: await appUrl(`/fleet/${vehicleId}/damage`),
-      });
-      const stamp = orgDateStr(locale, org.timezone ?? null);
-      const file = buildInspectionReportFile(locale, {
-        orgName: session.organization.name,
-        vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
-        dateStr: stamp,
-        inspectorName: session.profile?.full_name ?? "—",
-        culpritName,
-        culpritNote: culpritNote?.trim() || null,
-        marks,
-        estimate: repairCostEstimate ?? null,
-        estimateNote: estimateNote?.trim() || null,
-        signatures: signatures.map((s) => ({
-          role: s.role,
-          name: s.name.trim(),
-          dataUrl: s.dataUrl,
-          signedAtStr: stamp,
-        })),
-        sessionId: inspection.id,
-      });
-      void sendEmail(org.damage_report_email, subject, html, [
-        { filename: file.filename, content: Buffer.from(file.html).toString("base64") },
-      ]);
-    }
-  } catch {
-    // намеренно молча: фиксация уже в БД
-  }
-
   revalidatePath(`/fleet/${vehicleId}`);
   revalidatePath(`/fleet/${vehicleId}/damage`);
   return { success: true, inspectionId: inspection.id };
@@ -312,7 +231,7 @@ export async function createBodyRepair(
   // Метки должны существовать в этой организации, на этой машине, и быть открытыми.
   const { data: markRows } = await supabase
     .from("vehicle_damage_marks")
-    .select("id, view, zone_id, label, damage_type, mark_kind, points, inspection_id, vehicle_damage_inspections!inner(vehicle_id, status)")
+    .select("id, view, zone_id, label, damage_type, mark_kind, points, photo_url, inspection_id, vehicle_damage_inspections!inner(vehicle_id, status)")
     .eq("organization_id", orgId)
     .in("id", markIds);
   const valid =
@@ -388,64 +307,6 @@ export async function createBodyRepair(
       comment: note?.trim() || "",
       recorded_by: session.userId,
     });
-  } catch {
-    // намеренно молча
-  }
-
-  try {
-    const { data: org } = await supabase
-      .from("organizations")
-      .select("damage_report_email, timezone")
-      .eq("id", orgId)
-      .maybeSingle();
-    if (org?.damage_report_email && markRows) {
-      const byId = new Map(markRows.map((m) => [m.id, m]));
-      const { subject, html } = repairReportEmail(locale, {
-        vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
-        dateStr: orgDateStr(locale, org.timezone ?? null),
-        performedBy: session.profile?.full_name ?? "—",
-        actualCost: actualCost ?? null,
-        items: effectiveItems.map((i, idx) => {
-          const m = byId.get(i.markId)!;
-          return {
-            num: idx + 1,
-            typeLabel: m.damage_type
-              ? t(locale, DAMAGE_TYPE_LABEL_KEYS[m.damage_type as keyof typeof DAMAGE_TYPE_LABEL_KEYS])
-              : m.label,
-            zoneLabel: zoneLabelOf(m.view, (m as { zone_id: string }).zone_id, m.label),
-            resolutionLabel: t(locale, i.resolution === "repaired" ? "resolutionRepaired" : "resolutionReplaced"),
-          };
-        }),
-        note: note?.trim() || null,
-        url: await appUrl(`/fleet/${vehicleId}/damage`),
-      });
-      const file = buildRepairReportFile(locale, {
-        orgName: session.organization.name,
-        vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
-        dateStr: orgDateStr(locale, org.timezone ?? null),
-        performedBy: session.profile?.full_name ?? "—",
-        actualCost: actualCost ?? null,
-        items: effectiveItems.map((i) => {
-          const m = byId.get(i.markId)!;
-          return {
-            mark: {
-              view: m.view as never,
-              zoneId: (m as { zone_id: string }).zone_id,
-              label: m.label,
-              markKind: (m as { mark_kind: string }).mark_kind as never,
-              damageType: (m.damage_type ?? null) as never,
-              points: (m as { points: { x: number; y: number }[] | null }).points,
-            },
-            resolutionLabel: t(locale, i.resolution === "repaired" ? "resolutionRepaired" : "resolutionReplaced"),
-          };
-        }),
-        note: note?.trim() || null,
-        sessionId: repair.id,
-      });
-      void sendEmail(org.damage_report_email, subject, html, [
-        { filename: file.filename, content: Buffer.from(file.html).toString("base64") },
-      ]);
-    }
   } catch {
     // намеренно молча
   }

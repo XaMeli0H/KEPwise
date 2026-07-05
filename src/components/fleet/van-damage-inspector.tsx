@@ -64,6 +64,8 @@ interface DamageMarksEditorProps {
    * новых меток продолжается после них.
    */
   existingMarks?: DamageMark[]
+  onAddPhoto?: (index: number, file: File) => void
+  photoPreviews?: Record<number, string>
 }
 
 export function DamageMarksEditor({
@@ -72,6 +74,8 @@ export function DamageMarksEditor({
   readonly = false,
   withList = true,
   existingMarks = [],
+  onAddPhoto,
+  photoPreviews,
 }: DamageMarksEditorProps) {
   const { t } = useI18n()
   const [activeView, setActiveView] = useState<VehicleView>('front')
@@ -194,6 +198,8 @@ export function DamageMarksEditor({
           readonly={readonly}
           onRemove={removeMark}
           numberOffset={existingMarks.length}
+          onAddPhoto={onAddPhoto}
+          photoPreviews={photoPreviews}
         />
       )}
     </div>
@@ -205,11 +211,16 @@ export function MarksList({
   readonly,
   onRemove,
   numberOffset = 0,
+  onAddPhoto,
+  photoPreviews,
 }: {
   marks: DamageMark[]
   readonly?: boolean
   onRemove?: (index: number) => void
   numberOffset?: number
+  /** Загрузка фото к метке (мастер осмотра). */
+  onAddPhoto?: (index: number, file: File) => void
+  photoPreviews?: Record<number, string>
 }) {
   const { t } = useI18n()
   if (marks.length === 0) {
@@ -237,15 +248,42 @@ export function MarksList({
           <span className="text-muted-foreground">
             · {zoneLabelKey(mark.view, mark.zoneId) ? t(zoneLabelKey(mark.view, mark.zoneId)!) : mark.label} · {t(VIEW_LABEL_KEYS[mark.view])}
           </span>
-          {!readonly && onRemove && (
-            <button
-              type="button"
-              onClick={() => onRemove(i)}
-              aria-label={t('removeMark')}
-              className="ml-auto p-1 text-muted-foreground hover:text-foreground"
-            >
-              ✕
-            </button>
+          {!readonly && (onAddPhoto || onRemove) && (
+            <span className="ml-auto flex items-center gap-1.5">
+              {photoPreviews?.[i] && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={photoPreviews[i]} alt="" className="h-7 w-7 rounded-md object-cover" />
+              )}
+              {onAddPhoto && (
+                <label
+                  aria-label={t('dmgPhoto')}
+                  className="cursor-pointer rounded-lg border border-border px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  📷
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (file) onAddPhoto(i, file)
+                      e.target.value = ''
+                    }}
+                  />
+                </label>
+              )}
+              {onRemove && (
+                <button
+                  type="button"
+                  onClick={() => onRemove(i)}
+                  aria-label={t('removeMark')}
+                  className="p-1 text-muted-foreground hover:text-foreground"
+                >
+                  ✕
+                </button>
+              )}
+            </span>
           )}
         </div>
       ))}

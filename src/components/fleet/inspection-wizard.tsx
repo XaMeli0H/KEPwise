@@ -10,6 +10,7 @@ import type {
   SignatureRole,
 } from '@/types/vehicle-inspection'
 import { submitVehicleInspection } from '@/lib/actions/vehicle-inspection-actions'
+import { uploadDamagePhoto } from '@/lib/fleet/photo-upload'
 import { useI18n } from '@/lib/i18n/context'
 import { DamageMarksEditor } from '@/components/fleet/van-damage-inspector'
 import { SignaturePad } from '@/components/fleet/signature-pad'
@@ -21,6 +22,7 @@ export interface DriverOption {
 
 interface InspectionWizardProps {
   vehicleId: string
+  orgId: string
   drivers: DriverOption[]
   inspectorName: string
   /** Уже открытые повреждения: видны серыми, не редактируются (только ремонт). */
@@ -31,6 +33,7 @@ interface InspectionWizardProps {
 
 export function InspectionWizard({
   vehicleId,
+  orgId,
   drivers,
   inspectorName,
   existingMarks = [],
@@ -48,7 +51,19 @@ export function InspectionWizard({
   const [estimate, setEstimate] = useState('')
   const [estimateNote, setEstimateNote] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [photoPreviews, setPhotoPreviews] = useState<Record<number, string>>({})
   const [isPending, startTransition] = useTransition()
+
+  async function addPhoto(index: number, file: File) {
+    setError(null)
+    try {
+      const path = await uploadDamagePhoto(orgId, file)
+      setMarks((prev) => prev.map((m, i) => (i === index ? { ...m, photoUrl: path } : m)))
+      setPhotoPreviews((prev) => ({ ...prev, [index]: URL.createObjectURL(file) }))
+    } catch {
+      setError(t('saveFailed'))
+    }
+  }
 
   const culpritDriver = drivers.find((d) => d.id === culpritId) ?? null
   const effectiveDriverName = culpritDriver?.full_name ?? driverName.trim()
@@ -92,7 +107,14 @@ export function InspectionWizard({
 
       {step === 1 && (
         <>
-          <DamageMarksEditor marks={marks} onChange={setMarks} existingMarks={existingMarks} />
+          <DamageMarksEditor
+            marks={marks}
+            onChange={setMarks}
+            existingMarks={existingMarks}
+            onAddPhoto={addPhoto}
+            photoPreviews={photoPreviews}
+          />
+          {error && <p className="mt-2 text-sm text-danger">{error}</p>}
           <div className="mt-3 flex gap-2">
             <button type="button" onClick={onCancel} className={`${navBtn} flex-1 border border-border`}>
               {t('cancel')}

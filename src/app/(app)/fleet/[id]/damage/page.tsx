@@ -60,6 +60,7 @@ export default async function VehicleDamagePage({
       damage_type: string | null;
       mark_kind: string;
       points: SketchPoint[] | null;
+      photo_url: string | null;
     }[];
     signatures: { role: string; signer_name: string; signature_path: string }[];
   }
@@ -70,7 +71,7 @@ export default async function VehicleDamagePage({
       .select(
         "id, submitted_at, created_at, culprit_note, repair_cost_estimate, estimate_note, " +
           "culprit:employees(full_name), " +
-          "marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points), " +
+          "marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points, photo_url), " +
           "signatures:vehicle_damage_signatures(role, signer_name, signature_path)",
       )
       .eq("vehicle_id", id)
@@ -124,7 +125,18 @@ export default async function VehicleDamagePage({
   const marksById = new Map<string, HubMark>();
   const hubInspections: HubInspection[] = [];
   for (const insp of inspections) {
-    const marks = (insp.marks ?? []).map(toHubMark);
+    const marks = await Promise.all(
+      (insp.marks ?? []).map(async (m) => {
+        const mark = toHubMark(m);
+        if (m.photo_url) {
+          const { data: signed } = await supabase.storage
+            .from("damage-photos")
+            .createSignedUrl(m.photo_url, 60 * 60);
+          mark.photoUrl = signed?.signedUrl ?? null;
+        }
+        return mark;
+      }),
+    );
     marks.forEach((m) => marksById.set(m.id, m));
     const signatures = await Promise.all(
       (insp.signatures ?? []).map(async (s) => {
@@ -193,6 +205,7 @@ export default async function VehicleDamagePage({
       </h1>
       <DamageHub
         vehicleId={id}
+        orgId={orgId}
         openMarks={openMarks}
         history={history}
         drivers={drivers ?? []}

@@ -16,7 +16,13 @@ export interface ReportSignature {
   signedAtStr: string
 }
 
+export interface ReportPhoto {
+  num: number
+  dataUrl: string
+}
+
 export interface InspectionReportFile {
+  photos?: ReportPhoto[]
   orgName: string
   vehicleLabel: string
   dateStr: string
@@ -31,6 +37,7 @@ export interface InspectionReportFile {
 }
 
 export interface RepairReportFile {
+  photos?: ReportPhoto[]
   orgName: string
   vehicleLabel: string
   dateStr: string
@@ -45,7 +52,19 @@ function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 }
 
-function baseDoc(locale: Locale, title: string, body: string, sessionId: string): string {
+function photosBlock(locale: Locale, photos?: ReportPhoto[]): string {
+  if (!photos?.length) return ''
+  const imgs = photos
+    .map(
+      (p) =>
+        `<figure style="margin:0"><img src="${p.dataUrl}" alt="" style="width:100%;border-radius:10px;border:1px solid #eef0f3">` +
+        `<figcaption style="font-size:12px;color:#667085">№ ${p.num}</figcaption></figure>`,
+    )
+    .join('')
+  return `<h2>${t(locale, 'dmgPhoto')}</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">${imgs}</div>`
+}
+
+function baseDoc(locale: Locale, title: string, body: string, sessionId: string, filename: string): string {
   return `<!DOCTYPE html><html lang="${locale}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
 <style>
@@ -65,9 +84,25 @@ function baseDoc(locale: Locale, title: string, body: string, sessionId: string)
   .sig img { height: 64px; border: 1px solid #d9dde3; border-radius: 8px; background: #fff; display: block; }
   .sig span { font-size: 12px; color: #667085; }
   footer { margin-top: 22px; font-size: 11px; color: #98a2b3; border-top: 1px solid #eef0f3; padding-top: 8px; }
-  @media print { body { padding: 0; } }
+  .noprint { position: fixed; right: 16px; bottom: 16px; }
+  .noprint button { border: 0; border-radius: 12px; background: #2563eb; color: #fff; font-size: 14px; font-weight: 600; padding: 11px 16px; cursor: pointer; box-shadow: 0 4px 14px rgba(37,99,235,.35); }
+  @media print { body { padding: 0; } .noprint { display: none; } }
 </style></head><body>${body}
-<footer>KEPwise · ${esc(title)} · ID ${esc(sessionId)}</footer></body></html>`
+<footer>KEPwise · ${esc(title)} · ID ${esc(sessionId)}</footer>
+<div class="noprint"><button onclick="__share()">${t(locale, 'dmgShare')}</button></div>
+<script>
+async function __share(){
+  var btn=document.querySelector('.noprint button');
+  try{
+    var r=await fetch(location.pathname+'?download=1');
+    var b=await r.blob();
+    var f=new File([b],'${filename}',{type:'text/html'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:document.title});return}
+  }catch(e){}
+  try{await navigator.share({title:document.title,url:location.href});return}catch(e){}
+  try{await navigator.clipboard.writeText(location.href);btn.textContent='✓';setTimeout(function(){btn.textContent='${t(locale, 'dmgShare')}'},1500)}catch(e){}
+}
+</script></body></html>`
 }
 
 function sketchBlocks(locale: Locale, marks: DamageMark[]): string {
@@ -113,9 +148,11 @@ export function buildInspectionReportFile(locale: Locale, d: InspectionReportFil
         (s) =>
           `<div class="sig">${s.dataUrl ? `<img src="${s.dataUrl}" alt="">` : ''}<span>${esc(roleLabel[s.role])} — ${esc(s.name)} · ${esc(s.signedAtStr)}</span></div>`,
       )
-      .join('')
-  const html = baseDoc(locale, `${t(locale, 'dmgMailInspectionTitle')} — ${d.vehicleLabel}`, body, d.sessionId)
-  return { filename: `kepwise-damage-report-${d.sessionId.slice(0, 8)}.html`, html }
+      .join('') +
+    photosBlock(locale, d.photos)
+  const filename = `kepwise-damage-report-${d.sessionId.slice(0, 8)}.html`
+  const html = baseDoc(locale, `${t(locale, 'dmgMailInspectionTitle')} — ${d.vehicleLabel}`, body, d.sessionId, filename)
+  return { filename, html }
 }
 
 export function buildRepairReportFile(locale: Locale, d: RepairReportFile): { filename: string; html: string } {
@@ -128,7 +165,9 @@ export function buildRepairReportFile(locale: Locale, d: RepairReportFile): { fi
     (d.note ? `<div class="kv"><b>${t(locale, 'comment')}:</b> ${esc(d.note)}</div>` : '') +
     `<h2>${t(locale, 'dmgBodyRepair')} (${d.items.length})</h2>` +
     marksTable(locale, marks, `<th>${t(locale, 'dmgColStatus')}</th>`, (i) => esc(d.items[i].resolutionLabel)) +
-    sketchBlocks(locale, marks)
-  const html = baseDoc(locale, `${t(locale, 'dmgMailRepairTitle')} — ${d.vehicleLabel}`, body, d.sessionId)
-  return { filename: `kepwise-repair-report-${d.sessionId.slice(0, 8)}.html`, html }
+    sketchBlocks(locale, marks) +
+    photosBlock(locale, d.photos)
+  const filename = `kepwise-repair-report-${d.sessionId.slice(0, 8)}.html`
+  const html = baseDoc(locale, `${t(locale, 'dmgMailRepairTitle')} — ${d.vehicleLabel}`, body, d.sessionId, filename)
+  return { filename, html }
 }
