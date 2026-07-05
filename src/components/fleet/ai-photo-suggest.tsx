@@ -30,6 +30,18 @@ interface AiPhotoSuggestProps {
 
 type Phase = 'idle' | 'analyzing' | 'suggesting'
 
+/** Общий предохранитель: сжатие+загрузка+анализ дольше 90с = ошибка, не вечный спиннер. */
+const ANALYZE_TIMEOUT_MS = 90_000
+
+function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`timeout:${label}`)), ms),
+    ),
+  ])
+}
+
 export function AiPhotoSuggest({ orgId, onAccept }: AiPhotoSuggestProps) {
   const { t } = useI18n()
   const [phase, setPhase] = useState<Phase>('idle')
@@ -48,14 +60,22 @@ export function AiPhotoSuggest({ orgId, onAccept }: AiPhotoSuggestProps) {
     setSuggestions([])
     setPhase('analyzing')
     try {
-      const blob = await compressImage(file)
+      const blob = await withTimeout(compressImage(file), 30_000, 'compress')
       const form = new FormData()
       form.append('file', blob, 'photo.jpg')
 
-      const [path, res] = await Promise.all([
-        uploadDamageBlob(orgId, blob),
-        fetch('/api/ai/damage-marks', { method: 'POST', body: form }),
-      ])
+      const [path, res] = await withTimeout(
+        Promise.all([
+          uploadDamageBlob(orgId, blob),
+          fetch('/api/ai/damage-marks', {
+            method: 'POST',
+            body: form,
+            signal: AbortSignal.timeout(ANALYZE_TIMEOUT_MS),
+          }),
+        ]),
+        ANALYZE_TIMEOUT_MS,
+        'analyze',
+      )
 
       if (res.status === 503) {
         // Ключ не настроен / квота нечитаема — прячем фичу целиком
@@ -97,9 +117,13 @@ export function AiPhotoSuggest({ orgId, onAccept }: AiPhotoSuggestProps) {
       setPreviewUrl(URL.createObjectURL(blob))
       setSuggestions(data.marks)
       setPhase('suggesting')
-    } catch {
+    } catch (e) {
+      console.error('[ai-photo-suggest]', e) // диагностика: compress/upload/analyze
       setPhase('idle')
-      setNotice(t('aiUnavailable'))
+      // Завис/упал этап сжатия (обычно HEIC из «Фото» Apple) — подсказываем формат.
+      const isCompress = e instanceof Error && e.message === 'timeout:compress'
+      const isHeic = /hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name)
+      setNotice(t(isCompress || isHeic ? 'aiPhotoFormatHint' : 'aiUnavailable'))
     }
   }
 

@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    aiPhotoFormatHint: "Foto konnte nicht verarbeitet werden. Versuchen Sie JPEG/PNG (in Fotos: Datei → Exportieren → JPEG).",
     accessDeleteOrgSecret: "Firmen-API-Schlüssel entfernt",
     accessSetOrgSecret: "Firmen-API-Schlüssel geändert",
     aiTokensMonth: "Tokens diesen Monat",
@@ -663,6 +664,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    aiPhotoFormatHint: "Не удалось обработать фото. Попробуйте JPEG/PNG (в «Фото»: Файл → Экспортировать → JPEG).",
     accessDeleteOrgSecret: "Удалён ключ API компании",
     accessSetOrgSecret: "Изменён ключ API компании",
     aiTokensMonth: "Токены за месяц",
@@ -1277,6 +1279,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    aiPhotoFormatHint: "Fotografia nu a putut fi procesată. Încercați JPEG/PNG (în Poze: Fișier → Exportă → JPEG).",
     accessDeleteOrgSecret: "Cheie API a firmei eliminată",
     accessSetOrgSecret: "Cheie API a firmei modificată",
     aiTokensMonth: "Tokeni luna aceasta",
@@ -1891,6 +1894,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    aiPhotoFormatHint: "Could not process the photo. Try JPEG/PNG (in Photos: File → Export → JPEG).",
     accessDeleteOrgSecret: "Company API key removed",
     accessSetOrgSecret: "Company API key changed",
     aiTokensMonth: "Tokens this month",
@@ -2505,6 +2509,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    aiPhotoFormatHint: "Fotoğraf işlenemedi. JPEG/PNG deneyin (Fotoğraflar: Dosya → Dışa Aktar → JPEG).",
     accessDeleteOrgSecret: "Şirket API anahtarı kaldırıldı",
     accessSetOrgSecret: "Şirket API anahtarı değiştirildi",
     aiTokensMonth: "Bu ayki tokenler",
@@ -3119,6 +3124,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    aiPhotoFormatHint: "Nie udało się przetworzyć zdjęcia. Spróbuj JPEG/PNG (w Zdjęciach: Plik → Eksportuj → JPEG).",
     accessDeleteOrgSecret: "Usunięto klucz API firmy",
     accessSetOrgSecret: "Zmieniono klucz API firmy",
     aiTokensMonth: "Tokeny w tym miesiącu",
