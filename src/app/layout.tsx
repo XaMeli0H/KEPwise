@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
+import { CookieNotice } from "@/components/layout/cookie-notice";
+import { t, resolveRequestLocale } from "@/lib/i18n/messages";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -45,6 +47,12 @@ export default async function RootLayout({
   const style =
     styleCookie === "liquid" || styleCookie === "classic" ? styleCookie : "liquid_black";
 
+  // Локаль для cookie-баннера (профиля может ещё не быть — cookie/браузер)
+  const locale = resolveRequestLocale({
+    cookieLocale: store.get("kepwise-locale")?.value,
+    acceptLanguage: (await headers()).get("accept-language"),
+  });
+
   return (
     <html
       lang="de"
@@ -56,6 +64,11 @@ export default async function RootLayout({
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <ServiceWorkerRegistrar />
         {children}
+        <CookieNotice
+          text={t(locale, "cookieNotice")}
+          linkLabel={t(locale, "privacyShort")}
+          okLabel={t(locale, "cookieOk")}
+        />
       </body>
     </html>
   );

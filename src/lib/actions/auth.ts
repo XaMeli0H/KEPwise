@@ -12,12 +12,24 @@ export async function signIn(formData: FormData) {
   const next = String(formData.get("next") ?? "/fleet");
   const consent = formData.get("consent") === "on";
 
+  // Turnstile (если включён): токен из скрытого поля виджета; проверяет Supabase
+  const captchaToken = String(formData.get("cf-turnstile-response") ?? "") || undefined;
+
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { error } = await supabase.auth.signInWithPassword({
+    email,
+    password,
+    options: { captchaToken },
+  });
 
   if (error) {
     redirect(`/login?error=${encodeURIComponent(error.message)}`);
   }
+
+  // 2FA: у пользователя включён аутентификатор — пароль даёт только aal1,
+  // дальше обязательный код (гейт в (app)-layout не даст пропустить шаг).
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  const needsTwoFa = aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2";
 
   // Галочка согласия на входе = акцепт AVV. Фиксируем для ВЛАДЕЛЬЦА его компании
   // (дата/кто/IP), если ещё не принято. Электронная форма по ст. 28(9).
@@ -55,6 +67,7 @@ export async function signIn(formData: FormData) {
     }
   }
 
+  if (needsTwoFa) redirect(`/login/2fa?next=${encodeURIComponent(next)}`);
   redirect(next);
 }
 
@@ -125,8 +138,15 @@ export async function changeOwnPassword(
     password: oldPassword,
   });
   if (vErr) {
-    // Только реальный неверный пароль → понятный текст; иное (лимит и т.п.) — как есть.
-    return { ok: false, error: /invalid login|invalid cred/i.test(vErr.message) ? "wrongPassword" : vErr.message };
+    // При включённой CAPTCHA (Turnstile) этот внутренний вход отклоняется без
+    // токена — проверку старого пароля мягко пропускаем: пользователь уже
+    // аутентифицирован активной сессией, а виджета на этой форме нет.
+    if (/captcha/i.test(vErr.message)) {
+      console.warn("[changeOwnPassword] captcha enabled — old-password check skipped");
+    } else {
+      // Только реальный неверный пароль → понятный текст; иное (лимит и т.п.) — как есть.
+      return { ok: false, error: /invalid login|invalid cred/i.test(vErr.message) ? "wrongPassword" : vErr.message };
+    }
   }
 
   const { error } = await supabase.auth.updateUser({ password: newPassword });

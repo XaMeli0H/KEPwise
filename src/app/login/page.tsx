@@ -1,4 +1,5 @@
 import { cookies, headers } from "next/headers";
+import Script from "next/script";
 import { signIn } from "@/lib/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -17,6 +18,10 @@ export default async function LoginPage({
     cookieLocale: store.get("kepwise-locale")?.value,
     acceptLanguage: (await headers()).get("accept-language"),
   });
+
+  // Cloudflare Turnstile: включается наличием публичного site key. Secret
+  // хранится в Supabase (Auth → Attack Protection) — проверку делает Supabase.
+  const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
@@ -54,15 +59,32 @@ export default async function LoginPage({
               {" · "}
               <a href="/datenschutz" target="_blank" className="underline">{t(locale, "privacyShort")}</a>
               {" · "}
+              <a href="/nutzungsbedingungen" target="_blank" className="underline">{t(locale, "termsShort")}</a>
+              {" · "}
               <a href="/impressum" target="_blank" className="underline">Impressum</a>
               )
             </span>
           </label>
+          {turnstileSiteKey && (
+            // implicit-режим: виджет сам добавляет в форму скрытое поле
+            // cf-turnstile-response, серверный action передаёт его в Supabase
+            <div
+              className="cf-turnstile"
+              data-sitekey={turnstileSiteKey}
+              data-theme="auto"
+            />
+          )}
           <Button type="submit" className="w-full">
             {t(locale, "login")}
           </Button>
         </form>
       </div>
+      {turnstileSiteKey && (
+        <Script
+          src="https://challenges.cloudflare.com/turnstile/v0/api.js"
+          strategy="afterInteractive"
+        />
+      )}
     </div>
   );
 }

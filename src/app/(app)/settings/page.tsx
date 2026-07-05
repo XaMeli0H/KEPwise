@@ -14,6 +14,7 @@ import { SupportSection } from "@/components/settings/support-section";
 import { AvvAcceptForm } from "@/components/settings/avv-accept-form";
 import { CredentialField } from "@/components/settings/credential-field";
 import { ChangePasswordForm } from "@/components/settings/change-password-form";
+import { TwoFactorEnroll, TwoFactorManage } from "@/components/auth/two-factor";
 import { changeOwnEmail } from "@/lib/actions/auth";
 import { getUsageStatus, type OrgAiUsage } from "@/lib/ai/usage-server";
 import { usagePercent } from "@/lib/ai/usage";
@@ -49,6 +50,10 @@ export default async function SettingsPage() {
 
   // Прозрачность DSGVO: владелец/админ видит, когда и зачем провайдер заходил в его данные.
   const supabase = await createClient();
+
+  // 2FA: есть ли у пользователя подтверждённый аутентификатор
+  const { data: factors } = await supabase.auth.mfa.listFactors();
+  const verifiedTotp = (factors?.totp ?? []).find((f) => f.status === "verified");
   const { data: accessLog } = isAdmin(session)
     ? await supabase
         .from("platform_access_log")
@@ -65,6 +70,14 @@ export default async function SettingsPage() {
         <p className="text-sm font-medium">{t(locale, "myAccount")}</p>
         <CredentialField label={t(locale, "accountEmail")} type="email" initial={session.email} action={changeOwnEmail} />
         <ChangePasswordForm />
+      </section>
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <p className="mb-2 text-sm font-medium">🔐 {t(locale, "securityTitle")}</p>
+        {verifiedTotp ? (
+          <TwoFactorManage factorId={verifiedTotp.id} />
+        ) : (
+          <TwoFactorEnroll hintKey="twoFaEnrollHintUser" />
+        )}
       </section>
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-2 text-sm font-medium">{t(locale, "language")}</p>

@@ -115,7 +115,26 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
     ),
   },
   {
-    h: "10. Sicherheit",
+    h: "10. Cookies",
+    body: (
+      <>
+        <p className="mb-1.5">
+          Es werden ausschließlich <b>technisch notwendige Cookies</b> eingesetzt;
+          eine Einwilligung ist hierfür nicht erforderlich (§ 25 Abs. 2 TDDDG):
+        </p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>Sitzungs-Cookies der Authentifizierung (Supabase Auth) — Login-Sitzung.</li>
+          <li>Spracheinstellung, Design (hell/dunkel) und Oberflächenstil.</li>
+          <li>Für Plattform-Administratoren: aktuell ausgewählte Organisation.</li>
+        </ul>
+        <p className="mt-1.5">
+          Tracking-, Analyse- oder Werbe-Cookies werden nicht verwendet.
+        </p>
+      </>
+    ),
+  },
+  {
+    h: "11. Sicherheit",
     body: (
       <p>
         Es werden technische und organisatorische Maßnahmen getroffen (u. a. Mandantentrennung per

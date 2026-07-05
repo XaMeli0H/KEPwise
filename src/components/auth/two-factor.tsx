@@ -1,9 +1,10 @@
 "use client";
 
-// 2FA (TOTP) для платформенного админа — родной MFA Supabase.
-// EnrollCard: регистрация аутентификатора (QR + код). ChallengeCard: ввод кода
-// при входе (сессия aal1 → aal2). После успеха router.refresh() перечитывает
-// серверные гейты.
+// 2FA (TOTP) — родной MFA Supabase. Используется и платформенным кабинетом,
+// и любым пользователем через Настройки → Безопасность.
+// TwoFactorEnroll: регистрация аутентификатора (QR + код).
+// TwoFactorChallenge: ввод кода при входе (сессия aal1 → aal2).
+// TwoFactorManage: статус + отключение (код обязателен).
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -18,7 +19,12 @@ function normalizeQr(qr: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(qr)}`;
 }
 
-export function TwoFactorEnroll() {
+export function TwoFactorEnroll({
+  hintKey = "twoFaEnrollHint",
+}: {
+  /** Текст-подводка: платформа — «требует 2FA», настройки — нейтральный. */
+  hintKey?: string;
+} = {}) {
   const { t } = useI18n();
   const router = useRouter();
   const supabase = createClient();
@@ -78,7 +84,7 @@ export function TwoFactorEnroll() {
   return (
     <div className="rounded-2xl bg-card p-4 shadow-sm">
       <p className="mb-1 text-sm font-medium">🔐 {t("twoFaTitle")}</p>
-      <p className="mb-3 text-xs text-muted-foreground">{t("twoFaEnrollHint")}</p>
+      <p className="mb-3 text-xs text-muted-foreground">{t(hintKey)}</p>
       {!qr ? (
         <button
           type="button"
@@ -122,7 +128,88 @@ export function TwoFactorEnroll() {
   );
 }
 
-export function TwoFactorChallenge({ factorId }: { factorId: string }) {
+/** Настройки → Безопасность: 2FA включена — статус и отключение по коду. */
+export function TwoFactorManage({ factorId }: { factorId: string }) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const supabase = createClient();
+  const [pending, start] = useTransition();
+  const [disabling, setDisabling] = useState(false);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  function disable() {
+    setError(null);
+    start(async () => {
+      // Отключение — чувствительное действие: сначала код (aal2), потом unenroll
+      const { data: ch, error: chErr } = await supabase.auth.mfa.challenge({ factorId });
+      if (chErr || !ch) {
+        setError(chErr?.message ?? t("error"));
+        return;
+      }
+      const { error: vErr } = await supabase.auth.mfa.verify({
+        factorId,
+        challengeId: ch.id,
+        code: code.trim(),
+      });
+      if (vErr) {
+        setError(t("twoFaInvalidCode"));
+        return;
+      }
+      const { error: uErr } = await supabase.auth.mfa.unenroll({ factorId });
+      if (uErr) {
+        setError(uErr.message);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  return (
+    <div>
+      <p className="text-sm text-success">✓ {t("twoFaEnabled")}</p>
+      {!disabling ? (
+        <button
+          type="button"
+          onClick={() => setDisabling(true)}
+          className="mt-2 min-h-9 rounded-lg px-2 text-xs text-danger hover:underline"
+        >
+          {t("twoFaDisable")}
+        </button>
+      ) : (
+        <div className="mt-2 flex items-center gap-2">
+          <input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder={t("twoFaCodePlaceholder")}
+            className="min-h-11 w-32 rounded-lg border border-border bg-card px-3 text-center font-mono text-lg tracking-widest"
+          />
+          <button
+            type="button"
+            disabled={pending || code.trim().length < 6}
+            onClick={disable}
+            className="min-h-11 rounded-xl bg-danger px-4 text-sm font-medium text-white disabled:opacity-50"
+          >
+            {t("twoFaDisable")}
+          </button>
+        </div>
+      )}
+      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+    </div>
+  );
+}
+
+export function TwoFactorChallenge({
+  factorId,
+  redirectTo,
+}: {
+  factorId: string;
+  /** Куда уйти после успешного кода (логин-челлендж); без — refresh страницы. */
+  redirectTo?: string;
+}) {
   const { t } = useI18n();
   const router = useRouter();
   const supabase = createClient();
@@ -147,7 +234,8 @@ export function TwoFactorChallenge({ factorId }: { factorId: string }) {
         setError(t("twoFaInvalidCode"));
         return;
       }
-      router.refresh();
+      if (redirectTo) router.push(redirectTo);
+      else router.refresh();
     });
   }
 

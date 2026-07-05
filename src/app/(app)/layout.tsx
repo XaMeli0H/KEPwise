@@ -16,6 +16,16 @@ export default async function AppLayout({
   const session = await getSessionContext();
   if (!session) redirect("/login");
 
+  // 2FA-гейт: у пользователя включён аутентификатор, но код в этой сессии не
+  // введён (aal1) — пропуск челленджа не должен открывать приложение.
+  {
+    const supabase = await createClient();
+    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
+      redirect("/login/2fa?next=/fleet");
+    }
+  }
+
   const locale = resolveLocale(session.profile?.locale);
   const canSchedule = isAdmin(session) || hasModuleAccess(session, "scheduling");
   const canFuel = isAdmin(session) || hasModuleAccess(session, "fuel");

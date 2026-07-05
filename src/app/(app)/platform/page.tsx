@@ -9,7 +9,7 @@ import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OrgRow } from "@/components/platform/org-row";
 import { CreateOrgForm } from "@/components/platform/create-org-form";
 import { IntegrationsSection } from "@/components/platform/integrations-section";
-import { TwoFactorEnroll, TwoFactorChallenge } from "@/components/platform/two-factor";
+import { TwoFactorEnroll, TwoFactorChallenge } from "@/components/auth/two-factor";
 import { markFeedbackHandled } from "@/lib/actions/platform";
 import { getSecretStatuses, getOrgSecretMasks } from "@/lib/platform/secrets";
 

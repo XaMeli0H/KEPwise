@@ -8,6 +8,7 @@ const PUBLIC_PATHS = [
   "/datenschutz",
   "/impressum",
   "/legal",
+  "/nutzungsbedingungen",
   // PWA assets must be reachable without a session (SW precache at install,
   // browser manifest/icon fetches).
   "/offline",
