@@ -109,6 +109,12 @@ async function __share(){
   if(btn.disabled)return; // защита от двойного тапа — иначе уходят два файла
   btn.disabled=true;btn.textContent='…';
   try{
+    // Десктоп: share-лист macOS кладёт файл в буфер дважды — просто скачиваем файл.
+    var mob=/Android|iPhone|iPod/i.test(navigator.userAgent)||navigator.maxTouchPoints>1;
+    if(!mob){
+      var a=document.createElement('a');a.href=location.pathname+'?download=1';a.download='${chrome.filename}';
+      document.body.appendChild(a);a.click();a.remove();return
+    }
     try{
       var r=await fetch(location.pathname+'?download=1');
       var b=await r.blob();
