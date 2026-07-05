@@ -79,6 +79,8 @@ export async function POST(req: Request) {
       },
     });
   } catch (e) {
+    // В серверный лог — точная причина (ответ Anthropic и т.п.) для диагностики
+    console.error("[ai/damage-marks] analyze failed:", e);
     return Response.json(
       {
         error: "analyze_failed",

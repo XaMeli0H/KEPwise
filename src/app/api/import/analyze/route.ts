@@ -147,6 +147,8 @@ export async function POST(req: Request) {
 
     return Response.json(result);
   } catch (e) {
+    // В серверный лог — точная причина (ответ Anthropic и т.п.) для диагностики
+    console.error("[import/analyze] failed:", e);
     return Response.json(
       { error: "analyze_failed", detail: e instanceof Error ? e.message : String(e) },
       { status: 500 },
