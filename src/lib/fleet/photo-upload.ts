@@ -11,10 +11,23 @@ const MAX_DIM = 1600
 const TARGET_BYTES = 500 * 1024
 const QUALITIES = [0.82, 0.7, 0.58, 0.45]
 
+async function toBitmap(file: File): Promise<ImageBitmap> {
+  const isHeic = /hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name)
+  if (!isHeic) {
+    try {
+      return await createImageBitmap(file)
+    } catch {
+      // возможно всё-таки HEIC без mime — пробуем конвертер ниже
+    }
+  }
+  // Chrome не декодирует HEIC — конвертируем на клиенте (чанк грузится по требованию)
+  const { default: heic2any } = await import('heic2any')
+  const jpeg = (await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.85 })) as Blob
+  return createImageBitmap(jpeg)
+}
+
 export async function compressImage(file: File): Promise<Blob> {
-  // HEIC с iPhone Safari конвертирует в JPEG сам; если браузер формат не знает —
-  // createImageBitmap бросит, наверх уйдёт понятная ошибка.
-  const bitmap = await createImageBitmap(file)
+  const bitmap = await toBitmap(file)
   const scale = Math.min(1, MAX_DIM / Math.max(bitmap.width, bitmap.height))
   const w = Math.round(bitmap.width * scale)
   const h = Math.round(bitmap.height * scale)

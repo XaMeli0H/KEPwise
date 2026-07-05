@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
@@ -8,7 +9,11 @@ import {
   hasRequiredSignatures,
   parseSignatureDataUrl,
 } from "@/lib/fleet/damage-sessions";
-import { t, resolveLocale } from "@/lib/i18n/messages";
+import { t, resolveLocale, type Locale } from "@/lib/i18n/messages";
+import {
+  buildInspectionReportFile,
+  buildRepairReportFile,
+} from "@/lib/report/damage-report-html";
 import type {
   DamageMark,
   SaveInspectionResult,
@@ -32,6 +37,60 @@ function isValidMark(d: DamageMark): boolean {
     typeof d.zoneId === "string" && d.zoneId.length > 0 && d.zoneId.length <= 64 &&
     typeof d.label === "string" && d.label.length > 0 && d.label.length <= 200
   );
+}
+
+function orgDateStr(locale: Locale, timezone: string | null): string {
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone: timezone ?? "Europe/Berlin",
+  }).format(new Date());
+}
+
+async function photoDataUrls(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  entries: { num: number; path: string | null | undefined }[],
+): Promise<{ num: number; dataUrl: string }[]> {
+  const out: { num: number; dataUrl: string }[] = [];
+  for (const e of entries) {
+    if (!e.path) continue;
+    const { data: blob } = await supabase.storage.from("damage-photos").download(e.path);
+    if (blob) {
+      out.push({
+        num: e.num,
+        dataUrl: `data:image/jpeg;base64,${Buffer.from(await blob.arrayBuffer()).toString("base64")}`,
+      });
+    }
+  }
+  return out;
+}
+
+// Снимок отчёта в бакет reports + SHA-256 в append-only журнал. Ошибка не роняет
+// фиксацию (журнал — усиление доказательства, источник правды — БД).
+async function storeReportSnapshot(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  ref: { inspectionId?: string; repairId?: string },
+  html: string,
+): Promise<void> {
+  try {
+    const sessionId = ref.inspectionId ?? ref.repairId!;
+    const path = `${orgId}/${sessionId}.html`;
+    const { error: upErr } = await supabase.storage
+      .from("reports")
+      .upload(path, Buffer.from(html, "utf8"), { contentType: "text/html; charset=utf-8", upsert: false });
+    if (upErr) return;
+    const sha256 = createHash("sha256").update(html, "utf8").digest("hex");
+    await supabase.from("vehicle_damage_report_hashes").insert({
+      organization_id: orgId,
+      inspection_id: ref.inspectionId ?? null,
+      repair_id: ref.repairId ?? null,
+      sha256,
+      snapshot_path: path,
+    });
+  } catch {
+    // намеренно молча
+  }
 }
 
 function noteOk(v: string | null | undefined): boolean {
@@ -189,6 +248,49 @@ export async function submitVehicleInspection(
     return { success: false, error: submitError.message };
   }
 
+  {
+    const locale = resolveLocale(session.profile?.locale);
+    const { data: org } = await supabase
+      .from("organizations")
+      .select("timezone")
+      .eq("id", orgId)
+      .maybeSingle();
+    let culpritName: string | null = null;
+    if (culpritEmployeeId) {
+      const { data: emp } = await supabase
+        .from("employees")
+        .select("full_name")
+        .eq("id", culpritEmployeeId)
+        .maybeSingle();
+      culpritName = emp?.full_name ?? null;
+    }
+    const stamp = orgDateStr(locale, org?.timezone ?? null);
+    const photos = await photoDataUrls(
+      supabase,
+      marks.map((m, i) => ({ num: i + 1, path: m.photoUrl })),
+    );
+    const file = buildInspectionReportFile(locale, {
+      photos,
+      orgName: session.organization.name,
+      vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
+      dateStr: stamp,
+      inspectorName: session.profile?.full_name ?? "—",
+      culpritName,
+      culpritNote: culpritNote?.trim() || null,
+      estimate: repairCostEstimate ?? null,
+      estimateNote: estimateNote?.trim() || null,
+      marks,
+      signatures: signatures.map((sig) => ({
+        role: sig.role,
+        name: sig.name.trim(),
+        dataUrl: sig.dataUrl,
+        signedAtStr: stamp,
+      })),
+      sessionId: inspection.id,
+    });
+    await storeReportSnapshot(supabase, orgId, { inspectionId: inspection.id }, file.html);
+  }
+
   revalidatePath(`/fleet/${vehicleId}`);
   revalidatePath(`/fleet/${vehicleId}/damage`);
   return { success: true, inspectionId: inspection.id };
@@ -309,6 +411,50 @@ export async function createBodyRepair(
     });
   } catch {
     // намеренно молча
+  }
+
+  {
+    const { data: org } = await supabase
+      .from("organizations")
+      .select("timezone")
+      .eq("id", orgId)
+      .maybeSingle();
+    const markRowById = new Map((markRows ?? []).map((m) => [m.id, m]));
+    const photos = await photoDataUrls(
+      supabase,
+      effectiveItems.map((i, idx) => ({
+        num: idx + 1,
+        path: (markRowById.get(i.markId) as { photo_url?: string | null } | undefined)?.photo_url,
+      })),
+    );
+    const file = buildRepairReportFile(locale, {
+      photos,
+      orgName: session.organization.name,
+      vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
+      dateStr: orgDateStr(locale, org?.timezone ?? null),
+      performedBy: session.profile?.full_name ?? "—",
+      actualCost: actualCost ?? null,
+      items: effectiveItems.map((i) => {
+        const m = markRowById.get(i.markId)! as {
+          view: string; zone_id: string; label: string; damage_type: string | null;
+          mark_kind: string; points: { x: number; y: number }[] | null;
+        };
+        return {
+          mark: {
+            view: m.view as never,
+            zoneId: m.zone_id,
+            label: m.label,
+            markKind: m.mark_kind as never,
+            damageType: (m.damage_type ?? null) as never,
+            points: m.points,
+          },
+          resolutionLabel: t(locale, i.resolution === "repaired" ? "resolutionRepaired" : "resolutionReplaced"),
+        };
+      }),
+      note: note?.trim() || null,
+      sessionId: repair.id,
+    });
+    await storeReportSnapshot(supabase, orgId, { repairId: repair.id }, file.html);
   }
 
   revalidatePath(`/fleet/${vehicleId}`);

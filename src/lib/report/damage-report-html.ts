@@ -22,6 +22,7 @@ export interface ReportPhoto {
 }
 
 export interface InspectionReportFile {
+  sha256?: string | null
   photos?: ReportPhoto[]
   orgName: string
   vehicleLabel: string
@@ -37,6 +38,7 @@ export interface InspectionReportFile {
 }
 
 export interface RepairReportFile {
+  sha256?: string | null
   photos?: ReportPhoto[]
   orgName: string
   vehicleLabel: string
@@ -64,12 +66,14 @@ function photosBlock(locale: Locale, photos?: ReportPhoto[]): string {
   return `<h2>${t(locale, 'dmgPhoto')}</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">${imgs}</div>`
 }
 
-function baseDoc(locale: Locale, title: string, body: string, sessionId: string, filename: string): string {
+function baseDoc(locale: Locale, title: string, body: string, sessionId: string, filename: string, sha256?: string | null): string {
   return `<!DOCTYPE html><html lang="${locale}"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="only light"><title>${esc(title)}</title>
 <style>
+  :root { color-scheme: only light; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1a1d21; background: #fff; padding: 28px; max-width: 800px; margin: 0 auto; font-size: 14px; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #000; background: #fff; padding: 28px; max-width: 800px; margin: 0 auto; font-size: 14px; }
   h1 { font-size: 19px; margin-bottom: 2px; }
   .sub { color: #667085; font-size: 13px; margin-bottom: 16px; }
   h2 { font-size: 14px; margin: 18px 0 8px; }
@@ -88,7 +92,7 @@ function baseDoc(locale: Locale, title: string, body: string, sessionId: string,
   .noprint button { border: 0; border-radius: 12px; background: #2563eb; color: #fff; font-size: 14px; font-weight: 600; padding: 11px 16px; cursor: pointer; box-shadow: 0 4px 14px rgba(37,99,235,.35); }
   @media print { body { padding: 0; } .noprint { display: none; } }
 </style></head><body>${body}
-<footer>KEPwise · ${esc(title)} · ID ${esc(sessionId)}</footer>
+<footer>KEPwise · ${esc(title)} · ID ${esc(sessionId)}${sha256 ? ` · SHA-256 ${esc(sha256)}` : ''}</footer>
 <div class="noprint"><button onclick="__share()">${t(locale, 'dmgShare')}</button></div>
 <div class="noprint" id="__back" style="left:16px;right:auto;display:none"><button style="background:#f0f1f4;color:#3c4453;box-shadow:none" onclick="history.length>1?history.back():location.assign(location.pathname.replace(/\/report\/.*$/,''))">←</button></div>
 <script>if(window.self===window.top){document.getElementById('__back').style.display='block'}</script>
@@ -153,7 +157,7 @@ export function buildInspectionReportFile(locale: Locale, d: InspectionReportFil
       .join('') +
     photosBlock(locale, d.photos)
   const filename = `kepwise-damage-report-${d.sessionId.slice(0, 8)}.html`
-  const html = baseDoc(locale, `${t(locale, 'dmgMailInspectionTitle')} — ${d.vehicleLabel}`, body, d.sessionId, filename)
+  const html = baseDoc(locale, `${t(locale, 'dmgMailInspectionTitle')} — ${d.vehicleLabel}`, body, d.sessionId, filename, d.sha256)
   return { filename, html }
 }
 
@@ -170,6 +174,6 @@ export function buildRepairReportFile(locale: Locale, d: RepairReportFile): { fi
     sketchBlocks(locale, marks) +
     photosBlock(locale, d.photos)
   const filename = `kepwise-repair-report-${d.sessionId.slice(0, 8)}.html`
-  const html = baseDoc(locale, `${t(locale, 'dmgMailRepairTitle')} — ${d.vehicleLabel}`, body, d.sessionId, filename)
+  const html = baseDoc(locale, `${t(locale, 'dmgMailRepairTitle')} — ${d.vehicleLabel}`, body, d.sessionId, filename, d.sha256)
   return { filename, html }
 }

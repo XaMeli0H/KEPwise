@@ -88,6 +88,28 @@ export async function GET(
   const vehicleLabel = `${vehicle.fleet_number} · ${vehicle.plate_number}`;
   const orgName = session.organization.name;
 
+  const url = new URL(request.url);
+  if (url.searchParams.get("snapshot") === "1") {
+    const { data: blob } = await supabase.storage
+      .from("reports")
+      .download(`${orgId}/${reportId}.html`);
+    if (!blob) return new NextResponse("not found", { status: 404 });
+    return new NextResponse(await blob.text(), {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Disposition": `attachment; filename="kepwise-report-snapshot-${reportId.slice(0, 8)}.html"`,
+      },
+    });
+  }
+
+  const { data: hashRow } = await supabase
+    .from("vehicle_damage_report_hashes")
+    .select("sha256")
+    .eq("organization_id", orgId)
+    .or(`inspection_id.eq.${reportId},repair_id.eq.${reportId}`)
+    .maybeSingle();
+  const sha256 = hashRow?.sha256 ?? null;
+
   let file: { filename: string; html: string } | null = null;
 
   const { data: inspection } = await supabase
@@ -131,6 +153,7 @@ export async function GET(
       }),
     );
     file = buildInspectionReportFile(locale, {
+      sha256,
       photos: await photosOf(supabase, insp.marks),
       orgName,
       vehicleLabel,
@@ -175,6 +198,7 @@ export async function GET(
         performedBy = prof?.full_name ?? "—";
       }
       file = buildRepairReportFile(locale, {
+        sha256,
         photos: await photosOf(supabase, rep.items.map((it) => it.mark)),
         orgName,
         vehicleLabel,
@@ -193,7 +217,7 @@ export async function GET(
 
   if (!file) return new NextResponse("not found", { status: 404 });
 
-  const download = new URL(request.url).searchParams.get("download") === "1";
+  const download = url.searchParams.get("download") === "1";
   return new NextResponse(file.html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
