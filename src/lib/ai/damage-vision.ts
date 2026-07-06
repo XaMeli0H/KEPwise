@@ -13,7 +13,7 @@ import {
   type AiAnalysisResult,
 } from "./damage-vision-normalize";
 
-const MODEL = process.env.DAMAGE_MODEL || "claude-opus-4-8";
+import { getFeatureModel } from "@/lib/ai/feature-models";
 
 /** Ключ ищется по цепочке: ключ организации → кабинет владельца → env. */
 export async function damageAiConfigured(organizationId: string): Promise<boolean> {
@@ -156,7 +156,7 @@ export async function analyzeDamagePhoto(
   ];
 
   const msg = await client.messages.create({
-    model: MODEL,
+    model: await getFeatureModel("damage"),
     max_tokens: 2000,
     system: systemPrompt(),
     tools: [TOOL],

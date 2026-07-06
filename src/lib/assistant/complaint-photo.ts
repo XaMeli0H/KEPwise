@@ -3,8 +3,9 @@
 // карточка-подтверждение в чате. Образец интеграции: src/lib/ai/damage-vision.ts.
 import Anthropic from "@anthropic-ai/sdk";
 import { getOrgSecret } from "@/lib/platform/secrets";
+import { getFeatureModel } from "@/lib/ai/feature-models";
 
-const MODEL = process.env.COMPLAINT_MODEL || "claude-haiku-4-5";
+
 
 export type ComplaintExtraction = {
   parcelNumber?: string;
@@ -94,6 +95,7 @@ export async function extractComplaintFromFile(
   const apiKey = await getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("not_configured");
   const anthropic = new Anthropic({ apiKey });
+  const model = await getFeatureModel("complaint");
 
   const fileBlock: Anthropic.ContentBlockParam =
     file.mediaType === "application/pdf"
@@ -115,7 +117,7 @@ export async function extractComplaintFromFile(
         };
 
   const res = await anthropic.messages.create({
-    model: MODEL,
+    model,
     max_tokens: 1024,
     tools: [TOOL],
     tool_choice: { type: "tool", name: TOOL.name },

@@ -22,7 +22,7 @@ import type {
 } from "@/types/vehicle-inspection";
 
 // Импорт — редкая операция онбординга: качество важнее цены, поэтому Opus.
-const MODEL = process.env.IMPORT_MODEL || "claude-opus-4-8";
+import { getFeatureModel } from "@/lib/ai/feature-models";
 
 /** Ключ ищется по цепочке: ключ организации → кабинет владельца → env. */
 export async function importConfigured(organizationId: string): Promise<boolean> {
@@ -321,7 +321,7 @@ export async function analyze(
   userContent.push({ type: "text", text: "Extract the data from all files and call report_data." });
 
   const msg = await client.messages.create({
-    model: MODEL,
+    model: await getFeatureModel("import"),
     max_tokens: 16000,
     system: systemPrompt(),
     tools: [TOOL],

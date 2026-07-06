@@ -49,6 +49,10 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    aiFeatComplaint: "Reklamations-Erkennung",
+    aiFeatDamage: "Schadenanalyse (Fotos)",
+    aiFeatChat: "Chat-Assistent",
+    aiDefault: "Standard",
     assistPhotoFail: "Konnte die Unterlage nicht verarbeiten — bitte erneut versuchen.",
     assistPhotoPartial: "Einige Felder waren nicht lesbar — bitte Karte prüfen und ggf. abbrechen.",
     assistPhotoDone: "Felder von der Unterlage gelesen — bitte Karte prüfen und bestätigen.",
@@ -736,6 +740,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    aiFeatComplaint: "Разбор жалоб (бумаги)",
+    aiFeatDamage: "Анализ повреждений (фото)",
+    aiFeatChat: "Чат-ассистент",
+    aiDefault: "По умолчанию",
     assistPhotoFail: "Не получилось разобрать бумагу — попробуй ещё раз.",
     assistPhotoPartial: "Не всё прочиталось — проверь карточку, при сомнении отмени.",
     assistPhotoDone: "Считал поля с бумаги — проверь карточку и подтверди.",
@@ -1423,6 +1431,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    aiFeatComplaint: "Procesare reclamații",
+    aiFeatDamage: "Analiză daune (foto)",
+    aiFeatChat: "Asistent chat",
+    aiDefault: "Implicit",
     assistPhotoFail: "Nu am putut procesa documentul — încearcă din nou.",
     assistPhotoPartial: "Nu am putut citi tot — verifică cardul, anulează dacă e cazul.",
     assistPhotoDone: "Am citit câmpurile — verifică și confirmă cardul.",
@@ -2110,6 +2122,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    aiFeatComplaint: "Complaint parsing",
+    aiFeatDamage: "Damage analysis (photos)",
+    aiFeatChat: "Chat assistant",
+    aiDefault: "Default",
     assistPhotoFail: "Couldn't process the paper — please try again.",
     assistPhotoPartial: "Some fields were unreadable — check the card, cancel if unsure.",
     assistPhotoDone: "Read the fields from the paper — check the card and confirm.",
@@ -2797,6 +2813,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    aiFeatComplaint: "Şikâyet çözümleme",
+    aiFeatDamage: "Hasar analizi (foto)",
+    aiFeatChat: "Sohbet asistanı",
+    aiDefault: "Varsayılan",
     assistPhotoFail: "Belgeyi işleyemedim — tekrar dene.",
     assistPhotoPartial: "Bazı alanlar okunamadı — kartı kontrol et, emin değilsen iptal et.",
     assistPhotoDone: "Alanları belgeden okudum — kartı kontrol edip onayla.",
@@ -3484,6 +3504,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    aiFeatComplaint: "Analiza reklamacji",
+    aiFeatDamage: "Analiza uszkodzeń (zdjęcia)",
+    aiFeatChat: "Asystent czatu",
+    aiDefault: "Domyślnie",
     assistPhotoFail: "Nie udało się przetworzyć dokumentu — spróbuj ponownie.",
     assistPhotoPartial: "Nie wszystko dało się odczytać — sprawdź kartę, w razie wątpliwości anuluj.",
     assistPhotoDone: "Odczytałem pola z dokumentu — sprawdź kartę i potwierdź.",

@@ -9,6 +9,8 @@ import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OrgRow } from "@/components/platform/org-row";
 import { CreateOrgForm } from "@/components/platform/create-org-form";
 import { IntegrationsSection } from "@/components/platform/integrations-section";
+import { AiModelsSection } from "@/components/platform/ai-models-section";
+import { getFeatureModelSettings } from "@/lib/ai/feature-models";
 import { TwoFactorEnroll, TwoFactorChallenge } from "@/components/auth/two-factor";
 import { markFeedbackHandled } from "@/lib/actions/platform";
 import { getSecretStatuses, getOrgSecretMasks } from "@/lib/platform/secrets";
@@ -96,34 +98,8 @@ export default async function PlatformPage() {
   const anthropicMasks = await getOrgSecretMasks("ANTHROPIC_API_KEY");
   const orgName = new Map((orgs as Organization[] | null)?.map((o) => [o.id, o.name]) ?? []);
 
-  // Аккаунты каждой орги с версией ИИ — только для платформенного кабинета,
-  // поэтому сервисным клиентом (орг-RLS не пускает в чужие организации).
-  const memberModelsByOrg = new Map<
-    string,
-    { id: string; name: string; aiModel: string | null }[]
-  >();
-  try {
-    const admin = createAdminClient();
-    const [{ data: allMembers }, { data: allProfiles }] = await Promise.all([
-      admin
-        .from("organization_members")
-        .select("id, organization_id, user_id, ai_model")
-        .eq("is_active", true),
-      admin.from("profiles").select("id, full_name"),
-    ]);
-    const nameById = new Map((allProfiles ?? []).map((p) => [p.id, p.full_name ?? ""]));
-    for (const m of allMembers ?? []) {
-      const list = memberModelsByOrg.get(m.organization_id) ?? [];
-      list.push({
-        id: m.id,
-        name: nameById.get(m.user_id) || m.user_id,
-        aiModel: m.ai_model ?? null,
-      });
-      memberModelsByOrg.set(m.organization_id, list);
-    }
-  } catch {
-    // нет service-role ключа — секция просто пустая
-  }
+  // Версии ИИ по функциям — глобальная настройка платформы.
+  const aiModelSettings = await getFeatureModelSettings();
 
   // Email владельца каждой компании (для хоста): owner member → auth-почта через admin.
   const { data: owners } = await supabase
@@ -152,6 +128,8 @@ export default async function PlatformPage() {
 
       <IntegrationsSection statuses={secretStatuses} />
 
+      <AiModelsSection settings={aiModelSettings} />
+
       <div>
         <p className="mb-2 text-sm font-medium">{t(locale, "allOrganizations")}</p>
         <div className="space-y-2">
@@ -169,7 +147,6 @@ export default async function PlatformPage() {
               anthropicKeyMask={anthropicMasks.get(o.id) ?? null}
               ownerEmail={ownerEmailByOrg.get(o.id) ?? ""}
               isActive={o.id === session.organization?.id}
-              memberModels={memberModelsByOrg.get(o.id) ?? []}
             />
           ))}
         </div>

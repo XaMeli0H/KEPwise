@@ -13,6 +13,11 @@ import {
   invalidateOrgSecretCache,
 } from "@/lib/platform/secrets";
 import { isAllowedAiModel } from "@/lib/assistant/model";
+import {
+  AI_FEATURES,
+  invalidateFeatureModelCache,
+  type AiFeature,
+} from "@/lib/ai/feature-models";
 
 async function requirePlatform() {
   const session = await getSessionContext();
@@ -275,31 +280,20 @@ export async function markFeedbackHandled(id: string, handled: boolean) {
   revalidatePath("/", "layout");
 }
 
-// Версия ИИ для аккаунта: ставит ТОЛЬКО платформенный админ из кабинета.
-// Организации (включая их владельцев) её не видят и не меняют, поэтому
-// запись идёт сервисным клиентом мимо орг-RLS.
-export async function setMemberAiModel(
-  orgId: string,
-  memberId: string,
-  aiModel: string | null,
-) {
-  const session = await requirePlatform();
-  if (aiModel !== null && !isAllowedAiModel(aiModel)) {
-    throw new Error("Invalid model");
-  }
+// Версия ИИ для ФУНКЦИИ платформы (чат/повреждения/жалобы/импорт): ставит
+// только платформенный админ. null = вернуться к дефолту функции.
+export async function setAiFeatureModel(feature: AiFeature, model: string | null) {
+  await requirePlatform();
+  if (!AI_FEATURES.includes(feature)) throw new Error("Invalid feature");
+  if (model !== null && !isAllowedAiModel(model)) throw new Error("Invalid model");
   const admin = createAdminClient();
-  const { error } = await admin
-    .from("organization_members")
-    .update({ ai_model: aiModel })
-    .eq("id", memberId)
-    .eq("organization_id", orgId);
+  const { error } = model
+    ? await admin
+        .from("platform_ai_models")
+        .upsert({ feature, model, updated_at: new Date().toISOString() })
+    : await admin.from("platform_ai_models").delete().eq("feature", feature);
   if (error) throw new Error(error.message);
-  const supabase = await createClient();
-  await supabase.from("platform_access_log").insert({
-    admin_user_id: session.userId,
-    organization_id: orgId,
-    action: "set_ai_model",
-  });
+  invalidateFeatureModelCache();
   revalidatePath("/platform");
 }
 
