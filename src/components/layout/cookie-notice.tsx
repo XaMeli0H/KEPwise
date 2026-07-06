@@ -21,11 +21,16 @@ export function CookieNotice({
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    try {
-      if (!localStorage.getItem(ACK_KEY)) setVisible(true);
-    } catch {
-      /* приватный режим без localStorage — баннер не показываем */
-    }
+    // rAF: показываем баннер асинхронно — без синхронного setState в эффекте
+    // (каскадный ререндер) и без расхождения SSR/клиент при гидрации.
+    const id = requestAnimationFrame(() => {
+      try {
+        if (!localStorage.getItem(ACK_KEY)) setVisible(true);
+      } catch {
+        /* приватный режим без localStorage — баннер не показываем */
+      }
+    });
+    return () => cancelAnimationFrame(id);
   }, []);
 
   if (!visible) return null;

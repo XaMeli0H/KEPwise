@@ -7,7 +7,7 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
     h: "1. Geltungsbereich",
     body: (
       <p>
-        Diese Nutzungsbedingungen regeln die Nutzung der Software „KEPwise"
+        Diese Nutzungsbedingungen regeln die Nutzung der Software „KEPwise“
         (Flottenverwaltung für KEP-Dienstleister) durch das Kundenunternehmen und
         dessen Mitarbeiter. Anbieter: &lt;Firma / Betreiber von KEPwise&gt;,
         &lt;Anschrift&gt;. Abweichende Bedingungen des Kunden gelten nur bei
