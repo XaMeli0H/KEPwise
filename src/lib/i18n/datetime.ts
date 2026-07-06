@@ -86,6 +86,28 @@ export function formatDateTime(iso: string | null | undefined, tz?: string | nul
   }).format(d);
 }
 
+// Только время: «14:30» в часовом поясе компании.
+export function formatTime(iso: string | null | undefined, tz?: string | null, locale = "de"): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: tzOr(tz),
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
+// Дата (YYYY-MM-DD) момента `iso` в часовом поясе компании — для сравнения с date-колонками.
+export function dateIn(iso: string, tz?: string | null): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: tzOr(tz),
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(iso));
+}
+
 // Только дата: «28.06.2026» в часовом поясе компании.
 export function formatDate(iso: string | null | undefined, tz?: string | null, locale = "de"): string {
   if (!iso) return "";

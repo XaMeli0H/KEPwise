@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    twoFaReminderHint: "Schützen Sie Ihr Konto – richten Sie die Anmeldung per Code ein",
+    twoFaSetup: "Einrichten",
+    inspectionRecordedAt: "Erfasst",
     termsShort: "Nutzungsbedingungen",
     cookieOk: "Verstanden",
     cookieNotice: "Diese Anwendung verwendet nur technisch notwendige Cookies (Anmeldung, Sprache, Design). Kein Tracking.",
@@ -684,6 +687,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    twoFaReminderHint: "Защитите аккаунт — настройте вход по коду из приложения",
+    twoFaSetup: "Настроить",
+    inspectionRecordedAt: "Записано",
     termsShort: "Соглашение",
     cookieOk: "Понятно",
     cookieNotice: "Это приложение использует только технически необходимые cookies (вход, язык, тема). Без трекинга.",
@@ -1319,6 +1325,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    twoFaReminderHint: "Protejați-vă contul — configurați autentificarea prin cod",
+    twoFaSetup: "Configurează",
+    inspectionRecordedAt: "Înregistrat",
     termsShort: "Termeni",
     cookieOk: "Am înțeles",
     cookieNotice: "Această aplicație folosește doar cookie-uri strict necesare (autentificare, limbă, temă). Fără urmărire.",
@@ -1954,6 +1963,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    twoFaReminderHint: "Protect your account — set up code-based sign-in",
+    twoFaSetup: "Set up",
+    inspectionRecordedAt: "Recorded",
     termsShort: "Terms",
     cookieOk: "Got it",
     cookieNotice: "This app uses only strictly necessary cookies (login, language, theme). No tracking.",
@@ -2589,6 +2601,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    twoFaReminderHint: "Hesabınızı koruyun — kodla girişi ayarlayın",
+    twoFaSetup: "Kur",
+    inspectionRecordedAt: "Kaydedildi",
     termsShort: "Koşullar",
     cookieOk: "Anladım",
     cookieNotice: "Bu uygulama yalnızca teknik olarak gerekli çerezleri kullanır (giriş, dil, tema). İzleme yok.",
@@ -3224,6 +3239,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    twoFaReminderHint: "Chroń swoje konto — skonfiguruj logowanie kodem",
+    twoFaSetup: "Skonfiguruj",
+    inspectionRecordedAt: "Zapisano",
     termsShort: "Regulamin",
     cookieOk: "Rozumiem",
     cookieNotice: "Ta aplikacja używa wyłącznie niezbędnych technicznie plików cookie (logowanie, język, motyw). Bez śledzenia.",

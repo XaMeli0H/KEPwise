@@ -26,6 +26,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "birthday");
     case "inspection":
       return t(l, "walkaround");
+    case "security":
+      return t(l, "securityTitle");
   }
 }
 
@@ -56,7 +58,13 @@ function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
           </p>
         </div>
       </div>
-      <span className="text-muted-foreground">›</span>
+      {r.category === "security" ? (
+        <span className="shrink-0 rounded-xl bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground">
+          {t(locale, "twoFaSetup")}
+        </span>
+      ) : (
+        <span className="text-muted-foreground">›</span>
+      )}
     </Link>
   );
 }
@@ -67,22 +75,41 @@ export default async function RemindersPage() {
   const locale = resolveLocale(session.profile?.locale);
   const orgId = session.organization.id;
   const supabase = await createClient();
-  const [allReminders, doneTasks, responsibilities, { data: ownerRow }] = await Promise.all([
-    getReminders(orgId),
-    getDoneVehicleTasks(orgId),
-    getResponsibilities(orgId),
-    supabase.from("organization_members").select("id").eq("organization_id", orgId).eq("is_owner", true).maybeSingle(),
-  ]);
+  const [allReminders, doneTasks, responsibilities, { data: ownerRow }, { data: factors }] =
+    await Promise.all([
+      getReminders(orgId),
+      getDoneVehicleTasks(orgId),
+      getResponsibilities(orgId),
+      supabase.from("organization_members").select("id").eq("organization_id", orgId).eq("is_owner", true).maybeSingle(),
+      supabase.auth.mfa.listFactors(),
+    ]);
 
   // Каждому — только его уведомления (по ответственным; нет ответственного → владельцу).
   // Платформенный админ видит все.
-  const reminders = session.isPlatformAdmin
+  const routed = session.isPlatformAdmin
     ? allReminders
     : visibleReminders(allReminders, {
         responsibilities,
         viewerMemberId: session.membership?.id ?? null,
         ownerMemberId: ownerRow?.id ?? null,
       });
+
+  // Персональное: у зрителя нет 2FA — предложить настроить (исчезает после включения).
+  const has2fa = (factors?.totp ?? []).some((f) => f.status === "verified");
+  const reminders: Reminder[] = has2fa
+    ? routed
+    : [
+        {
+          key: "security-2fa",
+          category: "security",
+          title: t(locale, "twoFaTitle"),
+          detail: t(locale, "twoFaReminderHint"),
+          href: "/settings#security",
+          severity: "red",
+          actionRequired: true,
+        },
+        ...routed,
+      ];
 
   const action = reminders.filter((r) => r.actionRequired);
   const info = reminders.filter((r) => !r.actionRequired);

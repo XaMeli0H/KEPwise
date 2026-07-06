@@ -2,6 +2,7 @@ import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { formatDate, formatDateTime, formatTime, dateIn } from "@/lib/i18n/datetime";
 import { InspectionForm } from "@/components/inspection/inspection-form";
 import { getVehicleInspections } from "@/lib/inspection/query";
 import {
@@ -42,6 +43,7 @@ export default async function InspectionRecordPage({
   if (!vehicle) notFound();
   const v = vehicle as Vehicle;
   const locale = resolveLocale(session.profile?.locale);
+  const tz = session.organization.timezone;
 
   return (
     <div className="space-y-4">
@@ -62,32 +64,51 @@ export default async function InspectionRecordPage({
           <ul className="space-y-2">
             {history.map((h) => {
               const present = INSPECTION_EQUIPMENT.filter((k) => h.equipment?.[k]).length;
+              // Время показываем из created_at, но только если обход не внесён задним числом.
+              const sameDay = dateIn(h.created_at, tz) === h.inspected_on;
               return (
-                <li key={h.id} className="rounded-xl border border-border p-3 text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium">
-                      {h.inspected_on}
-                      {h.authorName ? (
-                        <span className="font-normal text-muted-foreground"> · 👤 {h.authorName}</span>
-                      ) : null}
-                    </span>
-                    <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                      {h.condition != null && <span>{h.condition}/10</span>}
-                      {h.odometer != null && <span>{h.odometer.toLocaleString(locale)} km</span>}
-                      <span>
-                        ✓ {present}/{INSPECTION_EQUIPMENT.length}
+                <li key={h.id}>
+                  <details className="group rounded-xl border border-border text-sm">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-3 [&::-webkit-details-marker]:hidden">
+                      <span className="min-w-0 font-medium">
+                        {formatDate(h.inspected_on, tz, locale)}
+                        {sameDay && (
+                          <span className="text-muted-foreground"> · {formatTime(h.created_at, tz, locale)}</span>
+                        )}
+                        {h.authorName ? (
+                          <span className="font-normal text-muted-foreground"> · 👤 {h.authorName}</span>
+                        ) : null}
                       </span>
-                    </span>
-                  </div>
-                  {INSPECTION_EQUIPMENT.some((k) => !h.equipment?.[k]) && (
-                    <p className="mt-1 text-xs text-danger">
-                      {t(locale, "inspectionMissing")}:{" "}
-                      {INSPECTION_EQUIPMENT.filter((k) => !h.equipment?.[k])
-                        .map((k) => t(locale, EQUIP_KEY[k]))
-                        .join(", ")}
-                    </p>
-                  )}
-                  {h.notes && <p className="mt-1 text-xs text-muted-foreground">{h.notes}</p>}
+                      <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                        {h.condition != null && <span>{h.condition}/10</span>}
+                        <span>
+                          ✓ {present}/{INSPECTION_EQUIPMENT.length}
+                        </span>
+                        <span aria-hidden className="transition-transform group-open:rotate-180">
+                          ▾
+                        </span>
+                      </span>
+                    </summary>
+                    <div className="space-y-2 border-t border-border p-3 pt-2">
+                      <ul className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                        {INSPECTION_EQUIPMENT.map((k) => {
+                          const ok = !!h.equipment?.[k];
+                          return (
+                            <li key={k} className={ok ? "text-muted-foreground" : "font-medium text-danger"}>
+                              {ok ? "✓" : "✗"} {t(locale, EQUIP_KEY[k])}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {h.odometer != null && (
+                        <p className="text-xs text-muted-foreground">🛣 {h.odometer.toLocaleString(locale)} km</p>
+                      )}
+                      {h.notes && <p className="text-xs text-muted-foreground">💬 {h.notes}</p>}
+                      <p className="text-[11px] text-muted-foreground/70">
+                        {t(locale, "inspectionRecordedAt")}: {formatDateTime(h.created_at, tz, locale)}
+                      </p>
+                    </div>
+                  </details>
                 </li>
               );
             })}

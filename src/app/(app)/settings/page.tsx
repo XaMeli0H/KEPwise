@@ -71,7 +71,7 @@ export default async function SettingsPage() {
         <CredentialField label={t(locale, "accountEmail")} type="email" initial={session.email} action={changeOwnEmail} />
         <ChangePasswordForm />
       </section>
-      <section className="rounded-2xl bg-card p-4 shadow-sm">
+      <section id="security" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-2 text-sm font-medium">🔐 {t(locale, "securityTitle")}</p>
         {verifiedTotp ? (
           <TwoFactorManage factorId={verifiedTotp.id} />

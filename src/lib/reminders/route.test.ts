@@ -45,6 +45,16 @@ describe("visibleReminders", () => {
     expect(out).toEqual([]);
   });
 
+  it("personal categories (security) are never routed via responsibilities", () => {
+    // даже владельцу — security добавляется адресно на странице, не через фильтр
+    const out = visibleReminders([r("security"), r("fuel")], {
+      responsibilities: resp,
+      viewerMemberId: "owner",
+      ownerMemberId: "owner",
+    });
+    expect(out).toEqual([]);
+  });
+
   it("returns empty when viewer has no member id", () => {
     expect(visibleReminders([r("fuel")], { responsibilities: resp, viewerMemberId: null, ownerMemberId: "owner" })).toEqual([]);
   });

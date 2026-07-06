@@ -21,7 +21,8 @@ export type ReminderCategory =
   | "task"
   | "document"
   | "birthday"
-  | "inspection";
+  | "inspection"
+  | "security";
 export type Reminder = {
   key: string;
   category: ReminderCategory;
@@ -48,7 +49,8 @@ function addDays(iso: string, days: number): string {
 }
 
 // Категория уведомления → категория ответственности (кому слать).
-const REMINDER_RESPONSIBILITY: Record<ReminderCategory, ResponsibilityCategory> = {
+// «security» здесь нет: такие уведомления персональные, добавляются адресно.
+const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCategory>> = {
   service: "fleet",
   ausweis: "hr",
   complaint: "claims",
@@ -73,11 +75,9 @@ export function visibleReminders(
 ): Reminder[] {
   if (!opts.viewerMemberId) return [];
   return reminders.filter((r) => {
-    const responsible = resolveResponsible(
-      REMINDER_RESPONSIBILITY[r.category],
-      opts.responsibilities,
-      opts.ownerMemberId,
-    );
+    const category = REMINDER_RESPONSIBILITY[r.category];
+    if (!category) return false;
+    const responsible = resolveResponsible(category, opts.responsibilities, opts.ownerMemberId);
     return responsible != null && responsible === opts.viewerMemberId;
   });
 }
