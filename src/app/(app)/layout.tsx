@@ -7,6 +7,8 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { resolveLocale, messagesFor } from "@/lib/i18n/messages";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { AvvGate } from "@/components/legal/avv-gate";
+import { AssistantWidget } from "@/components/assistant/assistant-widget";
+import { orgSecretConfigured } from "@/lib/platform/secrets";
 
 export default async function AppLayout({
   children,
@@ -61,6 +63,11 @@ export default async function AppLayout({
   // до начала работы. Платформенного админа и обычных сотрудников не блокируем.
   const needsAvv =
     isAdmin(session) && !session.isPlatformAdmin && !session.organization?.avv_accepted_at;
+
+  // Ассистент: fail-soft — без ключа ИИ виджет просто не рендерится.
+  const assistantOn = session.organization
+    ? await orgSecretConfigured(session.organization.id, "ANTHROPIC_API_KEY")
+    : false;
   if (needsAvv) {
     return (
       <I18nProvider locale={locale} messages={messagesFor(locale)}>
@@ -86,6 +93,7 @@ export default async function AppLayout({
         {children}
       </AppShell>
       <InstallPrompt />
+      {assistantOn && <AssistantWidget />}
       </CanEditProvider>
     </I18nProvider>
   );
