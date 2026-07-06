@@ -188,7 +188,7 @@ export async function executeReadTool(
         ] = await Promise.all([
           supabase
             .from("vehicles")
-            .select("id, fleet_number, plate_number, current_odometer")
+            .select("id, fleet_number, plate_number, current_odometer, year")
             .eq("organization_id", orgId)
             .eq("is_archived", false),
           supabase.from("repairs").select("id, vehicle_id, labor_cost").eq("organization_id", orgId),
@@ -223,6 +223,7 @@ export async function executeReadTool(
               return {
                 fleet: v.fleet_number,
                 plate: v.plate_number,
+                year: v.year,
                 odometer: v.current_odometer,
                 kmTracked,
                 repairsCount: vr.length,
@@ -231,6 +232,10 @@ export async function executeReadTool(
                 costPerKm:
                   kmTracked && kmTracked > 0
                     ? Math.round((repairsCost / kmTracked) * 100) / 100
+                    : null,
+                fuelPer100km:
+                  kmTracked && kmTracked > 0 && fuelLiters > 0
+                    ? Math.round((fuelLiters / kmTracked) * 1000) / 10
                     : null,
               };
             })
