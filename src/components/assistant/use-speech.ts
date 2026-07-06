@@ -74,7 +74,14 @@ export function useSpeech(locale: string, onTranscript: (text: string) => void) 
     }
   }
 
-  return { supported, listening, toggle };
+  /** Жёстко оборвать распознавание (при отправке): иначе поздние onresult
+   *  заново заполняют поле уже после очистки. */
+  function stop() {
+    recRef.current?.abort();
+    setListening(false);
+  }
+
+  return { supported, listening, toggle, stop };
 }
 
 /** Озвучить текст браузерным TTS (бесплатно, без API). */

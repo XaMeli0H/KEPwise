@@ -39,7 +39,7 @@ export function AssistantWidget() {
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const { supported, listening, toggle } = useSpeech(locale, setInput);
+  const { supported, listening, toggle, stop: stopSpeech } = useSpeech(locale, setInput);
   useEffect(() => {
     try {
       sessionStorage.setItem(STORE_KEY, JSON.stringify(entries));
@@ -60,6 +60,9 @@ export function AssistantWidget() {
   async function send(text: string) {
     const clean = text.trim();
     if (!clean || busy) return;
+    // Обрываем распознавание ДО очистки поля — иначе поздний onresult
+    // возвращает текст обратно («текст остаётся после отправки»).
+    stopSpeech();
     const next: Entry[] = [...entries, { kind: "msg", role: "user", text: clean }];
     setEntries(next);
     setInput("");
@@ -176,8 +179,10 @@ export function AssistantWidget() {
       </div>
 
       {open && (
-        <div className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg px-2 pb-40">
-          <div className="flex max-h-[60dvh] min-h-64 flex-col rounded-2xl border border-border bg-card shadow-xl">
+        // pointer-events-none на обёртке: прозрачная зона (в т.ч. под шаром)
+        // не должна перехватывать клики — иначе ассистент не закрыть.
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg px-2 pb-40">
+          <div className="pointer-events-auto flex max-h-[60dvh] min-h-64 flex-col rounded-2xl border border-border bg-card shadow-xl">
             <div className="flex items-center justify-between border-b border-border px-4 py-2">
               <p className="text-sm font-semibold">🤖 {t("assistTitle")}</p>
               <button
