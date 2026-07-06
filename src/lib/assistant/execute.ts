@@ -1,0 +1,477 @@
+// Исполнение инструментов ассистента. Чтение — сразу (RLS-клиент сессии),
+// запись — только сборка предложения: пишет пользователь кнопкой на карточке
+// через существующий server action. Здесь insert/update НЕТ.
+import { createClient } from "@/lib/supabase/server";
+import { getInspectionOverview } from "@/lib/inspection/query";
+import { getFuelOverview } from "@/lib/fuel/query";
+import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
+import { getComplaints } from "@/lib/complaints/query";
+import { getReminders } from "@/lib/reminders/query";
+import { t, type Locale } from "@/lib/i18n/messages";
+import type { AssistantProposal } from "./chat-types";
+
+const MAX_ROWS = 40; // защита контекста: длинные списки режем
+
+// Тип отпуска → существующий i18n-ключ (тот же маппинг, что в leave-manager).
+const LEAVE_KEY = { vacation: "vacation", unpaid: "unpaid", other: "otherLeave" } as const;
+
+export type ExecResult = { ok: true; json: unknown } | { ok: false; error: string };
+
+async function resolveVehicle(orgId: string, ref: string) {
+  const supabase = await createClient();
+  const needle = ref.trim().toLowerCase();
+  const plain = needle.replace(/[\s-]/g, "");
+  const { data } = await supabase
+    .from("vehicles")
+    .select("id, fleet_number, plate_number, make, model, status, current_odometer")
+    .eq("organization_id", orgId)
+    .eq("is_archived", false);
+  return (
+    (data ?? []).find(
+      (v) =>
+        v.fleet_number.toLowerCase() === needle ||
+        v.plate_number.toLowerCase().replace(/[\s-]/g, "") === plain,
+    ) ?? null
+  );
+}
+
+/** Один сотрудник по подстроке имени; неоднозначность возвращаем списком имён. */
+async function resolveEmployee(orgId: string, name: string) {
+  const supabase = await createClient();
+  const needle = name.trim().toLowerCase();
+  if (!needle) return null;
+  const { data } = await supabase
+    .from("employees")
+    .select("id, full_name")
+    .eq("organization_id", orgId)
+    .is("archived_at", null);
+  const hits = (data ?? []).filter((e) => e.full_name.toLowerCase().includes(needle));
+  if (hits.length === 1) return hits[0];
+  if (hits.length === 0) return null;
+  return { ambiguous: hits.map((h) => h.full_name) };
+}
+
+/** Read-инструменты: имя → компактный JSON. Ошибка — текстом (Claude её перескажет). */
+export async function executeReadTool(
+  name: string,
+  input: Record<string, unknown>,
+  orgId: string,
+): Promise<ExecResult> {
+  const supabase = await createClient();
+  try {
+    switch (name) {
+      case "list_vehicles": {
+        const { data } = await supabase
+          .from("vehicles")
+          .select("fleet_number, plate_number, make, model, status, current_odometer")
+          .eq("organization_id", orgId)
+          .eq("is_archived", false)
+          .order("fleet_number")
+          .limit(MAX_ROWS);
+        return { ok: true, json: data ?? [] };
+      }
+      case "get_vehicle": {
+        const v = await resolveVehicle(orgId, String(input.vehicle ?? ""));
+        if (!v) return { ok: false, error: "vehicle_not_found" };
+        const tasks = (await getOpenVehicleTasks(orgId)).filter((tk) => tk.vehicle_id === v.id);
+        return {
+          ok: true,
+          json: {
+            fleet: v.fleet_number,
+            plate: v.plate_number,
+            make: v.make,
+            model: v.model,
+            status: v.status,
+            odometer: v.current_odometer,
+            open_tasks: tasks.map((x) => x.title),
+          },
+        };
+      }
+      case "list_inspections": {
+        const rows = await getInspectionOverview(orgId);
+        return {
+          ok: true,
+          json: rows.slice(0, MAX_ROWS).map((r) => ({
+            fleet: r.fleetNumber,
+            plate: r.plateNumber,
+            last: r.lastInspectedOn,
+            due: r.due,
+            daysUntil: r.daysUntil,
+            condition: r.condition,
+          })),
+        };
+      }
+      case "list_fuel_overview": {
+        const rows = await getFuelOverview(orgId);
+        return {
+          ok: true,
+          json: rows.slice(0, MAX_ROWS).map((f) => ({
+            fleet: f.fleetNumber,
+            month: f.latest?.periodMonth ?? null,
+            liters: f.latest?.liters ?? null,
+            lPer100: f.latest?.lPer100 ?? null,
+            anomaly: f.latest?.anomaly ?? false,
+          })),
+        };
+      }
+      case "list_vehicle_tasks": {
+        const rows = await getOpenVehicleTasks(orgId);
+        return {
+          ok: true,
+          json: rows.slice(0, MAX_ROWS).map((x) => ({
+            fleet: x.fleet_number,
+            title: x.title,
+            due: x.due_date,
+          })),
+        };
+      }
+      case "list_employees": {
+        const { data } = await supabase
+          .from("employees")
+          .select("full_name, is_driver")
+          .eq("organization_id", orgId)
+          .is("archived_at", null)
+          .order("full_name")
+          .limit(MAX_ROWS);
+        return { ok: true, json: data ?? [] };
+      }
+      case "list_complaints": {
+        const rows = await getComplaints(orgId);
+        return {
+          ok: true,
+          json: rows.slice(0, MAX_ROWS).map((c) => ({
+            parcel: c.parcel_number,
+            driver: c.driverName,
+            occurred: c.occurred_on,
+            type: c.type,
+            overdue: c.overdue,
+            gls: c.gls_status,
+            internal: c.internal_status,
+            value: c.value,
+          })),
+        };
+      }
+      case "complaints_stats": {
+        const rows = await getComplaints(orgId);
+        const byDriver = new Map<string, { count: number; value: number }>();
+        const byType = new Map<string, number>();
+        for (const c of rows) {
+          const key = c.driverName || "—";
+          const d = byDriver.get(key) ?? { count: 0, value: 0 };
+          d.count += 1;
+          d.value += c.value ?? 0;
+          byDriver.set(key, d);
+          byType.set(c.type, (byType.get(c.type) ?? 0) + 1);
+        }
+        return {
+          ok: true,
+          json: {
+            total: rows.length,
+            byDriver: [...byDriver]
+              .map(([driver, v]) => ({ driver, ...v }))
+              .sort((a, b) => b.count - a.count)
+              .slice(0, MAX_ROWS),
+            byType: [...byType].map(([type, count]) => ({ type, count })),
+          },
+        };
+      }
+      case "vehicle_costs_summary": {
+        // Затраты по авто: работы по ремонтам + запчасти + литры топлива.
+        const [{ data: vehicles }, { data: repairs }, { data: parts }, { data: fuel }] =
+          await Promise.all([
+            supabase
+              .from("vehicles")
+              .select("id, fleet_number, plate_number")
+              .eq("organization_id", orgId)
+              .eq("is_archived", false),
+            supabase.from("repairs").select("id, vehicle_id, labor_cost").eq("organization_id", orgId),
+            supabase.from("repair_parts").select("repair_id, cost").eq("organization_id", orgId),
+            supabase.from("fuel_entries").select("vehicle_id, liters").eq("organization_id", orgId),
+          ]);
+        const partsByRepair = new Map<string, number>();
+        for (const p of parts ?? []) {
+          partsByRepair.set(p.repair_id, (partsByRepair.get(p.repair_id) ?? 0) + (p.cost ?? 0));
+        }
+        return {
+          ok: true,
+          json: (vehicles ?? [])
+            .map((v) => {
+              const vr = (repairs ?? []).filter((r) => r.vehicle_id === v.id);
+              const repairsCost = vr.reduce(
+                (s, r) => s + (r.labor_cost ?? 0) + (partsByRepair.get(r.id) ?? 0),
+                0,
+              );
+              const fuelLiters = (fuel ?? [])
+                .filter((f) => f.vehicle_id === v.id)
+                .reduce((s, f) => s + (f.liters ?? 0), 0);
+              return {
+                fleet: v.fleet_number,
+                plate: v.plate_number,
+                repairsCount: vr.length,
+                repairsCost,
+                fuelLiters,
+              };
+            })
+            .slice(0, MAX_ROWS),
+        };
+      }
+      case "list_reminders": {
+        const rows = await getReminders(orgId);
+        return {
+          ok: true,
+          json: rows.slice(0, MAX_ROWS).map((r) => ({
+            category: r.category,
+            title: r.title,
+            detail: r.detail,
+            severity: r.severity,
+          })),
+        };
+      }
+      default:
+        return { ok: false, error: `unknown_tool ${name}` };
+    }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "failed" };
+  }
+}
+
+type ProposalResult =
+  | { ok: true; proposal: Omit<AssistantProposal, "id"> }
+  | { ok: false; error: string };
+
+/** propose_*: валидация сущностей + локализованная карточка. Ничего не пишет. */
+export async function buildProposal(
+  name: string,
+  input: Record<string, unknown>,
+  orgId: string,
+  locale: Locale,
+): Promise<ProposalResult> {
+  const L = (k: string) => t(locale, k);
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const day = (v: unknown) => {
+    const s = str(v);
+    return s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+  };
+
+  const needsVehicle = [
+    "propose_add_inspection",
+    "propose_add_fuel_entry",
+    "propose_record_odometer",
+    "propose_create_vehicle_task",
+    "propose_add_repair",
+  ].includes(name);
+  let vehicle: Awaited<ReturnType<typeof resolveVehicle>> = null;
+  if (needsVehicle) {
+    vehicle = await resolveVehicle(orgId, String(input.vehicle ?? ""));
+    if (!vehicle) return { ok: false, error: "vehicle_not_found" };
+  }
+  const vehicleField = vehicle
+    ? [{ label: L("assistVehicle"), value: `${vehicle.fleet_number} · ${vehicle.plate_number}` }]
+    : [];
+
+  switch (name) {
+    case "propose_add_inspection": {
+      const inspectedOn = day(input.inspectedOn);
+      if (!inspectedOn) return { ok: false, error: "invalid_date" };
+      const equipment =
+        typeof input.equipment === "object" && input.equipment !== null
+          ? (input.equipment as Record<string, boolean>)
+          : {};
+      return {
+        ok: true,
+        proposal: {
+          action: "add_inspection",
+          fields: [
+            ...vehicleField,
+            { label: L("assistDate"), value: inspectedOn },
+            ...(num(input.odometer) != null
+              ? [{ label: L("assistOdometer"), value: `${input.odometer} km` }]
+              : []),
+            ...(num(input.condition) != null
+              ? [{ label: L("assistCondition"), value: `${input.condition}/10` }]
+              : []),
+            ...(str(input.notes) ? [{ label: L("notes"), value: String(input.notes) }] : []),
+          ],
+          payload: {
+            vehicleId: vehicle!.id,
+            inspectedOn,
+            odometer: num(input.odometer),
+            condition: num(input.condition),
+            equipment,
+            notes: str(input.notes) ?? "",
+          },
+        },
+      };
+    }
+    case "propose_add_fuel_entry": {
+      const period = str(input.periodMonth);
+      const odometer = num(input.odometer);
+      const liters = num(input.liters);
+      if (!period || !/^\d{4}-\d{2}/.test(period) || odometer == null || liters == null || liters <= 0) {
+        return { ok: false, error: "invalid_payload" };
+      }
+      return {
+        ok: true,
+        proposal: {
+          action: "add_fuel_entry",
+          fields: [
+            ...vehicleField,
+            { label: L("assistMonth"), value: period.slice(0, 7) },
+            { label: L("assistOdometer"), value: `${odometer} km` },
+            { label: L("assistLiters"), value: `${liters} L` },
+          ],
+          payload: {
+            vehicleId: vehicle!.id,
+            periodMonth: period,
+            odometer,
+            liters,
+            comment: str(input.comment) ?? "",
+          },
+        },
+      };
+    }
+    case "propose_record_odometer": {
+      const odometer = num(input.odometer);
+      if (odometer == null || odometer < 0) return { ok: false, error: "invalid_payload" };
+      return {
+        ok: true,
+        proposal: {
+          action: "record_odometer",
+          fields: [...vehicleField, { label: L("assistOdometer"), value: `${odometer} km` }],
+          payload: { vehicleId: vehicle!.id, odometer, comment: str(input.comment) ?? "" },
+        },
+      };
+    }
+    case "propose_create_vehicle_task": {
+      const title = str(input.title);
+      const taskType = str(input.taskType);
+      const allowed = ["tires", "prepare_sale", "cleaning", "inspection_prep", "document", "other"];
+      if (!title || !taskType || !allowed.includes(taskType)) {
+        return { ok: false, error: "invalid_payload" };
+      }
+      return {
+        ok: true,
+        proposal: {
+          action: "create_vehicle_task",
+          fields: [
+            ...vehicleField,
+            { label: L("assistTask"), value: title },
+            ...(day(input.dueDate) ? [{ label: L("assistDue"), value: String(input.dueDate) }] : []),
+          ],
+          payload: {
+            vehicleId: vehicle!.id,
+            title,
+            taskType,
+            description: str(input.description) ?? "",
+            dueDate: day(input.dueDate),
+          },
+        },
+      };
+    }
+    case "propose_add_repair": {
+      const occurredOn = day(input.occurredOn);
+      const description = str(input.description);
+      const laborCost = num(input.laborCost);
+      if (!occurredOn || !description || laborCost == null || laborCost < 0) {
+        return { ok: false, error: "invalid_payload" };
+      }
+      const severity = input.severity === "major" ? "major" : "minor";
+      return {
+        ok: true,
+        proposal: {
+          action: "add_repair",
+          fields: [
+            ...vehicleField,
+            { label: L("assistDate"), value: occurredOn },
+            { label: L("assistWork"), value: description },
+            { label: L("assistCost"), value: `${laborCost} €` },
+            ...(str(input.serviceName)
+              ? [{ label: L("assistService"), value: String(input.serviceName) }]
+              : []),
+          ],
+          payload: {
+            vehicleId: vehicle!.id,
+            occurredOn,
+            severity,
+            description,
+            isExternal: Boolean(input.isExternal),
+            serviceName: str(input.serviceName) ?? undefined,
+            underWarranty: false,
+            status: "done",
+            laborCost,
+            odometer: num(input.odometer),
+          },
+        },
+      };
+    }
+    case "propose_add_complaint": {
+      const occurredOn = day(input.occurredOn);
+      const type = str(input.type);
+      const description = str(input.description);
+      const value = num(input.value);
+      const allowed = ["damage", "loss", "delay", "other"];
+      if (!occurredOn || !type || !allowed.includes(type) || !description || value == null || value < 0) {
+        return { ok: false, error: "invalid_payload" };
+      }
+      return {
+        ok: true,
+        proposal: {
+          action: "add_complaint",
+          fields: [
+            ...(str(input.parcelNumber)
+              ? [{ label: L("assistParcel"), value: String(input.parcelNumber) }]
+              : []),
+            { label: L("assistDate"), value: occurredOn },
+            { label: L("assistType"), value: type },
+            { label: L("assistWork"), value: description },
+            { label: L("assistCost"), value: `${value} €` },
+          ],
+          payload: {
+            parcelNumber: str(input.parcelNumber) ?? "",
+            occurredOn,
+            type,
+            description,
+            value,
+            glsStatus: "open",
+            internalStatus: "open",
+          },
+        },
+      };
+    }
+    case "propose_add_leave": {
+      const emp = await resolveEmployee(orgId, String(input.employee ?? ""));
+      if (!emp) return { ok: false, error: "employee_not_found" };
+      if ("ambiguous" in emp) {
+        return { ok: false, error: `employee_ambiguous: ${emp.ambiguous.join(", ")}` };
+      }
+      const startsOn = day(input.startsOn);
+      const endsOn = day(input.endsOn);
+      const leaveType = str(input.leaveType);
+      const allowed = ["vacation", "unpaid", "other"];
+      if (!startsOn || !endsOn || !leaveType || !allowed.includes(leaveType) || endsOn < startsOn) {
+        return { ok: false, error: "invalid_payload" };
+      }
+      return {
+        ok: true,
+        proposal: {
+          action: "add_leave",
+          fields: [
+            { label: L("assistEmployee"), value: emp.full_name },
+            { label: L("assistType"), value: L(LEAVE_KEY[leaveType as "vacation" | "unpaid" | "other"]) },
+            { label: L("assistPeriod"), value: `${startsOn} — ${endsOn}` },
+          ],
+          payload: {
+            employee_id: emp.id,
+            leave_type: leaveType,
+            starts_on: startsOn,
+            ends_on: endsOn,
+            note: str(input.note) ?? "",
+          },
+        },
+      };
+    }
+    default:
+      return { ok: false, error: `unknown_tool ${name}` };
+  }
+}
