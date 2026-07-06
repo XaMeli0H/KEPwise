@@ -12,10 +12,10 @@ import { TOOLS, filterTools } from "@/lib/assistant/tools";
 import { executeReadTool, buildProposal } from "@/lib/assistant/execute";
 import { systemPrompt } from "@/lib/assistant/prompt";
 import { trimHistory } from "@/lib/assistant/history";
+import { resolveAssistantModel } from "@/lib/assistant/model";
 import type { AssistantProposal, ChatMessage } from "@/lib/assistant/chat-types";
 
 export const maxDuration = 60;
-const MODEL = process.env.ASSISTANT_MODEL || "claude-sonnet-5";
 const MAX_TURNS = 6;
 
 function textOf(content: Anthropic.ContentBlock[]): string {
@@ -64,6 +64,11 @@ export async function POST(req: Request) {
   }
 
   const locale = resolveLocale(session.profile?.locale);
+  // Модель: уровень аккаунта (ставит владелец) → env → Sonnet.
+  const MODEL = resolveAssistantModel(
+    session.membership?.ai_model ?? null,
+    process.env.ASSISTANT_MODEL,
+  );
   const tools = filterTools(TOOLS, session.membership?.module_access ?? {}, canAdmin(session));
   const apiKey = await getOrgSecret(orgId, "ANTHROPIC_API_KEY");
   const anthropic = new Anthropic({ apiKey: apiKey! });

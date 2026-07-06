@@ -12,6 +12,7 @@ import {
   invalidateSecretCache,
   invalidateOrgSecretCache,
 } from "@/lib/platform/secrets";
+import { AI_MODEL_TIERS, type AiModelTier } from "@/types/database";
 
 async function requirePlatform() {
   const session = await getSessionContext();
@@ -272,6 +273,34 @@ export async function markFeedbackHandled(id: string, handled: boolean) {
   if (error) throw new Error(error.message);
   revalidatePath("/platform");
   revalidatePath("/", "layout");
+}
+
+// Версия ИИ для аккаунта: ставит ТОЛЬКО платформенный админ из кабинета.
+// Организации (включая их владельцев) её не видят и не меняют, поэтому
+// запись идёт сервисным клиентом мимо орг-RLS.
+export async function setMemberAiModel(
+  orgId: string,
+  memberId: string,
+  aiModel: AiModelTier | null,
+) {
+  const session = await requirePlatform();
+  if (aiModel !== null && !AI_MODEL_TIERS.includes(aiModel)) {
+    throw new Error("Invalid model tier");
+  }
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("organization_members")
+    .update({ ai_model: aiModel })
+    .eq("id", memberId)
+    .eq("organization_id", orgId);
+  if (error) throw new Error(error.message);
+  const supabase = await createClient();
+  await supabase.from("platform_access_log").insert({
+    admin_user_id: session.userId,
+    organization_id: orgId,
+    action: "set_ai_model",
+  });
+  revalidatePath("/platform");
 }
 
 export async function setOrgLimit(orgId: string, limit: number) {

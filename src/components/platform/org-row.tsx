@@ -11,7 +11,9 @@ import {
   deleteOrganization,
   setOwnerEmail,
   resetOwnerPassword,
+  setMemberAiModel,
 } from "@/lib/actions/platform";
+import { AI_MODEL_TIERS, type AiModelTier } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 import { usagePercent, usageStatus } from "@/lib/ai/usage";
 import { CredentialField } from "@/components/settings/credential-field";
@@ -31,6 +33,7 @@ export function OrgRow({
   anthropicKeyMask,
   ownerEmail,
   isActive,
+  memberModels,
 }: {
   org: {
     id: string;
@@ -47,6 +50,8 @@ export function OrgRow({
   anthropicKeyMask: string | null;
   ownerEmail: string;
   isActive: boolean;
+  /** Аккаунты орги с их версией ИИ — виден только платформенному админу. */
+  memberModels: { id: string; name: string; aiModel: AiModelTier | null }[];
 }) {
   const { t } = useI18n();
   const [pending, start] = useTransition();
@@ -225,6 +230,42 @@ export function OrgRow({
           {t("save")}
         </button>
       </div>
+
+      {memberModels.length > 0 && (
+        <details className="mt-3 border-t border-border pt-3">
+          <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+            🧠 {t("aiModelLabel")}
+          </summary>
+          <div className="mt-2 space-y-1.5">
+            {memberModels.map((m) => (
+              <label key={m.id} className="flex items-center justify-between gap-2 text-xs">
+                <span className="truncate">{m.name}</span>
+                <select
+                  defaultValue={m.aiModel ?? ""}
+                  disabled={pending}
+                  onChange={(e) =>
+                    start(() =>
+                      setMemberAiModel(
+                        org.id,
+                        m.id,
+                        (e.target.value || null) as AiModelTier | null,
+                      ).catch(() => {}),
+                    )
+                  }
+                  className="min-h-9 shrink-0 rounded-lg border border-border bg-card px-2 text-xs"
+                >
+                  <option value="">{t("aiModelDefault")}</option>
+                  {AI_MODEL_TIERS.map((tier) => (
+                    <option key={tier} value={tier}>
+                      {t(`aiModel_${tier}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        </details>
+      )}
 
       {ownerEmail && (
         <div className="mt-3 space-y-2 border-t border-border pt-3">

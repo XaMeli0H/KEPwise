@@ -96,6 +96,35 @@ export default async function PlatformPage() {
   const anthropicMasks = await getOrgSecretMasks("ANTHROPIC_API_KEY");
   const orgName = new Map((orgs as Organization[] | null)?.map((o) => [o.id, o.name]) ?? []);
 
+  // Аккаунты каждой орги с версией ИИ — только для платформенного кабинета,
+  // поэтому сервисным клиентом (орг-RLS не пускает в чужие организации).
+  const memberModelsByOrg = new Map<
+    string,
+    { id: string; name: string; aiModel: "haiku" | "sonnet" | "opus" | null }[]
+  >();
+  try {
+    const admin = createAdminClient();
+    const [{ data: allMembers }, { data: allProfiles }] = await Promise.all([
+      admin
+        .from("organization_members")
+        .select("id, organization_id, user_id, ai_model")
+        .eq("is_active", true),
+      admin.from("profiles").select("id, full_name"),
+    ]);
+    const nameById = new Map((allProfiles ?? []).map((p) => [p.id, p.full_name ?? ""]));
+    for (const m of allMembers ?? []) {
+      const list = memberModelsByOrg.get(m.organization_id) ?? [];
+      list.push({
+        id: m.id,
+        name: nameById.get(m.user_id) || m.user_id,
+        aiModel: m.ai_model ?? null,
+      });
+      memberModelsByOrg.set(m.organization_id, list);
+    }
+  } catch {
+    // нет service-role ключа — секция просто пустая
+  }
+
   // Email владельца каждой компании (для хоста): owner member → auth-почта через admin.
   const { data: owners } = await supabase
     .from("organization_members")
@@ -140,6 +169,7 @@ export default async function PlatformPage() {
               anthropicKeyMask={anthropicMasks.get(o.id) ?? null}
               ownerEmail={ownerEmailByOrg.get(o.id) ?? ""}
               isActive={o.id === session.organization?.id}
+              memberModels={memberModelsByOrg.get(o.id) ?? []}
             />
           ))}
         </div>

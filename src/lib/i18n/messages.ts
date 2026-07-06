@@ -49,6 +49,11 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    aiModel_opus: "Opus – maximal",
+    aiModel_sonnet: "Sonnet – ausgewogen",
+    aiModel_haiku: "Haiku – sparsam",
+    aiModelDefault: "Standard (Sonnet)",
+    aiModelLabel: "KI-Version",
     assistAction_add_leave: "Abwesenheit erfassen",
     assistAction_add_complaint: "Reklamation erfassen",
     assistAction_add_repair: "Reparatur erfassen",
@@ -719,6 +724,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    aiModel_opus: "Opus — максимум",
+    aiModel_sonnet: "Sonnet — баланс",
+    aiModel_haiku: "Haiku — экономная",
+    aiModelDefault: "По умолчанию (Sonnet)",
+    aiModelLabel: "Версия ИИ",
     assistAction_add_leave: "Записать отсутствие",
     assistAction_add_complaint: "Зарегистрировать жалобу",
     assistAction_add_repair: "Записать ремонт",
@@ -1389,6 +1399,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    aiModel_opus: "Opus – maxim",
+    aiModel_sonnet: "Sonnet – echilibrat",
+    aiModel_haiku: "Haiku – economic",
+    aiModelDefault: "Implicit (Sonnet)",
+    aiModelLabel: "Versiune AI",
     assistAction_add_leave: "Înregistrează absența",
     assistAction_add_complaint: "Înregistrează reclamația",
     assistAction_add_repair: "Înregistrează reparația",
@@ -2059,6 +2074,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    aiModel_opus: "Opus – maximum",
+    aiModel_sonnet: "Sonnet – balanced",
+    aiModel_haiku: "Haiku – economical",
+    aiModelDefault: "Default (Sonnet)",
+    aiModelLabel: "AI version",
     assistAction_add_leave: "Record absence",
     assistAction_add_complaint: "Register complaint",
     assistAction_add_repair: "Record repair",
@@ -2729,6 +2749,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    aiModel_opus: "Opus – maksimum",
+    aiModel_sonnet: "Sonnet – dengeli",
+    aiModel_haiku: "Haiku – ekonomik",
+    aiModelDefault: "Varsayılan (Sonnet)",
+    aiModelLabel: "YZ sürümü",
     assistAction_add_leave: "İzni kaydet",
     assistAction_add_complaint: "Şikâyet kaydet",
     assistAction_add_repair: "Onarımı kaydet",
@@ -3399,6 +3424,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    aiModel_opus: "Opus – maksymalna",
+    aiModel_sonnet: "Sonnet – zrównoważona",
+    aiModel_haiku: "Haiku – oszczędna",
+    aiModelDefault: "Domyślna (Sonnet)",
+    aiModelLabel: "Wersja AI",
     assistAction_add_leave: "Zapisz nieobecność",
     assistAction_add_complaint: "Zarejestruj reklamację",
     assistAction_add_repair: "Zapisz naprawę",
