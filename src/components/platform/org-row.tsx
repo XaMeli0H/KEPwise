@@ -13,7 +13,7 @@ import {
   resetOwnerPassword,
   setMemberAiModel,
 } from "@/lib/actions/platform";
-import { AI_MODEL_TIERS, type AiModelTier } from "@/types/database";
+import { AI_MODEL_VERSIONS } from "@/lib/assistant/model";
 import { useI18n } from "@/lib/i18n/context";
 import { usagePercent, usageStatus } from "@/lib/ai/usage";
 import { CredentialField } from "@/components/settings/credential-field";
@@ -51,7 +51,7 @@ export function OrgRow({
   ownerEmail: string;
   isActive: boolean;
   /** Аккаунты орги с их версией ИИ — виден только платформенному админу. */
-  memberModels: { id: string; name: string; aiModel: AiModelTier | null }[];
+  memberModels: { id: string; name: string; aiModel: string | null }[];
 }) {
   const { t } = useI18n();
   const [pending, start] = useTransition();
@@ -245,19 +245,15 @@ export function OrgRow({
                   disabled={pending}
                   onChange={(e) =>
                     start(() =>
-                      setMemberAiModel(
-                        org.id,
-                        m.id,
-                        (e.target.value || null) as AiModelTier | null,
-                      ).catch(() => {}),
+                      setMemberAiModel(org.id, m.id, e.target.value || null).catch(() => {}),
                     )
                   }
                   className="min-h-9 shrink-0 rounded-lg border border-border bg-card px-2 text-xs"
                 >
                   <option value="">{t("aiModelDefault")}</option>
-                  {AI_MODEL_TIERS.map((tier) => (
-                    <option key={tier} value={tier}>
-                      {t(`aiModel_${tier}`)}
+                  {AI_MODEL_VERSIONS.map((mv) => (
+                    <option key={mv.value} value={mv.value}>
+                      {mv.label}
                     </option>
                   ))}
                 </select>

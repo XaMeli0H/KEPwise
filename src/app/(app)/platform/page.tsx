@@ -100,7 +100,7 @@ export default async function PlatformPage() {
   // поэтому сервисным клиентом (орг-RLS не пускает в чужие организации).
   const memberModelsByOrg = new Map<
     string,
-    { id: string; name: string; aiModel: "haiku" | "sonnet" | "opus" | null }[]
+    { id: string; name: string; aiModel: string | null }[]
   >();
   try {
     const admin = createAdminClient();

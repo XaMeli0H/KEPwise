@@ -12,7 +12,7 @@ import {
   invalidateSecretCache,
   invalidateOrgSecretCache,
 } from "@/lib/platform/secrets";
-import { AI_MODEL_TIERS, type AiModelTier } from "@/types/database";
+import { isAllowedAiModel } from "@/lib/assistant/model";
 
 async function requirePlatform() {
   const session = await getSessionContext();
@@ -281,11 +281,11 @@ export async function markFeedbackHandled(id: string, handled: boolean) {
 export async function setMemberAiModel(
   orgId: string,
   memberId: string,
-  aiModel: AiModelTier | null,
+  aiModel: string | null,
 ) {
   const session = await requirePlatform();
-  if (aiModel !== null && !AI_MODEL_TIERS.includes(aiModel)) {
-    throw new Error("Invalid model tier");
+  if (aiModel !== null && !isAllowedAiModel(aiModel)) {
+    throw new Error("Invalid model");
   }
   const admin = createAdminClient();
   const { error } = await admin

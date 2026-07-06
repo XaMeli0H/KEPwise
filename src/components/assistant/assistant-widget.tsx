@@ -216,7 +216,10 @@ export function AssistantWidget() {
                       e.role === "user" ? "ml-auto bg-accent/15" : "bg-muted"
                     }`}
                   >
-                    <p className="whitespace-pre-wrap">{e.text}</p>
+                    {/* markdown запрещён промптом; страховка — вырезаем ** и ## */}
+                    <p className="whitespace-pre-wrap">
+                      {e.role === "assistant" ? e.text.replace(/\*\*|^#+\s?/gm, "") : e.text}
+                    </p>
                     {e.role === "assistant" && e.text.length > 1 && (
                       <button
                         type="button"

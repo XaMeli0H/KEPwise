@@ -191,17 +191,15 @@ export interface Complaint {
   updated_at: string;
 }
 
-// Уровень ИИ для аккаунта; null = дефолт. Меняет только владелец организации.
-export type AiModelTier = "haiku" | "sonnet" | "opus";
-export const AI_MODEL_TIERS: AiModelTier[] = ["haiku", "sonnet", "opus"];
-
 export interface OrganizationMember {
   id: string;
   organization_id: string;
   user_id: string;
   is_owner: boolean;
   module_access: ModuleAccess;
-  ai_model: AiModelTier | null;
+  /** Модель ИИ аккаунта: уровень («sonnet») или версия («claude-opus-4-7»);
+   *  null = дефолт. Белый список — src/lib/assistant/model.ts. */
+  ai_model: string | null;
   is_active: boolean;
   created_at: string;
 }
