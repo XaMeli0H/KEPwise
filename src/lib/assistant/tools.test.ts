@@ -37,6 +37,17 @@ describe("filterTools", () => {
     expect(out.some((t) => t.name === "propose_add_complaint")).toBe(false);
   });
 
+  it("агрегат затрат скрыт без прав на топливо и ремонт (иначе RLS отдаст нули)", () => {
+    expect(
+      filterTools(TOOLS, { fleet: "edit" }, false).some((t) => t.name === "vehicle_costs_summary"),
+    ).toBe(false);
+    expect(
+      filterTools(TOOLS, { fleet: "view", fuel: "view", maintenance: "view" }, false).some(
+        (t) => t.name === "vehicle_costs_summary",
+      ),
+    ).toBe(true);
+  });
+
   it("в реестре нет инструментов удаления/архива/прав", () => {
     for (const t of TOOLS) {
       expect(t.name).not.toMatch(/delete|archive|remove|member|secret|setting/i);

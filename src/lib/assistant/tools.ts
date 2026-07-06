@@ -9,6 +9,11 @@ export type AssistantTool = {
   name: string;
   /** Модуль, право на который нужно пользователю. */
   module: ModuleKey;
+  /**
+   * Доп. модули, чьи данные читает инструмент. Без права на них RLS отдал бы
+   * пустоту, и агрегат выглядел бы как «нули» — честнее скрыть инструмент.
+   */
+  alsoRequires?: ModuleKey[];
   mode: "read" | "write";
   description: string;
   input_schema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
@@ -83,6 +88,7 @@ export const TOOLS: AssistantTool[] = [
   {
     name: "vehicle_costs_summary",
     module: "fleet",
+    alsoRequires: ["fuel", "maintenance"],
     mode: "read",
     description:
       "Экономика по каждому авто: затраты на ремонты, литры топлива — для вопросов «какая машина самая убыточная».",
@@ -235,8 +241,9 @@ export function filterTools(
   adminBypass: boolean,
 ): AssistantTool[] {
   if (adminBypass) return tools;
+  const canRead = (m: ModuleKey) => access[m] === "view" || access[m] === "edit";
   return tools.filter((t) => {
-    const level = access[t.module];
-    return t.mode === "read" ? level === "view" || level === "edit" : level === "edit";
+    const main = t.mode === "read" ? canRead(t.module) : access[t.module] === "edit";
+    return main && (t.alsoRequires ?? []).every(canRead);
   });
 }
