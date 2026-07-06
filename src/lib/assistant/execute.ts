@@ -176,18 +176,26 @@ export async function executeReadTool(
         };
       }
       case "vehicle_costs_summary": {
-        // Затраты по авто: работы по ремонтам + запчасти + литры топлива.
-        const [{ data: vehicles }, { data: repairs }, { data: parts }, { data: fuel }] =
-          await Promise.all([
-            supabase
-              .from("vehicles")
-              .select("id, fleet_number, plate_number")
-              .eq("organization_id", orgId)
-              .eq("is_archived", false),
-            supabase.from("repairs").select("id, vehicle_id, labor_cost").eq("organization_id", orgId),
-            supabase.from("repair_parts").select("repair_id, cost").eq("organization_id", orgId),
-            supabase.from("fuel_entries").select("vehicle_id, liters").eq("organization_id", orgId),
-          ]);
+        // Затраты по авто: ремонты (работы+запчасти), топливо и пробег за
+        // отслеживаемый период (разброс показаний одометра по всем источникам) —
+        // чтобы убыточность считалась на километр, а не по абсолютным суммам.
+        const [
+          { data: vehicles },
+          { data: repairs },
+          { data: parts },
+          { data: fuel },
+          { data: odo },
+        ] = await Promise.all([
+          supabase
+            .from("vehicles")
+            .select("id, fleet_number, plate_number, current_odometer")
+            .eq("organization_id", orgId)
+            .eq("is_archived", false),
+          supabase.from("repairs").select("id, vehicle_id, labor_cost").eq("organization_id", orgId),
+          supabase.from("repair_parts").select("repair_id, cost").eq("organization_id", orgId),
+          supabase.from("fuel_entries").select("vehicle_id, liters, odometer").eq("organization_id", orgId),
+          supabase.from("vehicle_odometer_entries").select("vehicle_id, odometer").eq("organization_id", orgId),
+        ]);
         const partsByRepair = new Map<string, number>();
         for (const p of parts ?? []) {
           partsByRepair.set(p.repair_id, (partsByRepair.get(p.repair_id) ?? 0) + (p.cost ?? 0));
@@ -201,15 +209,29 @@ export async function executeReadTool(
                 (s, r) => s + (r.labor_cost ?? 0) + (partsByRepair.get(r.id) ?? 0),
                 0,
               );
-              const fuelLiters = (fuel ?? [])
-                .filter((f) => f.vehicle_id === v.id)
-                .reduce((s, f) => s + (f.liters ?? 0), 0);
+              const vFuel = (fuel ?? []).filter((f) => f.vehicle_id === v.id);
+              const fuelLiters = vFuel.reduce((s, f) => s + (f.liters ?? 0), 0);
+              // Пробег: разброс всех известных показаний (журнал одометра,
+              // заправки, текущее значение). Одна точка → пробег неизвестен.
+              const readings = [
+                ...(odo ?? []).filter((o) => o.vehicle_id === v.id).map((o) => o.odometer),
+                ...vFuel.map((f) => f.odometer),
+                v.current_odometer,
+              ].filter((n): n is number => typeof n === "number" && n > 0);
+              const kmTracked =
+                readings.length >= 2 ? Math.max(...readings) - Math.min(...readings) : null;
               return {
                 fleet: v.fleet_number,
                 plate: v.plate_number,
+                odometer: v.current_odometer,
+                kmTracked,
                 repairsCount: vr.length,
                 repairsCost,
                 fuelLiters,
+                costPerKm:
+                  kmTracked && kmTracked > 0
+                    ? Math.round((repairsCost / kmTracked) * 100) / 100
+                    : null,
               };
             })
             .slice(0, MAX_ROWS),
