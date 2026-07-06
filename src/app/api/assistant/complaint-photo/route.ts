@@ -1,0 +1,106 @@
+// Фото/скан бумаги рекламации → Haiku извлекает поля → карточка-предложение
+// add_complaint (та же ProposalCard, что в чате). Записи здесь нет — пишет
+// пользователь кнопкой. Гарды по образцу /api/ai/damage-marks.
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
+import { orgSecretConfigured } from "@/lib/platform/secrets";
+import { getUsageStatus } from "@/lib/ai/usage-server";
+import { resolveLocale } from "@/lib/i18n/messages";
+import { todayIn } from "@/lib/i18n/datetime";
+import { extractComplaintFromFile } from "@/lib/assistant/complaint-photo";
+import { buildProposal } from "@/lib/assistant/execute";
+
+export const maxDuration = 60;
+
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"];
+const MAX_BYTES = 5 * 1024 * 1024;
+
+export async function POST(req: Request) {
+  const session = await getSessionContext();
+  if (!session?.organization || !canEditModule(session, "claims")) {
+    return Response.json({ error: "forbidden" }, { status: 403 });
+  }
+  const orgId = session.organization.id;
+  if (!(await orgSecretConfigured(orgId, "ANTHROPIC_API_KEY"))) {
+    return Response.json({ error: "not_configured" }, { status: 503 });
+  }
+  let usage;
+  try {
+    usage = await getUsageStatus(orgId);
+  } catch {
+    return Response.json({ error: "usage_unavailable" }, { status: 503 });
+  }
+  if (usage.status === "blocked") {
+    return Response.json({ error: "ai_limit_reached" }, { status: 429 });
+  }
+
+  const form = await req.formData();
+  const file = form.get("file");
+  if (!(file instanceof File) || !ALLOWED_TYPES.includes(file.type) || file.size > MAX_BYTES) {
+    return Response.json({ error: "bad_file" }, { status: 400 });
+  }
+
+  const locale = resolveLocale(session.profile?.locale);
+  try {
+    const { extraction, tokens } = await extractComplaintFromFile(
+      orgId,
+      { data: Buffer.from(await file.arrayBuffer()), mediaType: file.type },
+      todayIn(session.organization.timezone),
+    );
+
+    const supabase = await createClient();
+    const { error: rpcError } = await supabase.rpc("increment_ai_usage", {
+      org_id: orgId,
+      in_tokens: tokens.input,
+      out_tokens: tokens.output,
+    });
+    if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
+
+    // Водителя на бумаге нет — определяем через Tour-Nr: авто с этим GLS-туром
+    // → назначенный водитель (реальные Task Report несут только номер тура).
+    let driverName = extraction.driver;
+    const supabase2 = await createClient();
+    if (!driverName && extraction.tourNumber) {
+      const { data: v } = await supabase2
+        .from("vehicles")
+        .select("assigned_employee_id")
+        .eq("organization_id", orgId)
+        .eq("gls_tour_number", extraction.tourNumber)
+        .eq("is_archived", false)
+        .maybeSingle();
+      if (v?.assigned_employee_id) {
+        const { data: emp } = await supabase2
+          .from("employees")
+          .select("full_name")
+          .eq("id", v.assigned_employee_id)
+          .maybeSingle();
+        driverName = emp?.full_name ?? undefined;
+      }
+    }
+
+    // Дата не прочиталась — подставляем сегодня (в карточке видно, можно отменить).
+    const input: Record<string, unknown> = {
+      ...extraction,
+      driver: driverName,
+      occurredOn: extraction.occurredOn ?? todayIn(session.organization.timezone),
+      type: extraction.type ?? "other",
+      description: extraction.description ?? "—",
+      value: extraction.value ?? 0,
+      comment: extraction.tourNumber ? `GLS Tour ${extraction.tourNumber}` : undefined,
+    };
+    const built = await buildProposal("propose_add_complaint", input, orgId, locale);
+    if (!built.ok) {
+      return Response.json({ error: "extraction_failed", detail: built.error }, { status: 422 });
+    }
+    return Response.json({
+      proposal: { ...built.proposal, id: crypto.randomUUID() },
+      // что не прочиталось — честно сообщаем, ассистентский текст соберёт клиент
+      missing: ["parcelNumber", "occurredOn", "description", "value"].filter(
+        (k) => !(k in extraction),
+      ),
+    });
+  } catch (e) {
+    console.error("[api/assistant/complaint-photo] failed:", e);
+    return Response.json({ error: "failed" }, { status: 502 });
+  }
+}

@@ -1,8 +1,10 @@
 "use client";
-// Плавающий ассистент: кнопка над таб-баром → компактная панель. Разговор живёт
-// в sessionStorage вкладки. Ответы приходят из /api/assistant; запись в БД —
-// только через карточку-подтверждение (ProposalCard).
+// Плавающий ассистент: Siri-шар над таб-баром → компактная панель. Разговор
+// живёт в sessionStorage вкладки. Ответы приходят из /api/assistant; запись в
+// БД — только через карточку-подтверждение (ProposalCard). Файлы: категорию
+// выбирает пользователь кнопками (0 токенов на классификацию).
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { useSpeech, speak } from "./use-speech";
@@ -11,7 +13,8 @@ import type { AssistantProposal, ChatMessage } from "@/lib/assistant/chat-types"
 
 type Entry =
   | { kind: "msg"; role: "user" | "assistant"; text: string }
-  | { kind: "proposal"; proposal: AssistantProposal };
+  | { kind: "proposal"; proposal: AssistantProposal }
+  | { kind: "nav"; text: string; href: string; label: string };
 
 const STORE_KEY = "kepwise-assistant-v1";
 
@@ -32,6 +35,9 @@ export function AssistantWidget() {
   });
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  // Прикреплённый файл, ждущий выбора категории кнопками.
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const { supported, listening, toggle } = useSpeech(locale, setInput);
   useEffect(() => {
@@ -86,6 +92,55 @@ export function AssistantWidget() {
     }
   }
 
+  /** Файл прикреплён + выбрана категория. Тяжёлая обработка — только рекламации. */
+  async function handleFileCategory(category: "complaint" | "damage" | "import") {
+    const file = pendingFile;
+    setPendingFile(null);
+    if (!file) return;
+    if (category === "damage") {
+      // Vision повреждений дорогой — обрабатываем один раз, в мастере осмотра.
+      setEntries((cur) => [
+        ...cur,
+        { kind: "nav", text: t("assistDamageHint"), href: "/fleet", label: t("assistOpenFleet") },
+      ]);
+      return;
+    }
+    if (category === "import") {
+      setEntries((cur) => [
+        ...cur,
+        { kind: "nav", text: t("assistImportHint"), href: "/import", label: t("assistOpenImport") },
+      ]);
+      return;
+    }
+    // Рекламация: Haiku извлекает поля → карточка на подтверждение.
+    setEntries((cur) => [...cur, { kind: "msg", role: "user", text: `📎 ${file.name}` }]);
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/assistant/complaint-photo", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({ error: "failed" }));
+      if (!res.ok || data.error) {
+        const key = data.error === "ai_limit_reached" ? "assistLimit" : "assistPhotoFail";
+        setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t(key) }]);
+        return;
+      }
+      setEntries((cur) => [
+        ...cur,
+        {
+          kind: "msg",
+          role: "assistant",
+          text: data.missing?.length ? t("assistPhotoPartial") : t("assistPhotoDone"),
+        },
+        { kind: "proposal", proposal: data.proposal as AssistantProposal },
+      ]);
+    } catch {
+      setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t("assistPhotoFail") }]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function onProposalDone(outcome: ProposalOutcome) {
     // Исход возвращаем в разговор — на следующем ходу ассистент его видит.
     const text =
@@ -99,15 +154,24 @@ export function AssistantWidget() {
 
   return (
     <>
-      {/* Плавающая кнопка: в колонке приложения, над таб-баром */}
+      {/* Плавающий Siri-шар: живой градиент без подложки, в колонке приложения */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg">
         <button
           type="button"
           aria-label={t("assistTitle")}
           onClick={() => setOpen((v) => !v)}
-          className="pointer-events-auto absolute bottom-24 right-4 flex size-12 items-center justify-center rounded-full bg-accent text-xl text-accent-foreground shadow-lg transition-transform active:scale-90"
+          className="group pointer-events-auto absolute bottom-24 right-4 size-12 transition-transform active:scale-90"
         >
-          {open ? "✕" : "🎙"}
+          {/* мягкое свечение */}
+          <span className="absolute inset-0 animate-[spin_7s_linear_infinite] rounded-full bg-[conic-gradient(from_0deg,#3b82f6,#8b5cf6,#ec4899,#22d3ee,#3b82f6)] opacity-70 blur-md" />
+          {/* сам шар: вращающийся градиент + блик */}
+          <span className="absolute inset-0.5 animate-[spin_9s_linear_infinite_reverse] rounded-full bg-[conic-gradient(from_90deg,#60a5fa,#a78bfa,#f472b6,#34d399,#60a5fa)]" />
+          <span className="absolute inset-0.5 rounded-full bg-[radial-gradient(circle_at_32%_28%,rgba(255,255,255,0.85),rgba(255,255,255,0.12)_45%,transparent_62%)]" />
+          {open && (
+            <span className="absolute inset-0 flex items-center justify-center text-lg font-semibold text-white drop-shadow">
+              ✕
+            </span>
+          )}
         </button>
       </div>
 
@@ -129,7 +193,18 @@ export function AssistantWidget() {
                 <p className="text-xs text-muted-foreground">{t("assistHint")}</p>
               )}
               {entries.map((e, i) =>
-                e.kind === "msg" ? (
+                e.kind === "nav" ? (
+                  <div key={i} className="max-w-[85%] rounded-xl bg-muted px-3 py-2 text-sm">
+                    <p className="whitespace-pre-wrap">{e.text}</p>
+                    <Link
+                      href={e.href}
+                      onClick={() => setOpen(false)}
+                      className="mt-2 inline-block rounded-xl bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground"
+                    >
+                      {e.label} →
+                    </Link>
+                  </div>
+                ) : e.kind === "msg" ? (
                   <div
                     key={i}
                     className={`max-w-[85%] rounded-xl px-3 py-2 text-sm ${
@@ -154,7 +229,65 @@ export function AssistantWidget() {
               )}
               {busy && <p className="animate-pulse text-xs text-muted-foreground">…</p>}
             </div>
+            {/* Файл прикреплён: категорию выбирает пользователь — 0 токенов */}
+            {pendingFile && (
+              <div className="border-t border-border p-2">
+                <p className="mb-1.5 truncate text-xs text-muted-foreground">
+                  📎 {pendingFile.name} — {t("assistWhatIsIt")}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleFileCategory("complaint")}
+                    className="min-h-9 rounded-xl bg-accent px-3 text-xs font-medium text-accent-foreground"
+                  >
+                    {t("assistCatComplaint")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleFileCategory("damage")}
+                    className="min-h-9 rounded-xl bg-muted px-3 text-xs font-medium"
+                  >
+                    {t("assistCatDamage")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleFileCategory("import")}
+                    className="min-h-9 rounded-xl bg-muted px-3 text-xs font-medium"
+                  >
+                    {t("assistCatImport")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingFile(null)}
+                    className="min-h-9 rounded-xl px-3 text-xs text-muted-foreground"
+                  >
+                    {t("cancel")}
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="flex items-center gap-2 border-t border-border p-2">
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) setPendingFile(f);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                aria-label={t("assistAttach")}
+                disabled={busy}
+                onClick={() => fileRef.current?.click()}
+                className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted text-lg disabled:opacity-50"
+              >
+                📎
+              </button>
               <input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}

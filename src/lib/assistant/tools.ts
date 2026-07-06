@@ -207,6 +207,7 @@ export const TOOLS: AssistantTool[] = [
         type: { type: "string", enum: ["damage", "loss", "delay", "other"] },
         description: { type: "string" },
         value: { type: "number", description: "Сумма ущерба, EUR" },
+        driver: { type: "string", description: "Имя водителя, если назван (необязательно)" },
       },
       required: ["occurredOn", "type", "description", "value"],
     },

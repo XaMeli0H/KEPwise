@@ -441,6 +441,13 @@ export async function buildProposal(
       if (!occurredOn || !type || !allowed.includes(type) || !description || value == null || value < 0) {
         return { ok: false, error: "invalid_payload" };
       }
+      // Водитель (с бумаги/из фразы) — опционально; неоднозначное имя не гадаем.
+      let driver: { id: string; full_name: string } | null = null;
+      const driverRef = str(input.driver);
+      if (driverRef) {
+        const emp = await resolveEmployee(orgId, driverRef);
+        if (emp && !("ambiguous" in emp)) driver = emp;
+      }
       return {
         ok: true,
         proposal: {
@@ -453,15 +460,19 @@ export async function buildProposal(
             { label: L("assistType"), value: type },
             { label: L("assistWork"), value: description },
             { label: L("assistCost"), value: `${value} €` },
+            ...(driver ? [{ label: L("assistEmployee"), value: driver.full_name }] : []),
+            ...(str(input.comment) ? [{ label: L("notes"), value: String(input.comment) }] : []),
           ],
           payload: {
             parcelNumber: str(input.parcelNumber) ?? "",
+            driverId: driver?.id ?? null,
             occurredOn,
             type,
             description,
             value,
             glsStatus: "open",
             internalStatus: "open",
+            comment: str(input.comment) ?? "",
           },
         },
       };
