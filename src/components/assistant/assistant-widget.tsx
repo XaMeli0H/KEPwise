@@ -120,7 +120,20 @@ export function AssistantWidget() {
     setBusy(true);
     try {
       const fd = new FormData();
-      fd.append("file", file);
+      // Фото сжимаем на клиенте (≤1600px, ≤500КБ) — токены vision в разы дешевле,
+      // а бумаге больше и не нужно. PDF шлём как есть.
+      let payload: Blob = file;
+      let name = file.name;
+      if (file.type.startsWith("image/")) {
+        try {
+          const { compressImage } = await import("@/lib/fleet/photo-upload");
+          payload = await compressImage(file);
+          name = "photo.jpg";
+        } catch {
+          // не сжалось — шлём оригинал, сервер провалидирует размер/тип
+        }
+      }
+      fd.append("file", payload, name);
       const res = await fetch("/api/assistant/complaint-photo", { method: "POST", body: fd });
       const data = await res.json().catch(() => ({ error: "failed" }));
       if (!res.ok || data.error) {
