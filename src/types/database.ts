@@ -186,6 +186,8 @@ export interface Complaint {
   internal_status: ComplaintInternalStatus;
   value: number;
   comment: string;
+  /** Ключ фото бумаги-первоисточника в бакете documents (null — внесена вручную). */
+  source_photo_path: string | null;
   recorded_by: string;
   recorded_at: string;
   updated_at: string;
