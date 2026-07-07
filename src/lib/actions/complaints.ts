@@ -29,6 +29,8 @@ export type ComplaintInput = {
   internalStatus: ComplaintInternalStatus;
   value: number;
   comment?: string;
+  /** Ключ фото бумаги в бакете documents (жалоба из фото). */
+  sourcePhotoPath?: string | null;
 };
 
 export async function addComplaint(input: ComplaintInput) {
@@ -47,6 +49,7 @@ export async function addComplaint(input: ComplaintInput) {
       internal_status: input.internalStatus,
       value: input.value,
       comment: input.comment ?? "",
+      source_photo_path: input.sourcePhotoPath ?? null,
       recorded_by: session.userId,
     })
     .select("id")

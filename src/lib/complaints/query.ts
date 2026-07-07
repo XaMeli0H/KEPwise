@@ -64,6 +64,19 @@ export async function getComplaint(orgId: string, id: string) {
   };
 }
 
+/** Номера посылок за последние N дней — для предупреждения о дублях. */
+export async function getRecentParcelNumbers(orgId: string, days = 90): Promise<Set<string>> {
+  const supabase = await createClient();
+  const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+  const { data } = await supabase
+    .from("complaints")
+    .select("parcel_number")
+    .eq("organization_id", orgId)
+    .gte("occurred_on", since)
+    .neq("parcel_number", "");
+  return new Set((data ?? []).map((r) => r.parcel_number));
+}
+
 export async function getComplaintDrivers(orgId: string): Promise<DriverOption[]> {
   const supabase = await createClient();
   const { data } = await supabase
