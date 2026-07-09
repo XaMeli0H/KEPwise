@@ -9,6 +9,7 @@ import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { AvvGate } from "@/components/legal/avv-gate";
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
 import { orgSecretConfigured } from "@/lib/platform/secrets";
+import { routedReminders } from "@/lib/reminders/personal";
 
 export default async function AppLayout({
   children,
@@ -59,6 +60,16 @@ export default async function AppLayout({
     feedbackCount = count ?? 0;
   }
 
+  // Бейдж на колокольчике: персональные напоминания зрителя (+1, если 2FA не
+  // настроена — на /reminders это отдельная строка). Fail-soft: ошибка = без цифры.
+  let reminderCount = 0;
+  try {
+    const { reminders, has2fa } = await routedReminders(session);
+    reminderCount = reminders.length + (has2fa ? 0 : 1);
+  } catch {
+    /* бейдж не критичен */
+  }
+
   // Блокирующий экран при входе: владелец/админ должен принять Договор обработки данных (AVV)
   // до начала работы. Платформенного админа и обычных сотрудников не блокируем.
   const needsAvv =
@@ -89,6 +100,7 @@ export default async function AppLayout({
         isPlatformAdmin={session.isPlatformAdmin}
         activeOrgName={session.isPlatformAdmin ? (session.organization?.name ?? null) : null}
         feedbackCount={feedbackCount}
+        reminderCount={reminderCount}
       >
         {children}
       </AppShell>

@@ -47,6 +47,7 @@ export function AppShell({
   isPlatformAdmin = false,
   activeOrgName = null,
   feedbackCount = 0,
+  reminderCount = 0,
 }: {
   children: React.ReactNode;
   isAdmin?: boolean;
@@ -58,6 +59,7 @@ export function AppShell({
   isPlatformAdmin?: boolean;
   activeOrgName?: string | null;
   feedbackCount?: number;
+  reminderCount?: number;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -141,9 +143,14 @@ export function AppShell({
           <Link
             href="/reminders"
             aria-label={t("notifications")}
-            className="shrink-0 rounded-lg px-2 py-1 text-lg leading-none text-muted-foreground hover:bg-muted"
+            className="relative shrink-0 rounded-lg px-2 py-1 text-lg leading-none text-muted-foreground hover:bg-muted"
           >
             🔔
+            {reminderCount > 0 && (
+              <span className="absolute -top-0.5 right-0 min-w-[1.1rem] rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white">
+                {reminderCount > 9 ? "9+" : reminderCount}
+              </span>
+            )}
           </Link>
         </div>
       </header>

@@ -2,10 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { getReminders, visibleReminders, type Reminder, type ReminderCategory } from "@/lib/reminders/query";
+import { type Reminder, type ReminderCategory } from "@/lib/reminders/query";
+import { routedReminders } from "@/lib/reminders/personal";
 import { getDoneVehicleTasks } from "@/lib/vehicle-tasks/query";
-import { getResponsibilities } from "@/lib/responsibilities/query";
-import { createClient } from "@/lib/supabase/server";
 import type { Locale } from "@/lib/i18n/messages";
 
 function categoryLabel(c: ReminderCategory, l: Locale) {
@@ -74,28 +73,14 @@ export default async function RemindersPage() {
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
   const orgId = session.organization.id;
-  const supabase = await createClient();
-  const [allReminders, doneTasks, responsibilities, { data: ownerRow }, { data: factors }] =
-    await Promise.all([
-      getReminders(orgId),
-      getDoneVehicleTasks(orgId),
-      getResponsibilities(orgId),
-      supabase.from("organization_members").select("id").eq("organization_id", orgId).eq("is_owner", true).maybeSingle(),
-      supabase.auth.mfa.listFactors(),
-    ]);
-
-  // Каждому — только его уведомления (по ответственным; нет ответственного → владельцу).
-  // Платформенный админ видит все.
-  const routed = session.isPlatformAdmin
-    ? allReminders
-    : visibleReminders(allReminders, {
-        responsibilities,
-        viewerMemberId: session.membership?.id ?? null,
-        ownerMemberId: ownerRow?.id ?? null,
-      });
+  // Каждому — только его уведомления (по ответственным; нет ответственного →
+  // владельцу; платформенный админ видит все). Общий сборщик с бейджем в шапке.
+  const [{ reminders: routed, has2fa }, doneTasks] = await Promise.all([
+    routedReminders(session),
+    getDoneVehicleTasks(orgId),
+  ]);
 
   // Персональное: у зрителя нет 2FA — предложить настроить (исчезает после включения).
-  const has2fa = (factors?.totp ?? []).some((f) => f.status === "verified");
   const reminders: Reminder[] = has2fa
     ? routed
     : [
