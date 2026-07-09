@@ -15,6 +15,8 @@ export type ComplaintExtraction = {
   value?: number;
   driver?: string;
   tourNumber?: string;
+  /** Gewicht [kg] с бумаги — только для сопоставления двух бумаг одной жалобы. */
+  weightKg?: number;
 };
 
 // Схема выверена по реальным GLS Task Report (Kundenbeschwerden):
@@ -58,6 +60,11 @@ const TOOL: Anthropic.Tool = {
         type: "string",
         description: "Tour-Nr / Fahrzeug-Nr (e.g. 6402) — identifies our tour/driver",
       },
+      weightKg: {
+        type: "number",
+        description:
+          "Gewicht [kg] printed on the paper (e.g. 17.40) — used to match two papers of the same complaint. Omit if not printed.",
+      },
     },
     required: [],
   },
@@ -84,6 +91,9 @@ export function normalizeComplaintExtraction(raw: unknown): ComplaintExtraction 
   if (driver) out.driver = driver;
   const tour = str(r.tourNumber, 20);
   if (tour) out.tourNumber = tour;
+  if (typeof r.weightKg === "number" && Number.isFinite(r.weightKg) && r.weightKg > 0 && r.weightKg < 100_000) {
+    out.weightKg = Math.round(r.weightKg * 100) / 100;
+  }
   return out;
 }
 

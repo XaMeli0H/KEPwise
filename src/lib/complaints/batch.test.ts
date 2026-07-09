@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { validateCard, duplicateParcels, type BatchCardData } from "./batch";
+import {
+  validateCard,
+  duplicateParcels,
+  findSameComplaint,
+  mergeExtractions,
+  type BatchCardData,
+} from "./batch";
 
 const ok: BatchCardData = {
   parcelNumber: "123456789",
@@ -22,6 +28,71 @@ describe("validateCard", () => {
   });
   it("ловит тип вне enum", () => {
     expect(validateCard({ ...ok, type: "unknown" as never })).toContain("type");
+  });
+});
+
+describe("findSameComplaint (2 бумаги одной жалобы)", () => {
+  const card = (id: string, parcel: string, weightKg?: number) => ({
+    id,
+    parcelNumber: parcel,
+    weightKg,
+  });
+  it("находит партнёра по номеру посылки; вес совпадает или неизвестен", () => {
+    const existing = [card("a", "43015589868", 17.4), card("b", "111")];
+    expect(findSameComplaint(existing, card("x", "43015589868", 17.4))?.id).toBe("a");
+    expect(findSameComplaint(existing, card("x", "43015589868"))?.id).toBe("a");
+    expect(findSameComplaint(existing, card("x", "111", 5))?.id).toBe("b");
+  });
+  it("НЕ склеивает при разном весе или пустом/другом номере", () => {
+    const existing = [card("a", "43015589868", 17.4)];
+    expect(findSameComplaint(existing, card("x", "43015589868", 9.9))).toBeUndefined();
+    expect(findSameComplaint(existing, card("x", ""))).toBeUndefined();
+    expect(findSameComplaint(existing, card("x", "999"))).toBeUndefined();
+  });
+});
+
+describe("mergeExtractions", () => {
+  const taskReport = {
+    data: {
+      parcelNumber: "43015589868",
+      occurredOn: "2026-07-02",
+      type: "loss",
+      description: "Empfänger reklamiert, Paket nicht erhalten — GEO prüfen",
+      value: 0,
+      driverId: null,
+      comment: "GLS Tour 6402",
+    } as BatchCardData,
+    missing: [] as string[],
+  };
+  const paketdaten = {
+    data: {
+      parcelNumber: "43015589868",
+      occurredOn: "2026-07-09", // подставленное «сегодня» — даты на бумаге не было
+      type: "other",
+      description: "BusinessParcel, Zugestellt 25.06, BRO LOGISTIK",
+      value: 120,
+      driverId: "drv-1",
+      comment: "GLS Tour 6402",
+    } as BatchCardData,
+    missing: ["occurredOn", "value"],
+  };
+
+  it("недостающее берёт у партнёра: дата с Task Report, водитель и сумма с Paketdaten", () => {
+    const m = mergeExtractions(paketdaten, taskReport);
+    expect(m.data.occurredOn).toBe("2026-07-02"); // не подставленное «сегодня»
+    expect(m.data.type).toBe("loss"); // конкретный тип побеждает other
+    expect(m.data.driverId).toBe("drv-1");
+    expect(m.data.value).toBe(120);
+    expect(m.data.description).toContain("Empfänger reklamiert");
+    expect(m.data.description).toContain("BusinessParcel");
+    expect(m.data.comment).toBe("GLS Tour 6402"); // дубль не задваивается
+  });
+  it("missing остаётся только если поле не прочиталось с ОБЕИХ бумаг", () => {
+    const m = mergeExtractions(paketdaten, taskReport);
+    expect(m.missing).toEqual([]);
+    // value не читался у обеих → остаётся в missing (пересечение)
+    const m2 = mergeExtractions(paketdaten, { ...taskReport, missing: ["value"] });
+    expect(m2.missing).toEqual(["value"]);
   });
 });
 

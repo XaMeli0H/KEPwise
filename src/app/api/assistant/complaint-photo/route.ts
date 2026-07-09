@@ -98,6 +98,8 @@ export async function POST(req: Request) {
       missing: ["parcelNumber", "occurredOn", "description", "value"].filter(
         (k) => !(k in extraction),
       ),
+      // вес с бумаги — клиент сопоставляет по нему две бумаги одной жалобы
+      weightKg: extraction.weightKg ?? null,
     });
   } catch (e) {
     console.error("[api/assistant/complaint-photo] failed:", e);

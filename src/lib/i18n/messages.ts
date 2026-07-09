@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    cbatchPapers: "Belege",
     cookieDetails: "Welche Cookies?",
     complaintPhoto: "Foto des Belegs",
     cbatchPhotoFail: "Foto nicht gespeichert — Reklamation nicht eingetragen",
@@ -754,6 +755,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    cbatchPapers: "Бумаг",
     cookieDetails: "Какие cookies?",
     complaintPhoto: "Фото бумаги",
     cbatchPhotoFail: "Фото не сохранилось — жалоба не внесена",
@@ -1459,6 +1461,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    cbatchPapers: "Documente",
     cookieDetails: "Ce cookie-uri?",
     complaintPhoto: "Fotografia documentului",
     cbatchPhotoFail: "Fotografia nu s-a salvat — reclamația nu a fost înregistrată",
@@ -2164,6 +2167,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    cbatchPapers: "Papers",
     cookieDetails: "Which cookies?",
     complaintPhoto: "Paper photo",
     cbatchPhotoFail: "Photo not saved — complaint not recorded",
@@ -2869,6 +2873,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    cbatchPapers: "Evrak",
     cookieDetails: "Hangi çerezler?",
     complaintPhoto: "Evrak fotoğrafı",
     cbatchPhotoFail: "Fotoğraf kaydedilemedi — şikayet kaydedilmedi",
@@ -3574,6 +3579,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    cbatchPapers: "Dokumenty",
     cookieDetails: "Jakie cookies?",
     complaintPhoto: "Zdjęcie dokumentu",
     cbatchPhotoFail: "Zdjęcie nie zapisane — reklamacja nie została zapisana",

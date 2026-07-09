@@ -34,6 +34,7 @@ export default async function ComplaintsFromPhotosPage() {
     "cbatchConfirmAll",
     "cbatchSaved",
     "cbatchPhotoFail",
+    "cbatchPapers",
     "complaintParcel",
     "aiLimitReached",
     "error",

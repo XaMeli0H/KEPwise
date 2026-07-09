@@ -25,6 +25,62 @@ export function validateCard(c: BatchCardData): (keyof BatchCardData)[] {
 }
 
 /**
+ * Найти среди готовых карточек «партнёра» — вторую бумагу той же жалобы
+ * (GLS печатает Task Report + Paketdaten с одним Referenz-Nr): совпадает
+ * номер посылки, а вес (Gewicht [kg]) либо совпадает, либо неизвестен у
+ * одной из бумаг. Разный вес = разные посылки, не склеиваем.
+ */
+export function findSameComplaint<T extends { parcelNumber: string; weightKg?: number }>(
+  cards: T[],
+  next: { parcelNumber: string; weightKg?: number },
+): T | undefined {
+  const n = next.parcelNumber.trim();
+  if (!n) return undefined;
+  return cards.find((c) => {
+    if (c.parcelNumber.trim() !== n) return false;
+    if (c.weightKg != null && next.weightKg != null && Math.abs(c.weightKg - next.weightKg) > 0.01) {
+      return false;
+    }
+    return true;
+  });
+}
+
+type Extraction = { data: BatchCardData; missing: string[] };
+
+/**
+ * Слить данные двух бумаг одной жалобы: недостающее у одной берём у другой.
+ * Дата — предпочитаем реально прочитанную (не подставленное «сегодня»),
+ * тип — конкретный побеждает other, сумма — максимум, описания складываются.
+ */
+export function mergeExtractions(a: Extraction, b: Extraction): Extraction {
+  const am = new Set(a.missing);
+  const bm = new Set(b.missing);
+  const occurredOn = !am.has("occurredOn")
+    ? a.data.occurredOn
+    : !bm.has("occurredOn")
+      ? b.data.occurredOn
+      : a.data.occurredOn;
+  const type = a.data.type !== "other" ? a.data.type : b.data.type;
+  const descParts = [a.data.description, b.data.description]
+    .map((d) => d.trim())
+    .filter((d) => d && d !== "—");
+  const description = [...new Set(descParts)].join(" · ") || a.data.description;
+  const commentParts = [a.data.comment, b.data.comment].map((c) => c.trim()).filter(Boolean);
+  return {
+    data: {
+      parcelNumber: a.data.parcelNumber || b.data.parcelNumber,
+      occurredOn,
+      type,
+      description,
+      value: Math.max(a.data.value, b.data.value),
+      driverId: a.data.driverId ?? b.data.driverId,
+      comment: [...new Set(commentParts)].join(" · "),
+    },
+    missing: [...am].filter((k) => bm.has(k)),
+  };
+}
+
+/**
  * ID карточек с подозрением на дубль: номер посылки повторяется внутри пачки
  * или уже есть в базе. Пустые номера дублями не считаются.
  */

@@ -4,7 +4,7 @@ import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/li
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getComplaint } from "@/lib/complaints/query";
 import { typeLabel } from "@/lib/complaints/labels";
-import { getSignedUrl } from "@/lib/storage/client";
+import { getSignedUrls } from "@/lib/storage/client";
 import { StatusForm } from "@/components/complaints/status-form";
 
 export default async function ComplaintDetailPage({
@@ -23,15 +23,14 @@ export default async function ComplaintDetailPage({
   const { complaint, driverName, overdue } = data;
   const canEdit = canEditModule(session, "claims");
 
-  // Фото бумаги-первоисточника (жалоба из фото); битый ключ не роняет страницу.
-  let photoUrl: string | null = null;
-  if (complaint.source_photo_path) {
-    try {
-      photoUrl = await getSignedUrl("documents", complaint.source_photo_path, 3600);
-    } catch {
-      photoUrl = null;
-    }
-  }
+  // Фото бумаг-первоисточников (жалоба из фото — их может быть несколько);
+  // битые ключи не роняют страницу, просто пропускаются.
+  const photoUrls = complaint.source_photo_paths.length
+    ? await getSignedUrls("documents", complaint.source_photo_paths, 3600)
+    : new Map<string, string>();
+  const photos = complaint.source_photo_paths
+    .map((p) => ({ path: p, url: photoUrls.get(p) }))
+    .filter((p): p is { path: string; url: string } => Boolean(p.url));
 
   return (
     <div className="space-y-4">
@@ -69,19 +68,23 @@ export default async function ComplaintDetailPage({
         )}
       </section>
 
-      {photoUrl && (
+      {photos.length > 0 && (
         <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
           <h2 className="text-sm font-medium text-muted-foreground">{t(locale, "complaintPhoto")}</h2>
-          {complaint.source_photo_path!.endsWith(".pdf") ? (
-            <a href={photoUrl} target="_blank" rel="noreferrer" className="text-sm underline">
-              📄 PDF
-            </a>
-          ) : (
-            <a href={photoUrl} target="_blank" rel="noreferrer">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={photoUrl} alt="" className="max-h-80 rounded-xl" />
-            </a>
-          )}
+          <div className="flex flex-wrap gap-2">
+            {photos.map((p) =>
+              p.path.endsWith(".pdf") ? (
+                <a key={p.path} href={p.url} target="_blank" rel="noreferrer" className="text-sm underline">
+                  📄 PDF
+                </a>
+              ) : (
+                <a key={p.path} href={p.url} target="_blank" rel="noreferrer">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={p.url} alt="" className="max-h-72 rounded-xl" />
+                </a>
+              ),
+            )}
+          </div>
         </section>
       )}
 

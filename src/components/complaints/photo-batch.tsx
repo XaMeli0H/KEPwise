@@ -7,7 +7,13 @@ import { useRef, useState } from "react";
 import { compressImage } from "@/lib/fleet/photo-upload";
 import { uploadComplaintPhoto } from "@/lib/complaints/photo";
 import { addComplaint } from "@/lib/actions/complaints";
-import { validateCard, duplicateParcels, type BatchCardData } from "@/lib/complaints/batch";
+import {
+  validateCard,
+  duplicateParcels,
+  findSameComplaint,
+  mergeExtractions,
+  type BatchCardData,
+} from "@/lib/complaints/batch";
 import type { ComplaintType } from "@/types/database";
 
 type CardStatus = "processing" | "ready" | "fail" | "saving" | "saved";
@@ -16,8 +22,9 @@ type Card = {
   fileName: string;
   status: CardStatus;
   file?: File; // оригинал — для «Повторить»
-  blob?: Blob; // сжатый файл — для превью и Storage
-  previewUrl?: string; // objectURL миниатюры (для PDF нет)
+  blobs: Blob[]; // сжатые файлы; у жалобы из двух бумаг их два
+  previewUrls: string[]; // objectURL миниатюр (для PDF нет)
+  weightKg?: number; // Gewicht с бумаги — сопоставление бумаг одной жалобы
   data?: BatchCardData;
   missing: string[]; // не распознанные поля (подсветка)
   errorKey?: string; // ключ i18n ошибки
@@ -44,14 +51,18 @@ export function PhotoBatch({
   const patch = (id: string, p: Partial<Card>) =>
     setCards((cur) => cur.map((c) => (c.id === id ? { ...c, ...p } : c)));
 
-  /** Один файл: сжать → распознать → карточка ready/fail. */
+  /**
+   * Один файл: сжать → распознать → карточка ready/fail. Если среди готовых
+   * уже есть бумага той же жалобы (тот же Referenz-Nr, вес совпадает или
+   * неизвестен) — склеиваем в одну карточку: данные объединяются, фото — оба.
+   */
   async function processFile(card: Card, file: File) {
     try {
       let blob: Blob = file;
       if (file.type.startsWith("image/")) blob = await compressImage(file);
       patch(card.id, {
-        blob,
-        previewUrl: blob.type.startsWith("image/") ? URL.createObjectURL(blob) : undefined,
+        blobs: [blob],
+        previewUrls: blob.type.startsWith("image/") ? [URL.createObjectURL(blob)] : [],
       });
       const fd = new FormData();
       fd.append("file", blob, blob.type === "application/pdf" ? file.name : "photo.jpg");
@@ -65,18 +76,51 @@ export function PhotoBatch({
         return;
       }
       const p = json.proposal.payload as Record<string, unknown>;
-      patch(card.id, {
-        status: "ready",
-        missing: (json.missing ?? []) as string[],
-        data: {
-          parcelNumber: String(p.parcelNumber ?? ""),
-          occurredOn: String(p.occurredOn ?? ""),
-          type: (TYPES.includes(p.type as ComplaintType) ? p.type : "other") as ComplaintType,
-          description: String(p.description ?? ""),
-          value: typeof p.value === "number" ? p.value : 0,
-          driverId: (p.driverId as string | null) ?? null,
-          comment: String(p.comment ?? ""),
-        },
+      const data: BatchCardData = {
+        parcelNumber: String(p.parcelNumber ?? ""),
+        occurredOn: String(p.occurredOn ?? ""),
+        type: (TYPES.includes(p.type as ComplaintType) ? p.type : "other") as ComplaintType,
+        description: String(p.description ?? ""),
+        value: typeof p.value === "number" ? p.value : 0,
+        driverId: (p.driverId as string | null) ?? null,
+        comment: String(p.comment ?? ""),
+      };
+      const missing = (json.missing ?? []) as string[];
+      const weightKg = typeof json.weightKg === "number" ? json.weightKg : undefined;
+
+      // Функциональный апдейт: две бумаги могут распознаться одновременно.
+      setCards((cur) => {
+        const self = cur.find((c) => c.id === card.id);
+        if (!self) return cur;
+        const partners = cur
+          .filter((c) => c.id !== card.id && c.status === "ready" && c.data)
+          .map((c) => ({ card: c, parcelNumber: c.data!.parcelNumber, weightKg: c.weightKg }));
+        const partner = findSameComplaint(partners, { parcelNumber: data.parcelNumber, weightKg });
+        if (!partner) {
+          return cur.map((c) =>
+            c.id === card.id ? { ...c, status: "ready" as const, data, missing, weightKg } : c,
+          );
+        }
+        // Склейка: партнёр получает объединённые данные и оба фото, эта карточка исчезает.
+        const merged = mergeExtractions(
+          { data: partner.card.data!, missing: partner.card.missing },
+          { data, missing },
+        );
+        return cur
+          .map((c) =>
+            c.id === partner.card.id
+              ? {
+                  ...c,
+                  data: merged.data,
+                  missing: merged.missing,
+                  blobs: [...c.blobs, ...self.blobs],
+                  previewUrls: [...c.previewUrls, ...self.previewUrls],
+                  weightKg: c.weightKg ?? weightKg,
+                  fileName: `${c.fileName} + ${self.fileName}`,
+                }
+              : c,
+          )
+          .filter((c) => c.id !== card.id);
       });
     } catch {
       patch(card.id, { status: "fail", errorKey: "cbatchFail" });
@@ -92,6 +136,8 @@ export function PhotoBatch({
         fileName: f.name,
         status: "processing" as const,
         file: f,
+        blobs: [] as Blob[],
+        previewUrls: [] as string[],
         missing: [] as string[],
       },
       file: f,
@@ -108,13 +154,15 @@ export function PhotoBatch({
     );
   }
 
-  /** Подтверждение ОДНОЙ карточки: фото в Storage → addComplaint. */
+  /** Подтверждение ОДНОЙ карточки: все её фото в Storage → addComplaint. */
   async function confirmOne(card: Card) {
     if (!card.data || validateCard(card.data).length) return;
     patch(card.id, { status: "saving" });
     try {
-      let path: string | null = null;
-      if (card.blob) path = await uploadComplaintPhoto(orgId, card.blob);
+      const paths: string[] = [];
+      for (const blob of card.blobs) {
+        paths.push(await uploadComplaintPhoto(orgId, blob));
+      }
       await addComplaint({
         parcelNumber: card.data.parcelNumber,
         driverId: card.data.driverId,
@@ -125,7 +173,7 @@ export function PhotoBatch({
         internalStatus: "open",
         value: card.data.value,
         comment: card.data.comment,
-        sourcePhotoPath: path,
+        sourcePhotoPaths: paths,
       });
       patch(card.id, { status: "saved" });
     } catch (e) {
@@ -201,18 +249,23 @@ export function PhotoBatch({
         {cards.map((card) => (
           <div key={card.id} className="rounded-2xl bg-card p-3 shadow-sm">
             <div className="flex items-start gap-3">
-              {card.previewUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={card.previewUrl}
-                  alt=""
-                  className="size-16 shrink-0 rounded-lg object-cover"
-                />
-              ) : (
-                <div className="flex size-16 shrink-0 items-center justify-center rounded-lg bg-muted text-xl">
-                  📄
-                </div>
-              )}
+              <div className="flex shrink-0 flex-col gap-1">
+                {card.previewUrls.length > 0 ? (
+                  card.previewUrls.map((url) => (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img key={url} src={url} alt="" className="size-16 rounded-lg object-cover" />
+                  ))
+                ) : (
+                  <div className="flex size-16 items-center justify-center rounded-lg bg-muted text-xl">
+                    📄
+                  </div>
+                )}
+                {card.blobs.length > 1 && (
+                  <span className="rounded-md bg-accent/15 px-1 text-center text-[10px] font-semibold text-accent">
+                    {labels.cbatchPapers}: {card.blobs.length}
+                  </span>
+                )}
+              </div>
               <div className="min-w-0 flex-1 space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span className="truncate">{card.fileName}</span>
