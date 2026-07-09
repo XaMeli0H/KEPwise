@@ -2,7 +2,7 @@
 // финализирует юрист/DSB, плейсхолдеры <…> заполнить. Публичная (вне группы (app)).
 export const metadata = { title: "Datenschutzerklärung — KEPwise" };
 
-const SECTIONS: { h: string; body: React.ReactNode }[] = [
+const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
   {
     h: "1. Verantwortlicher und Rollen",
     body: (
@@ -115,20 +115,75 @@ const SECTIONS: { h: string; body: React.ReactNode }[] = [
     ),
   },
   {
-    h: "10. Cookies",
+    h: "10. Cookies und lokale Speicherung",
+    id: "cookies",
     body: (
       <>
         <p className="mb-1.5">
-          Es werden ausschließlich <b>technisch notwendige Cookies</b> eingesetzt;
-          eine Einwilligung ist hierfür nicht erforderlich (§ 25 Abs. 2 TDDDG):
+          Es werden ausschließlich <b>technisch notwendige Cookies</b> eingesetzt
+          (Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG bzw. Art. 6 Abs. 1 lit. b/f DSGVO);
+          eine Einwilligung ist hierfür nicht erforderlich. Im Einzelnen:
         </p>
-        <ul className="list-disc space-y-1 pl-5">
-          <li>Sitzungs-Cookies der Authentifizierung (Supabase Auth) — Login-Sitzung.</li>
-          <li>Spracheinstellung, Design (hell/dunkel) und Oberflächenstil.</li>
-          <li>Für Plattform-Administratoren: aktuell ausgewählte Organisation.</li>
-        </ul>
-        <p className="mt-1.5">
-          Tracking-, Analyse- oder Werbe-Cookies werden nicht verwendet.
+        <div className="overflow-x-auto">
+          <table className="mb-1.5 w-full min-w-[560px] border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-border">
+                <th className="py-1 pr-3 font-semibold">Name</th>
+                <th className="py-1 pr-3 font-semibold">Zweck</th>
+                <th className="py-1 pr-3 font-semibold">Speicherdauer</th>
+                <th className="py-1 font-semibold">Anbieter</th>
+              </tr>
+            </thead>
+            <tbody className="align-top">
+              <tr className="border-b border-border">
+                <td className="py-1 pr-3 font-mono">sb-*</td>
+                <td className="py-1 pr-3">Login-Sitzung (Authentifizierung)</td>
+                <td className="py-1 pr-3">Dauer der Sitzung; wird bei Abmeldung gelöscht</td>
+                <td className="py-1">Supabase (EU-Hosting, Frankfurt)</td>
+              </tr>
+              <tr className="border-b border-border">
+                <td className="py-1 pr-3 font-mono">kepwise-locale</td>
+                <td className="py-1 pr-3">Gewählte Sprache der Oberfläche</td>
+                <td className="py-1 pr-3">1 Jahr</td>
+                <td className="py-1">KEPwise (First-Party)</td>
+              </tr>
+              <tr className="border-b border-border">
+                <td className="py-1 pr-3 font-mono">kepwise-theme</td>
+                <td className="py-1 pr-3">Helles/dunkles Design</td>
+                <td className="py-1 pr-3">1 Jahr</td>
+                <td className="py-1">KEPwise (First-Party)</td>
+              </tr>
+              <tr className="border-b border-border">
+                <td className="py-1 pr-3 font-mono">kepwise-style2</td>
+                <td className="py-1 pr-3">Oberflächenstil</td>
+                <td className="py-1 pr-3">1 Jahr</td>
+                <td className="py-1">KEPwise (First-Party)</td>
+              </tr>
+              <tr className="border-b border-border">
+                <td className="py-1 pr-3 font-mono">kepwise-active-org</td>
+                <td className="py-1 pr-3">
+                  Nur für Plattform-Administratoren: aktuell ausgewählte Organisation
+                </td>
+                <td className="py-1 pr-3">Sitzung (bis zum Schließen des Browsers)</td>
+                <td className="py-1">KEPwise (First-Party)</td>
+              </tr>
+              <tr>
+                <td className="py-1 pr-3 font-mono">kepwise-cookie-ack</td>
+                <td className="py-1 pr-3">
+                  Merkt sich, dass der Cookie-Hinweis zur Kenntnis genommen wurde (localStorage,
+                  kein Cookie)
+                </td>
+                <td className="py-1 pr-3">Bis zur Löschung der Browserdaten</td>
+                <td className="py-1">KEPwise (First-Party)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          <b>Tracking-, Analyse- oder Werbe-Cookies werden nicht verwendet</b>; es findet keine
+          Weitergabe an Werbenetzwerke und kein Cross-Site-Tracking statt. Sollten künftig
+          einwilligungspflichtige Cookies hinzukommen, wird zuvor eine Einwilligung über einen
+          Consent-Banner eingeholt (§ 25 Abs. 1 TDDDG).
         </p>
       </>
     ),
@@ -153,7 +208,7 @@ export default function DatenschutzPage() {
         Platzhalter &lt;…&gt; ausfüllen.
       </p>
       {SECTIONS.map((s) => (
-        <section key={s.h} className="mb-4">
+        <section key={s.h} id={s.id} className="mb-4">
           <h2 className="mb-1 text-base font-semibold">{s.h}</h2>
           <div>{s.body}</div>
         </section>

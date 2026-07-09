@@ -67,6 +67,7 @@ export default async function RootLayout({
         <CookieNotice
           text={t(locale, "cookieNotice")}
           linkLabel={t(locale, "privacyShort")}
+          detailsLabel={t(locale, "cookieDetails")}
           okLabel={t(locale, "cookieOk")}
         />
       </body>

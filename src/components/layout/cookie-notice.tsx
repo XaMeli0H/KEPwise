@@ -12,10 +12,12 @@ const ACK_KEY = "kepwise-cookie-ack";
 export function CookieNotice({
   text,
   linkLabel,
+  detailsLabel,
   okLabel,
 }: {
   text: string;
   linkLabel: string;
+  detailsLabel: string;
   okLabel: string;
 }) {
   const [visible, setVisible] = useState(false);
@@ -40,6 +42,10 @@ export function CookieNotice({
       <div className="mx-auto flex max-w-lg flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3 text-xs shadow-lg">
         <span className="min-w-0 flex-1">
           🍪 {text}{" "}
+          <a href="/datenschutz#cookies" target="_blank" className="underline">
+            {detailsLabel}
+          </a>
+          {" · "}
           <a href="/datenschutz" target="_blank" className="underline">
             {linkLabel}
           </a>
