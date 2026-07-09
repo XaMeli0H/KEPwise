@@ -49,7 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
-    aiProviderLimit: "Ausgabenlimit des Anthropic-Schlüssels erreicht — Limit in console.anthropic.com erhöhen",
+    aiProviderLimit: "KI vorübergehend nicht verfügbar — der Support wurde bereits benachrichtigt",
     cbatchPapers: "Belege",
     cookieDetails: "Welche Cookies?",
     complaintPhoto: "Foto des Belegs",
@@ -756,7 +756,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
-    aiProviderLimit: "Лимит расходов ключа Anthropic исчерпан — поднимите лимит в console.anthropic.com",
+    aiProviderLimit: "ИИ временно недоступен — поддержка уже уведомлена",
     cbatchPapers: "Бумаг",
     cookieDetails: "Какие cookies?",
     complaintPhoto: "Фото бумаги",
@@ -1463,7 +1463,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
-    aiProviderLimit: "Limita de cheltuieli a cheii Anthropic epuizată — măriți limita în console.anthropic.com",
+    aiProviderLimit: "AI temporar indisponibil — suportul a fost deja notificat",
     cbatchPapers: "Documente",
     cookieDetails: "Ce cookie-uri?",
     complaintPhoto: "Fotografia documentului",
@@ -2170,7 +2170,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
-    aiProviderLimit: "Anthropic key spend limit reached — raise the limit in console.anthropic.com",
+    aiProviderLimit: "AI temporarily unavailable — support has already been notified",
     cbatchPapers: "Papers",
     cookieDetails: "Which cookies?",
     complaintPhoto: "Paper photo",
@@ -2877,7 +2877,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
-    aiProviderLimit: "Anthropic anahtarı harcama limiti doldu — limiti console.anthropic.com'da yükseltin",
+    aiProviderLimit: "Yapay zeka geçici olarak kullanılamıyor — destek zaten bilgilendirildi",
     cbatchPapers: "Evrak",
     cookieDetails: "Hangi çerezler?",
     complaintPhoto: "Evrak fotoğrafı",
@@ -3584,7 +3584,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
-    aiProviderLimit: "Limit wydatków klucza Anthropic wyczerpany — zwiększ limit w console.anthropic.com",
+    aiProviderLimit: "AI tymczasowo niedostępne — wsparcie zostało już powiadomione",
     cbatchPapers: "Dokumenty",
     cookieDetails: "Jakie cookies?",
     complaintPhoto: "Zdjęcie dokumentu",

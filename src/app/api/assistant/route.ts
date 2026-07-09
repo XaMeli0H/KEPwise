@@ -1,6 +1,7 @@
 // Ассистент: guard → лимит → агентный цикл Claude → учёт токенов.
 // Чтение исполняется сразу, propose_* уходят карточками клиенту — записи здесь нет.
 // Образец гардов: src/app/api/ai/damage-marks/route.ts.
+import { notifyProviderLimit } from "@/lib/platform/provider-alert";
 import Anthropic from "@anthropic-ai/sdk";
 import { getSessionContext, canAdmin } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
@@ -169,10 +170,11 @@ export async function POST(req: Request) {
     return Response.json({ reply: replyText, proposals });
   } catch (e) {
     console.error("[api/assistant] failed:", e);
-    // Ключ Anthropic упёрся в лимит расходов/баланс — честное сообщение вместо
-    // «ошибки» (владелец чинит в console.anthropic.com).
+    // Ключ Anthropic упёрся в лимит расходов/баланс: клиенту — нейтральное
+    // «ИИ временно недоступен», платформенному админу — авто-обращение.
     const msg = e instanceof Error ? e.message : "";
     if (/usage limits|credit balance|billing/i.test(msg)) {
+      await notifyProviderLimit(session.organization.id, "чат ассистента");
       return Response.json({ error: "provider_limit" }, { status: 503 });
     }
     return Response.json({ error: "failed" }, { status: 502 });

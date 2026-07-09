@@ -8,6 +8,7 @@ import { getUsageStatus } from "@/lib/ai/usage-server";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import { extractComplaintFromFile } from "@/lib/assistant/complaint-photo";
+import { notifyProviderLimit } from "@/lib/platform/provider-alert";
 import { buildProposal } from "@/lib/assistant/execute";
 
 export const maxDuration = 60;
@@ -103,10 +104,11 @@ export async function POST(req: Request) {
     });
   } catch (e) {
     console.error("[api/assistant/complaint-photo] failed:", e);
-    // Ключ Anthropic упёрся в лимит расходов/баланс — говорим честно,
-    // а не «не распозналось» (владелец чинит в console.anthropic.com).
+    // Ключ Anthropic упёрся в лимит расходов/баланс: клиенту — нейтральное
+    // «ИИ временно недоступен», платформенному админу — авто-обращение.
     const msg = e instanceof Error ? e.message : "";
     if (/usage limits|credit balance|billing/i.test(msg)) {
+      await notifyProviderLimit(orgId, "жалоба по фото");
       return Response.json({ error: "provider_limit" }, { status: 503 });
     }
     return Response.json({ error: "failed" }, { status: 502 });
