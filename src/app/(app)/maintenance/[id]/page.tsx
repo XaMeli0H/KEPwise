@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AppIcon } from "@/components/ui/app-icon";
 import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -74,7 +75,7 @@ export default async function RepairDetailPage({
           <p className="text-xs text-muted-foreground">
             {vehicle?.plate_number ? `№ ${vehicle.fleet_number} · ` : ""}
             {repair.occurred_on} · {t(locale, repair.severity === "major" ? "repairMajor" : "repairMinor")}
-            {repair.authorName ? ` · 👤 ${repair.authorName}` : ""}
+            {repair.authorName ? <> · <AppIcon name="user" className="inline size-3 -translate-y-px" /> {repair.authorName}</> : ""}
           </p>
         </div>
         {canEdit && <RepairActionsMenu repairId={repair.id} />}

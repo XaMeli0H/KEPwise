@@ -1,6 +1,7 @@
 // src/components/fuel/fuel-history-row.tsx
 "use client";
 
+import { AppIcon } from "@/components/ui/app-icon";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
@@ -103,7 +104,7 @@ export function FuelHistoryRow({
         <p className="text-xs text-muted-foreground">
           {row.odometer != null ? grp(row.odometer) : "—"} · {row.liters.toFixed(0)} {t(units.quantity)}
           {row.km != null ? ` · ${grp(row.km)} ${t("fuelKmMonth")}` : ""}
-          {row.authorName ? ` · 👤 ${row.authorName}` : ""}
+          {row.authorName ? <> · <AppIcon name="user" className="inline size-3 -translate-y-px" /> {row.authorName}</> : ""}
         </p>
       </div>
       <div className="text-right">

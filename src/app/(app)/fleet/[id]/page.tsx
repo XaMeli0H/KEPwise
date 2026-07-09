@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AppIcon } from "@/components/ui/app-icon";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, canEditModule } from "@/lib/auth/session";
@@ -420,7 +421,7 @@ export default async function VehicleDetailPage({
           ) : (
             <Link href={`/fleet/${id}?breakdown=1`} className="block">
               <Button variant="danger" className="w-full">
-                ⚠ {t(locale, "breakdownReport")}
+                <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "breakdownReport")}
               </Button>
             </Link>
           )}

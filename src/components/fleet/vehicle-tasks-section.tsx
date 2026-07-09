@@ -1,5 +1,6 @@
 "use client";
 
+import { AppIcon } from "@/components/ui/app-icon";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -81,7 +82,7 @@ export function VehicleTasksSection({
                     {t(TYPE_KEY[task.task_type])}
                     {task.due_date ? ` · ${task.due_date}` : ""}
                     {task.assigneeName ? ` · ${task.assigneeName}` : ""}
-                    {task.authorName ? ` · 👤 ${task.authorName}` : ""}
+                    {task.authorName ? <> · <AppIcon name="user" className="inline size-3 -translate-y-px" /> {task.authorName}</> : ""}
                   </p>
                 </div>
                 <div className={`flex shrink-0 items-center gap-2 ${canEdit ? "" : "hidden"}`}>

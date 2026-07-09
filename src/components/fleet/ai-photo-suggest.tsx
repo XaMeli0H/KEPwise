@@ -7,6 +7,7 @@
 // (принял/поправил/отклонил) пишется в ai_feedback — материал обучения ИИ.
 // Fail-soft: любая ошибка/лимит не мешает ручной разметке.
 
+import { AppIcon } from "@/components/ui/app-icon";
 import { useEffect, useState } from 'react'
 import type { DamageMark, DamageType, VehicleView } from '@/types/vehicle-inspection'
 import type { AiMarkSuggestion } from '@/lib/ai/damage-vision-normalize'
@@ -289,9 +290,9 @@ export function AiPhotoSuggest({
           }
         >
           {phase === 'analyzing' ? (
-            <span className="animate-pulse">✨ {t('aiAnalyzing')}</span>
+            <span className="animate-pulse"><AppIcon name="sparkles" className="inline size-4 -translate-y-px" /> {t('aiAnalyzing')}</span>
           ) : (
-            <>✨ {t('aiPhotoAnalyze')}</>
+            <><AppIcon name="sparkles" className="inline size-4 -translate-y-px" /> {t('aiPhotoAnalyze')}</>
           )}
           <input
             type="file"
@@ -314,7 +315,7 @@ export function AiPhotoSuggest({
       {phase === 'suggesting' && (
         <div>
           <div className="mb-2 flex items-center justify-between">
-            <h4 className="text-sm font-semibold">✨ {t('aiSuggestionsTitle')}</h4>
+            <h4 className="text-sm font-semibold"><AppIcon name="sparkles" className="inline size-4 -translate-y-px" /> {t('aiSuggestionsTitle')}</h4>
             {previewUrl && (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={previewUrl} alt="" className="h-9 w-9 rounded-md object-cover" />

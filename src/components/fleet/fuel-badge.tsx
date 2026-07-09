@@ -1,5 +1,6 @@
 // Shared fuel-type badge — used by both the fleet cards and the fuel section so
 // the two stay visually in sync (same vehicle → same badge everywhere).
+import { AppIcon } from "@/components/ui/app-icon";
 import type { VehicleFuelType } from "@/types/database";
 import { t, type Locale } from "@/lib/i18n/messages";
 
@@ -25,7 +26,7 @@ export function FuelBadge({
         electric ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"
       } ${className}`}
     >
-      {electric ? "⚡ " : ""}
+      {electric ? <AppIcon name="zap" className="mr-0.5 inline size-3 -translate-y-px" /> : null}
       {t(locale, FUEL_KEY[fuel])}
     </span>
   );

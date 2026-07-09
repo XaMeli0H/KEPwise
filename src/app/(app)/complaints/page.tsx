@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AppIcon } from "@/components/ui/app-icon";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -127,7 +128,7 @@ function LogTab({
                     {c.overdue ? (
                       <span className="text-danger"> · ⚠ {t(locale, "complaintOverdue")}</span>
                     ) : null}
-                    {c.authorName ? ` · 👤 ${c.authorName}` : ""}
+                    {c.authorName ? <> · <AppIcon name="user" className="inline size-3 -translate-y-px" /> {c.authorName}</> : ""}
                   </p>
                 </div>
                 {c.value > 0 && <p className="shrink-0 pl-2 text-right font-semibold">{c.value.toFixed(0)} €</p>}

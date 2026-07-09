@@ -1,4 +1,5 @@
 import { redirect, notFound } from "next/navigation";
+import { AppIcon } from "@/components/ui/app-icon";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -76,7 +77,7 @@ export default async function InspectionRecordPage({
                           <span className="text-muted-foreground"> · {formatTime(h.created_at, tz, locale)}</span>
                         )}
                         {h.authorName ? (
-                          <span className="font-normal text-muted-foreground"> · 👤 {h.authorName}</span>
+                          <span className="font-normal text-muted-foreground"> · <AppIcon name="user" className="inline size-3 -translate-y-px" /> {h.authorName}</span>
                         ) : null}
                       </span>
                       <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">

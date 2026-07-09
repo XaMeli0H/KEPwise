@@ -15,6 +15,7 @@ import {
   type BatchCardData,
 } from "@/lib/complaints/batch";
 import type { ComplaintType } from "@/types/database";
+import { AppIcon } from "@/components/ui/app-icon";
 
 type CardStatus = "processing" | "ready" | "fail" | "saving" | "saved";
 type Card = {
@@ -238,8 +239,8 @@ export function PhotoBatch({
           </button>
         )}
         {savedCount > 0 && (
-          <span className="text-sm text-muted-foreground">
-            ✓ {labels.cbatchSaved}: {savedCount} / {cards.length}
+          <span className="flex items-center gap-1 text-sm text-muted-foreground">
+            <AppIcon name="ok" className="size-4 text-success" /> {labels.cbatchSaved}: {savedCount} / {cards.length}
           </span>
         )}
       </div>
@@ -256,8 +257,8 @@ export function PhotoBatch({
                     <img key={url} src={url} alt="" className="size-16 rounded-lg object-cover" />
                   ))
                 ) : (
-                  <div className="flex size-16 items-center justify-center rounded-lg bg-muted text-xl">
-                    📄
+                  <div className="flex size-16 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                    <AppIcon name="file" className="size-6" />
                   </div>
                 )}
                 {card.blobs.length > 1 && (
@@ -269,14 +270,23 @@ export function PhotoBatch({
               <div className="min-w-0 flex-1 space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span className="truncate">{card.fileName}</span>
-                  {card.status === "processing" && <span>⏳ {labels.cbatchProcessing}</span>}
+                  {card.status === "processing" && (
+                    <span className="flex items-center gap-1">
+                      <AppIcon name="clock" className="size-3.5" /> {labels.cbatchProcessing}
+                    </span>
+                  )}
                   {card.status === "saved" && (
-                    <span className="text-success">✓ {labels.cbatchSaved}</span>
+                    <span className="flex items-center gap-1 text-success">
+                      <AppIcon name="ok" className="size-3.5" /> {labels.cbatchSaved}
+                    </span>
                   )}
                 </div>
                 {card.status === "fail" && (
                   <div className="flex items-center gap-2 text-sm text-danger">
-                    <span>✕ {labels[card.errorKey ?? "cbatchFail"]}</span>
+                    <span className="flex items-center gap-1">
+                      <AppIcon name="fail" className="size-4 shrink-0" />
+                      {labels[card.errorKey ?? "cbatchFail"]}
+                    </span>
                     {card.file && (
                       <button
                         type="button"
@@ -292,8 +302,8 @@ export function PhotoBatch({
                   </div>
                 )}
                 {dup.has(card.id) && card.status === "ready" && (
-                  <p className="rounded-lg bg-warning/10 px-2 py-1 text-xs text-warning">
-                    ⚠ {labels.cbatchDuplicate}
+                  <p className="flex items-center gap-1.5 rounded-lg bg-warning/10 px-2 py-1 text-xs text-warning">
+                    <AppIcon name="warn" className="size-3.5 shrink-0" /> {labels.cbatchDuplicate}
                   </p>
                 )}
                 {card.errorKey && card.status === "ready" && (

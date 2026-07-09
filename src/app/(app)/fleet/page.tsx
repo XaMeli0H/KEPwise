@@ -1,3 +1,4 @@
+import { AppIcon } from "@/components/ui/app-icon";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -195,7 +196,7 @@ export default async function FleetPage({
             >
               <p className="font-semibold">{fuelCounts[fuel]}</p>
               <p className="text-muted-foreground">
-                {fuel === "electric" ? "⚡ " : ""}
+                {fuel === "electric" ? <AppIcon name="zap" className="mr-0.5 inline size-3 -translate-y-px" /> : null}
                 {t(locale, FUEL_KEY[fuel])}
               </p>
             </Link>

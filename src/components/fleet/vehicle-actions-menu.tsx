@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
+import { AppIcon } from "@/components/ui/app-icon";
 
 /** Меню «⋯» в шапке авто: добавить задачу / документ, редактировать. */
 export function VehicleActionsMenu({ vehicleId }: { vehicleId: string }) {
@@ -19,9 +20,9 @@ export function VehicleActionsMenu({ vehicleId }: { vehicleId: string }) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={t("more")}
-        className="rounded-lg px-2 py-1 text-xl leading-none text-muted-foreground hover:bg-muted"
+        className="rounded-lg p-2 text-muted-foreground hover:bg-muted"
       >
-        ⋯
+        <AppIcon name="more" className="size-5" />
       </button>
       {open && (
         <>
@@ -31,19 +32,19 @@ export function VehicleActionsMenu({ vehicleId }: { vehicleId: string }) {
             className="absolute right-0 z-50 mt-1 w-56 rounded-xl border border-border bg-card p-1 shadow-lg"
           >
             <Link href={`${base}?add=task`} className={item} onClick={() => setOpen(false)}>
-              ➕ {t("addTask")}
+              <AppIcon name="plus" className="size-4.5 shrink-0" /> {t("addTask")}
             </Link>
             <Link href={`${base}?add=doc`} className={item} onClick={() => setOpen(false)}>
-              📄 {t("addDocument")}
+              <AppIcon name="file" className="size-4.5 shrink-0" /> {t("addDocument")}
             </Link>
             <Link href={`/inspection/${vehicleId}`} className={item} onClick={() => setOpen(false)}>
-              🧰 {t("inspectionRecord")}
+              <AppIcon name="inspection" className="size-4.5 shrink-0" /> {t("inspectionRecord")}
             </Link>
             <Link href={`${base}/history`} className={item} onClick={() => setOpen(false)}>
-              🕓 {t("vehicleHistory")}
+              <AppIcon name="clock" className="size-4.5 shrink-0" /> {t("vehicleHistory")}
             </Link>
             <Link href={`${base}?edit=1`} className={item} onClick={() => setOpen(false)}>
-              ✏️ {t("editVehicle")}
+              <AppIcon name="pencil" className="size-4.5 shrink-0" /> {t("editVehicle")}
             </Link>
           </div>
         </>

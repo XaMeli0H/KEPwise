@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -167,7 +168,7 @@ export default async function PlatformPage() {
                 >
                   <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                     <span>
-                      {f.kind === "problem" ? "🛠" : "💡"} {orgName.get(f.organization_id) ?? "—"}
+                      {f.kind === "problem" ? <AppIcon name="wrench" className="inline size-3.5 -translate-y-px" /> : <AppIcon name="bulb" className="inline size-3.5 -translate-y-px" />} {orgName.get(f.organization_id) ?? "—"}
                     </span>
                     <span className="shrink-0 tabular-nums">
                       {formatDateTime(f.created_at, session.organization?.timezone, locale)}

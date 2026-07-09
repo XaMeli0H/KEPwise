@@ -6,6 +6,7 @@
 // TwoFactorChallenge: ввод кода при входе (сессия aal1 → aal2).
 // TwoFactorManage: статус + отключение (код обязателен).
 
+import { AppIcon } from "@/components/ui/app-icon";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -83,7 +84,7 @@ export function TwoFactorEnroll({
 
   return (
     <div className="rounded-2xl bg-card p-4 shadow-sm">
-      <p className="mb-1 text-sm font-medium">🔐 {t("twoFaTitle")}</p>
+      <p className="mb-1 text-sm font-medium"><AppIcon name="lock" className="inline size-4 -translate-y-px" /> {t("twoFaTitle")}</p>
       <p className="mb-3 text-xs text-muted-foreground">{t(hintKey)}</p>
       {!qr ? (
         <button
@@ -241,7 +242,7 @@ export function TwoFactorChallenge({
 
   return (
     <div className="rounded-2xl bg-card p-4 shadow-sm">
-      <p className="mb-1 text-sm font-medium">🔐 {t("twoFaTitle")}</p>
+      <p className="mb-1 text-sm font-medium"><AppIcon name="lock" className="inline size-4 -translate-y-px" /> {t("twoFaTitle")}</p>
       <p className="mb-3 text-xs text-muted-foreground">{t("twoFaChallengeHint")}</p>
       <div className="flex items-center gap-2">
         <input

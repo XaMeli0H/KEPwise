@@ -1,4 +1,5 @@
 // src/app/(app)/settings/page.tsx
+import { AppIcon } from "@/components/ui/app-icon";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSessionContext, isAdmin } from "@/lib/auth/session";
@@ -72,7 +73,7 @@ export default async function SettingsPage() {
         <ChangePasswordForm />
       </section>
       <section id="security" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
-        <p className="mb-2 text-sm font-medium">🔐 {t(locale, "securityTitle")}</p>
+        <p className="mb-2 text-sm font-medium"><AppIcon name="lock" className="inline size-4 -translate-y-px" /> {t(locale, "securityTitle")}</p>
         {verifiedTotp ? (
           <TwoFactorManage factorId={verifiedTotp.id} />
         ) : (
@@ -105,7 +106,7 @@ export default async function SettingsPage() {
       )}
       {aiUsage && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
-          <p className="mb-2 text-sm font-medium">✨ {t(locale, "aiUsageTitle")}</p>
+          <p className="mb-2 text-sm font-medium"><AppIcon name="sparkles" className="inline size-4 -translate-y-px" /> {t(locale, "aiUsageTitle")}</p>
           <div className="flex items-center gap-3">
             <span className="text-sm tabular-nums">
               {aiUsage.count} / {aiUsage.limit}
@@ -148,7 +149,7 @@ export default async function SettingsPage() {
       </section>
       {isAdmin(session) && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
-          <p className="mb-2 text-sm font-medium">📄 {t(locale, "dpaTitle")}</p>
+          <p className="mb-2 text-sm font-medium"><AppIcon name="file" className="inline size-4 -translate-y-px" /> {t(locale, "dpaTitle")}</p>
           <AvvAcceptForm acceptedAt={session.organization.avv_accepted_at} />
         </section>
       )}

@@ -170,7 +170,8 @@ export function AssistantWidget() {
 
   return (
     <>
-      {/* Плавающий Siri-шар: живой градиент без подложки, в колонке приложения */}
+      {/* Плавающий шар ассистента: фирменный синий с бликом и тонким кольцом
+          («вариант 2» — живость без радуги, в палитре приложения) */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg">
         <button
           type="button"
@@ -178,11 +179,13 @@ export function AssistantWidget() {
           onClick={() => setOpen((v) => !v)}
           className="group pointer-events-auto absolute bottom-24 right-4 size-12 transition-transform active:scale-90"
         >
-          {/* мягкое свечение */}
-          <span className="absolute inset-0 animate-[spin_7s_linear_infinite] rounded-full bg-[conic-gradient(from_0deg,#3b82f6,#8b5cf6,#ec4899,#22d3ee,#3b82f6)] opacity-70 blur-md" />
-          {/* сам шар: вращающийся градиент + блик */}
-          <span className="absolute inset-0.5 animate-[spin_9s_linear_infinite_reverse] rounded-full bg-[conic-gradient(from_90deg,#60a5fa,#a78bfa,#f472b6,#34d399,#60a5fa)]" />
-          <span className="absolute inset-0.5 rounded-full bg-[radial-gradient(circle_at_32%_28%,rgba(255,255,255,0.85),rgba(255,255,255,0.12)_45%,transparent_62%)]" />
+          {/* мягкое дыхание-свечение */}
+          <span className="absolute inset-0 animate-pulse rounded-full bg-accent/45 blur-md" />
+          {/* тонкое кольцо */}
+          <span className="absolute -inset-0.5 rounded-full ring-[3px] ring-accent/25" />
+          {/* сам шар: глубокий синий с бликом */}
+          <span className="absolute inset-0 rounded-full bg-[radial-gradient(circle_at_30%_25%,#8db4ff,#2563eb_55%,#123a8f)] shadow-lg" />
+          <span className="absolute inset-0 rounded-full bg-[radial-gradient(circle_at_32%_28%,rgba(255,255,255,0.7),rgba(255,255,255,0.08)_42%,transparent_60%)]" />
           {open && (
             <span className="absolute inset-0 flex items-center justify-center text-lg font-semibold text-white drop-shadow">
               ✕

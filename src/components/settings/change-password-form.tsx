@@ -1,5 +1,6 @@
 "use client";
 
+import { AppIcon } from "@/components/ui/app-icon";
 import { useState, useTransition } from "react";
 import { changeOwnPassword } from "@/lib/actions/auth";
 import { useI18n } from "@/lib/i18n/context";
@@ -23,7 +24,7 @@ export function ChangePasswordForm() {
         onClick={() => setOpen(true)}
         className="rounded-xl border border-border px-3 py-2 text-sm font-medium"
       >
-        🔑 {t("changePassword")}
+        <AppIcon name="key" className="inline size-4 -translate-y-px" /> {t("changePassword")}
         {msg?.ok ? <span className="ml-1 text-success">✓</span> : null}
       </button>
     );

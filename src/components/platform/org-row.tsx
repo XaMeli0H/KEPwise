@@ -1,5 +1,6 @@
 "use client";
 
+import { AppIcon } from "@/components/ui/app-icon";
 import { useState, useTransition } from "react";
 import {
   setActiveOrg,
@@ -185,7 +186,7 @@ export function OrgRow({
       </div>
 
       <div className="mt-2 flex items-center gap-2">
-        <label className="shrink-0 text-xs text-muted-foreground">🔑 {t("orgAiKey")}</label>
+        <label className="shrink-0 text-xs text-muted-foreground"><AppIcon name="key" className="inline size-3 -translate-y-px" /> {t("orgAiKey")}</label>
         {anthropicKeyMask ? (
           <>
             <span className="text-xs tabular-nums text-success">{anthropicKeyMask}</span>
@@ -228,7 +229,7 @@ export function OrgRow({
 
       {ownerEmail && (
         <div className="mt-3 space-y-2 border-t border-border pt-3">
-          <p className="text-xs font-medium text-muted-foreground">👤 {t("owner")}</p>
+          <p className="text-xs font-medium text-muted-foreground"><AppIcon name="user" className="inline size-3 -translate-y-px" /> {t("owner")}</p>
           <CredentialField
             label={t("accountEmail")}
             type="email"
@@ -246,7 +247,7 @@ export function OrgRow({
             }
             className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
           >
-            🔑 {t("resetPassword")}
+            <AppIcon name="key" className="inline size-3.5 -translate-y-px" /> {t("resetPassword")}
           </button>
           {newPassword && (
             <div className="flex items-center gap-2">
