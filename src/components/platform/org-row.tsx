@@ -88,7 +88,7 @@ export function OrgRow({
               if (!r.ok) alert(t(r.error ?? "error"));
             });
           }}
-          className="shrink-0 rounded-xl bg-accent px-3 py-2 text-xs font-medium text-accent-foreground disabled:opacity-50"
+          className="shrink-0 rounded-full bg-accent px-3 py-2 text-xs font-medium text-accent-foreground disabled:opacity-50"
         >
           {t("enterAsOrg")}
         </button>

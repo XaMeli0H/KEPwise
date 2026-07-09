@@ -70,7 +70,7 @@ export function ProposalCard({
             type="button"
             disabled={pending}
             onClick={save}
-            className="min-h-10 flex-1 rounded-xl bg-accent text-sm font-medium text-accent-foreground disabled:opacity-50"
+            className="min-h-10 flex-1 rounded-full bg-accent text-sm font-medium text-accent-foreground disabled:opacity-50"
           >
             {pending ? "…" : t("assistSave")}
           </button>
@@ -81,7 +81,7 @@ export function ProposalCard({
               setState("cancelled");
               onDone("cancelled");
             }}
-            className="min-h-10 flex-1 rounded-xl bg-muted text-sm font-medium text-muted-foreground"
+            className="min-h-10 flex-1 rounded-full bg-muted text-sm font-medium text-muted-foreground"
           >
             {t("cancel")}
           </button>

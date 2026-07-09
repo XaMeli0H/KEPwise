@@ -3,6 +3,7 @@
 // живёт в sessionStorage вкладки. Ответы приходят из /api/assistant; запись в
 // БД — только через карточку-подтверждение (ProposalCard). Файлы: категорию
 // выбирает пользователь кнопками (0 токенов на классификацию).
+import { AppIcon } from "@/components/ui/app-icon";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -170,26 +171,21 @@ export function AssistantWidget() {
 
   return (
     <>
-      {/* Плавающий шар ассистента: фирменный синий с бликом и тонким кольцом
-          («вариант 2» — живость без радуги, в палитре приложения) */}
+      {/* Кнопка ассистента («вариант 3»): строгий синий FAB с «искрой» ИИ */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg">
         <button
           type="button"
           aria-label={t("assistTitle")}
           onClick={() => setOpen((v) => !v)}
-          className="group pointer-events-auto absolute bottom-24 right-4 size-12 transition-transform active:scale-90"
+          className="pointer-events-auto absolute bottom-24 right-4 flex size-12 items-center justify-center rounded-full bg-accent text-accent-foreground shadow-[0_4px_14px_rgba(37,99,235,0.5)] transition-transform active:scale-90"
         >
-          {/* мягкое дыхание-свечение */}
-          <span className="absolute inset-0 animate-pulse rounded-full bg-accent/45 blur-md" />
-          {/* тонкое кольцо */}
-          <span className="absolute -inset-0.5 rounded-full ring-[3px] ring-accent/25" />
-          {/* сам шар: глубокий синий с бликом */}
-          <span className="absolute inset-0 rounded-full bg-[radial-gradient(circle_at_30%_25%,#8db4ff,#2563eb_55%,#123a8f)] shadow-lg" />
-          <span className="absolute inset-0 rounded-full bg-[radial-gradient(circle_at_32%_28%,rgba(255,255,255,0.7),rgba(255,255,255,0.08)_42%,transparent_60%)]" />
-          {open && (
-            <span className="absolute inset-0 flex items-center justify-center text-lg font-semibold text-white drop-shadow">
-              ✕
-            </span>
+          {open ? (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-5">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          ) : (
+            <AppIcon name="sparkles" className="size-5.5" />
           )}
         </button>
       </div>
@@ -225,7 +221,7 @@ export function AssistantWidget() {
                     <Link
                       href={e.href}
                       onClick={() => setOpen(false)}
-                      className="mt-2 inline-block rounded-xl bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground"
+                      className="mt-2 inline-block rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground"
                     >
                       {e.label} →
                     </Link>
@@ -280,21 +276,21 @@ export function AssistantWidget() {
                   <button
                     type="button"
                     onClick={() => handleFileCategory("complaint")}
-                    className="min-h-9 rounded-xl bg-accent px-3 text-xs font-medium text-accent-foreground"
+                    className="min-h-9 rounded-full bg-accent px-3 text-xs font-medium text-accent-foreground"
                   >
                     {t("assistCatComplaint")}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleFileCategory("damage")}
-                    className="min-h-9 rounded-xl bg-muted px-3 text-xs font-medium"
+                    className="min-h-9 rounded-full bg-muted px-3 text-xs font-medium"
                   >
                     {t("assistCatDamage")}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleFileCategory("import")}
-                    className="min-h-9 rounded-xl bg-muted px-3 text-xs font-medium"
+                    className="min-h-9 rounded-full bg-muted px-3 text-xs font-medium"
                   >
                     {t("assistCatImport")}
                   </button>
@@ -325,7 +321,7 @@ export function AssistantWidget() {
                 aria-label={t("assistAttach")}
                 disabled={busy}
                 onClick={() => fileRef.current?.click()}
-                className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+                className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-4.5">
                   <path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
@@ -362,7 +358,7 @@ export function AssistantWidget() {
                 type="button"
                 disabled={busy || !input.trim()}
                 onClick={() => send(input)}
-                className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground disabled:opacity-50"
+                className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground disabled:opacity-50"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4.5">
                   <path d="m5 12 7-7 7 7" />

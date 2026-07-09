@@ -91,7 +91,7 @@ export function TwoFactorEnroll({
           type="button"
           disabled={pending}
           onClick={begin}
-          className="min-h-11 rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+          className="min-h-11 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
         >
           {t("twoFaStart")}
         </button>
@@ -117,7 +117,7 @@ export function TwoFactorEnroll({
               type="button"
               disabled={pending || code.trim().length < 6}
               onClick={verify}
-              className="min-h-11 rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+              className="min-h-11 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
             >
               {t("twoFaVerify")}
             </button>
@@ -261,7 +261,7 @@ export function TwoFactorChallenge({
           type="button"
           disabled={pending || code.trim().length < 6}
           onClick={verify}
-          className="min-h-11 rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+          className="min-h-11 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
         >
           {t("twoFaVerify")}
         </button>

@@ -33,7 +33,7 @@ function TabPending() {
   const { pending } = useLinkStatus();
   if (!pending) return null;
   return (
-    <span className="pointer-events-none absolute inset-0 animate-pulse rounded-xl bg-accent/15" />
+    <span className="pointer-events-none absolute inset-0 animate-pulse rounded-full bg-accent/15" />
   );
 }
 

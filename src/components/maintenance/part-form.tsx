@@ -62,7 +62,7 @@ export function PartForm({ repairId }: { repairId: string }) {
           <input type="number" inputMode="decimal" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} className={field} />
         </label>
       </div>
-      <button type="submit" disabled={pending} className="min-h-11 w-full rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50">
+      <button type="submit" disabled={pending} className="min-h-11 w-full rounded-full bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50">
         {t("partAdd")}
       </button>
     </form>

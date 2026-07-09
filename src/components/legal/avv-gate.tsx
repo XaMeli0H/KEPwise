@@ -45,7 +45,7 @@ export function AvvGate() {
               window.location.reload();
             })
           }
-          className="mt-5 min-h-11 w-full rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
+          className="mt-5 min-h-11 w-full rounded-full bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
         >
           {t("accept")}
         </button>

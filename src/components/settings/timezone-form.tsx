@@ -38,7 +38,7 @@ export function TimezoneForm({ value }: { value: string }) {
       <button
         type="submit"
         disabled={pending}
-        className="min-h-11 shrink-0 rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+        className="min-h-11 shrink-0 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
       >
         {t("save")}
       </button>

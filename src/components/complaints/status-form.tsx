@@ -61,7 +61,7 @@ export function StatusForm({
         type="button"
         onClick={save}
         disabled={pending}
-        className="min-h-11 w-full rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
+        className="min-h-11 w-full rounded-full bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
       >
         {t("save")}
       </button>

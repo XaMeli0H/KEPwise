@@ -101,7 +101,7 @@ export function ChangePasswordForm() {
         <button
           type="submit"
           disabled={pending}
-          className="flex-1 rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground disabled:opacity-50"
+          className="flex-1 rounded-full bg-accent px-3 py-2 text-sm font-medium text-accent-foreground disabled:opacity-50"
         >
           {t("save")}
         </button>

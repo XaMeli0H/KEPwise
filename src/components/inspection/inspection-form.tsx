@@ -127,7 +127,7 @@ export function InspectionForm({
           rows={2}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          className="min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none ring-blue-500 focus:ring-2"
+          className="min-h-11 w-full rounded-full border border-border bg-card px-3 py-2 text-sm outline-none ring-blue-500 focus:ring-2"
         />
       </div>
 

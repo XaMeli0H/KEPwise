@@ -87,7 +87,7 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
           id="notes"
           name="notes"
           rows={3}
-          className="min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none ring-blue-500 focus:ring-2"
+          className="min-h-11 w-full rounded-full border border-border bg-card px-3 py-2 text-sm outline-none ring-blue-500 focus:ring-2"
         />
       </div>
       {state.error && <p className="text-sm text-danger">{t(state.error)}</p>}

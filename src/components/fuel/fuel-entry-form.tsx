@@ -98,7 +98,7 @@ export function FuelEntryForm({
         type="submit"
         disabled={pending}
         aria-busy={pending || undefined}
-        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50"
+        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50"
       >
         {pending && <Spinner />}
         {t("save")}

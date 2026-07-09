@@ -363,7 +363,7 @@ export function VehicleForm({
             <button
               type="button"
               onClick={() => setError(null)}
-              className="mt-4 w-full rounded-xl bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
+              className="mt-4 w-full rounded-full bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
             >
               OK
             </button>

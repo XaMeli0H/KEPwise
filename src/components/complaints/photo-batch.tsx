@@ -224,7 +224,7 @@ export function PhotoBatch({
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
-          className="min-h-11 rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground"
+          className="min-h-11 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground"
         >
           📷 {labels.cbatchPick}
         </button>
@@ -233,7 +233,7 @@ export function PhotoBatch({
             type="button"
             onClick={() => void confirmAll()}
             disabled={confirmable.length === 0}
-            className="min-h-11 rounded-xl bg-muted px-4 text-sm font-medium disabled:opacity-50"
+            className="min-h-11 rounded-full bg-muted px-4 text-sm font-medium disabled:opacity-50"
           >
             {labels.cbatchConfirmAll} ({confirmable.length})
           </button>

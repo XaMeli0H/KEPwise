@@ -67,7 +67,7 @@ export function SupportSection({
           <button
             type="submit"
             disabled={submitting}
-            className="rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground disabled:opacity-50"
+            className="rounded-full bg-accent px-3 py-2 text-sm font-medium text-accent-foreground disabled:opacity-50"
           >
             {t("send")}
           </button>
@@ -90,7 +90,7 @@ export function SupportSection({
         <button
           type="button"
           onClick={() => { setSent(false); setOpen("problem"); }}
-          className="rounded-xl bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
+          className="rounded-full bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
         >
           🛠 {t("reportProblem")}
         </button>

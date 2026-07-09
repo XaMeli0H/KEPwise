@@ -20,7 +20,7 @@ export default async function PqKepPage() {
   const s = await getPqKepSummary(session.organization.id);
 
   const stat = (label: string, value: number | string, accent?: string) => (
-    <div className="rounded-xl bg-muted px-3 py-2 text-center">
+    <div className="rounded-full bg-muted px-3 py-2 text-center">
       <p className={`text-lg font-semibold ${accent ?? ""}`}>{value}</p>
       <p className="text-xs text-muted-foreground">{label}</p>
     </div>
@@ -30,7 +30,7 @@ export default async function PqKepPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">PQ-KEP</h1>
-        <a href="/api/pqkep/export" className="rounded-xl border border-border bg-card px-3 py-2 text-sm">
+        <a href="/api/pqkep/export" className="rounded-full border border-border bg-card px-3 py-2 text-sm">
           {t(locale, "exportExcel")}
         </a>
       </div>

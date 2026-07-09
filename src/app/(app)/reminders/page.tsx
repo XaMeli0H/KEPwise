@@ -58,7 +58,7 @@ function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
         </div>
       </div>
       {r.category === "security" ? (
-        <span className="shrink-0 rounded-xl bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground">
+        <span className="shrink-0 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground">
           {t(locale, "twoFaSetup")}
         </span>
       ) : (

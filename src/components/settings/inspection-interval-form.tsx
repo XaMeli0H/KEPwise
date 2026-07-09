@@ -33,7 +33,7 @@ export function InspectionIntervalForm({ value }: { value: number }) {
       <button
         type="submit"
         disabled={pending}
-        className="min-h-11 rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+        className="min-h-11 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
       >
         {t("save")}
       </button>

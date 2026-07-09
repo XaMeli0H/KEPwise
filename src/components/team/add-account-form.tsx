@@ -53,7 +53,7 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
             setOpen(true);
             setCreds(null);
           }}
-          className="w-full rounded-xl bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
+          className="w-full rounded-full bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
         >
           ＋ {t("addAccount")}
         </button>
@@ -106,7 +106,7 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
         <button
           type="submit"
           disabled={pending}
-          className="flex-1 rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground disabled:opacity-50"
+          className="flex-1 rounded-full bg-accent px-3 py-2 text-sm font-medium text-accent-foreground disabled:opacity-50"
         >
           {t("addAccount")}
         </button>

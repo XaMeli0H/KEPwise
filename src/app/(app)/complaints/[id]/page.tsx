@@ -46,7 +46,7 @@ export default async function ComplaintDetailPage({
         {canEdit && (
           <Link
             href={`/complaints/${complaint.id}/edit`}
-            className="shrink-0 rounded-xl border border-border bg-card px-3 py-2 text-sm"
+            className="shrink-0 rounded-full border border-border bg-card px-3 py-2 text-sm"
           >
             {t(locale, "edit")}
           </Link>

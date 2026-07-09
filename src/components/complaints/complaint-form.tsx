@@ -143,7 +143,7 @@ export function ComplaintForm({
         <input type="number" inputMode="decimal" step="0.01" value={value} onChange={(e) => setValue(e.target.value)} className={field} />
       </label>
       {error && <p className="text-xs text-danger">{t("complaintNone")}</p>}
-      <button type="submit" disabled={pending} className="min-h-11 w-full rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50">
+      <button type="submit" disabled={pending} className="min-h-11 w-full rounded-full bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50">
         {t("save")}
       </button>
       {editing && (

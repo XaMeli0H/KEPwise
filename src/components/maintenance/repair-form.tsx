@@ -138,7 +138,7 @@ export function RepairForm({
 
       <div className={label}>
         {t("repairSeverity")}
-        <div className="flex gap-1 rounded-xl bg-muted/40 p-1">
+        <div className="flex gap-1 rounded-full bg-muted/40 p-1">
           <button type="button" onClick={() => setSeverity("minor")} className={seg(severity === "minor")}>
             {t("repairMinor")}
           </button>
@@ -150,7 +150,7 @@ export function RepairForm({
 
       <div className={label}>
         {t("repairStatus")}
-        <div className="flex gap-1 rounded-xl bg-muted/40 p-1">
+        <div className="flex gap-1 rounded-full bg-muted/40 p-1">
           <button type="button" onClick={() => setStatus("open")} className={seg(status === "open")}>
             {t("repairOpen")}
           </button>
@@ -203,7 +203,7 @@ export function RepairForm({
       <button
         type="submit"
         disabled={pending}
-        className="min-h-11 w-full rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
+        className="min-h-11 w-full rounded-full bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
       >
         {t("save")}
       </button>

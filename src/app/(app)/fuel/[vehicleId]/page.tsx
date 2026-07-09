@@ -80,7 +80,7 @@ export default async function VehicleFuelPage({
   const fuelTable = [...tableAsc].reverse(); // в таблице — новые сверху
 
   const tabCls = (active: boolean) =>
-    `flex-1 rounded-xl px-3 py-2 text-center text-sm font-medium transition ${
+    `flex-1 rounded-full px-3 py-2 text-center text-sm font-medium transition ${
       active ? "bg-accent text-accent-foreground" : "bg-card text-muted-foreground"
     }`;
 
