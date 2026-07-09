@@ -63,7 +63,7 @@ export default async function FuelPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">{t(locale, "fuel")}</h1>
-        <SectionMenu items={[{ label: t(locale, "exportExcel"), href: "/api/fuel/export", icon: "📊" }]} />
+        <SectionMenu items={[{ label: t(locale, "exportExcel"), href: "/api/fuel/export", icon: "chart" }]} />
       </div>
 
       {stats.tracked > 0 && (

@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { signOut } from "@/lib/actions/auth";
 import { clearActiveOrg } from "@/lib/actions/platform";
+import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 
 const MAX_PRIMARY = 4;
 
@@ -89,20 +90,27 @@ export function AppShell({
 
   // Ordered modules; only the accessible ones are shown. First MAX_PRIMARY go to
   // the bottom bar, the rest fall into the "More" sheet — so the bar never overflows.
-  const modules = [
-    { href: "/fleet", label: t("fleet"), icon: "🚚", show: true },
-    { href: "/fuel", label: t("fuel"), icon: "⛽", show: canFuel },
-    { href: "/scheduling", label: t("scheduling"), icon: "🗓️", show: canSchedule },
-    { href: "/employees", label: t("employees"), icon: "👥", show: true },
-    { href: "/inspection", label: t("walkaround"), icon: "🧰", show: canInspection },
-    { href: "/complaints", label: t("claims"), icon: "📦", show: canClaims },
-    { href: "/pqkep", label: t("compliance"), icon: "📋", show: canCompliance },
-    { href: "/reminders", label: t("notifications"), icon: "🔔", show: true },
-    { href: "/import", label: t("importNav"), icon: "📥", show: isAdmin || canFuel },
-    { href: "/settings/team", label: t("team"), icon: "🛡️", show: isAdmin },
-    { href: "/settings/responsibilities", label: t("responsibilities"), icon: "🎯", show: isAdmin },
-    { href: "/platform", label: t("platform"), icon: "🛰️", show: isPlatformAdmin, badge: feedbackCount },
-  ].filter((m) => m.show);
+  const allModules: {
+    href: string;
+    label: string;
+    icon: AppIconName;
+    show: boolean;
+    badge?: number;
+  }[] = [
+    { href: "/fleet", label: t("fleet"), icon: "truck", show: true },
+    { href: "/fuel", label: t("fuel"), icon: "fuel", show: canFuel },
+    { href: "/scheduling", label: t("scheduling"), icon: "calendar", show: canSchedule },
+    { href: "/employees", label: t("employees"), icon: "users", show: true },
+    { href: "/inspection", label: t("walkaround"), icon: "inspection", show: canInspection },
+    { href: "/complaints", label: t("claims"), icon: "package", show: canClaims },
+    { href: "/pqkep", label: t("compliance"), icon: "list", show: canCompliance },
+    { href: "/reminders", label: t("notifications"), icon: "bell", show: true },
+    { href: "/import", label: t("importNav"), icon: "import", show: isAdmin || canFuel },
+    { href: "/settings/team", label: t("team"), icon: "shield", show: isAdmin },
+    { href: "/settings/responsibilities", label: t("responsibilities"), icon: "target", show: isAdmin },
+    { href: "/platform", label: t("platform"), icon: "globe", show: isPlatformAdmin, badge: feedbackCount },
+  ];
+  const modules = allModules.filter((m) => m.show);
 
   const primary = modules.slice(0, MAX_PRIMARY);
   const overflow = modules.slice(MAX_PRIMARY);
@@ -143,9 +151,9 @@ export function AppShell({
           <Link
             href="/reminders"
             aria-label={t("notifications")}
-            className="relative shrink-0 rounded-lg px-2 py-1 text-lg leading-none text-muted-foreground hover:bg-muted"
+            className="relative shrink-0 rounded-lg p-2 text-muted-foreground hover:bg-muted"
           >
-            🔔
+            <AppIcon name="bell" className="size-5" />
             {reminderCount > 0 && (
               <span className="absolute -top-0.5 right-0 min-w-[1.1rem] rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white">
                 {reminderCount > 9 ? "9+" : reminderCount}
@@ -190,7 +198,7 @@ export function AppShell({
                 className={`${tabBase} ${active ? tabActive : tabIdle}`}
               >
                 <TabPending />
-                <span className="text-xl leading-none">{item.icon}</span>
+                <AppIcon name={item.icon} className="size-5" />
                 <span className="w-full truncate text-center">{item.label}</span>
               </Link>
             );
@@ -207,7 +215,7 @@ export function AppShell({
                 {overflowBadge}
               </span>
             )}
-            <span className="text-xl leading-none">⋯</span>
+            <AppIcon name="more" className="size-5" />
             <span className="w-full truncate text-center">{t("more")}</span>
           </button>
         </div>
@@ -234,7 +242,7 @@ export function AppShell({
                   onClick={closeMore}
                   className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-foreground hover:bg-muted"
                 >
-                  <span className="text-lg leading-none">{item.icon}</span>
+                  <AppIcon name={item.icon} className="size-5" />
                   {item.label}
                   {("badge" in item ? item.badge : 0) ? (
                     <span className="ml-auto min-w-[1.25rem] rounded-full bg-red-600 px-1.5 text-center text-xs font-semibold leading-5 text-white">
@@ -248,7 +256,7 @@ export function AppShell({
                 onClick={closeMore}
                 className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-foreground hover:bg-muted"
               >
-                <span className="text-lg leading-none">⚙️</span>
+                <AppIcon name="settings" className="size-5" />
                 {t("settings")}
               </Link>
               <form action={signOut}>
@@ -256,7 +264,7 @@ export function AppShell({
                   type="submit"
                   className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium text-muted-foreground hover:bg-muted"
                 >
-                  <span className="text-lg leading-none">🚪</span>
+                  <AppIcon name="logout" className="size-5" />
                   {t("logout")}
                 </button>
               </form>

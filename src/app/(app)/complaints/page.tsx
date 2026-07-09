@@ -50,11 +50,11 @@ export default async function ComplaintsPage({
           items={[
             ...(canEditModule(session, "claims")
               ? [
-                  { label: t(locale, "complaintAdd"), href: "/complaints/new", icon: "➕" },
-                  { label: t(locale, "cbatchButton"), href: "/complaints/from-photos", icon: "📷" },
+                  { label: t(locale, "complaintAdd"), href: "/complaints/new", icon: "plus" as const },
+                  { label: t(locale, "cbatchButton"), href: "/complaints/from-photos", icon: "camera" as const },
                 ]
               : []),
-            { label: t(locale, "exportExcel"), href: "/api/complaints/export", icon: "📊" },
+            { label: t(locale, "exportExcel"), href: "/api/complaints/export", icon: "chart" as const },
           ]}
         />
       </div>

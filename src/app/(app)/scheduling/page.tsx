@@ -122,8 +122,8 @@ export default async function SchedulingPage({
         <h1 className="text-xl font-semibold">{t(locale, "scheduling")}</h1>
         <SectionMenu
           items={[
-            ...(canEdit ? [{ label: t(locale, "addLeave"), href: "/scheduling?add=1", icon: "➕" }] : []),
-            { label: t(locale, "exportExcel"), href: "/api/scheduling/export", icon: "📊" },
+            ...(canEdit ? [{ label: t(locale, "addLeave"), href: "/scheduling?add=1", icon: "plus" as const }] : []),
+            { label: t(locale, "exportExcel"), href: "/api/scheduling/export", icon: "chart" as const },
           ]}
         />
       </div>

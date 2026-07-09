@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 
-export type SectionMenuItem = { label: string; href: string; icon?: string };
+export type SectionMenuItem = { label: string; href: string; icon?: AppIconName };
 
 /** Меню «⋯» в шапке раздела: добавление, экспорт и прочие действия. */
 export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]; label?: string }) {
@@ -18,9 +19,9 @@ export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
-        className="rounded-lg px-2 py-1 text-xl leading-none text-muted-foreground hover:bg-muted"
+        className="rounded-lg p-2 text-muted-foreground hover:bg-muted"
       >
-        ⋯
+        <AppIcon name="more" className="size-5" />
       </button>
       {open && (
         <>
@@ -28,7 +29,7 @@ export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]
           <div role="menu" className="absolute right-0 z-50 mt-1 w-56 rounded-xl border border-border bg-card p-1 shadow-lg">
             {items.map((it) => (
               <Link key={it.href + it.label} href={it.href} className={item} onClick={() => setOpen(false)}>
-                {it.icon ? <span>{it.icon}</span> : null}
+                {it.icon ? <AppIcon name={it.icon} className="size-4.5 shrink-0" /> : null}
                 {it.label}
               </Link>
             ))}
