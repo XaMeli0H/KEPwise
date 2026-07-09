@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    aiProviderLimit: "Ausgabenlimit des Anthropic-Schlüssels erreicht — Limit in console.anthropic.com erhöhen",
     cbatchPapers: "Belege",
     cookieDetails: "Welche Cookies?",
     complaintPhoto: "Foto des Belegs",
@@ -755,6 +756,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    aiProviderLimit: "Лимит расходов ключа Anthropic исчерпан — поднимите лимит в console.anthropic.com",
     cbatchPapers: "Бумаг",
     cookieDetails: "Какие cookies?",
     complaintPhoto: "Фото бумаги",
@@ -1461,6 +1463,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    aiProviderLimit: "Limita de cheltuieli a cheii Anthropic epuizată — măriți limita în console.anthropic.com",
     cbatchPapers: "Documente",
     cookieDetails: "Ce cookie-uri?",
     complaintPhoto: "Fotografia documentului",
@@ -2167,6 +2170,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    aiProviderLimit: "Anthropic key spend limit reached — raise the limit in console.anthropic.com",
     cbatchPapers: "Papers",
     cookieDetails: "Which cookies?",
     complaintPhoto: "Paper photo",
@@ -2873,6 +2877,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    aiProviderLimit: "Anthropic anahtarı harcama limiti doldu — limiti console.anthropic.com'da yükseltin",
     cbatchPapers: "Evrak",
     cookieDetails: "Hangi çerezler?",
     complaintPhoto: "Evrak fotoğrafı",
@@ -3579,6 +3584,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    aiProviderLimit: "Limit wydatków klucza Anthropic wyczerpany — zwiększ limit w console.anthropic.com",
     cbatchPapers: "Dokumenty",
     cookieDetails: "Jakie cookies?",
     complaintPhoto: "Zdjęcie dokumentu",

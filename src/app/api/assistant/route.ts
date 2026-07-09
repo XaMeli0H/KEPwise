@@ -169,6 +169,12 @@ export async function POST(req: Request) {
     return Response.json({ reply: replyText, proposals });
   } catch (e) {
     console.error("[api/assistant] failed:", e);
+    // Ключ Anthropic упёрся в лимит расходов/баланс — честное сообщение вместо
+    // «ошибки» (владелец чинит в console.anthropic.com).
+    const msg = e instanceof Error ? e.message : "";
+    if (/usage limits|credit balance|billing/i.test(msg)) {
+      return Response.json({ error: "provider_limit" }, { status: 503 });
+    }
     return Response.json({ error: "failed" }, { status: 502 });
   }
 }

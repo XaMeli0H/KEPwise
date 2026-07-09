@@ -25,19 +25,34 @@ export function validateCard(c: BatchCardData): (keyof BatchCardData)[] {
 }
 
 /**
+ * Один и тот же номер посылки на двух бумагах: GLS печатает Referenz-Nr то с
+ * хвостовой контрольной цифрой («43015589868 6»), то без («43015589868»).
+ * Сравниваем только цифры; допускаем расхождение на одну хвостовую цифру,
+ * если общая часть достаточно длинная, чтобы не склеить случайные номера.
+ */
+export function sameParcel(a: string, b: string): boolean {
+  const da = a.replace(/\D/g, "");
+  const db = b.replace(/\D/g, "");
+  if (!da || !db) return false;
+  if (da === db) return true;
+  const [short, long] = da.length <= db.length ? [da, db] : [db, da];
+  return short.length >= 8 && long.length - short.length === 1 && long.startsWith(short);
+}
+
+/**
  * Найти среди готовых карточек «партнёра» — вторую бумагу той же жалобы
  * (GLS печатает Task Report + Paketdaten с одним Referenz-Nr): совпадает
- * номер посылки, а вес (Gewicht [kg]) либо совпадает, либо неизвестен у
- * одной из бумаг. Разный вес = разные посылки, не склеиваем.
+ * номер посылки (с точностью до контрольной цифры), а вес (Gewicht [kg])
+ * либо совпадает, либо неизвестен у одной из бумаг. Разный вес = разные
+ * посылки, не склеиваем.
  */
 export function findSameComplaint<T extends { parcelNumber: string; weightKg?: number }>(
   cards: T[],
   next: { parcelNumber: string; weightKg?: number },
 ): T | undefined {
-  const n = next.parcelNumber.trim();
-  if (!n) return undefined;
+  if (!next.parcelNumber.trim()) return undefined;
   return cards.find((c) => {
-    if (c.parcelNumber.trim() !== n) return false;
+    if (!sameParcel(c.parcelNumber, next.parcelNumber)) return false;
     if (c.weightKg != null && next.weightKg != null && Math.abs(c.weightKg - next.weightKg) > 0.01) {
       return false;
     }

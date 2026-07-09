@@ -32,7 +32,7 @@ const TOOL: Anthropic.Tool = {
       parcelNumber: {
         type: "string",
         description:
-          "Parcel number: 'GLS Paketnummer' / 'Referenz-Nr' / tracking number (long digits). Digits only, no spaces.",
+          "Parcel number: 'GLS Paketnummer' / 'Referenz-Nr' / tracking number (long digits). Digits only, no spaces. If a single check digit is printed separately after a space (e.g. '43015589868 6'), report only the main part without it.",
       },
       occurredOn: {
         type: "string",

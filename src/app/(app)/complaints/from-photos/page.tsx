@@ -37,6 +37,7 @@ export default async function ComplaintsFromPhotosPage() {
     "cbatchPapers",
     "complaintParcel",
     "aiLimitReached",
+    "aiProviderLimit",
     "error",
   ] as const;
   const labels: Record<string, string> = {};

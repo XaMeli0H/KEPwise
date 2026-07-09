@@ -4,6 +4,7 @@ import {
   duplicateParcels,
   findSameComplaint,
   mergeExtractions,
+  sameParcel,
   type BatchCardData,
 } from "./batch";
 
@@ -31,6 +32,20 @@ describe("validateCard", () => {
   });
 });
 
+describe("sameParcel (номер с контрольной цифрой и без)", () => {
+  it("совпадение с точностью до хвостовой контрольной цифры и пробелов", () => {
+    expect(sameParcel("43015589868 6", "43015589868")).toBe(true); // Task Report vs Paketdaten
+    expect(sameParcel("430155898686", "43015589868")).toBe(true);
+    expect(sameParcel("43015589868", "43015589868")).toBe(true);
+  });
+  it("разные номера и слишком короткие не совпадают", () => {
+    expect(sameParcel("43015589868", "43015589869")).toBe(false); // другая последняя цифра, длина равна
+    expect(sameParcel("4301558", "43015589868")).toBe(false); // разница больше 1 цифры
+    expect(sameParcel("", "43015589868")).toBe(false);
+    expect(sameParcel("123", "1234")).toBe(false); // короткие — не рискуем
+  });
+});
+
 describe("findSameComplaint (2 бумаги одной жалобы)", () => {
   const card = (id: string, parcel: string, weightKg?: number) => ({
     id,
@@ -38,10 +53,12 @@ describe("findSameComplaint (2 бумаги одной жалобы)", () => {
     weightKg,
   });
   it("находит партнёра по номеру посылки; вес совпадает или неизвестен", () => {
-    const existing = [card("a", "43015589868", 17.4), card("b", "111")];
+    const existing = [card("a", "43015589868", 17.4), card("b", "111222333")];
     expect(findSameComplaint(existing, card("x", "43015589868", 17.4))?.id).toBe("a");
     expect(findSameComplaint(existing, card("x", "43015589868"))?.id).toBe("a");
-    expect(findSameComplaint(existing, card("x", "111", 5))?.id).toBe("b");
+    // контрольная цифра на одной из бумаг не мешает склейке
+    expect(findSameComplaint(existing, card("x", "430155898686", 17.4))?.id).toBe("a");
+    expect(findSameComplaint(existing, card("x", "111222333", 5))?.id).toBe("b");
   });
   it("НЕ склеивает при разном весе или пустом/другом номере", () => {
     const existing = [card("a", "43015589868", 17.4)];

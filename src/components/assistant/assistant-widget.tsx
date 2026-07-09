@@ -76,7 +76,12 @@ export function AssistantWidget() {
       });
       const data = await res.json().catch(() => ({ error: "failed" }));
       if (!res.ok || data.error) {
-        const key = data.error === "ai_limit_reached" ? "assistLimit" : "assistError";
+        const key =
+          data.error === "ai_limit_reached"
+            ? "assistLimit"
+            : data.error === "provider_limit"
+              ? "aiProviderLimit"
+              : "assistError";
         setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t(key) }]);
         return;
       }
@@ -138,7 +143,12 @@ export function AssistantWidget() {
       const res = await fetch("/api/assistant/complaint-photo", { method: "POST", body: fd });
       const data = await res.json().catch(() => ({ error: "failed" }));
       if (!res.ok || data.error) {
-        const key = data.error === "ai_limit_reached" ? "assistLimit" : "assistPhotoFail";
+        const key =
+          data.error === "ai_limit_reached"
+            ? "assistLimit"
+            : data.error === "provider_limit"
+              ? "aiProviderLimit"
+              : "assistPhotoFail";
         setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t(key) }]);
         return;
       }

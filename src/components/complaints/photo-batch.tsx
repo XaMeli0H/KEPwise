@@ -72,7 +72,12 @@ export function PhotoBatch({
       if (!res.ok || json.error) {
         patch(card.id, {
           status: "fail",
-          errorKey: json.error === "ai_limit_reached" ? "aiLimitReached" : "cbatchFail",
+          errorKey:
+            json.error === "ai_limit_reached"
+              ? "aiLimitReached"
+              : json.error === "provider_limit"
+                ? "aiProviderLimit"
+                : "cbatchFail",
         });
         return;
       }
