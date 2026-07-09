@@ -34,6 +34,13 @@ type Card = {
 const TYPES: ComplaintType[] = ["damage", "loss", "delay", "other"];
 const PARALLEL = 3;
 
+/** Подгоняет высоту textarea под содержимое (ref-callback + onChange). */
+function autoGrow(el: HTMLTextAreaElement | null) {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight + 2}px`;
+}
+
 export function PhotoBatch({
   orgId,
   drivers,
@@ -420,9 +427,15 @@ function CardFields({
       </button>
       <textarea
         value={d.description}
-        onChange={(e) => onChange(card, "description", e.target.value)}
+        // Авторост под содержимое: весь распознанный текст виден сразу,
+        // при наборе поле растёт (field-sizing ещё не везде, поэтому JS).
+        ref={autoGrow}
+        onChange={(e) => {
+          onChange(card, "description", e.target.value);
+          autoGrow(e.target);
+        }}
         rows={2}
-        className={cls("description", "col-span-2")}
+        className={cls("description", "col-span-2 resize-none overflow-hidden")}
         disabled={disabled}
       />
     </div>
