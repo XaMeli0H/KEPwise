@@ -1,0 +1,122 @@
+-- 060: «Режим поддержки» платформенного админа. Наблюдатель = только чтение;
+-- запись в чужую орг — лишь при активной сессии поддержки (причина + TTL 60 мин).
+-- Двухслойная защита: этот же факт проверяют и хелперы RLS, и код приложения.
+
+begin;
+
+create table if not exists public.platform_support_sessions (
+  id uuid primary key default gen_random_uuid(),
+  admin_user_id uuid not null references auth.users (id) on delete cascade,
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  reason text not null,
+  started_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  ended_at timestamptz
+);
+create index if not exists platform_support_sessions_active_idx
+  on public.platform_support_sessions (admin_user_id, organization_id, expires_at desc);
+
+alter table public.platform_support_sessions enable row level security;
+create policy "platform admin reads own support sessions"
+  on public.platform_support_sessions for select to authenticated
+  using (public.is_platform_admin() and admin_user_id = auth.uid());
+create policy "platform admin starts own support sessions"
+  on public.platform_support_sessions for insert to authenticated
+  with check (public.is_platform_admin() and admin_user_id = auth.uid());
+create policy "platform admin ends own support sessions"
+  on public.platform_support_sessions for update to authenticated
+  using (public.is_platform_admin() and admin_user_id = auth.uid())
+  with check (public.is_platform_admin() and admin_user_id = auth.uid());
+
+-- Активная сессия поддержки текущего пользователя для организации.
+create or replace function public.has_active_support_session(p_org_id uuid)
+returns boolean language sql stable security definer set search_path = public as $fn$
+  select exists (
+    select 1 from public.platform_support_sessions s
+    where s.admin_user_id = auth.uid()
+      and s.organization_id = p_org_id
+      and s.ended_at is null
+      and s.expires_at > now()
+  );
+$fn$;
+grant execute on function public.has_active_support_session(uuid) to authenticated;
+
+-- Членство БЕЗ платформенного байпаса: для self-service политик (уведомления,
+-- фидбек, аудит), где платформенный админ-наблюдатель писать не должен.
+create or replace function public.current_user_is_active_member_direct(p_org_id uuid)
+returns boolean language sql stable security definer set search_path = public as $fn$
+  select exists (
+    select 1 from public.organization_members m
+    where m.organization_id = p_org_id and m.user_id = auth.uid() and m.is_active
+  );
+$fn$;
+grant execute on function public.current_user_is_active_member_direct(uuid) to authenticated;
+
+-- Хелперы ЗАПИСИ: платформенный админ проходит только при активной поддержке.
+-- Ветка членства не меняется (в своей орг права по членству).
+create or replace function public.current_user_is_org_admin(p_org_id uuid)
+returns boolean language sql stable security definer set search_path = public as $fn$
+  select (public.is_platform_admin() and public.has_active_support_session(p_org_id))
+    or exists (
+      select 1 from public.organization_members m
+      where m.organization_id = p_org_id and m.user_id = auth.uid() and m.is_active
+        and (m.is_owner or (m.module_access ->> $$admin$$) = $$edit$$)
+    );
+$fn$;
+
+create or replace function public.current_user_can_edit_module(p_org_id uuid, p_module text)
+returns boolean language sql stable security definer set search_path = public as $fn$
+  select (public.is_platform_admin() and public.has_active_support_session(p_org_id))
+    or exists (
+      select 1 from public.organization_members m
+      where m.organization_id = p_org_id and m.user_id = auth.uid() and m.is_active
+        and (
+          m.is_owner
+          or (m.module_access ->> $$admin$$) = $$edit$$
+          or (m.module_access ->> p_module) = $$edit$$
+        )
+    );
+$fn$;
+
+-- Self-service write-политики, гейтившиеся только читающим current_user_is_active_member
+-- (в нём остался безусловный байпас): пересоздаём без байпаса наблюдателя.
+-- Реальный член организации ничего не теряет; платформенный админ пишет
+-- только при активной сессии поддержки. Остальные конъюнкты — дословно.
+
+-- notifications (005): члены отмечают уведомления прочитанными.
+drop policy if exists "members can update notifications" on public.notifications;
+create policy "members can update notifications"
+  on public.notifications for update
+  to authenticated
+  using (public.current_user_is_active_member_direct(organization_id)
+    or (public.is_platform_admin() and public.has_active_support_session(organization_id)))
+  with check (public.current_user_is_active_member_direct(organization_id)
+    or (public.is_platform_admin() and public.has_active_support_session(organization_id)));
+
+-- audit_log (007): append-only, только от своего имени.
+drop policy if exists "members can append audit log" on public.audit_log;
+create policy "members can append audit log"
+  on public.audit_log for insert
+  to authenticated
+  with check (
+    (public.current_user_is_active_member_direct(organization_id)
+      or (public.is_platform_admin() and public.has_active_support_session(organization_id)))
+    and actor_id = auth.uid()
+  );
+
+-- feedback_messages (039): фидбек только от своего имени.
+drop policy if exists "submit feedback" on public.feedback_messages;
+create policy "submit feedback" on public.feedback_messages for insert to authenticated
+  with check (
+    (public.current_user_is_active_member_direct(organization_id)
+      or (public.is_platform_admin() and public.has_active_support_session(organization_id)))
+    and user_id = auth.uid()
+  );
+
+-- ai_feedback (054): append-only обучающая история.
+drop policy if exists "ai feedback insert" on public.ai_feedback;
+create policy "ai feedback insert" on public.ai_feedback for insert to authenticated
+  with check (public.current_user_is_active_member_direct(organization_id)
+    or (public.is_platform_admin() and public.has_active_support_session(organization_id)));
+
+commit;
