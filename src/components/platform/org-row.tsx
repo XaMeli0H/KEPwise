@@ -33,6 +33,7 @@ export function OrgRow({
   anthropicKeyMask,
   ownerEmail,
   isActive,
+  isOwnOrg,
 }: {
   org: {
     id: string;
@@ -49,6 +50,8 @@ export function OrgRow({
   anthropicKeyMask: string | null;
   ownerEmail: string;
   isActive: boolean;
+  /** Админ сам состоит в этой организации — вход без причины/журнала. */
+  isOwnOrg: boolean;
 }) {
   const { t } = useI18n();
   const [pending, start] = useTransition();
@@ -74,6 +77,11 @@ export function OrgRow({
           <p className="truncate font-semibold">
             {isActive && <span className="text-amber-500">● </span>}
             {org.name}
+            {isOwnOrg && (
+              <span className="ml-1.5 rounded-full bg-accent/15 px-2 py-0.5 align-middle text-[10px] font-medium text-accent">
+                {t("ownOrgBadge")}
+              </span>
+            )}
           </p>
           <p className="text-xs text-muted-foreground">
             🚚 {vehicles}/{org.vehicle_limit} · 👥 {members}
@@ -82,7 +90,17 @@ export function OrgRow({
         <button
           type="button"
           disabled={pending || isActive}
-          onClick={() => setReasonOpen(true)}
+          onClick={() => {
+            // Своя фирма: вход без диалога причины — согласие/журнал только для чужих данных.
+            if (isOwnOrg) {
+              start(async () => {
+                const r = await setActiveOrg(org.id, "");
+                if (!r.ok) alert(t(r.error ?? "error"));
+              });
+              return;
+            }
+            setReasonOpen(true);
+          }}
           className="shrink-0 rounded-full bg-accent px-3 py-2 text-xs font-medium text-accent-foreground disabled:opacity-50"
         >
           {t("enterAsOrg")}

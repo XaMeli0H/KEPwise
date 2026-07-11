@@ -64,7 +64,7 @@ export default async function PlatformPage() {
   }
 
   const periodMonth = `${new Date().toISOString().slice(0, 7)}-01`; // текущий UTC-месяц
-  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }] = await Promise.all([
+  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }] = await Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     supabase.from("vehicles").select("organization_id").eq("is_archived", false),
     supabase.from("organization_members").select("organization_id").eq("is_active", true),
@@ -74,7 +74,14 @@ export default async function PlatformPage() {
       .from("ai_usage")
       .select("organization_id, conversation_count, input_tokens, output_tokens")
       .eq("period_month", periodMonth),
+    // Собственные членства админа: для своей фирмы вход без причины/журнала.
+    supabase
+      .from("organization_members")
+      .select("organization_id")
+      .eq("user_id", session.userId)
+      .eq("is_active", true),
   ]);
+  const ownOrgIds = new Set((ownMemberships ?? []).map((m) => m.organization_id as string));
   const feedbackRows = (feedback as FeedbackMessage[] | null) ?? [];
   const photoUrls = await getSignedUrls(
     STORAGE_BUCKETS.documents,
@@ -169,6 +176,7 @@ export default async function PlatformPage() {
               anthropicKeyMask={anthropicMasks.get(o.id) ?? null}
               ownerEmail={ownerEmailByOrg.get(o.id) ?? ""}
               isActive={o.id === session.organization?.id}
+              isOwnOrg={ownOrgIds.has(o.id)}
             />
           ))}
         </div>

@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    ownOrgBadge: "Eigene Firma",
     platformAiTokensMonth: "KI-Tokens (Monat)",
     platformAccountsCount: "Aktive Konten",
     platformOrgsCount: "Firmen",
@@ -767,6 +768,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    ownOrgBadge: "Своя фирма",
     platformAiTokensMonth: "ИИ-токены (месяц)",
     platformAccountsCount: "Активных аккаунтов",
     platformOrgsCount: "Компаний",
@@ -1485,6 +1487,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    ownOrgBadge: "Firma proprie",
     platformAiTokensMonth: "Tokenuri AI (lună)",
     platformAccountsCount: "Conturi active",
     platformOrgsCount: "Firme",
@@ -2203,6 +2206,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    ownOrgBadge: "Own company",
     platformAiTokensMonth: "AI tokens (month)",
     platformAccountsCount: "Active accounts",
     platformOrgsCount: "Companies",
@@ -2921,6 +2925,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    ownOrgBadge: "Kendi firman",
     platformAiTokensMonth: "YZ jetonları (ay)",
     platformAccountsCount: "Aktif hesaplar",
     platformOrgsCount: "Firmalar",
@@ -3639,6 +3644,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    ownOrgBadge: "Własna firma",
     platformAiTokensMonth: "Tokeny AI (mies.)",
     platformAccountsCount: "Aktywne konta",
     platformOrgsCount: "Firmy",

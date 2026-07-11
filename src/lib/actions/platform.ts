@@ -33,16 +33,42 @@ async function requirePlatform() {
   return session;
 }
 
+// Кука активной организации платформенного админа (30 дней: после входа
+// админ попадает туда, где был).
+async function setActiveOrgCookie(orgId: string): Promise<void> {
+  const store = await cookies();
+  store.set("kepwise-active-org", orgId, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+}
+
 // Войти как организация (платформенный админ). Ставит куку + пишет аудит.
 export async function setActiveOrg(
   orgId: string,
   reason: string,
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requirePlatform();
+  const supabase = await createClient();
+  // Своя организация (есть активное членство) — просто переключение, без машинерии
+  // поддержки: согласие/причина/журнал/письмо относятся к доступу в ЧУЖИЕ данные.
+  const { data: ownMembership } = await supabase
+    .from("organization_members")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("user_id", session.userId)
+    .eq("is_active", true)
+    .maybeSingle();
+  if (ownMembership) {
+    await setActiveOrgCookie(orgId);
+    revalidatePath("/", "layout");
+    return { ok: true };
+  }
   // DSGVO: доступ провайдера к данным клиента — только с указанной причиной (под журнал).
   const why = reason?.trim();
   if (!why) return { ok: false, error: "accessReasonPrompt" };
-  const supabase = await createClient();
   const { data: org } = await supabase
     .from("organizations")
     .select("id, name, support_access_enabled")
@@ -52,13 +78,7 @@ export async function setActiveOrg(
   // Доступ по согласию: клиент может отключить поддержку провайдера.
   if (!org.support_access_enabled) return { ok: false, error: "supportDisabledMsg" };
 
-  const store = await cookies();
-  store.set("kepwise-active-org", orgId, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 30, // 30 дней: после входа админ попадает туда, где был
-  });
+  await setActiveOrgCookie(orgId);
   await supabase.from("platform_access_log").insert({
     admin_user_id: session.userId,
     organization_id: orgId,
