@@ -360,7 +360,7 @@ export default async function VehicleDetailPage({
               <dd className={`flex items-center gap-1.5 text-sm font-semibold ${f.accent ?? ""}`}>
                 {f.photoUrl && (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={f.photoUrl} alt={f.value} className="size-6 shrink-0 rounded-full object-cover" />
+                  <img src={f.photoUrl} alt={f.value} className="size-9 shrink-0 rounded-full object-cover" />
                 )}
                 <span className="truncate">{f.value}</span>
               </dd>

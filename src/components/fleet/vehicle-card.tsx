@@ -75,7 +75,7 @@ export function VehicleCard({
               <img
                 src={driverPhotoUrl}
                 alt={driverName}
-                className="size-6 shrink-0 rounded-full object-cover"
+                className="size-9 shrink-0 rounded-full object-cover"
               />
             ) : (
               <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">
