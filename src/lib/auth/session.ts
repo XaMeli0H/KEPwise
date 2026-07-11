@@ -33,17 +33,19 @@ export const getSessionContext = cache(
 
     // Активная организация. Обычный юзер — своя. Платформенный админ выбирает
     // ТОЛЬКО через куку kepwise-active-org (вкл. свою фирму); без куки — кабинет.
+    // Один запрос на путь: кука валидируется сразу загрузкой полной строки организации.
     let activeOrgId = isPlatformAdmin ? null : (membership?.organization_id ?? null);
+    let organization = null;
     if (isPlatformAdmin) {
       const cookieOrg = cookieStore.get("kepwise-active-org")?.value;
       if (cookieOrg) {
-        const { data } = await supabase.from("organizations").select("id").eq("id", cookieOrg).maybeSingle();
-        if (data) activeOrgId = data.id;
+        const { data } = await supabase.from("organizations").select("*").eq("id", cookieOrg).maybeSingle();
+        if (data) {
+          organization = data;
+          activeOrgId = data.id as string;
+        }
       }
-    }
-
-    let organization = null;
-    if (activeOrgId) {
+    } else if (activeOrgId) {
       const { data } = await supabase.from("organizations").select("*").eq("id", activeOrgId).maybeSingle();
       organization = data;
     }
@@ -53,15 +55,15 @@ export const getSessionContext = cache(
 
     // Наблюдатель: платформенный админ в чужой орг (без членства) — только чтение.
     // Запись открывает активная сессия поддержки (platform_support_sessions).
-    const observerMode = isPlatformAdmin && Boolean(activeOrgId) && !effectiveMembership;
+    const observerMode = isPlatformAdmin && activeOrgId !== null && !effectiveMembership;
     let supportMode = false;
     let supportExpiresAt: string | null = null;
-    if (observerMode) {
+    if (observerMode && activeOrgId !== null) {
       const { data: s } = await supabase
         .from("platform_support_sessions")
         .select("expires_at")
         .eq("admin_user_id", user.id)
-        .eq("organization_id", activeOrgId!)
+        .eq("organization_id", activeOrgId)
         .is("ended_at", null)
         .gt("expires_at", new Date().toISOString())
         .order("expires_at", { ascending: false })

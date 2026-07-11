@@ -53,4 +53,9 @@ describe("обычные пользователи не затронуты", () =
     expect(canEditModule(member({ fleet: "edit" }), "fleet")).toBe(true);
     expect(canAdmin(member({}, true))).toBe(true);
   });
+  it("член без доступа к модулю не видит и не редактирует", () => {
+    const none = member({});
+    expect(hasModuleAccess(none, "fleet")).toBe(false);
+    expect(canEditModule(none, "fleet")).toBe(false);
+  });
 });
