@@ -22,6 +22,8 @@ import { BarChart } from "@/components/ui/bar-chart";
 import { StatTable } from "@/components/ui/stat-table";
 import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, monthLabel, type Period } from "@/lib/period";
 import { t, resolveLocale } from "@/lib/i18n/messages";
+import { getSignedUrls } from "@/lib/storage/client";
+import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import type { Employee, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
 
 const PERIOD_LABEL: Record<Period, string> = {
@@ -101,13 +103,17 @@ export default async function VehicleDetailPage({
     out_of_service: "outOfService",
     reserved: "reserved",
   };
-  const driverName = v.assigned_employee_id
-    ? (employees as Employee[] | null)?.find((e) => e.id === v.assigned_employee_id)?.full_name ?? null
+  const driver = v.assigned_employee_id
+    ? (employees as Employee[] | null)?.find((e) => e.id === v.assigned_employee_id) ?? null
+    : null;
+  const driverName = driver?.full_name ?? null;
+  const driverPhotoUrl = driver?.photo_path
+    ? (await getSignedUrls(STORAGE_BUCKETS.documents, [driver.photo_path])).get(driver.photo_path) ?? null
     : null;
 
   // Аккуратная сводка ключевых фактов (без «100500 пунктов»).
-  const facts: { label: string; value: string; accent?: string }[] = [
-    { label: t(locale, "driver"), value: driverName || t(locale, "noDriver") },
+  const facts: { label: string; value: string; accent?: string; photoUrl?: string | null }[] = [
+    { label: t(locale, "driver"), value: driverName || t(locale, "noDriver"), photoUrl: driverPhotoUrl },
     { label: t(locale, "status"), value: t(locale, STATUS_KEY[v.status]) },
     { label: t(locale, "odometer"), value: `${v.current_odometer.toLocaleString(locale)} km` },
     ...(h && Number.isFinite(h.km_until_service)
@@ -351,7 +357,13 @@ export default async function VehicleDetailPage({
           {facts.map((f) => (
             <div key={f.label} className="min-w-0">
               <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</dt>
-              <dd className={`truncate text-sm font-semibold ${f.accent ?? ""}`}>{f.value}</dd>
+              <dd className={`flex items-center gap-1.5 text-sm font-semibold ${f.accent ?? ""}`}>
+                {f.photoUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={f.photoUrl} alt={f.value} className="size-6 shrink-0 rounded-full object-cover" />
+                )}
+                <span className="truncate">{f.value}</span>
+              </dd>
             </div>
           ))}
         </dl>

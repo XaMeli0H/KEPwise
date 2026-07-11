@@ -15,11 +15,13 @@ export function VehicleCard({
   vehicle,
   health,
   driverName,
+  driverPhotoUrl,
   locale,
 }: {
   vehicle: Vehicle;
   health?: VehicleHealth | null;
   driverName?: string | null;
+  driverPhotoUrl?: string | null;
   locale: Locale;
 }) {
   const brand = vehicle.make?.toUpperCase() || vehicle.fleet_number;
@@ -68,9 +70,18 @@ export function VehicleCard({
       <div className="mt-3 flex items-center gap-2 text-sm">
         {driverName ? (
           <>
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">
-              {initials(driverName)}
-            </span>
+            {driverPhotoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={driverPhotoUrl}
+                alt={driverName}
+                className="size-6 shrink-0 rounded-full object-cover"
+              />
+            ) : (
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">
+                {initials(driverName)}
+              </span>
+            )}
             <span className="truncate text-muted-foreground">{driverName}</span>
           </>
         ) : (

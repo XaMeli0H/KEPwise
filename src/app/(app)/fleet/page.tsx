@@ -8,6 +8,8 @@ import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search
 import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
 import { Button } from "@/components/ui/button";
 import { t, resolveLocale } from "@/lib/i18n/messages";
+import { getSignedUrls } from "@/lib/storage/client";
+import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import type {
   Employee,
   Vehicle,
@@ -50,7 +52,7 @@ export default async function FleetPage({
     await Promise.all([
       vehiclesQuery,
       supabase.from("vehicle_health").select("*").eq("organization_id", orgId),
-      supabase.from("employees").select("id, full_name").eq("organization_id", orgId).eq("is_active", true),
+      supabase.from("employees").select("id, full_name, photo_path").eq("organization_id", orgId).eq("is_active", true),
       supabase
         .from("vehicles")
         .select("id, fleet_number, plate_number, make, model, archived_at")
@@ -65,8 +67,19 @@ export default async function FleetPage({
   const healthMap = new Map(
     (healthRows as VehicleHealth[] | null)?.map((h) => [h.id, h]) ?? [],
   );
-  const employeeMap = new Map(
-    (employees as Pick<Employee, "id" | "full_name">[] | null)?.map((e) => [e.id, e.full_name]) ?? [],
+  const employeeRows =
+    (employees as Pick<Employee, "id" | "full_name" | "photo_path">[] | null) ?? [];
+  const employeeMap = new Map(employeeRows.map((e) => [e.id, e]));
+  // Подписанные URL только для фото назначенных водителей — не для всего штата.
+  const assignedIds = new Set(
+    ((vehicles as Vehicle[] | null) ?? []).map((v) => v.assigned_employee_id).filter(Boolean),
+  );
+  const photoUrls = await getSignedUrls(
+    STORAGE_BUCKETS.documents,
+    employeeRows
+      .filter((e) => assignedIds.has(e.id))
+      .map((e) => e.photo_path)
+      .filter((p): p is string => Boolean(p)),
   );
 
   const fuelFilter = FUEL_TYPES.includes(params.fuel as VehicleFuelType)
@@ -99,8 +112,13 @@ export default async function FleetPage({
   for (const v of allVehicles) fuelCounts[v.fuel_type ?? "diesel"]++;
 
   // View-models for the cards: server-rendered VehicleCard + a haystack for live search.
-  const driverNameOf = (v: Vehicle) =>
-    v.assigned_employee_id ? employeeMap.get(v.assigned_employee_id) ?? "" : "";
+  const driverOf = (v: Vehicle) =>
+    v.assigned_employee_id ? employeeMap.get(v.assigned_employee_id) : undefined;
+  const driverNameOf = (v: Vehicle) => driverOf(v)?.full_name ?? "";
+  const driverPhotoOf = (v: Vehicle) => {
+    const path = driverOf(v)?.photo_path;
+    return path ? photoUrls.get(path) ?? null : null;
+  };
   const cards: FleetCard[] = filtered.map((v) => ({
     key: v.id,
     haystack: [
@@ -121,6 +139,7 @@ export default async function FleetPage({
         vehicle={v}
         health={healthMap.get(v.id)}
         driverName={driverNameOf(v) || null}
+        driverPhotoUrl={driverPhotoOf(v)}
         locale={locale}
       />
     ),
