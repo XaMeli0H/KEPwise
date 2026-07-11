@@ -14,7 +14,7 @@ export default async function LoginTwoFaPage({
   searchParams: Promise<{ next?: string }>;
 }) {
   const { next } = await searchParams;
-  const target = next && next.startsWith("/") ? next : "/fleet";
+  const target = next && next.startsWith("/") && !next.startsWith("//") ? next : "/fleet";
 
   const supabase = await createClient();
   const {

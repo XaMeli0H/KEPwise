@@ -9,7 +9,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 export async function signIn(formData: FormData) {
   const email = String(formData.get("email") ?? "");
   const password = String(formData.get("password") ?? "");
-  const next = String(formData.get("next") ?? "/fleet");
+  // Только относительный путь — иначе ?next=https://evil.com уводил бы после входа наружу.
+  const raw = String(formData.get("next") ?? "/fleet");
+  const next = raw.startsWith("/") && !raw.startsWith("//") ? raw : "/fleet";
   const consent = formData.get("consent") === "on";
 
   // Turnstile (если включён): токен из скрытого поля виджета; проверяет Supabase

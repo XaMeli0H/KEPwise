@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -162,6 +163,7 @@ export async function clearActiveOrg() {
   const store = await cookies();
   store.delete("kepwise-active-org");
   revalidatePath("/", "layout");
+  redirect("/platform"); // выход из компании → кабинет провайдера (один переход)
 }
 
 export async function createOrganization(input: {

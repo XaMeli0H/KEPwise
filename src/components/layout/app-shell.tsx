@@ -169,12 +169,7 @@ export function AppShell({
           <button
             type="button"
             disabled={exiting}
-            onClick={() =>
-              startExit(async () => {
-                await clearActiveOrg();
-                router.push("/platform"); // выход из компании → кабинет провайдера
-              })
-            }
+            onClick={() => startExit(() => clearActiveOrg())}
             className="shrink-0 font-medium underline disabled:opacity-50"
           >
             {t("exitOrg")}
