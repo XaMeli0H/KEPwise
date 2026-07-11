@@ -8,13 +8,41 @@ create table if not exists public.platform_support_sessions (
   id uuid primary key default gen_random_uuid(),
   admin_user_id uuid not null references auth.users (id) on delete cascade,
   organization_id uuid not null references public.organizations (id) on delete cascade,
-  reason text not null,
+  reason text not null check (btrim(reason) <> ''),
   started_at timestamptz not null default now(),
-  expires_at timestamptz not null,
-  ended_at timestamptz
+  -- TTL на слое БД: экшен может не передавать expires_at — БД сама ставит 60 минут,
+  -- а check не даёт клиентским часам раздуть срок.
+  expires_at timestamptz not null default (now() + interval '60 minutes'),
+  ended_at timestamptz,
+  check (expires_at > started_at and expires_at <= started_at + interval '60 minutes')
 );
 create index if not exists platform_support_sessions_active_idx
   on public.platform_support_sessions (admin_user_id, organization_id, expires_at desc);
+
+-- Append-only-гард: единственный разрешённый update — досрочное завершение
+-- (ended_at NULL → NOT NULL) при неизменности всех остальных колонок.
+create or replace function public.platform_support_sessions_append_only()
+returns trigger
+language plpgsql
+as $$
+begin
+  if old.ended_at is null and new.ended_at is not null
+    and new.id = old.id
+    and new.admin_user_id = old.admin_user_id
+    and new.organization_id = old.organization_id
+    and new.reason = old.reason
+    and new.started_at = old.started_at
+    and new.expires_at = old.expires_at
+  then
+    return new;
+  end if;
+  raise exception 'platform_support_sessions is append-only';
+end;
+$$;
+
+create trigger platform_support_sessions_append_only
+before update on public.platform_support_sessions
+for each row execute function public.platform_support_sessions_append_only();
 
 alter table public.platform_support_sessions enable row level security;
 create policy "platform admin reads own support sessions"
