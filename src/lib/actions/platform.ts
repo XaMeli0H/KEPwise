@@ -130,13 +130,19 @@ export async function startSupportSession(
 export async function endSupportSession(orgId: string): Promise<{ ok: boolean; error?: string }> {
   const session = await requirePlatform();
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: ended, error } = await supabase
     .from("platform_support_sessions")
     .update({ ended_at: new Date().toISOString() })
     .eq("admin_user_id", session.userId)
     .eq("organization_id", orgId)
-    .is("ended_at", null);
+    .is("ended_at", null)
+    .select("id");
   if (error) return { ok: false, error: error.message };
+  // Нечего завершать (двойной клик / TTL истёк) — не пишем ложный support_end в журнал.
+  if (!ended?.length) {
+    revalidatePath("/", "layout");
+    return { ok: true };
+  }
   await supabase.from("platform_access_log").insert({
     admin_user_id: session.userId,
     organization_id: orgId,
