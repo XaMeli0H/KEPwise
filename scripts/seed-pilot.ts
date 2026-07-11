@@ -107,7 +107,9 @@ async function main() {
   } else {
     const { data: nord, error: nordError } = await supabase
       .from("organizations")
-      .insert({ name: "Demo Nord", vehicle_limit: 10 })
+      // support_access_enabled: без согласия клиента хост не войдёт даже наблюдателем —
+      // для демо-организации включаем сразу.
+      .insert({ name: "Demo Nord", vehicle_limit: 10, support_access_enabled: true })
       .select("id")
       .single();
     if (nordError) throw nordError;
