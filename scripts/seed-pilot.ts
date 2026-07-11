@@ -95,6 +95,25 @@ async function main() {
     console.log("Created organization:", orgId);
   }
 
+  // Вторая организация «Demo Nord» — БЕЗ членства сид-админа: нужна для проверки
+  // режима наблюдателя в /platform (хост видит чужую компанию, не входя в неё).
+  const { data: existingNord } = await supabase
+    .from("organizations")
+    .select("id")
+    .eq("name", "Demo Nord")
+    .maybeSingle();
+  if (existingNord) {
+    console.log("Organization exists:", existingNord.id, "(Demo Nord)");
+  } else {
+    const { data: nord, error: nordError } = await supabase
+      .from("organizations")
+      .insert({ name: "Demo Nord", vehicle_limit: 10 })
+      .select("id")
+      .single();
+    if (nordError) throw nordError;
+    console.log("Created organization:", nord.id, "(Demo Nord)");
+  }
+
   // Демо-расход ИИ за текущий месяц — чтобы AI-панель в /platform и виджет
   // в Настройках рендерились с ненулевыми данными в dev.
   await supabase.from("ai_usage").upsert(

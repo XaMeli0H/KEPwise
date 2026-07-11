@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    platformAiTokensMonth: "KI-Tokens (Monat)",
+    platformAccountsCount: "Aktive Konten",
+    platformOrgsCount: "Firmen",
     accessReasonTitle: "Grund für den Zugriff",
     accessSupportEnd: "Support-Modus beendet",
     accessSupportStart: "Support-Modus gestartet",
@@ -764,6 +767,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    platformAiTokensMonth: "ИИ-токены (месяц)",
+    platformAccountsCount: "Активных аккаунтов",
+    platformOrgsCount: "Компаний",
     accessReasonTitle: "Причина доступа",
     accessSupportEnd: "Режим поддержки завершён",
     accessSupportStart: "Включён режим поддержки",
@@ -1479,6 +1485,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    platformAiTokensMonth: "Tokenuri AI (lună)",
+    platformAccountsCount: "Conturi active",
+    platformOrgsCount: "Firme",
     accessReasonTitle: "Motivul accesului",
     accessSupportEnd: "Mod asistență încheiat",
     accessSupportStart: "Mod asistență pornit",
@@ -2194,6 +2203,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    platformAiTokensMonth: "AI tokens (month)",
+    platformAccountsCount: "Active accounts",
+    platformOrgsCount: "Companies",
     accessReasonTitle: "Access reason",
     accessSupportEnd: "Support mode ended",
     accessSupportStart: "Support mode started",
@@ -2909,6 +2921,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    platformAiTokensMonth: "YZ jetonları (ay)",
+    platformAccountsCount: "Aktif hesaplar",
+    platformOrgsCount: "Firmalar",
     accessReasonTitle: "Erişim nedeni",
     accessSupportEnd: "Destek modu bitirildi",
     accessSupportStart: "Destek modu başlatıldı",
@@ -3624,6 +3639,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    platformAiTokensMonth: "Tokeny AI (mies.)",
+    platformAccountsCount: "Aktywne konta",
+    platformOrgsCount: "Firmy",
     accessReasonTitle: "Powód dostępu",
     accessSupportEnd: "Zakończono tryb wsparcia",
     accessSupportStart: "Włączono tryb wsparcia",

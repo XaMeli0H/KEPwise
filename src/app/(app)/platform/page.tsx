@@ -127,6 +127,25 @@ export default async function PlatformPage() {
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">🛰️ {t(locale, "platform")}</h1>
 
+      <div className="grid grid-cols-3 gap-2 text-center text-xs">
+        {[
+          { n: ((orgs as Organization[] | null) ?? []).length, k: "platformOrgsCount" },
+          { n: (mrows ?? []).length, k: "platformAccountsCount" },
+          {
+            n: (aiRows ?? []).reduce(
+              (s, r) => s + Number(r.input_tokens ?? 0) + Number(r.output_tokens ?? 0),
+              0,
+            ),
+            k: "platformAiTokensMonth",
+          },
+        ].map(({ n, k }) => (
+          <div key={k} className="rounded-xl bg-card p-3 shadow-sm">
+            <p className="font-semibold tabular-nums">{n.toLocaleString(locale)}</p>
+            <p className="text-muted-foreground">{t(locale, k)}</p>
+          </div>
+        ))}
+      </div>
+
       <CreateOrgForm />
 
       <IntegrationsSection statuses={secretStatuses} />
