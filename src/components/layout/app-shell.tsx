@@ -11,6 +11,10 @@ import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 
 const MAX_PRIMARY = 4;
 
+// Ошибки support-экшенов, у которых есть i18n-ключ; остальное (сырой текст
+// Supabase) показываем как общее t("error") — не светим внутренности клиенту.
+const KNOWN_SUPPORT_ERRORS = new Set(["accessReasonPrompt", "notFound", "supportDisabledMsg"]);
+
 // Минут до конца support-сессии (округление вверх; 0 — сессии нет/истекла).
 function minutesLeft(iso?: string | null): number {
   if (!iso) return 0;
@@ -216,7 +220,10 @@ export function AppShell({
                 <button
                   type="button"
                   disabled={exiting}
-                  onClick={() => setSupportDialogOpen(true)}
+                  onClick={() => {
+                    setBannerError(null);
+                    setSupportDialogOpen(true);
+                  }}
                   className="font-medium underline disabled:opacity-50"
                 >
                   {t("supportModeBtn")}
@@ -226,13 +233,14 @@ export function AppShell({
                 <button
                   type="button"
                   disabled={exiting}
-                  onClick={() =>
-                    activeOrgId &&
+                  onClick={() => {
+                    if (!activeOrgId) return;
+                    setBannerError(null);
                     startExit(async () => {
                       const r = await endSupportSession(activeOrgId);
                       setBannerError(r.ok ? null : (r.error ?? "error"));
-                    })
-                  }
+                    });
+                  }}
                   className="font-medium underline disabled:opacity-50"
                 >
                   {t("supportEndBtn")}
@@ -248,7 +256,11 @@ export function AppShell({
               </button>
             </span>
           </div>
-          {bannerError && <p className="mt-0.5 text-danger">{t(bannerError)}</p>}
+          {bannerError && (
+            <p className="mt-0.5 text-danger">
+              {t(KNOWN_SUPPORT_ERRORS.has(bannerError) ? bannerError : "error")}
+            </p>
+          )}
         </div>
       )}
       <AccessReasonDialog

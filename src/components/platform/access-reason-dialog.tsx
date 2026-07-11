@@ -37,12 +37,16 @@ function DialogBody({
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4"
       onClick={onClose}
-      role="dialog"
-      aria-label={t("accessReasonTitle")}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("accessReasonTitle")}
         className="w-full max-w-sm space-y-3 rounded-2xl bg-card p-4 shadow-lg"
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onClose();
+        }}
       >
         <p className="text-sm font-semibold">{t("accessReasonTitle")}</p>
         <input
