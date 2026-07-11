@@ -1,6 +1,8 @@
 import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 import Script from "next/script";
 import { signIn } from "@/lib/actions/auth";
+import { getSessionContext } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
@@ -10,6 +12,14 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ error?: string; next?: string }>;
 }) {
+  // Уже вошедшему форма не нужна: платформенный админ без компании — в кабинет,
+  // остальные — в приложение (гейт 2FA в (app)-layout отработает сам).
+  // Юзер без организации (деактивированное членство) видит форму как раньше —
+  // иначе /login ↔ /fleet зациклятся (fleet без организации шлёт на /login).
+  const session = await getSessionContext();
+  if (session?.isPlatformAdmin) redirect(session.organization ? "/fleet" : "/platform");
+  if (session?.organization) redirect("/fleet");
+
   const params = await searchParams;
 
   // No profile yet — use the explicit cookie choice, else the browser language.

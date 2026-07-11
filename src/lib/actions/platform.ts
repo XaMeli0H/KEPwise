@@ -52,7 +52,12 @@ export async function setActiveOrg(
   if (!org.support_access_enabled) return { ok: false, error: "supportDisabledMsg" };
 
   const store = await cookies();
-  store.set("kepwise-active-org", orgId, { httpOnly: true, sameSite: "lax", path: "/" });
+  store.set("kepwise-active-org", orgId, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30, // 30 дней: после входа админ попадает туда, где был
+  });
   await supabase.from("platform_access_log").insert({
     admin_user_id: session.userId,
     organization_id: orgId,

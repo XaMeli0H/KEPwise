@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -16,7 +16,7 @@ export async function signIn(formData: FormData) {
   const captchaToken = String(formData.get("cf-turnstile-response") ?? "") || undefined;
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({
+  const { data: signedIn, error } = await supabase.auth.signInWithPassword({
     email,
     password,
     options: { captchaToken },
@@ -67,8 +67,23 @@ export async function signIn(formData: FormData) {
     }
   }
 
-  if (needsTwoFa) redirect(`/login/2fa?next=${encodeURIComponent(next)}`);
-  redirect(next);
+  // Платформенный админ без выбранной компании приземляется в кабинет.
+  let target = next;
+  if (next === "/fleet" && signedIn?.user) {
+    const store = await cookies();
+    const hasActiveOrg = Boolean(store.get("kepwise-active-org")?.value);
+    if (!hasActiveOrg) {
+      const { data: pa } = await supabase
+        .from("platform_admins")
+        .select("user_id")
+        .eq("user_id", signedIn.user.id)
+        .maybeSingle();
+      if (pa) target = "/platform";
+    }
+  }
+
+  if (needsTwoFa) redirect(`/login/2fa?next=${encodeURIComponent(target)}`);
+  redirect(target);
 }
 
 export async function signOut() {
