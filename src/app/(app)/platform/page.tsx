@@ -19,6 +19,8 @@ import { getSecretStatuses, getOrgSecretMasks } from "@/lib/platform/secrets";
 // Коды действий журнала доступа → человекочитаемые ключи.
 const ACCESS_ACTION_KEY: Record<string, string> = {
   enter_org: "accessEnterOrg",
+  support_start: "accessSupportStart",
+  support_end: "accessSupportEnd",
   create_org: "accessCreateOrg",
   delete_org: "accessDeleteOrg",
   set_ai_limit: "accessSetAiLimit",

@@ -92,6 +92,60 @@ async function notifyOwnerOfAccess(orgId: string, orgName: string, reason: strin
   );
 }
 
+// Включить режим поддержки в чужой организации: причина обязательна.
+// TTL 60 минут ставит БД (default + check в миграции 060) — expires_at не передаём.
+export async function startSupportSession(
+  orgId: string,
+  reason: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  const why = reason?.trim();
+  if (!why) return { ok: false, error: "accessReasonPrompt" };
+  const supabase = await createClient();
+  const { data: org } = await supabase
+    .from("organizations")
+    .select("id, support_access_enabled")
+    .eq("id", orgId)
+    .maybeSingle();
+  if (!org) return { ok: false, error: "notFound" };
+  if (!org.support_access_enabled) return { ok: false, error: "supportDisabledMsg" };
+
+  const { error } = await supabase.from("platform_support_sessions").insert({
+    admin_user_id: session.userId,
+    organization_id: orgId,
+    reason: why,
+  });
+  if (error) return { ok: false, error: error.message };
+  await supabase.from("platform_access_log").insert({
+    admin_user_id: session.userId,
+    organization_id: orgId,
+    action: "support_start",
+    reason: why,
+  });
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+// Завершить режим поддержки досрочно.
+export async function endSupportSession(orgId: string): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("platform_support_sessions")
+    .update({ ended_at: new Date().toISOString() })
+    .eq("admin_user_id", session.userId)
+    .eq("organization_id", orgId)
+    .is("ended_at", null);
+  if (error) return { ok: false, error: error.message };
+  await supabase.from("platform_access_log").insert({
+    admin_user_id: session.userId,
+    organization_id: orgId,
+    action: "support_end",
+  });
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
 export async function clearActiveOrg() {
   await requirePlatform();
   const store = await cookies();
