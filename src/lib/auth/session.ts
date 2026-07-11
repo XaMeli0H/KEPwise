@@ -31,18 +31,14 @@ export const getSessionContext = cache(
 
     const cookieStore = await cookies();
 
-    // Активная организация. Обычный юзер — своя. Платформенный админ может выбрать любую
-    // через куку kepwise-active-org (иначе своя, иначе первая существующая).
-    let activeOrgId = membership?.organization_id ?? null;
+    // Активная организация. Обычный юзер — своя. Платформенный админ выбирает
+    // ТОЛЬКО через куку kepwise-active-org (вкл. свою фирму); без куки — кабинет.
+    let activeOrgId = isPlatformAdmin ? null : (membership?.organization_id ?? null);
     if (isPlatformAdmin) {
       const cookieOrg = cookieStore.get("kepwise-active-org")?.value;
       if (cookieOrg) {
         const { data } = await supabase.from("organizations").select("id").eq("id", cookieOrg).maybeSingle();
         if (data) activeOrgId = data.id;
-      }
-      if (!activeOrgId) {
-        const { data } = await supabase.from("organizations").select("id").order("created_at").limit(1).maybeSingle();
-        activeOrgId = data?.id ?? null;
       }
     }
 
@@ -54,6 +50,28 @@ export const getSessionContext = cache(
     // Членство релевантно только для своей орг; в чужой (для платформенного админа) — null.
     const effectiveMembership =
       membership && membership.organization_id === activeOrgId ? membership : null;
+
+    // Наблюдатель: платформенный админ в чужой орг (без членства) — только чтение.
+    // Запись открывает активная сессия поддержки (platform_support_sessions).
+    const observerMode = isPlatformAdmin && Boolean(activeOrgId) && !effectiveMembership;
+    let supportMode = false;
+    let supportExpiresAt: string | null = null;
+    if (observerMode) {
+      const { data: s } = await supabase
+        .from("platform_support_sessions")
+        .select("expires_at")
+        .eq("admin_user_id", user.id)
+        .eq("organization_id", activeOrgId!)
+        .is("ended_at", null)
+        .gt("expires_at", new Date().toISOString())
+        .order("expires_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (s) {
+        supportMode = true;
+        supportExpiresAt = s.expires_at as string;
+      }
+    }
 
     // Effective UI locale: explicit cookie → chosen non-default profile → browser.
     const acceptLanguage = (await headers()).get("accept-language");
@@ -70,6 +88,9 @@ export const getSessionContext = cache(
       membership: effectiveMembership,
       organization,
       isPlatformAdmin,
+      observerMode,
+      supportMode,
+      supportExpiresAt,
     };
   },
 );
@@ -80,7 +101,9 @@ export function isOwner(session: SessionContext): boolean {
 }
 
 // Область «Администрирование» (аккаунты/права/настройки): владелец ИЛИ admin=edit ИЛИ платформенный.
+// Платформенный админ-наблюдатель (чужая орг) — только при активной сессии поддержки.
 export function canAdmin(session: SessionContext): boolean {
+  if (session.isPlatformAdmin && session.observerMode) return session.supportMode;
   if (session.isPlatformAdmin) return true;
   const m = session.membership;
   return Boolean(m && (m.is_owner || m.module_access?.admin === "edit"));
@@ -99,7 +122,9 @@ export function hasModuleAccess(session: SessionContext, module: string): boolea
 }
 
 // Редактирование модуля: владелец / админ-область / уровень edit.
+// Платформенный админ-наблюдатель (чужая орг) — запись только в режиме поддержки.
 export function canEditModule(session: SessionContext, module: string): boolean {
+  if (session.isPlatformAdmin && session.observerMode) return session.supportMode;
   if (session.isPlatformAdmin) return true;
   const m = session.membership;
   if (!m) return false;

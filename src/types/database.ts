@@ -472,4 +472,10 @@ export interface SessionContext {
   organization: Organization | null;
   // Платформенный (системный) админ — доступ над всеми организациями.
   isPlatformAdmin: boolean;
+  // Платформенный админ в ЧУЖОЙ организации (без членства) — только чтение.
+  observerMode: boolean;
+  // Активная сессия поддержки для активной организации (разрешает запись).
+  supportMode: boolean;
+  // Конец сессии поддержки (ISO) — для обратного отсчёта в баннере.
+  supportExpiresAt: string | null;
 }
