@@ -119,4 +119,58 @@ create policy "ai feedback insert" on public.ai_feedback for insert to authentic
   with check (public.current_user_is_active_member_direct(organization_id)
     or (public.is_platform_admin() and public.has_active_support_session(organization_id)));
 
+-- storage.objects: политики загрузки тоже гейтились голым is_active_member —
+-- закрываем байпас наблюдателя тем же условием. bucket_id/try_cast_uuid — дословно.
+
+-- (008) бакеты vehicle-photos / damage-photos / documents / invoices.
+drop policy if exists "org members upload their files" on storage.objects;
+create policy "org members upload their files"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id in ('vehicle-photos', 'damage-photos', 'documents', 'invoices')
+    and (
+      public.current_user_is_active_member_direct(
+        public.try_cast_uuid((storage.foldername(name))[1])
+      )
+      or (public.is_platform_admin() and public.has_active_support_session(
+        public.try_cast_uuid((storage.foldername(name))[1])
+      ))
+    )
+  );
+
+-- (044) бакет signatures.
+drop policy if exists "org members upload signatures" on storage.objects;
+create policy "org members upload signatures"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'signatures'
+    and (
+      public.current_user_is_active_member_direct(
+        public.try_cast_uuid((storage.foldername(name))[1])
+      )
+      or (public.is_platform_admin() and public.has_active_support_session(
+        public.try_cast_uuid((storage.foldername(name))[1])
+      ))
+    )
+  );
+
+-- (046) бакет reports.
+drop policy if exists "org members upload reports" on storage.objects;
+create policy "org members upload reports"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'reports'
+    and (
+      public.current_user_is_active_member_direct(
+        public.try_cast_uuid((storage.foldername(name))[1])
+      )
+      or (public.is_platform_admin() and public.has_active_support_session(
+        public.try_cast_uuid((storage.foldername(name))[1])
+      ))
+    )
+  );
+
 commit;
