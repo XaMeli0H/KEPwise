@@ -16,6 +16,7 @@ import {
 import { useI18n } from "@/lib/i18n/context";
 import { usagePercent, usageStatus } from "@/lib/ai/usage";
 import { CredentialField } from "@/components/settings/credential-field";
+import { AccessReasonDialog } from "@/components/platform/access-reason-dialog";
 
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -56,6 +57,7 @@ export function OrgRow({
   const [aiTokenLimit, setAiTokenLimit] = useState(String(org.ai_token_limit));
   const [orgKey, setOrgKey] = useState("");
   const [newPassword, setNewPassword] = useState<string | null>(null);
+  const [reasonOpen, setReasonOpen] = useState(false);
 
   const aiStatus = usageStatus(aiUsed, org.ai_monthly_limit);
   const aiBarColor =
@@ -80,18 +82,22 @@ export function OrgRow({
         <button
           type="button"
           disabled={pending || isActive}
-          onClick={() => {
-            const reason = prompt(t("accessReasonPrompt"));
-            if (!reason || !reason.trim()) return;
-            start(async () => {
-              const r = await setActiveOrg(org.id, reason.trim());
-              if (!r.ok) alert(t(r.error ?? "error"));
-            });
-          }}
+          onClick={() => setReasonOpen(true)}
           className="shrink-0 rounded-full bg-accent px-3 py-2 text-xs font-medium text-accent-foreground disabled:opacity-50"
         >
           {t("enterAsOrg")}
         </button>
+        <AccessReasonDialog
+          open={reasonOpen}
+          onClose={() => setReasonOpen(false)}
+          onConfirm={(reason) => {
+            setReasonOpen(false);
+            start(async () => {
+              const r = await setActiveOrg(org.id, reason);
+              if (!r.ok) alert(t(r.error ?? "error"));
+            });
+          }}
+        />
       </div>
       <div className="mt-2 flex items-center gap-2">
         <label className="text-xs text-muted-foreground">{t("vehicleLimit")}</label>

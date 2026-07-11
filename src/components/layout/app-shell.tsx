@@ -1,14 +1,21 @@
 "use client";
 
 import Link, { useLinkStatus } from "next/link";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { signOut } from "@/lib/actions/auth";
-import { clearActiveOrg } from "@/lib/actions/platform";
+import { clearActiveOrg, startSupportSession, endSupportSession } from "@/lib/actions/platform";
+import { AccessReasonDialog } from "@/components/platform/access-reason-dialog";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 
 const MAX_PRIMARY = 4;
+
+// Минут до конца support-сессии (округление вверх; 0 — сессии нет/истекла).
+function minutesLeft(iso?: string | null): number {
+  if (!iso) return 0;
+  return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 60_000));
+}
 
 // Корневые экраны разделов: на них кнопка «назад» в шапке не нужна; на любых
 // вложенных страницах (детали, формы) — показываем, чтобы можно было вернуться.
@@ -47,6 +54,11 @@ export function AppShell({
   canInspection = false,
   isPlatformAdmin = false,
   activeOrgName = null,
+  observerMode = false,
+  supportMode = false,
+  supportExpiresAt = null,
+  activeOrgId = null,
+  supportReasonPrefill = "",
   feedbackCount = 0,
   reminderCount = 0,
 }: {
@@ -59,6 +71,11 @@ export function AppShell({
   canInspection?: boolean;
   isPlatformAdmin?: boolean;
   activeOrgName?: string | null;
+  observerMode?: boolean;
+  supportMode?: boolean;
+  supportExpiresAt?: string | null;
+  activeOrgId?: string | null;
+  supportReasonPrefill?: string;
   feedbackCount?: number;
   reminderCount?: number;
 }) {
@@ -68,6 +85,21 @@ export function AppShell({
   const [moreOpen, setMoreOpen] = useState(false);
   const [exiting, startExit] = useTransition();
   const canGoBack = !ROOT_PATHS.has(pathname);
+
+  // Баннер платформенного админа: живой отсчёт минут support-сессии. Тик раз
+  // в 30 с форсит ререндер, минуты считаются при рендере. По нулю баннер сам
+  // откатывается к виду наблюдателя — сервер запись всё равно отклонит
+  // (RLS проверяет expires_at), это только индикация.
+  const [supportDialogOpen, setSupportDialogOpen] = useState(false);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!supportExpiresAt) return;
+    const id = setInterval(() => setTick((n) => n + 1), 30_000);
+    return () => clearInterval(id);
+  }, [supportExpiresAt]);
+  const minsLeft = minutesLeft(supportExpiresAt);
+  const supportActive = Boolean(supportMode && minsLeft > 0);
 
   // Свайп от левого края вправо → назад (как в Telegram/iOS). Edge-свайп, чтобы
   // не конфликтовать с горизонтальной прокруткой чипов внутри страницы.
@@ -164,18 +196,74 @@ export function AppShell({
       </header>
 
       {isPlatformAdmin && activeOrgName && (
-        <div className="flex shrink-0 items-center justify-between gap-2 bg-amber-500/15 px-4 py-1.5 text-xs text-amber-600 dark:text-amber-400">
-          <span className="truncate">🛰️ {t("activeOrgBanner").replace("{org}", activeOrgName)}</span>
-          <button
-            type="button"
-            disabled={exiting}
-            onClick={() => startExit(() => clearActiveOrg())}
-            className="shrink-0 font-medium underline disabled:opacity-50"
-          >
-            {t("exitOrg")}
-          </button>
+        <div
+          className={`shrink-0 px-4 py-1.5 text-xs ${
+            supportActive
+              ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+              : "bg-accent/10 text-accent"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate">
+              {observerMode
+                ? supportActive
+                  ? `🛠 ${t("supportBanner").replace("{min}", String(minsLeft))} · ${activeOrgName}`
+                  : `👁 ${t("observerBanner").replace("{org}", activeOrgName)}`
+                : `🛰️ ${t("activeOrgBanner").replace("{org}", activeOrgName)}`}
+            </span>
+            <span className="flex shrink-0 items-center gap-2">
+              {observerMode && !supportActive && (
+                <button
+                  type="button"
+                  disabled={exiting}
+                  onClick={() => setSupportDialogOpen(true)}
+                  className="font-medium underline disabled:opacity-50"
+                >
+                  {t("supportModeBtn")}
+                </button>
+              )}
+              {observerMode && supportActive && (
+                <button
+                  type="button"
+                  disabled={exiting}
+                  onClick={() =>
+                    activeOrgId &&
+                    startExit(async () => {
+                      const r = await endSupportSession(activeOrgId);
+                      setBannerError(r.ok ? null : (r.error ?? "error"));
+                    })
+                  }
+                  className="font-medium underline disabled:opacity-50"
+                >
+                  {t("supportEndBtn")}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={exiting}
+                onClick={() => startExit(() => clearActiveOrg())}
+                className="font-medium underline disabled:opacity-50"
+              >
+                {t("toCabinet")}
+              </button>
+            </span>
+          </div>
+          {bannerError && <p className="mt-0.5 text-danger">{t(bannerError)}</p>}
         </div>
       )}
+      <AccessReasonDialog
+        open={supportDialogOpen}
+        defaultReason={supportReasonPrefill}
+        onClose={() => setSupportDialogOpen(false)}
+        onConfirm={(reason) => {
+          setSupportDialogOpen(false);
+          if (!activeOrgId) return;
+          startExit(async () => {
+            const r = await startSupportSession(activeOrgId, reason);
+            setBannerError(r.ok ? null : (r.error ?? "error"));
+          });
+        }}
+      />
 
       {/* Only the content scrolls; header + nav stay put (no iOS fixed-bar jitter).
           pb leaves room so the floating install banner never covers buttons. */}

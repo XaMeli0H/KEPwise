@@ -60,6 +60,23 @@ export default async function AppLayout({
     feedbackCount = count ?? 0;
   }
 
+  // Наблюдатель: причина последнего входа в организацию — префилл причины
+  // режима поддержки (обычно совпадает; RLS "platform admin reads access log").
+  let lastEnterReason = "";
+  if (session.observerMode && session.organization) {
+    const supabase = await createClient();
+    const { data: lastEnter } = await supabase
+      .from("platform_access_log")
+      .select("reason")
+      .eq("admin_user_id", session.userId)
+      .eq("organization_id", session.organization.id)
+      .eq("action", "enter_org")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    lastEnterReason = (lastEnter?.reason as string | null) ?? "";
+  }
+
   // Бейдж на колокольчике: персональные напоминания зрителя (+1, если 2FA не
   // настроена — на /reminders это отдельная строка). Fail-soft: ошибка = без цифры.
   let reminderCount = 0;
@@ -99,6 +116,11 @@ export default async function AppLayout({
         canInspection={canInspection}
         isPlatformAdmin={session.isPlatformAdmin}
         activeOrgName={session.isPlatformAdmin ? (session.organization?.name ?? null) : null}
+        observerMode={session.observerMode}
+        supportMode={session.supportMode}
+        supportExpiresAt={session.supportExpiresAt}
+        activeOrgId={session.organization?.id ?? null}
+        supportReasonPrefill={lastEnterReason}
         feedbackCount={feedbackCount}
         reminderCount={reminderCount}
       >
