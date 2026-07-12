@@ -16,9 +16,27 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+// Прод-URL для абсолютных ссылок в метаданных (og:url, og:image).
+// При переезде на собственный домен задать NEXT_PUBLIC_SITE_URL в Vercel.
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://kepwise.vercel.app";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
   title: "KEPwise",
   description: "Smarte Logistik. Bessere Kontrolle.",
+  openGraph: {
+    title: "KEPwise",
+    description: "Smarte Logistik. Bessere Kontrolle.",
+    url: "/",
+    siteName: "KEPwise",
+    locale: "de_DE",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "KEPwise",
+    description: "Smarte Logistik. Bessere Kontrolle.",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -29,7 +47,6 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: "cover",
   themeColor: "#0f172a",
 };
@@ -55,7 +72,7 @@ export default async function RootLayout({
 
   return (
     <html
-      lang="de"
+      lang={locale}
       data-style={style}
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased ${
         theme === "dark" ? "dark" : ""

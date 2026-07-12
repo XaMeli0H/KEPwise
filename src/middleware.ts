@@ -17,6 +17,8 @@ const PUBLIC_PATHS = [
   "/icon-512",
   "/icon-maskable",
   "/apple-icon",
+  // OG-превью для мессенджеров/соцсетей — краулеры ходят без сессии.
+  "/opengraph-image",
 ];
 
 export async function middleware(request: NextRequest) {
