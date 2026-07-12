@@ -23,6 +23,60 @@ export async function setSupportAccess(enabled: boolean) {
   revalidatePath("/settings");
 }
 
+// Решение по запросу поддержки на наблюдение (миграция 062). Только реальный
+// владелец/админ клиента: платформенный оператор без членства (наблюдатель или
+// активная support-сессия) одобрить собственный запрос не может — этот гейт
+// дублируется на слое БД хелпером current_user_is_org_admin_direct.
+async function decideSupportRequest(
+  requestId: string,
+  approve: boolean,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await getSessionContext();
+  const m = session?.membership;
+  if (!session?.organization || !m || !(m.is_owner || m.module_access?.admin === "edit")) {
+    throw new Error("Forbidden");
+  }
+  const supabase = await createClient();
+  // Атомарный «захват» решения: проигравший в гонке (второй админ, двойной клик)
+  // получает 0 строк — статус уже не pending.
+  const { data: decided, error } = await supabase
+    .from("platform_access_requests")
+    .update({
+      status: approve ? "approved" : "rejected",
+      decided_by: session.userId,
+      decided_at: new Date().toISOString(),
+    })
+    .eq("id", requestId)
+    .eq("organization_id", session.organization.id)
+    .eq("status", "pending")
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  if (!decided?.length) return { ok: false, error: "supportRequestDecided" };
+
+  if (approve) {
+    // Как setSupportAccess: включаем доступ и фиксируем момент согласия.
+    // Падение здесь = fail-closed (запрос approved, но доступа нет) —
+    // лечится тумблером поддержки в настройках.
+    const { error: orgErr } = await supabase
+      .from("organizations")
+      .update({ support_access_enabled: true, support_consent_at: new Date().toISOString() })
+      .eq("id", session.organization.id);
+    if (orgErr) return { ok: false, error: orgErr.message };
+  }
+  revalidatePath("/", "layout");
+  revalidatePath("/settings");
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
+export async function approveSupportRequest(requestId: string) {
+  return decideSupportRequest(requestId, true);
+}
+
+export async function rejectSupportRequest(requestId: string) {
+  return decideSupportRequest(requestId, false);
+}
+
 // Принятие Договора обработки данных (AVV/DPA) — только админ-область.
 // Фиксируем доказательство (когда, кто, с какого IP) для подотчётности DSGVO.
 // Повторное принятие разрешено — просто перезаписываем.

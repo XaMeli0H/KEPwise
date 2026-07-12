@@ -16,12 +16,14 @@ import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
 import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
+import { VehicleHistorySection } from "@/components/fleet/vehicle-history-section";
+import { getVehicleHistory } from "@/lib/fleet/history";
 import { getVehicleRepairs } from "@/lib/maintenance/query";
 import { RepairsList } from "@/components/maintenance/repairs-list";
 import { BarChart } from "@/components/ui/bar-chart";
 import { StatTable } from "@/components/ui/stat-table";
 import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, monthLabel, type Period } from "@/lib/period";
-import { t, resolveLocale } from "@/lib/i18n/messages";
+import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import type { Employee, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
@@ -95,6 +97,8 @@ export default async function VehicleDetailPage({
   const today = new Date().toISOString().slice(0, 10);
   const v = vehicle as Vehicle;
   const h = health as VehicleHealth | null;
+  // История внизу карточки — только на вкладке «Авто» (на «Ремонтах» не нужна).
+  const history = tab === "vehicle" ? await getVehicleHistory(orgId, id, locale) : null;
 
   const STATUS_KEY: Record<VehicleStatus, string> = {
     active: "active",
@@ -459,6 +463,16 @@ export default async function VehicleDetailPage({
           canEdit={canEditDocs}
         />
       </div>
+
+      {history && (
+        <div className="mb-4">
+          <VehicleHistorySection
+            events={history.events}
+            title={t(locale, "vehicleHistory")}
+            showAllLabel={tFormat(locale, "historyShowAll", { count: history.events.length })}
+          />
+        </div>
+      )}
       </>
       )}
     </div>

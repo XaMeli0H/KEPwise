@@ -466,6 +466,18 @@ export interface FeedbackMessage {
   created_at: string;
 }
 
+// Запрос платформенного оператора на доступ к данным организации (миграция 062).
+export interface PlatformAccessRequest {
+  id: string;
+  organization_id: string;
+  requested_by: string;
+  reason: string;
+  status: "pending" | "approved" | "rejected";
+  decided_by: string | null;
+  decided_at: string | null;
+  created_at: string;
+}
+
 export interface SessionContext {
   userId: string;
   email: string;

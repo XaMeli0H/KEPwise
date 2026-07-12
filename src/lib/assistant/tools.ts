@@ -101,6 +101,22 @@ export const TOOLS: AssistantTool[] = [
     description: "Лента «что требует внимания»: сервис, документы, обходы, задачи.",
     input_schema: { type: "object", properties: {} },
   },
+  {
+    name: "list_leaves",
+    module: "scheduling",
+    mode: "read",
+    description:
+      "Отпуска и отсутствия: кто отсутствует сейчас и кто уходит в ближайшее время (сотрудник, тип, даты, статус).",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "pqkep_summary",
+    module: "compliance",
+    mode: "read",
+    description:
+      "Статистика PQ-KEP (соответствие GLS): парк по классам (N1/N2/…), персонал по типам занятости, у каких водителей нет действующего KEP-Ausweis.",
+    input_schema: { type: "object", properties: {} },
+  },
   // ── запись (только предложения; пишет пользователь кнопкой на карточке) ──
   {
     name: "propose_add_inspection",
@@ -228,6 +244,35 @@ export const TOOLS: AssistantTool[] = [
         note: { type: "string" },
       },
       required: ["employee", "leaveType", "startsOn", "endsOn"],
+    },
+  },
+  {
+    name: "propose_add_vehicle",
+    module: "fleet",
+    mode: "write",
+    description:
+      "Предложить добавление нового авто в автопарк. Вызывать только когда пользователь явно просит добавить машину и назвал номер парка, госномер, марку и модель — недостающее спроси, не выдумывай.",
+    input_schema: {
+      type: "object",
+      properties: {
+        fleetNumber: { type: "string", description: "Номер парка, напр. B-07" },
+        plateNumber: { type: "string", description: "Госномер" },
+        make: { type: "string", description: "Марка" },
+        model: { type: "string", description: "Модель" },
+        year: { type: "number", description: "Год выпуска (необязательно)" },
+        fuelType: {
+          type: "string",
+          enum: ["diesel", "petrol", "electric"],
+          description: "Топливо; не сказано — diesel",
+        },
+        vehicleClass: {
+          type: "string",
+          enum: ["N1", "N2", "N3", "M1", "other"],
+          description: "Класс; не сказано — N1 (фургон до 3,5 т)",
+        },
+        odometer: { type: "number", description: "Текущий пробег, км (необязательно)" },
+      },
+      required: ["fleetNumber", "plateNumber", "make", "model"],
     },
   },
 ];

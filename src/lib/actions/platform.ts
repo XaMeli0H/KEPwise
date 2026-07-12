@@ -118,6 +118,74 @@ async function notifyOwnerOfAccess(orgId: string, orgName: string, reason: strin
   );
 }
 
+// Запрос на наблюдение: согласие клиента выключено — вместо отказа оператор
+// отправляет запрос, владелец/админ клиента одобряет его баннером в приложении.
+export async function requestSupportAccess(
+  orgId: string,
+  reason: string,
+): Promise<{ ok: boolean; error?: string; alreadyEnabled?: boolean }> {
+  const session = await requirePlatform();
+  const why = reason?.trim();
+  if (!why) return { ok: false, error: "accessReasonPrompt" };
+  const supabase = await createClient();
+  const { data: org } = await supabase
+    .from("organizations")
+    .select("id, name, support_access_enabled")
+    .eq("id", orgId)
+    .maybeSingle();
+  if (!org) return { ok: false, error: "notFound" };
+  // Клиент уже дал согласие (гонка с тумблером) — запрос не нужен, можно входить.
+  if (org.support_access_enabled) return { ok: true, alreadyEnabled: true };
+
+  const { error } = await supabase.from("platform_access_requests").insert({
+    organization_id: orgId,
+    requested_by: session.userId,
+    reason: why,
+  });
+  // 23505 (partial unique «один pending на орг») — запрос уже висит: идемпотентный успех.
+  if (error && error.code !== "23505") return { ok: false, error: error.message };
+  if (!error) {
+    await supabase.from("platform_access_log").insert({
+      admin_user_id: session.userId,
+      organization_id: orgId,
+      action: "request_access",
+      reason: why,
+    });
+    // Письмо владельцу — best-effort: баннер он увидит только открыв приложение.
+    notifySupportRequest(orgId, org.name as string, why).catch(() => {});
+  }
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
+// Письмо владельцу о запросе поддержки на доступ (прозрачность, DSGVO).
+async function notifySupportRequest(orgId: string, orgName: string, reason: string): Promise<void> {
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return;
+  }
+  const { data: owner } = await admin
+    .from("organization_members")
+    .select("user_id")
+    .eq("organization_id", orgId)
+    .eq("is_owner", true)
+    .maybeSingle();
+  if (!owner) return;
+  const { data: u } = await admin.auth.admin.getUserById(owner.user_id as string);
+  const email = u?.user?.email;
+  if (!email) return;
+  await sendEmail(
+    email,
+    `KEPwise: Support-Zugriffsanfrage für „${orgName}"`,
+    `<p>Der KEPwise-Support bittet um Zugriff auf die Daten Ihrer Firma <b>${orgName}</b>, um Ihnen zu helfen.</p>` +
+      `<p><b>Grund:</b> ${reason}</p>` +
+      `<p>Öffnen Sie die App: dort können Sie die Anfrage genehmigen oder ablehnen. ` +
+      `Den Zugriff können Sie jederzeit in den Einstellungen wieder deaktivieren.</p>`,
+  );
+}
+
 // Включить режим поддержки в чужой организации: причина обязательна.
 // TTL 60 минут ставит БД (default + check в миграции 060) — expires_at не передаём.
 export async function startSupportSession(

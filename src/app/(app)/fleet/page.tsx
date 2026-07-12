@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, canEditModule, isAdmin } from "@/lib/auth/session";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
+import { VehiclePickerDialog, type PickerVehicle } from "@/components/fleet/vehicle-picker-dialog";
 import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
 import { Button } from "@/components/ui/button";
 import { t, resolveLocale } from "@/lib/i18n/messages";
@@ -119,6 +120,18 @@ export default async function FleetPage({
     const path = driverOf(v)?.photo_path;
     return path ? photoUrls.get(path) ?? null : null;
   };
+  // Пикер для «Добавить повреждения»: все машины (без учёта фильтров списка),
+  // гейт — как у целевой страницы /fleet/[id]/damage (edit fleet или inspection).
+  const canAddDamage = canEdit || canEditModule(session, "inspection");
+  const pickerVehicles: PickerVehicle[] = allVehicles.map((v) => ({
+    id: v.id,
+    title: `${v.plate_number} · ${[v.make, v.model].filter(Boolean).join(" ")}`,
+    subtitle: `№ ${v.fleet_number}${driverNameOf(v) ? ` · ${driverNameOf(v)}` : ""}`,
+    haystack: [v.fleet_number, v.plate_number, v.make, v.model, driverNameOf(v), v.gls_tour_number ?? ""]
+      .join(" ")
+      .toLowerCase(),
+  }));
+
   const cards: FleetCard[] = filtered.map((v) => ({
     key: v.id,
     haystack: [
@@ -160,8 +173,8 @@ export default async function FleetPage({
 
   return (
     <div>
-      {/* Мини-фильтр «свободные» слева + кнопка добавления справа (заголовок убран). */}
-      <div className="mb-3 flex items-center justify-between gap-3">
+      {/* Мини-фильтр «свободные» слева + кнопки действий справа (заголовок убран). */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <Link
           href={hrefWith({ free: freeOnly ? null : "1" })}
           aria-pressed={freeOnly}
@@ -175,9 +188,20 @@ export default async function FleetPage({
           {t(locale, "freeVehicles")}
           <span className={freeOnly ? "opacity-80" : "text-muted-foreground"}>· {freeCount}</span>
         </Link>
-        <Link href="/fleet/new" className={canEdit ? "" : "hidden"}>
-          <Button>{t(locale, "addVehicle")}</Button>
-        </Link>
+        <div className="flex items-center gap-2">
+          {canAddDamage && (
+            <VehiclePickerDialog
+              vehicles={pickerVehicles}
+              buttonLabel={t(locale, "dmgAddDamages")}
+              title={t(locale, "pickVehicleTitle")}
+              placeholder={t(locale, "search")}
+              empty={t(locale, "noVehicles")}
+            />
+          )}
+          <Link href="/fleet/new" className={canEdit ? "" : "hidden"}>
+            <Button>{t(locale, "addVehicle")}</Button>
+          </Link>
+        </div>
       </div>
 
       <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs">

@@ -4,6 +4,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { useState, useTransition } from "react";
 import {
   setActiveOrg,
+  requestSupportAccess,
   setOrgLimit,
   setOrgAiLimit,
   setOrgAiTokenLimit,
@@ -15,6 +16,7 @@ import {
 } from "@/lib/actions/platform";
 import { useI18n } from "@/lib/i18n/context";
 import { usagePercent, usageStatus } from "@/lib/ai/usage";
+import { supportEntryState } from "@/lib/platform/support-request";
 import { CredentialField } from "@/components/settings/credential-field";
 import { AccessReasonDialog } from "@/components/platform/access-reason-dialog";
 
@@ -26,6 +28,7 @@ function fmtTokens(n: number): string {
 
 export function OrgRow({
   org,
+  requestPending,
   vehicles,
   members,
   aiUsed,
@@ -41,7 +44,10 @@ export function OrgRow({
     vehicle_limit: number;
     ai_monthly_limit: number;
     ai_token_limit: number;
+    support_access_enabled: boolean;
   };
+  /** Висит pending-запрос на наблюдение для этой организации. */
+  requestPending: boolean;
   vehicles: number;
   members: number;
   aiUsed: number;
@@ -60,7 +66,15 @@ export function OrgRow({
   const [aiTokenLimit, setAiTokenLimit] = useState(String(org.ai_token_limit));
   const [orgKey, setOrgKey] = useState("");
   const [newPassword, setNewPassword] = useState<string | null>(null);
-  const [reasonOpen, setReasonOpen] = useState(false);
+  // Диалог причины общий для входа и запроса на наблюдение — режим задаёт действие.
+  const [dialog, setDialog] = useState<null | "enter" | "request">(null);
+  // Оптимистичный чип «запрос отправлен» сразу после отправки (до revalidate).
+  const [requested, setRequested] = useState(false);
+  const entry = supportEntryState({
+    isOwnOrg,
+    supportEnabled: org.support_access_enabled,
+    requestPending: requestPending || requested,
+  });
 
   const aiStatus = usageStatus(aiUsed, org.ai_monthly_limit);
   const aiBarColor =
@@ -87,32 +101,52 @@ export function OrgRow({
             🚚 {vehicles}/{org.vehicle_limit} · 👥 {members}
           </p>
         </div>
-        <button
-          type="button"
-          disabled={pending || isActive}
-          onClick={() => {
-            // Своя фирма: вход без диалога причины — согласие/журнал только для чужих данных.
-            if (isOwnOrg) {
-              start(async () => {
-                const r = await setActiveOrg(org.id, "");
-                if (!r.ok) alert(t(r.error ?? "error"));
-              });
-              return;
-            }
-            setReasonOpen(true);
-          }}
-          className="shrink-0 rounded-full bg-accent px-3 py-2 text-xs font-medium text-accent-foreground disabled:opacity-50"
-        >
-          {t("enterAsOrg")}
-        </button>
+        {entry === "pending" ? (
+          <span className="shrink-0 rounded-full bg-muted px-3 py-2 text-xs font-medium text-muted-foreground">
+            ⏳ {t("supportRequestPendingBadge")}
+          </span>
+        ) : (
+          <button
+            type="button"
+            disabled={pending || isActive}
+            onClick={() => {
+              // Своя фирма: вход без диалога причины — согласие/журнал только для чужих данных.
+              if (entry === "own") {
+                start(async () => {
+                  const r = await setActiveOrg(org.id, "");
+                  if (!r.ok) alert(t(r.error ?? "error"));
+                });
+                return;
+              }
+              setDialog(entry); // "enter" | "request" — причина обязательна в обоих
+            }}
+            className={`shrink-0 rounded-full px-3 py-2 text-xs font-medium disabled:opacity-50 ${
+              entry === "request"
+                ? "border border-border text-foreground"
+                : "bg-accent text-accent-foreground"
+            }`}
+          >
+            {entry === "request" ? t("requestSupportAccessBtn") : t("enterAsOrg")}
+          </button>
+        )}
         <AccessReasonDialog
-          open={reasonOpen}
-          onClose={() => setReasonOpen(false)}
+          open={dialog !== null}
+          onClose={() => setDialog(null)}
           onConfirm={(reason) => {
-            setReasonOpen(false);
+            const mode = dialog;
+            setDialog(null);
             start(async () => {
+              if (mode === "request") {
+                const r = await requestSupportAccess(org.id, reason);
+                if (!r.ok) alert(t(r.error ?? "error"));
+                else if (!r.alreadyEnabled) setRequested(true);
+                return;
+              }
               const r = await setActiveOrg(org.id, reason);
-              if (!r.ok) alert(t(r.error ?? "error"));
+              // Клиент отозвал согласие между рендером и кликом — сразу
+              // предлагаем отправить запрос вместо тупикового alert.
+              if (!r.ok && r.error === "supportDisabledMsg") setDialog("request");
+              else if (!r.ok) alert(t(r.error ?? "error"));
             });
           }}
         />

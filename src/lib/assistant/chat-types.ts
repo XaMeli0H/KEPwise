@@ -18,7 +18,8 @@ export type AssistantProposal = {
     | "create_vehicle_task"
     | "add_repair"
     | "add_complaint"
-    | "add_leave";
+    | "add_leave"
+    | "add_vehicle";
   /** Локализованные пары «подпись → значение» для карточки (сервер собирает). */
   fields: { label: string; value: string }[];
   /** Аргументы для server action (уже с uuid вместо номеров/имён). */

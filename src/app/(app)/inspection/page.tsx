@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
-import { resolveLocale, t } from "@/lib/i18n/messages";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { getInspectionOverview } from "@/lib/inspection/query";
 
 export default async function InspectionPage() {
@@ -23,7 +23,9 @@ export default async function InspectionPage() {
         </span>
       </div>
 
-      <p className="text-xs text-muted-foreground">{t(locale, "inspectionHint")}</p>
+      <p className="text-xs text-muted-foreground">
+        {tFormat(locale, "inspectionHint", { months: session.organization.inspection_interval_months ?? 2 })}
+      </p>
 
       <div className="space-y-2">
         {rows.map((r) => (

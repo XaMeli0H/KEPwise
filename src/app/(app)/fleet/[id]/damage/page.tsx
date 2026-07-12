@@ -26,10 +26,13 @@ import type {
 
 export default async function VehicleDamagePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ add?: string }>;
 }) {
   const { id } = await params;
+  const { add } = await searchParams;
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
@@ -228,6 +231,7 @@ export default async function VehicleDamagePage({
         drivers={drivers ?? []}
         inspectorName={session.profile?.full_name ?? "—"}
         aiEnabled={await damageAiConfigured(orgId)}
+        initialScreen={add === "1" ? "inspect" : "hub"}
       />
     </div>
   );

@@ -1,9 +1,10 @@
 // Единый таймлайн истории одной машины: назначения водителей, смены статуса
-// (ТО/ремонт/поломка), обходы, ремонты, пробег. Источник для «кто был за рулём в
-// дату X» (для пересылки штрафов) и общей картины по авто.
+// (ТО/ремонт/поломка), обходы, повреждения, ремонты, пробег — с автором каждого
+// действия. Источник для «кто был за рулём в дату X» (для пересылки штрафов)
+// и общей картины по авто.
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 
 const STATUS_KEY: Record<string, string> = {
   active: "active",
@@ -50,23 +51,29 @@ export async function getVehicleHistory(
     .single();
   if (!vehicle) return null;
 
-  const [assignments, statusEvents, inspections, repairs, odo, employees] = await Promise.all([
+  const [assignments, statusEvents, inspections, damages, repairs, odo, employees] = await Promise.all([
     supabase
       .from("vehicle_assignments")
-      .select("employee_id, assigned_at, released_at")
+      .select("employee_id, assigned_at, released_at, assigned_by")
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId)
       .order("assigned_at", { ascending: false }),
     supabase
       .from("vehicle_status_events")
-      .select("new_status, event_type, comment, created_at")
+      .select("new_status, event_type, comment, created_at, actor_id")
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId),
     supabase
       .from("vehicle_inspections")
-      .select("inspected_on, condition, notes")
+      .select("inspected_on, condition, notes, inspected_by")
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId),
+    supabase
+      .from("vehicle_damage_inspections")
+      .select("created_at, submitted_at, created_by, culprit_employee_id, marks:vehicle_damage_marks(id)")
+      .eq("vehicle_id", vehicleId)
+      .eq("organization_id", orgId)
+      .eq("status", "submitted"),
     supabase
       .from("repairs")
       .select("occurred_on, severity, description, status")
@@ -74,7 +81,7 @@ export async function getVehicleHistory(
       .eq("organization_id", orgId),
     supabase
       .from("vehicle_odometer_entries")
-      .select("odometer, comment, created_at, recorded_by")
+      .select("odometer, comment, recorded_at, recorded_by")
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId),
     supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
@@ -83,6 +90,18 @@ export async function getVehicleHistory(
   const nameById = new Map(
     (employees.data ?? []).map((e) => [e.id as string, e.full_name as string]),
   );
+  // Автор действия (auth.users → profiles) — одним запросом для всех типов событий.
+  const authors = await authorNames(supabase, [
+    ...(assignments.data ?? []).map((a) => a.assigned_by as string | null),
+    ...(statusEvents.data ?? []).map((s) => s.actor_id as string | null),
+    ...(inspections.data ?? []).map((i) => i.inspected_by as string | null),
+    ...(damages.data ?? []).map((d) => d.created_by as string | null),
+    ...(odo.data ?? []).map((o) => o.recorded_by as string | null),
+  ]);
+  const byLine = (userId: unknown): string => {
+    const name = authors.get((userId as string) ?? "");
+    return name ? `👤 ${name}` : "";
+  };
   const events: VehicleHistoryEvent[] = [];
 
   // Назначения водителей — периоды (для «кто был за рулём в дату X»).
@@ -97,7 +116,7 @@ export async function getVehicleHistory(
       date: from,
       icon: "👤",
       title: name,
-      detail: `${from} → ${to}`,
+      detail: [`${from} → ${to}`, byLine(a.assigned_by)].filter(Boolean).join(" · "),
     });
   }
   // Если текущий водитель есть, но открытой записи назначения ещё нет (старые данные
@@ -129,7 +148,7 @@ export async function getVehicleHistory(
     const statusLabel = t(locale, STATUS_KEY[s.new_status as string] ?? "outOfService");
     const title = reasonKey ? t(locale, reasonKey) : statusLabel;
     // Для причинных событий показываем, в какой статус перешла машина: «→ Простой».
-    const detail = [reasonKey ? `→ ${statusLabel}` : "", (s.comment as string) || ""]
+    const detail = [reasonKey ? `→ ${statusLabel}` : "", (s.comment as string) || "", byLine(s.actor_id)]
       .filter(Boolean)
       .join(" · ");
     events.push({ sort: s.created_at as string, date: day(s.created_at as string), icon, title, detail });
@@ -142,7 +161,26 @@ export async function getVehicleHistory(
       date: ins.inspected_on as string,
       icon: "🧰",
       title: t(locale, "walkaround"),
-      detail: [cond, ins.notes as string].filter(Boolean).join(" · "),
+      detail: [cond, ins.notes as string, byLine(ins.inspected_by)].filter(Boolean).join(" · "),
+    });
+  }
+
+  // Осмотры повреждений (только зафиксированные): сколько меток, виновник, кто оформил.
+  for (const d of damages.data ?? []) {
+    const at = (d.submitted_at as string | null) ?? (d.created_at as string);
+    const culprit = d.culprit_employee_id ? nameById.get(d.culprit_employee_id as string) : null;
+    events.push({
+      sort: at,
+      date: day(at),
+      icon: "🚧",
+      title: t(locale, "damageInspection"),
+      detail: [
+        tFormat(locale, "historyDamageCount", { count: (d.marks as { id: string }[] | null)?.length ?? 0 }),
+        culprit ?? "",
+        byLine(d.created_by),
+      ]
+        .filter(Boolean)
+        .join(" · "),
     });
   }
 
@@ -156,20 +194,13 @@ export async function getVehicleHistory(
     });
   }
 
-  const odoAuthors = await authorNames(
-    supabase,
-    (odo.data ?? []).map((o) => o.recorded_by as string | null),
-  );
   for (const o of odo.data ?? []) {
-    const author = odoAuthors.get((o.recorded_by as string) ?? "") ?? "";
     events.push({
-      sort: o.created_at as string,
-      date: day(o.created_at as string),
+      sort: o.recorded_at as string,
+      date: day(o.recorded_at as string),
       icon: "🧭",
       title: `${o.odometer} km`,
-      detail: [(o.comment as string) || "", author ? `👤 ${author}` : ""]
-        .filter(Boolean)
-        .join(" · "),
+      detail: [(o.comment as string) || "", byLine(o.recorded_by)].filter(Boolean).join(" · "),
     });
   }
 

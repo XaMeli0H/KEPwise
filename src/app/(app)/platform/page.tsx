@@ -28,6 +28,7 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   delete_secret: "accessDeleteSecret",
   set_org_secret: "accessSetOrgSecret",
   delete_org_secret: "accessDeleteOrgSecret",
+  request_access: "accessRequestAccess",
 };
 import type { Organization, FeedbackMessage } from "@/types/database";
 
@@ -64,7 +65,7 @@ export default async function PlatformPage() {
   }
 
   const periodMonth = `${new Date().toISOString().slice(0, 7)}-01`; // текущий UTC-месяц
-  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }] = await Promise.all([
+  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }] = await Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     supabase.from("vehicles").select("organization_id").eq("is_archived", false),
     supabase.from("organization_members").select("organization_id").eq("is_active", true),
@@ -80,8 +81,11 @@ export default async function PlatformPage() {
       .select("organization_id")
       .eq("user_id", session.userId)
       .eq("is_active", true),
+    // Висящие запросы на наблюдение (fail-soft: до миграции 062 придёт ошибка → null).
+    supabase.from("platform_access_requests").select("organization_id").eq("status", "pending"),
   ]);
   const ownOrgIds = new Set((ownMemberships ?? []).map((m) => m.organization_id as string));
+  const pendingReqOrgIds = new Set((pendingReqs ?? []).map((r) => r.organization_id as string));
   const feedbackRows = (feedback as FeedbackMessage[] | null) ?? [];
   const photoUrls = await getSignedUrls(
     STORAGE_BUCKETS.documents,
@@ -166,6 +170,7 @@ export default async function PlatformPage() {
             <OrgRow
               key={o.id}
               org={o}
+              requestPending={pendingReqOrgIds.has(o.id)}
               vehicles={vCount.get(o.id) ?? 0}
               members={mCount.get(o.id) ?? 0}
               aiUsed={aiUsageByOrg.get(o.id)?.count ?? 0}

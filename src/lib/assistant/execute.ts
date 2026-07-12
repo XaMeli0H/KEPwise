@@ -7,6 +7,7 @@ import { getFuelOverview } from "@/lib/fuel/query";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
 import { getReminders } from "@/lib/reminders/query";
+import { getPqKepSummary } from "@/lib/pqkep/query";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { AssistantProposal } from "./chat-types";
 
@@ -254,6 +255,44 @@ export async function executeReadTool(
           })),
         };
       }
+      case "list_leaves": {
+        // Текущие и будущие отсутствия; прошедшие не тянем — контекст маленький.
+        const today = new Date().toISOString().slice(0, 10);
+        const { data } = await supabase
+          .from("leaves")
+          .select("leave_type, starts_on, ends_on, status, employee:employees(full_name)")
+          .eq("organization_id", orgId)
+          .gte("ends_on", today)
+          .order("starts_on")
+          .limit(MAX_ROWS);
+        return {
+          ok: true,
+          json: (data ?? []).map((l) => ({
+            employee:
+              (l.employee as unknown as { full_name: string } | null)?.full_name ?? "—",
+            type: l.leave_type,
+            from: l.starts_on,
+            to: l.ends_on,
+            status: l.status,
+            current: l.starts_on <= today,
+          })),
+        };
+      }
+      case "pqkep_summary": {
+        const s = await getPqKepSummary(orgId);
+        return {
+          ok: true,
+          json: {
+            vehicles: s.vehicles,
+            employeesByType: s.employees.byType,
+            drivers: {
+              total: s.drivers.total,
+              withAusweis: s.drivers.withAusweis,
+              missing: s.drivers.missing.map((m) => ({ name: m.name, reason: m.reason })),
+            },
+          },
+        };
+      }
       default:
         return { ok: false, error: `unknown_tool ${name}` };
     }
@@ -473,6 +512,60 @@ export async function buildProposal(
             glsStatus: "open",
             internalStatus: "open",
             comment: str(input.comment) ?? "",
+          },
+        },
+      };
+    }
+    case "propose_add_vehicle": {
+      const fleetNumber = str(input.fleetNumber);
+      const plateNumber = str(input.plateNumber);
+      const make = str(input.make);
+      const model = str(input.model);
+      if (!fleetNumber || !plateNumber || !make || !model) {
+        return { ok: false, error: "invalid_payload" };
+      }
+      // Дубликат по номеру парка или госномеру — отказ до карточки.
+      const dup =
+        (await resolveVehicle(orgId, fleetNumber)) ?? (await resolveVehicle(orgId, plateNumber));
+      if (dup) return { ok: false, error: `vehicle_already_exists: ${dup.fleet_number}` };
+      const fuelType = ["diesel", "petrol", "electric"].includes(String(input.fuelType))
+        ? (String(input.fuelType) as "diesel" | "petrol" | "electric")
+        : "diesel";
+      const vehicleClass = ["N1", "N2", "N3", "M1", "other"].includes(String(input.vehicleClass))
+        ? String(input.vehicleClass)
+        : "N1";
+      const year = num(input.year);
+      const odometer = num(input.odometer) ?? 0;
+      return {
+        ok: true,
+        proposal: {
+          action: "add_vehicle",
+          fields: [
+            { label: L("fleetNumber"), value: fleetNumber },
+            { label: L("plateNumber"), value: plateNumber },
+            { label: L("assistVehicle"), value: `${make} ${model}${year ? ` · ${year}` : ""}` },
+            { label: L("fuelType"), value: `${fuelType} · ${vehicleClass}` },
+            ...(odometer ? [{ label: L("assistOdometer"), value: `${odometer} km` }] : []),
+          ],
+          payload: {
+            fleet_number: fleetNumber,
+            plate_number: plateNumber,
+            vehicle_type: "van",
+            vehicle_class: vehicleClass,
+            make,
+            model,
+            year,
+            current_odometer: odometer,
+            // Точка отсчёта ТО = текущий пробег, чтобы новая машина не попадала
+            // сразу в «просрочен сервис»; уточняется в карточке авто.
+            last_service_odometer: odometer,
+            service_interval_km: 15000,
+            status: "active",
+            fuel_type: fuelType,
+            has_scanner: false,
+            has_fire_extinguisher: false,
+            has_cargo_net: false,
+            has_blaue_mappe: false,
           },
         },
       };

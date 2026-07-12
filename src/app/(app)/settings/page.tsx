@@ -26,6 +26,7 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   enter_org: "accessEnterOrg",
   create_org: "accessCreateOrg",
   delete_org: "accessDeleteOrg",
+  request_access: "accessRequestAccess",
 };
 
 export default async function SettingsPage() {

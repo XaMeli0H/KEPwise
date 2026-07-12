@@ -7,6 +7,7 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { resolveLocale, messagesFor } from "@/lib/i18n/messages";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { AvvGate } from "@/components/legal/avv-gate";
+import { SupportRequestBanner } from "@/components/layout/support-request-banner";
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
 import { orgSecretConfigured } from "@/lib/platform/secrets";
 import { routedReminders } from "@/lib/reminders/personal";
@@ -87,6 +88,27 @@ export default async function AppLayout({
     /* бейдж не критичен */
   }
 
+  // Запрос поддержки на наблюдение: баннер только реальному владельцу/админу
+  // клиента (не платформенному оператору) и только пока согласие выключено.
+  // Fail-soft: до применения миграции 062 запрос вернёт ошибку → без баннера.
+  let supportRequest: { id: string; reason: string; created_at: string } | null = null;
+  if (
+    session.organization &&
+    !session.isPlatformAdmin &&
+    session.membership &&
+    (session.membership.is_owner || session.membership.module_access?.admin === "edit") &&
+    !session.organization.support_access_enabled
+  ) {
+    const supabase = await createClient();
+    const { data } = await supabase
+      .from("platform_access_requests")
+      .select("id, reason, created_at")
+      .eq("organization_id", session.organization.id)
+      .eq("status", "pending")
+      .maybeSingle();
+    supportRequest = (data as { id: string; reason: string; created_at: string } | null) ?? null;
+  }
+
   // Блокирующий экран при входе: владелец/админ должен принять Договор обработки данных (AVV)
   // до начала работы. Платформенного админа и обычных сотрудников не блокируем.
   const needsAvv =
@@ -124,6 +146,13 @@ export default async function AppLayout({
         feedbackCount={feedbackCount}
         reminderCount={reminderCount}
       >
+        {supportRequest && (
+          <SupportRequestBanner
+            requestId={supportRequest.id}
+            reason={supportRequest.reason}
+            createdAt={supportRequest.created_at}
+          />
+        )}
         {children}
       </AppShell>
       <InstallPrompt />

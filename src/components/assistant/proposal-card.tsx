@@ -6,7 +6,7 @@ import { useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { addInspection } from "@/lib/actions/inspection";
 import { addFuelEntry } from "@/lib/actions/fuel";
-import { recordOdometer } from "@/lib/actions/fleet";
+import { recordOdometer, createVehicle } from "@/lib/actions/fleet";
 import { createVehicleTask } from "@/lib/actions/vehicle-tasks";
 import { addRepair } from "@/lib/actions/maintenance";
 import { addComplaint } from "@/lib/actions/complaints";
@@ -23,6 +23,11 @@ const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>>
   add_repair: (p) => addRepair(p),
   add_complaint: (p) => addComplaint(p),
   add_leave: (p) => addLeave(p),
+  // createVehicle возвращает {ok,error} вместо throw — приводим к общему контракту.
+  add_vehicle: async (p) => {
+    const r = await createVehicle(p);
+    if (!r.ok) throw new Error(r.error ?? "failed");
+  },
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */
 

@@ -118,12 +118,14 @@ interface DamageHubProps {
   inspectorName: string
   /** Vision-анализ фото доступен (настроен ключ Anthropic). */
   aiEnabled?: boolean
+  /** Стартовый экран: 'inspect' — сразу мастер осмотра (переход из пикера автопарка). */
+  initialScreen?: 'hub' | 'inspect'
 }
 
-export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history, drivers, inspectorName, aiEnabled = false }: DamageHubProps) {
+export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history, drivers, inspectorName, aiEnabled = false, initialScreen = 'hub' }: DamageHubProps) {
   const { t } = useI18n()
   const router = useRouter()
-  const [screen, setScreen] = useState<'hub' | 'inspect' | 'repair'>('hub')
+  const [screen, setScreen] = useState<'hub' | 'inspect' | 'repair'>(initialScreen)
   // Закрытые только что ремонтом: вычёркиваем сразу, не дожидаясь refresh с сервера,
   // чтобы их нельзя было выбрать для «повторного ремонта».
   const [locallyClosed, setLocallyClosed] = useState<Set<string>>(new Set())
