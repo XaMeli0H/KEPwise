@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getComplaint } from "@/lib/complaints/query";
@@ -55,7 +56,7 @@ export default async function ComplaintDetailPage({
 
       {overdue && (
         <p className="rounded-xl bg-danger/15 px-3 py-2 text-sm text-danger">
-          ⚠ {t(locale, "complaintOverdue")}
+          <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "complaintOverdue")}
         </p>
       )}
 
@@ -75,7 +76,7 @@ export default async function ComplaintDetailPage({
             {photos.map((p) =>
               p.path.endsWith(".pdf") ? (
                 <a key={p.path} href={p.url} target="_blank" rel="noreferrer" className="text-sm underline">
-                  📄 PDF
+                  <AppIcon name="file" className="inline size-4 -translate-y-px" /> PDF
                 </a>
               ) : (
                 <a key={p.path} href={p.url} target="_blank" rel="noreferrer">

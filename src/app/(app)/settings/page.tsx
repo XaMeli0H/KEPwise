@@ -126,7 +126,7 @@ export default async function SettingsPage() {
             </span>
           </div>
           <p className="mt-1.5 text-xs tabular-nums text-muted-foreground">
-            🎟️ {t(locale, "aiTokensMonth")}: {aiUsage.tokens.toLocaleString()} /{" "}
+            <AppIcon name="chart" className="inline size-3.5 -translate-y-px" /> {t(locale, "aiTokensMonth")}: {aiUsage.tokens.toLocaleString()} /{" "}
             {aiUsage.tokenLimit.toLocaleString()}
           </p>
           {aiUsage.status === "warning" && (
@@ -142,7 +142,7 @@ export default async function SettingsPage() {
         </section>
       )}
       <section className="rounded-2xl bg-card p-4 shadow-sm">
-        <p className="mb-3 text-sm font-medium">🛟 {t(locale, "supportSectionTitle")}</p>
+        <p className="mb-3 text-sm font-medium"><AppIcon name="support" className="inline size-4 -translate-y-px" /> {t(locale, "supportSectionTitle")}</p>
         <SupportSection
           supportEnabled={session.organization.support_access_enabled ?? false}
           isAdmin={isAdmin(session)}
@@ -156,7 +156,7 @@ export default async function SettingsPage() {
       )}
       {isAdmin(session) && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
-          <p className="mb-1 text-sm font-medium">🛡️ {t(locale, "providerAccessTitle")}</p>
+          <p className="mb-1 text-sm font-medium"><AppIcon name="shield" className="inline size-4 -translate-y-px" /> {t(locale, "providerAccessTitle")}</p>
           <p className="mb-3 text-xs text-muted-foreground">{t(locale, "providerAccessHint")}</p>
           {accessLog && accessLog.length > 0 ? (
             <ul className="space-y-1 text-xs text-muted-foreground">

@@ -1,5 +1,7 @@
 // Datenschutzerklärung — развёрнутый ЧЕРНОВИК по ст. 13/14 DSGVO. Не юридическая консультация;
 // финализирует юрист/DSB, плейсхолдеры <…> заполнить. Публичная (вне группы (app)).
+import { AppIcon } from "@/components/ui/app-icon";
+
 export const metadata = { title: "Datenschutzerklärung — KEPwise" };
 
 const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
@@ -204,7 +206,7 @@ export default function DatenschutzPage() {
     <main className="mx-auto max-w-2xl px-4 py-10 text-sm leading-relaxed text-foreground">
       <h1 className="mb-2 text-2xl font-semibold">Datenschutzerklärung</h1>
       <p className="mb-6 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-        ⚠️ Entwurf — keine Rechtsberatung. Vor Veröffentlichung durch Anwalt/DSB prüfen und
+        <AppIcon name="warn" className="inline size-3.5 -translate-y-px" /> Entwurf — keine Rechtsberatung. Vor Veröffentlichung durch Anwalt/DSB prüfen und
         Platzhalter &lt;…&gt; ausfüllen.
       </p>
       {SECTIONS.map((s) => (

@@ -251,11 +251,10 @@ export const TOOLS: AssistantTool[] = [
     module: "fleet",
     mode: "write",
     description:
-      "Предложить добавление нового авто в автопарк. Вызывать только когда пользователь явно просит добавить машину и назвал номер парка, госномер, марку и модель — недостающее спроси, не выдумывай.",
+      "Предложить добавление нового авто в автопарк. Вызывать только когда пользователь явно просит добавить машину и назвал госномер, марку и модель — недостающее спроси, не выдумывай. Номер в парке присваивается автоматически (по порядку добавления), его не спрашивай.",
     input_schema: {
       type: "object",
       properties: {
-        fleetNumber: { type: "string", description: "Номер парка, напр. B-07" },
         plateNumber: { type: "string", description: "Госномер" },
         make: { type: "string", description: "Марка" },
         model: { type: "string", description: "Модель" },
@@ -272,7 +271,7 @@ export const TOOLS: AssistantTool[] = [
         },
         odometer: { type: "number", description: "Текущий пробег, км (необязательно)" },
       },
-      required: ["fleetNumber", "plateNumber", "make", "model"],
+      required: ["plateNumber", "make", "model"],
     },
   },
 ];

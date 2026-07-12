@@ -2,6 +2,7 @@
 // Server-side reads for the maintenance module. RLS scopes to the org.
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
+import { compareFleetNumbers } from "@/lib/fleet/sort";
 import type { Repair, RepairPart } from "@/types/database";
 import type { DateRange } from "@/lib/period";
 import { repairTotal } from "./calc";
@@ -111,7 +112,10 @@ export async function getMaintenanceVehicles(orgId: string): Promise<VehicleOpti
     .eq("organization_id", orgId)
     .eq("is_archived", false)
     .order("fleet_number");
-  return (data ?? []) as VehicleOption[];
+  // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
+  return ((data ?? []) as VehicleOption[]).sort((a, b) =>
+    compareFleetNumbers(a.fleet_number, b.fleet_number),
+  );
 }
 
 export async function getMaintenanceReport(orgId: string) {

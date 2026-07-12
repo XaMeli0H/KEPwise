@@ -1,5 +1,7 @@
 // Impressum (Anbieterkennzeichnung nach § 5 DDG, früher § 5 TMG) — Pflicht für gewerbliche
 // Websites in DE. ЧЕРНОВИК: заполнить реальные реквизиты <…>. Публичная страница.
+import { AppIcon } from "@/components/ui/app-icon";
+
 export const metadata = { title: "Impressum — KEPwise" };
 
 export default function ImpressumPage() {
@@ -7,7 +9,7 @@ export default function ImpressumPage() {
     <main className="mx-auto max-w-2xl px-4 py-10 text-sm leading-relaxed text-foreground">
       <h1 className="mb-2 text-2xl font-semibold">Impressum</h1>
       <p className="mb-6 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-        ⚠️ Entwurf — reale Angaben einsetzen (§ 5 DDG). Bei Unsicherheit prüfen lassen.
+        <AppIcon name="warn" className="inline size-3.5 -translate-y-px" /> Entwurf — reale Angaben einsetzen (§ 5 DDG). Bei Unsicherheit prüfen lassen.
       </p>
 
       <h2 className="mt-4 mb-1 text-base font-semibold">Angaben gemäß § 5 DDG</h2>

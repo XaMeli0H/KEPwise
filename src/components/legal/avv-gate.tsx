@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { AppIcon } from "@/components/ui/app-icon";
 import { acceptAvv } from "@/lib/actions/organization";
 import { signOut } from "@/lib/actions/auth";
 import { useI18n } from "@/lib/i18n/context";
@@ -15,7 +16,7 @@ export function AvvGate() {
   return (
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center px-4 py-8">
       <div className="rounded-3xl bg-card p-6 shadow-sm">
-        <h1 className="text-xl font-semibold text-foreground">📄 {t("dpaTitle")}</h1>
+        <h1 className="text-xl font-semibold text-foreground"><AppIcon name="file" className="inline size-5 -translate-y-px" /> {t("dpaTitle")}</h1>
         <p className="mt-2 text-sm text-muted-foreground">{t("dpaGateIntro")}</p>
 
         <a

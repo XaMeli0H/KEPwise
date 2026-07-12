@@ -12,6 +12,7 @@ import type {
   SignatureRole,
 } from '@/types/vehicle-inspection'
 import { useI18n } from '@/lib/i18n/context'
+import { AppIcon } from '@/components/ui/app-icon'
 import { DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS, zoneLabelKey } from '@/lib/fleet/damage-marks'
 import {
   DamageMarksEditor,
@@ -79,7 +80,7 @@ function ReportLink({ vehicleId, sessionId }: { vehicleId: string; sessionId: st
         }}
         className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
       >
-        📄 {t('dmgReport')}
+        <AppIcon name="file" className="size-3.5" /> {t('dmgReport')}
       </button>
       {open &&
         createPortal(
@@ -194,7 +195,7 @@ export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history,
             disabled={openMarks.length === 0}
             className="flex-1 rounded-md border border-border px-4 py-2.5 text-sm font-medium disabled:opacity-45"
           >
-            🔧 {t('dmgBodyRepair')}
+            <AppIcon name="wrench" className="inline size-4 -translate-y-px" /> {t('dmgBodyRepair')}
           </button>
         </div>
       </div>
@@ -244,7 +245,7 @@ function markLine(
           className="text-xs"
           aria-label={t('dmgPhoto')}
         >
-          📷
+          <AppIcon name="camera" className="size-4" />
         </a>
       )}
       {extra}
@@ -264,7 +265,7 @@ function InspectionCard({ inspection, vehicleId }: { inspection: HubInspection; 
     <div className="mb-2 rounded-xl border border-border px-3 py-2.5">
       <div role="button" tabIndex={0} onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(!open) } }} className="w-full cursor-pointer text-left">
         <div className="flex items-center justify-between gap-2 text-sm">
-          <span>🔍 {t('dmgInspectionSession')} · {inspection.marks.length}</span>
+          <span><AppIcon name="inspection" className="inline size-4 -translate-y-px" /> {t('dmgInspectionSession')} · {inspection.marks.length}</span>
           <span className="flex items-center gap-2 text-muted-foreground">
             <ReportLink vehicleId={vehicleId} sessionId={inspection.id} />
             {inspection.dateStr}
@@ -324,7 +325,7 @@ function RepairCard({ repair, vehicleId }: { repair: HubRepair; vehicleId: strin
       <div role="button" tabIndex={0} onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(!open) } }} className="w-full cursor-pointer text-left">
         <div className="flex items-center justify-between gap-2 text-sm">
           <span>
-            🔧 {t('dmgBodyRepair')} · {repair.items.length} {t('dmgClosedCount')}
+            <AppIcon name="wrench" className="inline size-4 -translate-y-px" /> {t('dmgBodyRepair')} · {repair.items.length} {t('dmgClosedCount')}
             {repair.actualCost != null && <span className="text-muted-foreground"> · {repair.actualCost} €</span>}
           </span>
           <span className="flex items-center gap-2 text-muted-foreground">

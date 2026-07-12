@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { AppIcon } from "@/components/ui/app-icon";
 import {
   updateMemberAccess,
   setMemberActive,
@@ -57,7 +58,7 @@ export function MemberAccessForm({
 
       {viewerIsOwner && (
         <label className="flex items-center justify-between gap-3 border-t border-border pt-3 text-sm font-medium">
-          <span>🛡 {t("adminArea")}</span>
+          <span><AppIcon name="shield" className="inline size-4 -translate-y-px" /> {t("adminArea")}</span>
           <input
             type="checkbox"
             className="size-5"

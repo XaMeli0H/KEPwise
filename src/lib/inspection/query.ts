@@ -1,6 +1,7 @@
 // src/lib/inspection/query.ts
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
+import { compareFleetNumbers } from "@/lib/fleet/sort";
 import type { VehicleInspection } from "@/types/database";
 import { isInspectionDue, nextInspectionDue, INSPECTION_INTERVAL_MONTHS } from "./calc";
 
@@ -52,6 +53,8 @@ export async function getInspectionOverview(orgId: string): Promise<InspectionRo
         .maybeSingle(),
     ]);
   const interval = org?.inspection_interval_months ?? INSPECTION_INTERVAL_MONTHS;
+  // Номера теперь числовые (миграция 063) — сортируем численно, не по алфавиту.
+  (vehicles ?? []).sort((a, b) => compareFleetNumbers(a.fleet_number as string, b.fleet_number as string));
 
   // Последний осмотр на авто (список уже отсортирован по дате убыв.).
   const latest = new Map<string, { inspected_on: string; condition: number | null; odometer: number | null }>();

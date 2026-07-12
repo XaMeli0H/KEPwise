@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fleetNumberAuto: "Wird automatisch vergeben",
+    addVehicleShort: "Fahrzeug",
+    damagesBtnShort: "Schäden",
     accessRequestAccess: "Zugriffsanfrage",
     supportRequestDecided: "Die Anfrage wurde bereits bearbeitet",
     supportRequestReject: "Ablehnen",
@@ -790,6 +793,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fleetNumberAuto: "Присваивается автоматически",
+    addVehicleShort: "Авто",
+    damagesBtnShort: "Повреждения",
     accessRequestAccess: "Запрос доступа",
     supportRequestDecided: "Запрос уже обработан",
     supportRequestReject: "Отклонить",
@@ -1531,6 +1537,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fleetNumberAuto: "Se atribuie automat",
+    addVehicleShort: "Vehicul",
+    damagesBtnShort: "Daune",
     accessRequestAccess: "Cerere de acces",
     supportRequestDecided: "Cererea a fost deja procesată",
     supportRequestReject: "Respinge",
@@ -2272,6 +2281,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fleetNumberAuto: "Assigned automatically",
+    addVehicleShort: "Vehicle",
+    damagesBtnShort: "Damages",
     accessRequestAccess: "Access request",
     supportRequestDecided: "The request has already been handled",
     supportRequestReject: "Decline",
@@ -3013,6 +3025,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fleetNumberAuto: "Otomatik atanır",
+    addVehicleShort: "Araç",
+    damagesBtnShort: "Hasar",
     accessRequestAccess: "Erişim isteği",
     supportRequestDecided: "İstek zaten işlendi",
     supportRequestReject: "Reddet",
@@ -3754,6 +3769,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fleetNumberAuto: "Nadawany automatycznie",
+    addVehicleShort: "Pojazd",
+    damagesBtnShort: "Uszkodzenia",
     accessRequestAccess: "Prośba o dostęp",
     supportRequestDecided: "Prośba została już rozpatrzona",
     supportRequestReject: "Odrzuć",

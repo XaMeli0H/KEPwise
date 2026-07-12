@@ -9,6 +9,7 @@ import { VehiclePickerDialog, type PickerVehicle } from "@/components/fleet/vehi
 import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
 import { Button } from "@/components/ui/button";
 import { t, resolveLocale } from "@/lib/i18n/messages";
+import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import type {
@@ -92,7 +93,10 @@ export default async function FleetPage({
   const AVAILABLE = new Set(["active", "at_base", "reserved"]);
   const isFree = (v: Vehicle) => v.assigned_employee_id === null && AVAILABLE.has(v.status);
 
-  const allVehicles = (vehicles as Vehicle[] | null) ?? [];
+  // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
+  const allVehicles = ((vehicles as Vehicle[] | null) ?? []).sort((a, b) =>
+    compareFleetNumbers(a.fleet_number, b.fleet_number),
+  );
   const freeCount = allVehicles.filter(isFree).length;
   const filtered = allVehicles.filter((v) => {
     if (params.health) {
@@ -173,12 +177,13 @@ export default async function FleetPage({
 
   return (
     <div>
-      {/* Мини-фильтр «свободные» слева + кнопки действий справа (заголовок убран). */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      {/* Мини-фильтр «свободные» слева + кнопки действий справа — один ряд,
+          поэтому подписи кнопок короткие (полные названия внутри пикера/формы). */}
+      <div className="mb-3 flex items-center justify-between gap-2">
         <Link
           href={hrefWith({ free: freeOnly ? null : "1" })}
           aria-pressed={freeOnly}
-          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium shadow-sm transition ${
+          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium shadow-sm transition ${
             freeOnly
               ? "bg-accent text-accent-foreground"
               : "bg-card text-foreground hover:bg-muted"
@@ -188,18 +193,18 @@ export default async function FleetPage({
           {t(locale, "freeVehicles")}
           <span className={freeOnly ? "opacity-80" : "text-muted-foreground"}>· {freeCount}</span>
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {canAddDamage && (
             <VehiclePickerDialog
               vehicles={pickerVehicles}
-              buttonLabel={t(locale, "dmgAddDamages")}
+              buttonLabel={t(locale, "damagesBtnShort")}
               title={t(locale, "pickVehicleTitle")}
               placeholder={t(locale, "search")}
               empty={t(locale, "noVehicles")}
             />
           )}
           <Link href="/fleet/new" className={canEdit ? "" : "hidden"}>
-            <Button>{t(locale, "addVehicle")}</Button>
+            <Button className="px-3">＋ {t(locale, "addVehicleShort")}</Button>
           </Link>
         </div>
       </div>
@@ -256,7 +261,7 @@ export default async function FleetPage({
       {archived.length > 0 && (
         <details className="group mt-4">
           <summary className="cursor-pointer list-none rounded-2xl bg-card px-4 py-3 text-sm font-semibold shadow-sm">
-            🗄 {t(locale, "fleetArchive")} ({archived.length})
+            <AppIcon name="archive" className="inline size-4 -translate-y-px" /> {t(locale, "fleetArchive")} ({archived.length})
             <span className="ml-1 inline-block text-muted-foreground transition-transform group-open:rotate-90">›</span>
           </summary>
           <div className="mt-2 space-y-2">

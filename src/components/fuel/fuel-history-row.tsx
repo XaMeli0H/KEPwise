@@ -120,7 +120,7 @@ export function FuelHistoryRow({
                 {row.trend.deltaPct.toFixed(1)}%
               </p>
             )}
-            {row.anomaly && <p className="text-xs text-danger">⚠ {t("fuelAnomaly")}</p>}
+            {row.anomaly && <p className="text-xs text-danger"><AppIcon name="warn" className="inline size-3.5 -translate-y-px" /> {t("fuelAnomaly")}</p>}
           </>
         ) : (
           <p className="text-xs text-muted-foreground">{t("fuelBaseline")}</p>

@@ -102,7 +102,7 @@ export default async function InspectionRecordPage({
                         })}
                       </ul>
                       {h.odometer != null && (
-                        <p className="text-xs text-muted-foreground">🛣 {h.odometer.toLocaleString(locale)} km</p>
+                        <p className="text-xs text-muted-foreground"><AppIcon name="gauge" className="inline size-3.5 -translate-y-px" /> {h.odometer.toLocaleString(locale)} km</p>
                       )}
                       {h.notes && <p className="text-xs text-muted-foreground">💬 {h.notes}</p>}
                       <p className="text-[11px] text-muted-foreground/70">

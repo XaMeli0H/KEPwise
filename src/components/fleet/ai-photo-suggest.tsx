@@ -335,7 +335,7 @@ export function AiPhotoSuggest({
                   </span>
                   {s.edited && (
                     <span className="ml-1.5 rounded-md bg-accent/10 px-1.5 py-0.5 text-xs text-accent">
-                      ✎
+                      <AppIcon name="pencil" className="inline size-3.5 -translate-y-px" />
                     </span>
                   )}
                 </span>
@@ -348,7 +348,7 @@ export function AiPhotoSuggest({
                     (editIdx === i ? 'bg-card font-semibold' : 'text-muted-foreground')
                   }
                 >
-                  ✎
+                  <AppIcon name="pencil" className="size-3.5" />
                 </button>
                 <button
                   type="button"

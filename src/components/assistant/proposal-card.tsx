@@ -3,6 +3,7 @@
 // Клик «Записать» вызывает существующий server action — гарды прав,
 // авторство и revalidate работают как при ручном вводе.
 import { useState, useTransition } from "react";
+import { AppIcon } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
 import { addInspection } from "@/lib/actions/inspection";
 import { addFuelEntry } from "@/lib/actions/fuel";
@@ -60,7 +61,7 @@ export function ProposalCard({
 
   return (
     <div className="rounded-xl border border-accent/40 bg-card p-3 text-sm shadow-sm">
-      <p className="mb-2 font-semibold">📝 {t(`assistAction_${proposal.action}`)}</p>
+      <p className="mb-2 font-semibold"><AppIcon name="pencil" className="inline size-4 -translate-y-px" /> {t(`assistAction_${proposal.action}`)}</p>
       <dl className="mb-3 space-y-1">
         {proposal.fields.map((f) => (
           <div key={f.label} className="flex justify-between gap-3 text-xs">

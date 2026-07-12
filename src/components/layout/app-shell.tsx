@@ -209,11 +209,15 @@ export function AppShell({
         >
           <div className="flex items-center justify-between gap-2">
             <span className="truncate">
-              {observerMode
-                ? supportActive
-                  ? `🛠 ${t("supportBanner").replace("{min}", String(minsLeft))} · ${activeOrgName}`
-                  : `👁 ${t("observerBanner").replace("{org}", activeOrgName)}`
-                : `🛰️ ${t("activeOrgBanner").replace("{org}", activeOrgName)}`}
+              {observerMode ? (
+                supportActive ? (
+                  <><AppIcon name="wrench" className="inline size-3.5 -translate-y-px" /> {t("supportBanner").replace("{min}", String(minsLeft))} · {activeOrgName}</>
+                ) : (
+                  <><AppIcon name="eye" className="inline size-3.5 -translate-y-px" /> {t("observerBanner").replace("{org}", activeOrgName)}</>
+                )
+              ) : (
+                <><AppIcon name="globe" className="inline size-3.5 -translate-y-px" /> {t("activeOrgBanner").replace("{org}", activeOrgName)}</>
+              )}
             </span>
             <span className="flex shrink-0 items-center gap-2">
               {observerMode && !supportActive && (

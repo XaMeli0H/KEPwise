@@ -8,6 +8,7 @@ import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
 import { getReminders } from "@/lib/reminders/query";
 import { getPqKepSummary } from "@/lib/pqkep/query";
+import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { AssistantProposal } from "./chat-types";
 
@@ -69,7 +70,11 @@ export async function executeReadTool(
           .eq("is_archived", false)
           .order("fleet_number")
           .limit(MAX_ROWS);
-        return { ok: true, json: data ?? [] };
+        // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
+        return {
+          ok: true,
+          json: (data ?? []).sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number)),
+        };
       }
       case "get_vehicle": {
         const v = await resolveVehicle(orgId, String(input.vehicle ?? ""));
@@ -517,16 +522,14 @@ export async function buildProposal(
       };
     }
     case "propose_add_vehicle": {
-      const fleetNumber = str(input.fleetNumber);
       const plateNumber = str(input.plateNumber);
       const make = str(input.make);
       const model = str(input.model);
-      if (!fleetNumber || !plateNumber || !make || !model) {
+      if (!plateNumber || !make || !model) {
         return { ok: false, error: "invalid_payload" };
       }
-      // Дубликат по номеру парка или госномеру — отказ до карточки.
-      const dup =
-        (await resolveVehicle(orgId, fleetNumber)) ?? (await resolveVehicle(orgId, plateNumber));
+      // Дубликат по госномеру — отказ до карточки. Номер парка выдаёт БД сама.
+      const dup = await resolveVehicle(orgId, plateNumber);
       if (dup) return { ok: false, error: `vehicle_already_exists: ${dup.fleet_number}` };
       const fuelType = ["diesel", "petrol", "electric"].includes(String(input.fuelType))
         ? (String(input.fuelType) as "diesel" | "petrol" | "electric")
@@ -541,14 +544,13 @@ export async function buildProposal(
         proposal: {
           action: "add_vehicle",
           fields: [
-            { label: L("fleetNumber"), value: fleetNumber },
             { label: L("plateNumber"), value: plateNumber },
             { label: L("assistVehicle"), value: `${make} ${model}${year ? ` · ${year}` : ""}` },
             { label: L("fuelType"), value: `${fuelType} · ${vehicleClass}` },
             ...(odometer ? [{ label: L("assistOdometer"), value: `${odometer} km` }] : []),
+            { label: L("fleetNumber"), value: L("fleetNumberAuto") },
           ],
           payload: {
-            fleet_number: fleetNumber,
             plate_number: plateNumber,
             vehicle_type: "van",
             vehicle_class: vehicleClass,

@@ -98,12 +98,12 @@ export function OrgRow({
             )}
           </p>
           <p className="text-xs text-muted-foreground">
-            🚚 {vehicles}/{org.vehicle_limit} · 👥 {members}
+            <AppIcon name="truck" className="inline size-3.5 -translate-y-px" /> {vehicles}/{org.vehicle_limit} · <AppIcon name="users" className="inline size-3.5 -translate-y-px" /> {members}
           </p>
         </div>
         {entry === "pending" ? (
           <span className="shrink-0 rounded-full bg-muted px-3 py-2 text-xs font-medium text-muted-foreground">
-            ⏳ {t("supportRequestPendingBadge")}
+            <AppIcon name="clock" className="inline size-3.5 -translate-y-px" /> {t("supportRequestPendingBadge")}
           </span>
         ) : (
           <button
@@ -184,7 +184,7 @@ export function OrgRow({
       </div>
 
       <div className="mt-2 flex items-center gap-2">
-        <label className="text-xs text-muted-foreground">🤖 {t("aiMonthlyLimit")}</label>
+        <label className="text-xs text-muted-foreground"><AppIcon name="sparkles" className="inline size-3.5 -translate-y-px" /> {t("aiMonthlyLimit")}</label>
         <span className="text-xs tabular-nums text-muted-foreground">
           {aiUsed}/{org.ai_monthly_limit}
         </span>
@@ -212,7 +212,7 @@ export function OrgRow({
       </div>
 
       <div className="mt-2 flex items-center gap-2">
-        <label className="text-xs text-muted-foreground">🎟️ {t("aiTokensMonth")}</label>
+        <label className="text-xs text-muted-foreground"><AppIcon name="chart" className="inline size-3.5 -translate-y-px" /> {t("aiTokensMonth")}</label>
         <span className="text-xs tabular-nums text-muted-foreground">
           {fmtTokens(tokensUsed)}/{fmtTokens(org.ai_token_limit)}
           {tokensUsed > 0 && (

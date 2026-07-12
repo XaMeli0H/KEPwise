@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
 import { onboardingProgress } from "@/lib/personnel/onboarding";
@@ -203,7 +204,7 @@ export default async function EmployeesPage({
       {/* Attention */}
       {(docList.length > 0 || obList.length > 0) && (
         <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
-          <p className="text-sm font-semibold">⚠ {t(locale, "attention")}</p>
+          <p className="text-sm font-semibold"><AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "attention")}</p>
           {docList.length > 0 && (
             <p className="text-xs text-muted-foreground">
               {t(locale, "docExpiring")} ({docList.length}): {names(docList)}

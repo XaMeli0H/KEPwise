@@ -7,6 +7,7 @@ import { useState, useTransition } from 'react'
 import type { DamageResolution } from '@/types/vehicle-inspection'
 import { createBodyRepair } from '@/lib/actions/vehicle-inspection-actions'
 import { useI18n } from '@/lib/i18n/context'
+import { AppIcon } from '@/components/ui/app-icon'
 import { DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS, zoneLabelKey } from '@/lib/fleet/damage-marks'
 import { typeColor } from '@/components/fleet/van-damage-inspector'
 import type { HubMark } from '@/components/fleet/damage-hub'
@@ -47,7 +48,7 @@ export function RepairWizard({ vehicleId, openMarks, onCancel, onDone }: RepairW
 
   return (
     <div>
-      <h3 className="mb-1 text-sm font-semibold">🔧 {t('dmgBodyRepair')}</h3>
+      <h3 className="mb-1 text-sm font-semibold"><AppIcon name="wrench" className="inline size-4 -translate-y-px" /> {t('dmgBodyRepair')}</h3>
       <p className="mb-3 text-sm text-muted-foreground">{t('dmgRepairHint')}</p>
 
       <label className="mb-2 flex items-center gap-2 text-sm">

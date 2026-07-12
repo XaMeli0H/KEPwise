@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { AppIcon } from "@/components/ui/app-icon";
 import { inviteAccount } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
@@ -72,7 +73,7 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
         <ModuleAccessPicker value={access} onChange={setAccess} />
         {viewerIsOwner && (
           <label className="flex items-center justify-between gap-3 border-t border-border pt-3 text-sm font-medium">
-            <span>🛡 {t("adminArea")}</span>
+            <span><AppIcon name="shield" className="inline size-4 -translate-y-px" /> {t("adminArea")}</span>
             <input
               type="checkbox"
               className="size-5"

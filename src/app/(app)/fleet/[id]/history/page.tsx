@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getVehicleHistory } from "@/lib/fleet/history";
+import { AppIcon } from "@/components/ui/app-icon";
 
 export default async function VehicleHistoryPage({
   params,
@@ -19,7 +20,7 @@ export default async function VehicleHistoryPage({
   const sub = [
     [data.vehicle.make, data.vehicle.model].filter(Boolean).join(" "),
     `№ ${data.vehicle.fleet_number}`,
-    data.currentDriver ? `👤 ${data.currentDriver}` : "",
+    data.currentDriver ?? "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -39,14 +40,22 @@ export default async function VehicleHistoryPage({
           <ul className="space-y-3">
             {data.events.map((e, i) => (
               <li key={i} className="flex gap-3">
-                <span className="mt-0.5 text-lg leading-none">{e.icon}</span>
+                <AppIcon name={e.icon} className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <p className="truncate font-medium">{e.title}</p>
                     <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{e.date}</span>
                   </div>
-                  {e.detail && (
-                    <p className="truncate text-xs text-muted-foreground">{e.detail}</p>
+                  {(e.detail || e.author) && (
+                    <p className="truncate text-xs text-muted-foreground">
+                      {e.detail}
+                      {e.detail && e.author ? " · " : ""}
+                      {e.author && (
+                        <>
+                          <AppIcon name="user" className="inline size-3 -translate-y-px" /> {e.author}
+                        </>
+                      )}
+                    </p>
                   )}
                 </div>
               </li>

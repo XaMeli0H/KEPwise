@@ -211,7 +211,7 @@ export function AssistantWidget() {
             }`}
           >
             <div className="flex items-center justify-between border-b border-border px-4 py-2">
-              <p className="text-sm font-semibold">🤖 {t("assistTitle")}</p>
+              <p className="text-sm font-semibold"><AppIcon name="sparkles" className="inline size-4 -translate-y-px" /> {t("assistTitle")}</p>
               <button
                 type="button"
                 onClick={() => setEntries([])}
@@ -280,7 +280,7 @@ export function AssistantWidget() {
             {pendingFile && (
               <div className="border-t border-border p-2">
                 <p className="mb-1.5 truncate text-xs text-muted-foreground">
-                  📎 {pendingFile.name} — {t("assistWhatIsIt")}
+                  <AppIcon name="file" className="inline size-3.5 -translate-y-px" /> {pendingFile.name} — {t("assistWhatIsIt")}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   <button

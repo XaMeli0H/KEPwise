@@ -3,6 +3,7 @@ import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { damageAiConfigured } from "@/lib/ai/damage-vision";
 import { t, resolveLocale } from "@/lib/i18n/messages";
+import { AppIcon } from "@/components/ui/app-icon";
 import { pickNoteTranslation, type NoteTranslations } from "@/lib/i18n/note-translations";
 import {
   backfillInspectionNoteTranslations,
@@ -221,7 +222,7 @@ export default async function VehicleDamagePage({
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">
-        🔧 {t(locale, "damageInspection")} — {vehicle.fleet_number} · {vehicle.plate_number}
+        <AppIcon name="wrench" className="inline size-5 -translate-y-px" /> {t(locale, "damageInspection")} — {vehicle.fleet_number} · {vehicle.plate_number}
       </h1>
       <DamageHub
         vehicleId={id}

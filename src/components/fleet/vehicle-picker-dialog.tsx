@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { AppIcon } from "@/components/ui/app-icon";
 
 export type PickerVehicle = {
   id: string;
@@ -44,8 +45,8 @@ export function VehiclePickerDialog({
 
   return (
     <>
-      <Button variant="secondary" onClick={() => setOpen(true)}>
-        🔧 {buttonLabel}
+      <Button variant="secondary" className="px-3" onClick={() => setOpen(true)}>
+        <AppIcon name="wrench" className="inline size-4 -translate-y-px" /> {buttonLabel}
       </Button>
       {open &&
         createPortal(

@@ -238,7 +238,7 @@ export function PhotoBatch({
           onClick={() => fileRef.current?.click()}
           className="min-h-11 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground"
         >
-          📷 {labels.cbatchPick}
+          <AppIcon name="camera" className="inline size-4 -translate-y-px" /> {labels.cbatchPick}
         </button>
         {ready.length > 1 && (
           <button

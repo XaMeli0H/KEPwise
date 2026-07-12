@@ -92,7 +92,7 @@ export default async function RepairDetailPage({
           <p className="mb-3 text-xs text-muted-foreground">{t(locale, "deleteIrreversible")}</p>
           <form action={deleteRepairAction}>
             <Button type="submit" variant="danger" className="w-full">
-              🗑 {t(locale, "deleteRepair")}
+              <AppIcon name="trash" className="inline size-4 -translate-y-px" /> {t(locale, "deleteRepair")}
             </Button>
           </form>
         </section>
@@ -100,7 +100,7 @@ export default async function RepairDetailPage({
 
       {warranty && (
         <p className="rounded-xl bg-warning/15 px-3 py-2 text-sm text-warning">
-          ⚠ {t(locale, "repairWarrantyAlert")}
+          <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "repairWarrantyAlert")}
           {vehicle?.warranty_dealer_name ? `: ${vehicle.warranty_dealer_name}` : ""}
         </p>
       )}

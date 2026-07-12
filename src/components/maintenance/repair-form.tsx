@@ -6,6 +6,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
+import { AppIcon } from "@/components/ui/app-icon";
 import { saveRepair, deleteRepair } from "@/lib/actions/maintenance";
 import type { Repair, RepairSeverity, RepairStatus } from "@/types/database";
 import type { VehicleOption } from "@/lib/maintenance/query";
@@ -196,7 +197,7 @@ export function RepairForm({
 
       <label className="flex items-center gap-2 text-sm text-foreground">
         <input type="checkbox" checked={isService} onChange={(e) => setIsService(e.target.checked)} className="size-4" />
-        🔧 {t("repairIsService")}
+        <AppIcon name="wrench" className="size-4" /> {t("repairIsService")}
       </label>
 
       {error && <p className="text-xs text-danger">{t("repairNone")}</p>}

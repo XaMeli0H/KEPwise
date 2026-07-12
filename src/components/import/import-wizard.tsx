@@ -8,6 +8,7 @@
 import { useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
+import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { importAll } from "@/lib/actions/import";
 import { compressImage } from "@/lib/fleet/photo-upload";
 import {
@@ -36,12 +37,12 @@ const SECTION_TITLE_KEY: Record<ImportSection, string> = {
   damages: "importSecDamages",
 };
 
-const SECTION_ICON: Record<ImportSection, string> = {
-  vehicles: "🚚",
-  employees: "👥",
-  fuel: "⛽",
-  leaves: "🗓️",
-  damages: "🔧",
+const SECTION_ICON: Record<ImportSection, AppIconName> = {
+  vehicles: "truck",
+  employees: "users",
+  fuel: "fuel",
+  leaves: "calendar",
+  damages: "wrench",
 };
 
 /** Компактная строка предпросмотра — все ключевые поля одной строкой. */
@@ -257,7 +258,8 @@ export function ImportWizard() {
             return (
               <details key={s} className="rounded-2xl bg-card p-4 shadow-sm" open>
                 <summary className="cursor-pointer text-sm font-semibold">
-                  {SECTION_ICON[s]} {t(SECTION_TITLE_KEY[s])} ({active}/{rows.length})
+                  <AppIcon name={SECTION_ICON[s]} className="inline size-4 -translate-y-px" />{" "}
+                  {t(SECTION_TITLE_KEY[s])} ({active}/{rows.length})
                 </summary>
                 <ul className="mt-2">
                   {rows.map((row, i) => {
@@ -331,8 +333,9 @@ export function ImportWizard() {
             return (
               <div key={s} className="border-t border-border pt-2 first:border-t-0">
                 <p>
-                  {SECTION_ICON[s]} {t(SECTION_TITLE_KEY[s])} — {t("importInserted")}:{" "}
-                  <b>{sec.inserted}</b> · {t("importSkipped")}: {sec.skipped}
+                  <AppIcon name={SECTION_ICON[s]} className="inline size-4 -translate-y-px" />{" "}
+                  {t(SECTION_TITLE_KEY[s])} — {t("importInserted")}: <b>{sec.inserted}</b> ·{" "}
+                  {t("importSkipped")}: {sec.skipped}
                 </p>
                 {sec.duplicates.length > 0 && (
                   <p className="text-xs text-warning">

@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
+import { AppIcon } from "@/components/ui/app-icon";
 import {
   grantEmployeeAccess,
   linkEmployeeAccount,
@@ -95,7 +96,7 @@ export function EmployeeAccessSection({
 
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
-      <p className="mb-2 text-sm font-medium">🔑 {t("appAccessSection")}</p>
+      <p className="mb-2 text-sm font-medium"><AppIcon name="key" className="inline size-4 -translate-y-px" /> {t("appAccessSection")}</p>
 
       {linked ? (
         <div className="space-y-1">

@@ -126,7 +126,7 @@ function LogTab({
                   <p className="text-xs text-muted-foreground">
                     GLS: {glsLabel(c.gls_status, locale)} · {internalLabel(c.internal_status, locale)}
                     {c.overdue ? (
-                      <span className="text-danger"> · ⚠ {t(locale, "complaintOverdue")}</span>
+                      <span className="text-danger"> · <AppIcon name="warn" className="inline size-3 -translate-y-px" /> {t(locale, "complaintOverdue")}</span>
                     ) : null}
                     {c.authorName ? <> · <AppIcon name="user" className="inline size-3 -translate-y-px" /> {c.authorName}</> : ""}
                   </p>

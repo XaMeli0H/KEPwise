@@ -3,6 +3,7 @@
 // components. RLS scopes rows to the caller's organization.
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
+import { compareFleetNumbers } from "@/lib/fleet/sort";
 import type { VehicleFuelType } from "@/types/database";
 import {
   kmDriven,
@@ -116,7 +117,10 @@ async function loadOrg(orgId: string) {
       .order("period_month", { ascending: true }),
   ]);
   return {
-    vehicles: (vehicles ?? []) as VehicleRow[],
+    // Номера теперь числовые (миграция 063) — сортируем численно, не по алфавиту.
+    vehicles: ((vehicles ?? []) as VehicleRow[]).sort((a, b) =>
+      compareFleetNumbers(a.fleet_number, b.fleet_number),
+    ),
     entries: (entries ?? []) as EntryRow[],
   };
 }

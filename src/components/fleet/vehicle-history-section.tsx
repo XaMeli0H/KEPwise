@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { AppIcon } from "@/components/ui/app-icon";
 import type { VehicleHistoryEvent } from "@/lib/fleet/history";
 
 const PREVIEW_COUNT = 5;
@@ -32,13 +33,23 @@ export function VehicleHistorySection({
           <ul className="space-y-3">
             {shown.map((e, i) => (
               <li key={i} className="flex gap-3">
-                <span className="mt-0.5 text-lg leading-none">{e.icon}</span>
+                <AppIcon name={e.icon} className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <p className="truncate font-medium">{e.title}</p>
                     <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{e.date}</span>
                   </div>
-                  {e.detail && <p className="truncate text-xs text-muted-foreground">{e.detail}</p>}
+                  {(e.detail || e.author) && (
+                    <p className="truncate text-xs text-muted-foreground">
+                      {e.detail}
+                      {e.detail && e.author ? " · " : ""}
+                      {e.author && (
+                        <>
+                          <AppIcon name="user" className="inline size-3 -translate-y-px" /> {e.author}
+                        </>
+                      )}
+                    </p>
+                  )}
                 </div>
               </li>
             ))}

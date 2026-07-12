@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { AppIcon } from "@/components/ui/app-icon";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n/context";
 import {
@@ -85,7 +86,6 @@ export function VehicleForm({
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
     const input: VehicleFormInput = {
-      fleet_number: String(formData.get("fleet_number")),
       plate_number: String(formData.get("plate_number")),
       vehicle_type: String(formData.get("vehicle_type")) as VehicleFormInput["vehicle_type"],
       vehicle_class: String(formData.get("vehicle_class")) as VehicleFormInput["vehicle_class"],
@@ -135,9 +135,12 @@ export function VehicleForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="grid gap-3">
+        {/* Номер в парке выдаёт БД (1, 2, 3… по порядку добавления) и не меняется. */}
         <div>
-          <Label htmlFor="fleet_number">{t("fleetNumber")}</Label>
-          <Input id="fleet_number" name="fleet_number" defaultValue={vehicle?.fleet_number} required />
+          <Label>{t("fleetNumber")}</Label>
+          <p className="flex min-h-11 items-center rounded-xl border border-border bg-muted px-3 text-sm text-muted-foreground">
+            {vehicle ? `№ ${vehicle.fleet_number}` : t("fleetNumberAuto")}
+          </p>
         </div>
         <div>
           <Label htmlFor="plate_number">{t("plateNumber")}</Label>
@@ -358,7 +361,9 @@ export function VehicleForm({
             className="w-full max-w-sm rounded-2xl bg-card p-5 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <p className="text-base font-semibold text-danger">⚠️ {t("saveFailed")}</p>
+            <p className="text-base font-semibold text-danger">
+              <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t("saveFailed")}
+            </p>
             <p className="mt-2 break-words text-sm text-foreground">{error}</p>
             <button
               type="button"

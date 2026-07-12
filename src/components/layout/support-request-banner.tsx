@@ -6,6 +6,7 @@
 // в support_consent_at). Отключить доступ можно в Настройках в любой момент.
 
 import { useState, useTransition } from "react";
+import { AppIcon } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
 import { approveSupportRequest, rejectSupportRequest } from "@/lib/actions/organization";
 
@@ -35,7 +36,7 @@ export function SupportRequestBanner({
 
   return (
     <div className="mb-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 shadow-sm">
-      <p className="text-sm font-semibold">🛟 {t("supportRequestBannerTitle")}</p>
+      <p className="text-sm font-semibold"><AppIcon name="support" className="inline size-4 -translate-y-px" /> {t("supportRequestBannerTitle")}</p>
       <p className="mt-1 text-xs text-muted-foreground">{t("supportRequestBannerText")}</p>
       <p className="mt-2 text-xs">
         <span className="text-muted-foreground">{t("supportRequestReasonLabel")}: </span>

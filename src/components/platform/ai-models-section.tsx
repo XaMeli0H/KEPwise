@@ -2,16 +2,17 @@
 // Версии ИИ по функциям платформы — глобально, только для платформенного
 // админа. Пусто = дефолт функции (показан в подписи опции).
 import { useTransition } from "react";
+import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { setAiFeatureModel } from "@/lib/actions/platform";
 import { useI18n } from "@/lib/i18n/context";
 import { AI_MODEL_VERSIONS } from "@/lib/assistant/model";
 import { AI_FEATURES, FEATURE_DEFAULTS, type AiFeature } from "@/lib/ai/feature-models";
 
-const FEATURE_LABEL: Record<AiFeature, { icon: string; key: string }> = {
-  chat: { icon: "🤖", key: "aiFeatChat" },
-  damage: { icon: "🔧", key: "aiFeatDamage" },
-  complaint: { icon: "📦", key: "aiFeatComplaint" },
-  import: { icon: "📥", key: "assistCatImport" },
+const FEATURE_LABEL: Record<AiFeature, { icon: AppIconName; key: string }> = {
+  chat: { icon: "sparkles", key: "aiFeatChat" },
+  damage: { icon: "wrench", key: "aiFeatDamage" },
+  complaint: { icon: "package", key: "aiFeatComplaint" },
+  import: { icon: "import", key: "assistCatImport" },
 };
 
 function defaultLabel(feature: AiFeature): string {
@@ -24,12 +25,13 @@ export function AiModelsSection({ settings }: { settings: Record<AiFeature, stri
 
   return (
     <details className="rounded-2xl bg-card p-4 shadow-sm">
-      <summary className="cursor-pointer text-sm font-medium">🧠 {t("aiModelLabel")}</summary>
+      <summary className="cursor-pointer text-sm font-medium"><AppIcon name="sparkles" className="inline size-4 -translate-y-px" /> {t("aiModelLabel")}</summary>
       <div className="mt-3 space-y-1.5">
         {AI_FEATURES.map((feature) => (
           <label key={feature} className="flex items-center justify-between gap-2 text-xs">
             <span>
-              {FEATURE_LABEL[feature].icon} {t(FEATURE_LABEL[feature].key)}
+              <AppIcon name={FEATURE_LABEL[feature].icon} className="inline size-3.5 -translate-y-px" />{" "}
+              {t(FEATURE_LABEL[feature].key)}
             </span>
             <select
               defaultValue={settings[feature] ?? ""}

@@ -1,5 +1,7 @@
 // Nutzungsbedingungen (пользовательское соглашение) — ЧЕРНОВИК, как остальные
 // юр-страницы: финализирует юрист, плейсхолдеры <…> заполнить. Публичная.
+import { AppIcon } from "@/components/ui/app-icon";
+
 export const metadata = { title: "Nutzungsbedingungen — KEPwise" };
 
 const SECTIONS: { h: string; body: React.ReactNode }[] = [
@@ -101,7 +103,7 @@ export default function NutzungsbedingungenPage() {
     <main className="mx-auto max-w-2xl px-4 py-10 text-sm leading-relaxed text-foreground">
       <h1 className="mb-2 text-2xl font-semibold">Nutzungsbedingungen</h1>
       <p className="mb-6 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-        ⚠️ Entwurf — keine Rechtsberatung. Vor Veröffentlichung durch Anwalt
+        <AppIcon name="warn" className="inline size-3.5 -translate-y-px" /> Entwurf — keine Rechtsberatung. Vor Veröffentlichung durch Anwalt
         prüfen und Platzhalter &lt;…&gt; ausfüllen.
       </p>
       {SECTIONS.map((s) => (

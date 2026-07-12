@@ -2,6 +2,8 @@
 // Не юридическая консультация: перед обязывающим использованием проверить юристом/DSB и
 // заполнить плейсхолдеры <…>. Рекомендуется альтернатива — официальный шаблон ЕС (SCC,
 // Durchführungsbeschluss (EU) 2021/915), который сам по себе удовлетворяет ст. 28(3).
+import { AppIcon } from "@/components/ui/app-icon";
+
 export const metadata = { title: "Auftragsverarbeitungsvertrag (AVV) — KEPwise" };
 
 const SECTIONS: { h: string; p: string[] }[] = [
@@ -106,7 +108,7 @@ export default function AvvPage() {
         zwischen &lt;Kunde / Verantwortlicher&gt; und &lt;Betreiber KEPwise / Auftragsverarbeiter&gt;.
       </p>
       <p className="mb-6 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-        ⚠️ Entwurf — keine Rechtsberatung. Vor verbindlicher Nutzung durch Anwalt/DSB prüfen,
+        <AppIcon name="warn" className="inline size-3.5 -translate-y-px" /> Entwurf — keine Rechtsberatung. Vor verbindlicher Nutzung durch Anwalt/DSB prüfen,
         Platzhalter &lt;…&gt; ausfüllen oder die offiziellen EU-Standardvertragsklauseln (Beschluss
         (EU) 2021/915) verwenden.
       </p>

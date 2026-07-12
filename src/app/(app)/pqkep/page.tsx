@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getPqKepSummary } from "@/lib/pqkep/query";
@@ -80,7 +81,7 @@ export default async function PqKepPage() {
         </div>
         {s.drivers.missing.length > 0 && (
           <div className="mt-2 space-y-1 rounded-xl bg-danger/10 p-3">
-            <p className="text-xs font-medium text-danger">⚠ {t(locale, "pqWarning")}</p>
+            <p className="text-xs font-medium text-danger"><AppIcon name="warn" className="inline size-3.5 -translate-y-px" /> {t(locale, "pqWarning")}</p>
             {s.drivers.missing.map((d) => (
               <Link
                 key={d.id}

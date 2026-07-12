@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { AppIcon } from "@/components/ui/app-icon";
 import { Input, Label, Select } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n/context";
 import { reportBreakdown } from "@/lib/actions/fleet";
@@ -44,7 +45,7 @@ export function BreakdownDialog({
   if (!open) {
     return (
       <Button type="button" variant="danger" className="w-full" onClick={() => setOpen(true)}>
-        ⚠ {t("breakdownReport")}
+        <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t("breakdownReport")}
       </Button>
     );
   }

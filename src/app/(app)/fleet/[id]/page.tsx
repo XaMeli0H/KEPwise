@@ -179,7 +179,7 @@ export default async function VehicleDetailPage({
             href={`/fleet/${id}/damage`}
             className="rounded-xl border border-border px-3 py-1.5 text-xs font-medium"
           >
-            🔧 {t(locale, "damageInspection")}
+            <AppIcon name="wrench" className="inline size-3.5 -translate-y-px" /> {t(locale, "damageInspection")}
           </Link>
         )}
         {(canEditFleet || canEditDocs) && <VehicleActionsMenu vehicleId={id} />}

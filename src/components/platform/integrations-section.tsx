@@ -4,6 +4,7 @@
 // Значение существующего ключа никогда не показывается — только маска и источник.
 
 import { useState, useTransition } from "react";
+import { AppIcon } from "@/components/ui/app-icon";
 import { setPlatformSecret, deletePlatformSecret } from "@/lib/actions/platform";
 import { useI18n } from "@/lib/i18n/context";
 import type { SecretName, SecretSource } from "@/lib/platform/secrets";
@@ -97,7 +98,7 @@ export function IntegrationsSection({ statuses }: { statuses: SecretStatusItem[]
   return (
     <details className="rounded-2xl bg-card p-4 shadow-sm">
       <summary className="cursor-pointer text-sm font-medium">
-        🔌 {t("integrationsTitle")}
+        <AppIcon name="zap" className="inline size-4 -translate-y-px" /> {t("integrationsTitle")}
       </summary>
       <p className="mb-2 mt-2 text-xs text-muted-foreground">{t("integrationsHint")}</p>
       {statuses.map((s) => (

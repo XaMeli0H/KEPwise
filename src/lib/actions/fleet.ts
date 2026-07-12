@@ -23,8 +23,9 @@ async function requireFleetAccess() {
   return session;
 }
 
+// fleet_number намеренно отсутствует: номер в парке выдаёт БД автоматически
+// (триггер assign_fleet_number, миграция 063) и вручную не меняется.
 export type VehicleFormInput = {
-  fleet_number: string;
   plate_number: string;
   vehicle_type: VehicleType;
   vehicle_class: VehicleClass;

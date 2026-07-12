@@ -1,5 +1,6 @@
 // src/lib/fleet/replacement.ts
 import { createClient } from "@/lib/supabase/server";
+import { compareFleetNumbers } from "@/lib/fleet/sort";
 import type { VehicleType } from "@/types/database";
 
 export type FreeVehicle = {
@@ -30,5 +31,8 @@ export async function getFreeVehicles(
     .order("fleet_number");
   if (opts?.excludeVehicleId) q = q.neq("id", opts.excludeVehicleId);
   const { data } = await q;
-  return (data as FreeVehicle[]) ?? [];
+  // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
+  return ((data as FreeVehicle[]) ?? []).sort((a, b) =>
+    compareFleetNumbers(a.fleet_number, b.fleet_number),
+  );
 }

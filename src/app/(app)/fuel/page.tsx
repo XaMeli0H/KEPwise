@@ -6,6 +6,7 @@ import { getFuelOverview, type FuelMonthRow } from "@/lib/fuel/query";
 import { summarizeFleetFuel } from "@/lib/fuel/calc";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import { SectionMenu } from "@/components/ui/section-menu";
+import { AppIcon } from "@/components/ui/app-icon";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
 import type { Locale } from "@/lib/i18n/messages";
 import type { VehicleFuelType } from "@/types/database";
@@ -38,7 +39,7 @@ function Metric({
           {row.trend.deltaPct.toFixed(1)}%
         </p>
       )}
-      {row.anomaly && <p className="text-xs text-danger">⚠ {t(locale, "fuelAnomaly")}</p>}
+      {row.anomaly && <p className="text-xs text-danger"><AppIcon name="warn" className="inline size-3.5 -translate-y-px" /> {t(locale, "fuelAnomaly")}</p>}
     </div>
   );
 }
@@ -86,7 +87,7 @@ export default async function FuelPage() {
               className="flex items-center justify-between gap-3 rounded-2xl bg-danger/10 p-3 shadow-sm"
             >
               <span className="min-w-0 truncate text-sm">
-                <span className="text-danger">⚠ {t(locale, "fuelWorst")}: </span>
+                <span className="text-danger"><AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "fuelWorst")}: </span>
                 <span className="font-extrabold tracking-wide">{stats.worst.plateNumber}</span>
               </span>
               <span className="flex shrink-0 items-center gap-1.5">

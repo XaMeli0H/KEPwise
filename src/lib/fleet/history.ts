@@ -5,6 +5,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
+import type { AppIconName } from "@/components/ui/app-icon";
 
 const STATUS_KEY: Record<string, string> = {
   active: "active",
@@ -17,9 +18,11 @@ const STATUS_KEY: Record<string, string> = {
 export type VehicleHistoryEvent = {
   sort: string; // ISO для сортировки (desc)
   date: string; // YYYY-MM-DD для показа
-  icon: string;
+  icon: AppIconName;
   title: string;
   detail: string;
+  /** Кто выполнил действие (profiles.full_name) — рендерится с иконкой user. */
+  author?: string;
 };
 
 export type VehicleHistory = {
@@ -98,10 +101,8 @@ export async function getVehicleHistory(
     ...(damages.data ?? []).map((d) => d.created_by as string | null),
     ...(odo.data ?? []).map((o) => o.recorded_by as string | null),
   ]);
-  const byLine = (userId: unknown): string => {
-    const name = authors.get((userId as string) ?? "");
-    return name ? `👤 ${name}` : "";
-  };
+  const authorOf = (userId: unknown): string | undefined =>
+    authors.get((userId as string) ?? "") || undefined;
   const events: VehicleHistoryEvent[] = [];
 
   // Назначения водителей — периоды (для «кто был за рулём в дату X»).
@@ -114,9 +115,10 @@ export async function getVehicleHistory(
     events.push({
       sort: a.assigned_at as string,
       date: from,
-      icon: "👤",
+      icon: "user",
       title: name,
-      detail: [`${from} → ${to}`, byLine(a.assigned_by)].filter(Boolean).join(" · "),
+      detail: `${from} → ${to}`,
+      author: authorOf(a.assigned_by),
     });
   }
   // Если текущий водитель есть, но открытой записи назначения ещё нет (старые данные
@@ -128,7 +130,7 @@ export async function getVehicleHistory(
     events.push({
       sort: new Date().toISOString(),
       date: t(locale, "historyNow"),
-      icon: "👤",
+      icon: "user",
       title: currentDriver,
       detail: t(locale, "historyNow"),
     });
@@ -144,14 +146,22 @@ export async function getVehicleHistory(
           : et === "scheduled"
             ? "reasonScheduled"
             : null;
-    const icon = et === "breakdown" ? "⚠️" : et === "accident" ? "🚗" : et === "scheduled" ? "🛠" : "🚦";
+    const icon: AppIconName =
+      et === "breakdown" ? "warn" : et === "accident" ? "car" : et === "scheduled" ? "wrench" : "car";
     const statusLabel = t(locale, STATUS_KEY[s.new_status as string] ?? "outOfService");
     const title = reasonKey ? t(locale, reasonKey) : statusLabel;
     // Для причинных событий показываем, в какой статус перешла машина: «→ Простой».
-    const detail = [reasonKey ? `→ ${statusLabel}` : "", (s.comment as string) || "", byLine(s.actor_id)]
+    const detail = [reasonKey ? `→ ${statusLabel}` : "", (s.comment as string) || ""]
       .filter(Boolean)
       .join(" · ");
-    events.push({ sort: s.created_at as string, date: day(s.created_at as string), icon, title, detail });
+    events.push({
+      sort: s.created_at as string,
+      date: day(s.created_at as string),
+      icon,
+      title,
+      detail,
+      author: authorOf(s.actor_id),
+    });
   }
 
   for (const ins of inspections.data ?? []) {
@@ -159,9 +169,10 @@ export async function getVehicleHistory(
     events.push({
       sort: ins.inspected_on as string,
       date: ins.inspected_on as string,
-      icon: "🧰",
+      icon: "inspection",
       title: t(locale, "walkaround"),
-      detail: [cond, ins.notes as string, byLine(ins.inspected_by)].filter(Boolean).join(" · "),
+      detail: [cond, ins.notes as string].filter(Boolean).join(" · "),
+      author: authorOf(ins.inspected_by),
     });
   }
 
@@ -172,15 +183,15 @@ export async function getVehicleHistory(
     events.push({
       sort: at,
       date: day(at),
-      icon: "🚧",
+      icon: "warn",
       title: t(locale, "damageInspection"),
       detail: [
         tFormat(locale, "historyDamageCount", { count: (d.marks as { id: string }[] | null)?.length ?? 0 }),
         culprit ?? "",
-        byLine(d.created_by),
       ]
         .filter(Boolean)
         .join(" · "),
+      author: authorOf(d.created_by),
     });
   }
 
@@ -188,7 +199,7 @@ export async function getVehicleHistory(
     events.push({
       sort: r.occurred_on as string,
       date: r.occurred_on as string,
-      icon: "🔧",
+      icon: "wrench",
       title: (r.description as string) || t(locale, "maintenance"),
       detail: t(locale, r.severity === "major" ? "repairMajor" : "repairMinor"),
     });
@@ -198,9 +209,10 @@ export async function getVehicleHistory(
     events.push({
       sort: o.recorded_at as string,
       date: day(o.recorded_at as string),
-      icon: "🧭",
+      icon: "gauge",
       title: `${o.odometer} km`,
-      detail: [(o.comment as string) || "", byLine(o.recorded_by)].filter(Boolean).join(" · "),
+      detail: (o.comment as string) || "",
+      author: authorOf(o.recorded_by),
     });
   }
 

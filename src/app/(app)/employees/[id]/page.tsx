@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { archiveEmployee, restoreEmployee } from "@/lib/actions/personnel";
 import { setEmployeeDetails } from "@/lib/actions/employees";
@@ -17,6 +18,7 @@ import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-men
 import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
 import { EmployeeVehicleForm } from "@/components/personnel/employee-vehicle-form";
 import { Button } from "@/components/ui/button";
+import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { Input, Label, Select } from "@/components/ui/input";
 import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
 import { MODULE_LABEL } from "@/lib/team/module-access";
@@ -139,6 +141,10 @@ export default async function EmployeeDetailPage({
     .eq("organization_id", session.organization.id)
     .eq("is_archived", false)
     .order("fleet_number");
+  // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
+  (orgVehicles ?? []).sort((a, b) =>
+    compareFleetNumbers(a.fleet_number as string, b.fleet_number as string),
+  );
   const vehicleOptions = (orgVehicles ?? []).map((v) => ({
     id: v.id as string,
     label: `${v.fleet_number} · ${v.plate_number}`,
@@ -418,7 +424,7 @@ export default async function EmployeeDetailPage({
 
       {canEditModule(session, "fleet") && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
-          <p className="mb-2 text-sm font-medium">🚐 {t(locale, "empAssignedVehicle")}</p>
+          <p className="mb-2 text-sm font-medium"><AppIcon name="truck" className="inline size-4 -translate-y-px" /> {t(locale, "empAssignedVehicle")}</p>
           <EmployeeVehicleForm
             employeeId={id}
             vehicles={vehicleOptions}

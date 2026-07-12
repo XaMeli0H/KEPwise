@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { AppIcon } from "@/components/ui/app-icon";
 import { setSupportAccess } from "@/lib/actions/organization";
 import { submitFeedback } from "@/lib/actions/feedback";
 import { useI18n } from "@/lib/i18n/context";
@@ -41,7 +42,11 @@ export function SupportSection({
       <form ref={formRef} action={onSubmit} className="space-y-3 rounded-xl border border-border bg-card p-3">
         <input type="hidden" name="kind" value={open} />
         <p className="text-sm font-medium">
-          {open === "problem" ? `🛠 ${t("reportProblem")}` : `💡 ${t("suggestIdea")}`}
+          {open === "problem" ? (
+            <><AppIcon name="wrench" className="inline size-4 -translate-y-px" /> {t("reportProblem")}</>
+          ) : (
+            <><AppIcon name="bulb" className="inline size-4 -translate-y-px" /> {t("suggestIdea")}</>
+          )}
         </p>
         <textarea
           name="message"
@@ -92,14 +97,14 @@ export function SupportSection({
           onClick={() => { setSent(false); setOpen("problem"); }}
           className="rounded-full bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
         >
-          🛠 {t("reportProblem")}
+          <AppIcon name="wrench" className="inline size-4 -translate-y-px" /> {t("reportProblem")}
         </button>
         <button
           type="button"
           onClick={() => { setSent(false); setOpen("idea"); }}
           className="rounded-xl border border-border px-3 py-2.5 text-sm font-medium"
         >
-          💡 {t("suggestIdea")}
+          <AppIcon name="bulb" className="inline size-4 -translate-y-px" /> {t("suggestIdea")}
         </button>
       </div>
       {sent && <p className="text-sm text-success">✓ {t("feedbackSent")}</p>}

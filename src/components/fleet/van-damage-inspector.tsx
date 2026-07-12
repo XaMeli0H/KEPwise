@@ -12,7 +12,9 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react'
+import { AppIcon } from '@/components/ui/app-icon'
 import type {
   VehicleView,
   DamageMark,
@@ -34,10 +36,10 @@ export const DAMAGE_TYPE_COLORS: Record<DamageType, string> = {
   other: '#64748b',
 }
 
-const TOOLS: { id: 'point' | 'line' | 'stroke'; labelKey: string; icon: string }[] = [
-  { id: 'point', labelKey: 'damageToolPoint', icon: '📍' },
+const TOOLS: { id: 'point' | 'line' | 'stroke'; labelKey: string; icon: ReactNode }[] = [
+  { id: 'point', labelKey: 'damageToolPoint', icon: <AppIcon name="target" className="inline size-4 -translate-y-px" /> },
   { id: 'line', labelKey: 'damageToolLine', icon: '〰' },
-  { id: 'stroke', labelKey: 'damageToolDraw', icon: '✏️' },
+  { id: 'stroke', labelKey: 'damageToolDraw', icon: <AppIcon name="pencil" className="inline size-4 -translate-y-px" /> },
 ]
 
 /** Минимальная дистанция между точками штриха (координаты viewBox). */
@@ -141,7 +143,7 @@ export function DamageMarksEditor({
               )}
               {previews > 0 && (
                 <span className="ml-1 inline-flex items-center justify-center rounded-full bg-accent/15 text-accent text-xs font-medium px-1.5 min-w-5">
-                  ✨{previews}
+                  <AppIcon name="sparkles" className="inline size-3.5 -translate-y-px" />{previews}
                 </span>
               )}
             </button>
@@ -305,7 +307,7 @@ export function MarksList({
                     (photoStatuses?.[i] === 'uploading' ? 'pointer-events-none opacity-50' : 'cursor-pointer')
                   }
                 >
-                  📷
+                  <AppIcon name="camera" className="inline size-4 -translate-y-px" />
                   <input
                     type="file"
                     accept="image/*"

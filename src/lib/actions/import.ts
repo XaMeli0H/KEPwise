@@ -151,11 +151,13 @@ async function importVehiclesSection(
   const out = section();
   const orgId = session.organization!.id;
 
+  // Дубликаты ловим по госномеру: номер в парке теперь выдаёт БД автоматически
+  // (миграция 063), в файле его может не быть вовсе.
   const { data: existing } = await supabase
     .from("vehicles")
-    .select("fleet_number")
+    .select("plate_number")
     .eq("organization_id", orgId);
-  const taken = new Set((existing ?? []).map((v) => norm(v.fleet_number ?? "")));
+  const taken = new Set((existing ?? []).map((v) => norm(v.plate_number ?? "")));
   const seen = new Set<string>();
   const tours = await ensureTours(
     supabase,
@@ -165,7 +167,8 @@ async function importVehiclesSection(
   );
 
   for (const r of rows) {
-    const fleet = (r.fleet_number || r.plate_number || "").trim();
+    // fleet — ярлык строки для ошибок/дублей (госномер или номер из файла).
+    const fleet = (r.plate_number || r.fleet_number || "").trim();
     if (!fleet) {
       out.skipped++;
       continue;
@@ -183,7 +186,6 @@ async function importVehiclesSection(
       .from("vehicles")
       .insert({
         organization_id: orgId,
-        fleet_number: fleet,
         plate_number: r.plate_number || fleet,
         vehicle_type: "van",
         vehicle_class: r.vehicle_class ?? "N1",
@@ -214,7 +216,6 @@ async function importVehiclesSection(
         out.errors.push(`${fleet}: driver already assigned elsewhere`);
         const { error: retryErr } = await supabase.from("vehicles").insert({
           organization_id: orgId,
-          fleet_number: fleet,
           plate_number: r.plate_number || fleet,
           vehicle_type: "van",
           vehicle_class: r.vehicle_class ?? "N1",

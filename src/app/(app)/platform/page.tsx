@@ -50,7 +50,7 @@ export default async function PlatformPage() {
   if (!verifiedTotp) {
     return (
       <div className="mx-auto max-w-md space-y-4">
-        <h1 className="text-xl font-semibold">🛰️ {t(locale, "platform")}</h1>
+        <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "platform")}</h1>
         <TwoFactorEnroll />
       </div>
     );
@@ -58,7 +58,7 @@ export default async function PlatformPage() {
   if (aal?.currentLevel !== "aal2") {
     return (
       <div className="mx-auto max-w-md space-y-4">
-        <h1 className="text-xl font-semibold">🛰️ {t(locale, "platform")}</h1>
+        <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "platform")}</h1>
         <TwoFactorChallenge factorId={verifiedTotp.id} />
       </div>
     );
@@ -136,7 +136,7 @@ export default async function PlatformPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">🛰️ {t(locale, "platform")}</h1>
+      <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "platform")}</h1>
 
       <div className="grid grid-cols-3 gap-2 text-center text-xs">
         {[
