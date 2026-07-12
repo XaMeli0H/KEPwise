@@ -11,7 +11,7 @@ import { resolveLocale } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import { TOOLS, filterTools } from "@/lib/assistant/tools";
 import { executeReadTool, buildProposal } from "@/lib/assistant/execute";
-import { systemPrompt } from "@/lib/assistant/prompt";
+import { systemPrompt, volatileContext } from "@/lib/assistant/prompt";
 import { trimHistory } from "@/lib/assistant/history";
 import { getFeatureModel } from "@/lib/ai/feature-models";
 import type { AssistantProposal, ChatMessage } from "@/lib/assistant/chat-types";
@@ -25,6 +25,41 @@ function textOf(content: Anthropic.ContentBlock[]): string {
     .map((b) => b.text)
     .join("\n")
     .trim();
+}
+
+/**
+ * Вход в эквиваленте обычной цены — чтобы лимиты организаций остались прокси
+ * стоимости: запись в кэш ×1.25, чтение из кэша ×0.1 от цены обычного входа.
+ */
+function effectiveInputTokens(u: Anthropic.Usage): number {
+  return Math.round(
+    u.input_tokens +
+      1.25 * (u.cache_creation_input_tokens ?? 0) +
+      0.1 * (u.cache_read_input_tokens ?? 0),
+  );
+}
+
+/**
+ * Скользящая кэш-метка: переносит cache_control на последний блок последнего
+ * сообщения (историю до этой точки Anthropic отдаёт из кэша за 0.1× цены).
+ * Прежние метки убираем — лимит API: 4 breakpoint'а на запрос (1 занят в system).
+ */
+function moveCacheMarker(messages: Anthropic.MessageParam[]): void {
+  type Markable = { cache_control?: { type: "ephemeral" } };
+  for (const m of messages) {
+    if (Array.isArray(m.content)) {
+      for (const b of m.content) delete (b as Markable).cache_control;
+    }
+  }
+  const last = messages[messages.length - 1];
+  if (!last) return;
+  if (typeof last.content === "string") {
+    last.content = [
+      { type: "text", text: last.content, cache_control: { type: "ephemeral" } },
+    ];
+  } else if (last.content.length > 0) {
+    (last.content[last.content.length - 1] as Markable).cache_control = { type: "ephemeral" };
+  }
 }
 
 export async function POST(req: Request) {
@@ -70,13 +105,25 @@ export async function POST(req: Request) {
   const tools = filterTools(TOOLS, session.membership?.module_access ?? {}, canAdmin(session));
   const apiKey = await getOrgSecret(orgId, "ANTHROPIC_API_KEY");
   const anthropic = new Anthropic({ apiKey: apiKey! });
-  const system = systemPrompt({
-    locale,
-    orgName: session.organization.name,
-    userName: session.profile?.full_name ?? "",
-    today: todayIn(session.organization.timezone),
-    currentPath: typeof body?.path === "string" ? body.path.slice(0, 200) : "/",
-  });
+  // Кэшируем стабильную часть (инструменты + промпт, ~30K токенов): метка на
+  // первом блоке накрывает и tools (они в префиксе раньше system). Волатильный
+  // путь страницы — отдельным блоком ПОСЛЕ метки, чтобы навигация не рушила кэш.
+  const system: Anthropic.TextBlockParam[] = [
+    {
+      type: "text",
+      text: systemPrompt({
+        locale,
+        orgName: session.organization.name,
+        userName: session.profile?.full_name ?? "",
+        today: todayIn(session.organization.timezone),
+      }),
+      cache_control: { type: "ephemeral" },
+    },
+    {
+      type: "text",
+      text: volatileContext(typeof body?.path === "string" ? body.path.slice(0, 200) : "/"),
+    },
+  ];
 
   const messages: Anthropic.MessageParam[] = history.map((m) => ({
     role: m.role,
@@ -86,9 +133,12 @@ export async function POST(req: Request) {
   let replyText = "";
   let inTok = 0;
   let outTok = 0;
+  let cacheRead = 0;
+  let cacheWrite = 0;
 
   try {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
+      moveCacheMarker(messages);
       const res = await anthropic.messages.create({
         model: MODEL,
         max_tokens: 1024,
@@ -100,8 +150,10 @@ export async function POST(req: Request) {
         })),
         messages,
       });
-      inTok += res.usage.input_tokens;
+      inTok += effectiveInputTokens(res.usage);
       outTok += res.usage.output_tokens;
+      cacheRead += res.usage.cache_read_input_tokens ?? 0;
+      cacheWrite += res.usage.cache_creation_input_tokens ?? 0;
       replyText = textOf(res.content) || replyText;
 
       const toolUses = res.content.filter(
@@ -143,20 +195,37 @@ export async function POST(req: Request) {
       }
       messages.push({ role: "user", content: results });
 
-      // Есть предложения — финальный текст без инструментов и наружу.
+      // Есть предложения — финальный текст (инструменты запрещены через
+      // tool_choice, но остаются в запросе: они — часть кэшируемого префикса,
+      // убрать их = промахнуться мимо кэша и заново оплатить ~30K токенов).
       if (proposals.length > 0) {
+        moveCacheMarker(messages);
         const final = await anthropic.messages.create({
           model: MODEL,
           max_tokens: 512,
           system,
+          tools: tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            input_schema: t.input_schema as Anthropic.Tool["input_schema"],
+          })),
+          tool_choice: { type: "none" },
           messages,
         });
-        inTok += final.usage.input_tokens;
+        inTok += effectiveInputTokens(final.usage);
         outTok += final.usage.output_tokens;
+        cacheRead += final.usage.cache_read_input_tokens ?? 0;
+        cacheWrite += final.usage.cache_creation_input_tokens ?? 0;
         replyText = textOf(final.content) || replyText;
         break;
       }
     }
+
+    // Диагностика кэша: cacheRead=0 при повторных запросах = кэш сломан
+    // (кто-то добавил волатильное в промпт/инструменты) — см. prompt.ts.
+    console.log(
+      `[assistant] inTok=${inTok} outTok=${outTok} cacheRead=${cacheRead} cacheWrite=${cacheWrite}`,
+    );
 
     // Учёт: один диалоговый ход = один conversation, токены суммарные за цикл.
     const supabase = await createClient();
