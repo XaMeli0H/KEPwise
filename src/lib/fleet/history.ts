@@ -116,7 +116,8 @@ export async function getVehicleHistory(
       sort: a.assigned_at as string,
       date: from,
       icon: "user",
-      title: name,
+      // Кратко называем действие: из одного имени не ясно, что это смена водителя.
+      title: `${t(locale, "historyDriverChange")}: ${name}`,
       detail: `${from} → ${to}`,
       author: authorOf(a.assigned_by),
     });
@@ -131,7 +132,7 @@ export async function getVehicleHistory(
       sort: new Date().toISOString(),
       date: t(locale, "historyNow"),
       icon: "user",
-      title: currentDriver,
+      title: `${t(locale, "driver")}: ${currentDriver}`,
       detail: t(locale, "historyNow"),
     });
   }
@@ -200,7 +201,9 @@ export async function getVehicleHistory(
       sort: r.occurred_on as string,
       date: r.occurred_on as string,
       icon: "wrench",
-      title: (r.description as string) || t(locale, "maintenance"),
+      title: r.description
+        ? `${t(locale, "maintenance")}: ${r.description}`
+        : t(locale, "maintenance"),
       detail: t(locale, r.severity === "major" ? "repairMajor" : "repairMinor"),
     });
   }
@@ -210,7 +213,7 @@ export async function getVehicleHistory(
       sort: o.recorded_at as string,
       date: day(o.recorded_at as string),
       icon: "gauge",
-      title: `${o.odometer} km`,
+      title: `${t(locale, "odometer")}: ${o.odometer} km`,
       detail: (o.comment as string) || "",
       author: authorOf(o.recorded_by),
     });

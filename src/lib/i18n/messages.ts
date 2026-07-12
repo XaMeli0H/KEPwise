@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    historyDriverChange: "Fahrerwechsel",
     fleetNumberAuto: "Wird automatisch vergeben",
     addVehicleShort: "Fahrzeug",
     damagesBtnShort: "Schäden",
@@ -793,6 +794,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    historyDriverChange: "Смена водителя",
     fleetNumberAuto: "Присваивается автоматически",
     addVehicleShort: "Авто",
     damagesBtnShort: "Повреждения",
@@ -1537,6 +1539,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    historyDriverChange: "Schimbare șofer",
     fleetNumberAuto: "Se atribuie automat",
     addVehicleShort: "Vehicul",
     damagesBtnShort: "Daune",
@@ -2281,6 +2284,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    historyDriverChange: "Driver change",
     fleetNumberAuto: "Assigned automatically",
     addVehicleShort: "Vehicle",
     damagesBtnShort: "Damages",
@@ -3025,6 +3029,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    historyDriverChange: "Sürücü değişikliği",
     fleetNumberAuto: "Otomatik atanır",
     addVehicleShort: "Araç",
     damagesBtnShort: "Hasar",
@@ -3769,6 +3774,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    historyDriverChange: "Zmiana kierowcy",
     fleetNumberAuto: "Nadawany automatycznie",
     addVehicleShort: "Pojazd",
     damagesBtnShort: "Uszkodzenia",
