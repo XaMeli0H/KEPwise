@@ -7,11 +7,23 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
 import { addInspection } from "@/lib/actions/inspection";
 import { addFuelEntry } from "@/lib/actions/fuel";
-import { recordOdometer, createVehicle } from "@/lib/actions/fleet";
-import { createVehicleTask } from "@/lib/actions/vehicle-tasks";
-import { addRepair } from "@/lib/actions/maintenance";
-import { addComplaint } from "@/lib/actions/complaints";
-import { addLeave } from "@/lib/actions/scheduling";
+import {
+  recordOdometer,
+  createVehicle,
+  reportBreakdown,
+  assignVehicleToEmployee,
+} from "@/lib/actions/fleet";
+import {
+  createVehicleTask,
+  completeVehicleTask,
+  reopenVehicleTask,
+} from "@/lib/actions/vehicle-tasks";
+import { addRepair, startRepairWork, completeRepair } from "@/lib/actions/maintenance";
+import { addComplaint, updateComplaint } from "@/lib/actions/complaints";
+import { addLeave, setLeaveStatus, createTour, assignVehicleTour } from "@/lib/actions/scheduling";
+import { createEmployee } from "@/lib/actions/employees";
+import { addSickLeave, endSickLeave, addEmployeeDocument } from "@/lib/actions/personnel";
+import { addVehicleDocument } from "@/lib/actions/vehicle-documents";
 import type { AssistantProposal } from "@/lib/assistant/chat-types";
 
 // Payload собран и проверен сервером в execute.ts под сигнатуру каждого action.
@@ -29,6 +41,25 @@ const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>>
     const r = await createVehicle(p);
     if (!r.ok) throw new Error(r.error ?? "failed");
   },
+  report_breakdown: (p) => reportBreakdown(p),
+  // assignVehicleToEmployee возвращает {ok,error} — приводим к общему контракту.
+  assign_vehicle: async (p) => {
+    const r = await assignVehicleToEmployee(p.employeeId, p.vehicleId ?? null);
+    if (!r.ok) throw new Error(r.error ?? "failed");
+  },
+  start_repair: (p) => startRepairWork({ id: p.id }),
+  complete_repair: (p) => completeRepair({ id: p.id, laborCost: p.laborCost ?? undefined }),
+  set_task_status: (p) =>
+    p.status === "done" ? completeVehicleTask(p.id, p.vehicleId) : reopenVehicleTask(p.id, p.vehicleId),
+  update_complaint_status: (p) => updateComplaint(p),
+  add_employee: (p) => createEmployee(p),
+  add_sick_leave: (p) => addSickLeave(p),
+  end_sick_leave: (p) => endSickLeave(p),
+  set_leave_status: (p) => setLeaveStatus(p),
+  create_tour: (p) => createTour(p),
+  assign_tour: (p) => assignVehicleTour(p),
+  add_vehicle_document: (p) => addVehicleDocument(p),
+  add_employee_document: (p) => addEmployeeDocument(p),
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */
 

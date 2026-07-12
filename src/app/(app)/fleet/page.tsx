@@ -16,20 +16,21 @@ import type {
   Employee,
   Vehicle,
   VehicleHealth,
-  VehicleFuelType,
 } from "@/types/database";
 
-const FUEL_TYPES: VehicleFuelType[] = ["diesel", "petrol", "electric"];
-const FUEL_KEY: Record<VehicleFuelType, string> = {
-  diesel: "fuelDiesel",
-  petrol: "fuelPetrol",
-  electric: "fuelElectric",
+// Операционное состояние машины для фильтра: свободна / в ремонте / занята.
+type VehicleState = "free" | "repair" | "busy";
+const VEHICLE_STATES: VehicleState[] = ["free", "repair", "busy"];
+const STATE_KEY: Record<VehicleState, string> = {
+  free: "freeVehicles",
+  repair: "filterInRepair",
+  busy: "filterBusy",
 };
 
 export default async function FleetPage({
   searchParams,
 }: {
-  searchParams: Promise<{ health?: string; fuel?: string; free?: string }>;
+  searchParams: Promise<{ health?: string; state?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -84,27 +85,28 @@ export default async function FleetPage({
       .filter((p): p is string => Boolean(p)),
   );
 
-  const fuelFilter = FUEL_TYPES.includes(params.fuel as VehicleFuelType)
-    ? (params.fuel as VehicleFuelType)
+  const stateFilter = VEHICLE_STATES.includes(params.state as VehicleState)
+    ? (params.state as VehicleState)
     : null;
-  const freeOnly = params.free === "1";
 
   // Свободное авто = без водителя И доступно (не сломано / не в ремонте).
   const AVAILABLE = new Set(["active", "at_base", "reserved"]);
   const isFree = (v: Vehicle) => v.assigned_employee_id === null && AVAILABLE.has(v.status);
+  // «В ремонте» = оба нерабочих статуса (исходы «поломки»: ремонт и простой).
+  const REPAIR = new Set(["in_maintenance", "out_of_service"]);
+  const stateOf = (v: Vehicle): VehicleState | null =>
+    REPAIR.has(v.status) ? "repair" : v.assigned_employee_id !== null ? "busy" : isFree(v) ? "free" : null;
 
   // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
   const allVehicles = ((vehicles as Vehicle[] | null) ?? []).sort((a, b) =>
     compareFleetNumbers(a.fleet_number, b.fleet_number),
   );
-  const freeCount = allVehicles.filter(isFree).length;
   const filtered = allVehicles.filter((v) => {
     if (params.health) {
       const health = healthMap.get(v.id);
       if (health?.health_status !== params.health) return false;
     }
-    if (fuelFilter && (v.fuel_type ?? "diesel") !== fuelFilter) return false;
-    if (freeOnly && !isFree(v)) return false;
+    if (stateFilter && stateOf(v) !== stateFilter) return false;
     return true;
   });
 
@@ -113,8 +115,11 @@ export default async function FleetPage({
     counts[h.health_status as keyof typeof counts]++;
   }
 
-  const fuelCounts: Record<VehicleFuelType, number> = { diesel: 0, petrol: 0, electric: 0 };
-  for (const v of allVehicles) fuelCounts[v.fuel_type ?? "diesel"]++;
+  const stateCounts: Record<VehicleState, number> = { free: 0, repair: 0, busy: 0 };
+  for (const v of allVehicles) {
+    const s = stateOf(v);
+    if (s) stateCounts[s]++;
+  }
 
   // View-models for the cards: server-rendered VehicleCard + a haystack for live search.
   const driverOf = (v: Vehicle) =>
@@ -163,51 +168,37 @@ export default async function FleetPage({
   }));
 
   // Build a /fleet URL toggling one filter while preserving the others.
-  const hrefWith = (next: { health?: string | null; fuel?: string | null; free?: string | null }) => {
+  const hrefWith = (next: { health?: string | null; state?: string | null }) => {
     const sp = new URLSearchParams();
     const health = next.health !== undefined ? next.health : params.health;
-    const fuel = next.fuel !== undefined ? next.fuel : fuelFilter;
-    const free = next.free !== undefined ? next.free : freeOnly ? "1" : null;
+    const state = next.state !== undefined ? next.state : stateFilter;
     if (health) sp.set("health", health);
-    if (fuel) sp.set("fuel", fuel);
-    if (free) sp.set("free", free);
+    if (state) sp.set("state", state);
     const qs = sp.toString();
     return qs ? `/fleet?${qs}` : "/fleet";
   };
 
   return (
     <div>
-      {/* Мини-фильтр «свободные» слева + кнопки действий справа — один ряд,
-          поэтому подписи кнопок короткие (полные названия внутри пикера/формы). */}
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <Link
-          href={hrefWith({ free: freeOnly ? null : "1" })}
-          aria-pressed={freeOnly}
-          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium shadow-sm transition ${
-            freeOnly
-              ? "bg-accent text-accent-foreground"
-              : "bg-card text-foreground hover:bg-muted"
-          }`}
-        >
-          <span className={`size-2 rounded-full ${freeOnly ? "bg-accent-foreground" : "bg-success"}`} />
-          {t(locale, "freeVehicles")}
-          <span className={freeOnly ? "opacity-80" : "text-muted-foreground"}>· {freeCount}</span>
-        </Link>
-        <div className="flex shrink-0 items-center gap-2">
+      {(canAddDamage || canEdit) && (
+        <div className="mb-3 grid grid-cols-2 gap-2">
           {canAddDamage && (
             <VehiclePickerDialog
               vehicles={pickerVehicles}
-              buttonLabel={t(locale, "damagesBtnShort")}
+              buttonLabel={t(locale, "dmgAddDamages")}
+              buttonClassName={canEdit ? "w-full" : "col-span-2 w-full"}
               title={t(locale, "pickVehicleTitle")}
               placeholder={t(locale, "search")}
               empty={t(locale, "noVehicles")}
             />
           )}
-          <Link href="/fleet/new" className={canEdit ? "" : "hidden"}>
-            <Button className="px-3">＋ {t(locale, "addVehicleShort")}</Button>
-          </Link>
+          {canEdit && (
+            <Link href="/fleet/new" className={canAddDamage ? "" : "col-span-2"}>
+              <Button className="w-full px-3">＋ {t(locale, "addVehicle")}</Button>
+            </Link>
+          )}
         </div>
-      </div>
+      )}
 
       <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs">
         {(["green", "yellow", "red"] as const).map((status) => {
@@ -229,24 +220,21 @@ export default async function FleetPage({
         })}
       </div>
 
-      {/* Filter by fuel type — toggle: tap active chip to clear. */}
+      {/* Filter by vehicle state (free / in repair / busy) — toggle: tap active chip to clear. */}
       <div className="mb-4 grid grid-cols-3 gap-2 text-center text-xs">
-        {FUEL_TYPES.map((fuel) => {
-          const active = fuelFilter === fuel;
+        {VEHICLE_STATES.map((state) => {
+          const active = stateFilter === state;
           return (
             <Link
-              key={fuel}
-              href={hrefWith({ fuel: active ? null : fuel })}
+              key={state}
+              href={hrefWith({ state: active ? null : state })}
               aria-pressed={active}
               className={`rounded-xl p-2 shadow-sm ${
                 active ? "bg-accent/15 ring-1 ring-accent" : "bg-card"
               }`}
             >
-              <p className="font-semibold">{fuelCounts[fuel]}</p>
-              <p className="text-muted-foreground">
-                {fuel === "electric" ? <AppIcon name="zap" className="mr-0.5 inline size-3 -translate-y-px" /> : null}
-                {t(locale, FUEL_KEY[fuel])}
-              </p>
+              <p className="font-semibold">{stateCounts[state]}</p>
+              <p className="text-muted-foreground">{t(locale, STATE_KEY[state])}</p>
             </Link>
           );
         })}

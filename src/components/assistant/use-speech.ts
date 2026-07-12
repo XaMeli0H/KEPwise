@@ -21,8 +21,9 @@ type SpeechRecognitionLike = {
   stop(): void;
   abort(): void;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onstart: (() => void) | null;
   onend: (() => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
 };
 
 function speechCtor(): (new () => SpeechRecognitionLike) | undefined {
@@ -37,6 +38,9 @@ export function useSpeech(locale: string, onTranscript: (text: string) => void) 
   // supported виден только внутри открытой панели (после гидрации) — расхождения SSR нет.
   const [supported] = useState(() => Boolean(speechCtor()));
   const [listening, setListening] = useState(false);
+  // Доступ к микрофону запрещён в браузере. На iOS повторный системный запрос
+  // со страницы невозможен — показываем подсказку, как включить в настройках.
+  const [denied, setDenied] = useState(false);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
   const cbRef = useRef(onTranscript);
   useEffect(() => {
@@ -57,8 +61,13 @@ export function useSpeech(locale: string, onTranscript: (text: string) => void) 
       ).join(" ");
       cbRef.current(text);
     };
+    // Распознавание реально стартовало — значит, доступ к микрофону есть.
+    rec.onstart = () => setDenied(false);
     rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
+    rec.onerror = (e) => {
+      if (e?.error === "not-allowed" || e?.error === "service-not-allowed") setDenied(true);
+      setListening(false);
+    };
     recRef.current = rec;
     return () => rec.abort();
   }, [locale]);
@@ -81,7 +90,7 @@ export function useSpeech(locale: string, onTranscript: (text: string) => void) 
     setListening(false);
   }
 
-  return { supported, listening, toggle, stop };
+  return { supported, listening, denied, toggle, stop };
 }
 
 /** Озвучить текст браузерным TTS (бесплатно, без API). */

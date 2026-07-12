@@ -40,7 +40,7 @@ export function AssistantWidget() {
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const { supported, listening, toggle, stop: stopSpeech } = useSpeech(locale, setInput);
+  const { supported, listening, denied, toggle, stop: stopSpeech } = useSpeech(locale, setInput);
   useEffect(() => {
     try {
       sessionStorage.setItem(STORE_KEY, JSON.stringify(entries));
@@ -354,7 +354,9 @@ export function AssistantWidget() {
                   className={`flex size-11 shrink-0 items-center justify-center rounded-xl transition-colors ${
                     listening
                       ? "animate-pulse bg-danger/15 text-danger"
-                      : "bg-muted text-muted-foreground hover:text-foreground"
+                      : denied
+                        ? "bg-muted text-muted-foreground/40"
+                        : "bg-muted text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-4.5">
@@ -376,6 +378,11 @@ export function AssistantWidget() {
                 </svg>
               </button>
             </div>
+            {denied && (
+              <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
+                {t("micDenied")}
+              </p>
+            )}
           </div>
         </div>
       )}

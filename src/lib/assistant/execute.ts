@@ -25,7 +25,7 @@ async function resolveVehicle(orgId: string, ref: string) {
   const plain = needle.replace(/[\s-]/g, "");
   const { data } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, make, model, status, current_odometer")
+    .select("id, fleet_number, plate_number, make, model, status, current_odometer, assigned_employee_id")
     .eq("organization_id", orgId)
     .eq("is_archived", false);
   return (
@@ -53,6 +53,69 @@ async function resolveEmployee(orgId: string, name: string) {
   return { ambiguous: hits.map((h) => h.full_name) };
 }
 
+/** Открытые ремонты авто (open|in_progress), свежие сверху. */
+async function openRepairsOf(orgId: string, vehicleId: string) {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("repairs")
+    .select("id, description, status, occurred_on")
+    .eq("organization_id", orgId)
+    .eq("vehicle_id", vehicleId)
+    .in("status", ["open", "in_progress"])
+    .order("occurred_on", { ascending: false });
+  return data ?? [];
+}
+
+/** Задача авто по подстроке названия среди задач нужного статуса. */
+async function resolveVehicleTask(
+  orgId: string,
+  vehicleId: string,
+  titleRef: string,
+  status: "open" | "done",
+) {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("vehicle_tasks")
+    .select("id, title, status")
+    .eq("organization_id", orgId)
+    .eq("vehicle_id", vehicleId)
+    .eq("status", status);
+  const needle = titleRef.trim().toLowerCase();
+  const hits = (data ?? []).filter((t) => t.title.toLowerCase().includes(needle));
+  if (hits.length === 1) return hits[0];
+  if (hits.length === 0) return null;
+  return { ambiguous: hits.map((h) => h.title) };
+}
+
+/** Жалоба по номеру посылки (точное совпадение без пробелов/регистра). */
+async function resolveComplaint(orgId: string, parcelRef: string) {
+  const supabase = await createClient();
+  const needle = parcelRef.trim().toLowerCase().replace(/\s/g, "");
+  if (!needle) return null;
+  const { data } = await supabase
+    .from("complaints")
+    .select("id, parcel_number, occurred_on, gls_status, internal_status")
+    .eq("organization_id", orgId);
+  return (
+    (data ?? []).find((c) => (c.parcel_number ?? "").toLowerCase().replace(/\s/g, "") === needle) ??
+    null
+  );
+}
+
+/** Тур по номеру (без регистра/пробелов). */
+async function resolveTour(orgId: string, tourRef: string) {
+  const supabase = await createClient();
+  const needle = tourRef.trim().toLowerCase().replace(/\s/g, "");
+  if (!needle) return null;
+  const { data } = await supabase
+    .from("tours")
+    .select("id, tour_number, zone")
+    .eq("organization_id", orgId);
+  return (
+    (data ?? []).find((t) => t.tour_number.toLowerCase().replace(/\s/g, "") === needle) ?? null
+  );
+}
+
 /** Read-инструменты: имя → компактный JSON. Ошибка — текстом (Claude её перескажет). */
 export async function executeReadTool(
   name: string,
@@ -63,9 +126,10 @@ export async function executeReadTool(
   try {
     switch (name) {
       case "list_vehicles": {
+        // driver — чтобы ассистент видел, кто на машине (свободна/занята).
         const { data } = await supabase
           .from("vehicles")
-          .select("fleet_number, plate_number, make, model, status, current_odometer")
+          .select("fleet_number, plate_number, make, model, status, current_odometer, driver:employees!vehicles_assigned_employee_id_fkey(full_name)")
           .eq("organization_id", orgId)
           .eq("is_archived", false)
           .order("fleet_number")
@@ -73,13 +137,25 @@ export async function executeReadTool(
         // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
         return {
           ok: true,
-          json: (data ?? []).sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number)),
+          json: (data ?? [])
+            .sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number))
+            .map(({ driver, ...v }) => ({
+              ...v,
+              driver: (driver as unknown as { full_name: string } | null)?.full_name ?? null,
+            })),
         };
       }
       case "get_vehicle": {
         const v = await resolveVehicle(orgId, String(input.vehicle ?? ""));
         if (!v) return { ok: false, error: "vehicle_not_found" };
         const tasks = (await getOpenVehicleTasks(orgId)).filter((tk) => tk.vehicle_id === v.id);
+        const { data: drv } = v.assigned_employee_id
+          ? await supabase
+              .from("employees")
+              .select("full_name")
+              .eq("id", v.assigned_employee_id)
+              .maybeSingle()
+          : { data: null };
         return {
           ok: true,
           json: {
@@ -89,6 +165,7 @@ export async function executeReadTool(
             model: v.model,
             status: v.status,
             odometer: v.current_odometer,
+            driver: drv?.full_name ?? null,
             open_tasks: tasks.map((x) => x.title),
           },
         };
@@ -331,6 +408,12 @@ export async function buildProposal(
     "propose_record_odometer",
     "propose_create_vehicle_task",
     "propose_add_repair",
+    "propose_report_breakdown",
+    "propose_start_repair",
+    "propose_complete_repair",
+    "propose_set_task_status",
+    "propose_assign_tour",
+    "propose_add_vehicle_document",
   ].includes(name);
   let vehicle: Awaited<ReturnType<typeof resolveVehicle>> = null;
   if (needsVehicle) {
@@ -572,6 +655,56 @@ export async function buildProposal(
         },
       };
     }
+    case "propose_report_breakdown": {
+      const targetStatus = str(input.targetStatus);
+      if (targetStatus !== "in_maintenance" && targetStatus !== "out_of_service") {
+        return { ok: false, error: "invalid_payload" };
+      }
+      const reason = ["breakdown", "accident", "scheduled"].includes(String(input.reason))
+        ? (String(input.reason) as "breakdown" | "accident" | "scheduled")
+        : "breakdown";
+      // Замена опциональна; названа, но не найдена/совпадает со сломанной — отказ.
+      let replacement: Awaited<ReturnType<typeof resolveVehicle>> = null;
+      const replacementRef = str(input.replacementVehicle);
+      if (replacementRef) {
+        replacement = await resolveVehicle(orgId, replacementRef);
+        if (!replacement) return { ok: false, error: "replacement_vehicle_not_found" };
+        if (replacement.id === vehicle!.id) return { ok: false, error: "invalid_payload" };
+      }
+      const STATUS_KEY = { in_maintenance: "inMaintenance", out_of_service: "outOfService" } as const;
+      const REASON_KEY = {
+        breakdown: "reasonBreakdown",
+        accident: "reasonAccident",
+        scheduled: "reasonScheduled",
+      } as const;
+      return {
+        ok: true,
+        proposal: {
+          action: "report_breakdown",
+          fields: [
+            ...vehicleField,
+            { label: L("status"), value: L(STATUS_KEY[targetStatus]) },
+            { label: L("assistType"), value: L(REASON_KEY[reason]) },
+            ...(replacement
+              ? [
+                  {
+                    label: L("breakdownReplacement"),
+                    value: `${replacement.fleet_number} · ${replacement.plate_number}`,
+                  },
+                ]
+              : []),
+            ...(str(input.comment) ? [{ label: L("notes"), value: String(input.comment) }] : []),
+          ],
+          payload: {
+            vehicleId: vehicle!.id,
+            targetStatus,
+            reason,
+            replacementVehicleId: replacement?.id ?? null,
+            comment: str(input.comment) ?? "",
+          },
+        },
+      };
+    }
     case "propose_add_leave": {
       const emp = await resolveEmployee(orgId, String(input.employee ?? ""));
       if (!emp) return { ok: false, error: "employee_not_found" };
@@ -601,6 +734,334 @@ export async function buildProposal(
             ends_on: endsOn,
             note: str(input.note) ?? "",
           },
+        },
+      };
+    }
+    case "propose_assign_vehicle": {
+      const emp = await resolveEmployee(orgId, String(input.employee ?? ""));
+      if (!emp) return { ok: false, error: "employee_not_found" };
+      if ("ambiguous" in emp) {
+        return { ok: false, error: `employee_ambiguous: ${emp.ambiguous.join(", ")}` };
+      }
+      // Без vehicle — снятие водителя с текущего авто.
+      let target: Awaited<ReturnType<typeof resolveVehicle>> = null;
+      const vehicleRef = str(input.vehicle);
+      if (vehicleRef) {
+        target = await resolveVehicle(orgId, vehicleRef);
+        if (!target) return { ok: false, error: "vehicle_not_found" };
+      }
+      return {
+        ok: true,
+        proposal: {
+          action: "assign_vehicle",
+          fields: [
+            { label: L("assistEmployee"), value: emp.full_name },
+            {
+              label: L("assistVehicle"),
+              value: target ? `${target.fleet_number} · ${target.plate_number}` : "—",
+            },
+          ],
+          payload: { employeeId: emp.id, vehicleId: target?.id ?? null },
+        },
+      };
+    }
+    case "propose_start_repair":
+    case "propose_complete_repair": {
+      const repairs = await openRepairsOf(orgId, vehicle!.id);
+      const wanted = name === "propose_start_repair" ? ["open"] : ["open", "in_progress"];
+      const hit = repairs.find((r) => wanted.includes(r.status));
+      if (!hit) return { ok: false, error: "no_open_repair" };
+      const laborCost = num(input.laborCost);
+      const completing = name === "propose_complete_repair";
+      return {
+        ok: true,
+        proposal: {
+          action: completing ? "complete_repair" : "start_repair",
+          fields: [
+            ...vehicleField,
+            { label: L("assistWork"), value: hit.description },
+            {
+              label: L("status"),
+              value: completing ? L("repairDone") : L("repairInProgress"),
+            },
+            ...(completing && laborCost != null
+              ? [{ label: L("assistCost"), value: `${laborCost} €` }]
+              : []),
+          ],
+          payload: completing ? { id: hit.id, laborCost } : { id: hit.id },
+        },
+      };
+    }
+    case "propose_set_task_status": {
+      const status = input.status === "open" ? "open" : input.status === "done" ? "done" : null;
+      const taskRef = str(input.task);
+      if (!status || !taskRef) return { ok: false, error: "invalid_payload" };
+      // Ищем среди задач противоположного статуса: закрыть можно open, открыть — done.
+      const task = await resolveVehicleTask(orgId, vehicle!.id, taskRef, status === "done" ? "open" : "done");
+      if (!task) return { ok: false, error: "task_not_found" };
+      if ("ambiguous" in task) {
+        return { ok: false, error: `task_ambiguous: ${task.ambiguous.join(", ")}` };
+      }
+      return {
+        ok: true,
+        proposal: {
+          action: "set_task_status",
+          fields: [
+            ...vehicleField,
+            { label: L("assistTask"), value: task.title },
+            { label: L("status"), value: status === "done" ? L("repairDone") : L("repairOpen") },
+          ],
+          payload: { id: task.id, vehicleId: vehicle!.id, status },
+        },
+      };
+    }
+    case "propose_update_complaint_status": {
+      const parcel = str(input.parcelNumber);
+      if (!parcel) return { ok: false, error: "invalid_payload" };
+      const gls = ["open", "submitted", "accepted", "rejected"].includes(String(input.glsStatus))
+        ? String(input.glsStatus)
+        : null;
+      const internal = ["open", "in_progress", "resolved"].includes(String(input.internalStatus))
+        ? String(input.internalStatus)
+        : null;
+      if (!gls && !internal) return { ok: false, error: "invalid_payload" };
+      const complaint = await resolveComplaint(orgId, parcel);
+      if (!complaint) return { ok: false, error: "complaint_not_found" };
+      const GLS_KEY = {
+        open: "glsOpen",
+        submitted: "glsSubmitted",
+        accepted: "glsAccepted",
+        rejected: "glsRejected",
+      } as const;
+      const INT_KEY = { open: "repairOpen", in_progress: "repairInProgress", resolved: "repairDone" } as const;
+      return {
+        ok: true,
+        proposal: {
+          action: "update_complaint_status",
+          fields: [
+            { label: L("assistParcel"), value: complaint.parcel_number || "—" },
+            ...(gls
+              ? [{ label: L("complaintGls"), value: L(GLS_KEY[gls as keyof typeof GLS_KEY]) }]
+              : []),
+            ...(internal
+              ? [{ label: L("complaintInternal"), value: L(INT_KEY[internal as keyof typeof INT_KEY]) }]
+              : []),
+          ],
+          payload: {
+            id: complaint.id,
+            ...(gls ? { glsStatus: gls } : {}),
+            ...(internal ? { internalStatus: internal } : {}),
+          },
+        },
+      };
+    }
+    case "propose_add_employee": {
+      const fullName = str(input.fullName);
+      if (!fullName) return { ok: false, error: "invalid_payload" };
+      // Дубликат по имени — отказ до карточки (тёзок в пилоте нет; спорное — вручную).
+      const dup = await resolveEmployee(orgId, fullName);
+      if (dup && !("ambiguous" in dup) && dup.full_name.toLowerCase() === fullName.toLowerCase()) {
+        return { ok: false, error: "employee_already_exists" };
+      }
+      const isDriver = input.isDriver === false ? false : true;
+      const code = str(input.employeeCode);
+      return {
+        ok: true,
+        proposal: {
+          action: "add_employee",
+          fields: [
+            { label: L("assistEmployee"), value: fullName },
+            ...(code ? [{ label: L("employeeCode"), value: code }] : []),
+            ...(isDriver ? [{ label: L("assistType"), value: L("driver") }] : []),
+          ],
+          payload: { full_name: fullName, employee_code: code ?? undefined, is_driver: isDriver },
+        },
+      };
+    }
+    case "propose_add_sick_leave": {
+      const emp = await resolveEmployee(orgId, String(input.employee ?? ""));
+      if (!emp) return { ok: false, error: "employee_not_found" };
+      if ("ambiguous" in emp) {
+        return { ok: false, error: `employee_ambiguous: ${emp.ambiguous.join(", ")}` };
+      }
+      const startsOn = day(input.startsOn);
+      const endsOn = day(input.endsOn);
+      if (!startsOn || (endsOn && endsOn < startsOn)) return { ok: false, error: "invalid_payload" };
+      return {
+        ok: true,
+        proposal: {
+          action: "add_sick_leave",
+          fields: [
+            { label: L("assistEmployee"), value: emp.full_name },
+            { label: L("assistPeriod"), value: `${startsOn} — ${endsOn ?? "…"}` },
+            ...(str(input.note) ? [{ label: L("notes"), value: String(input.note) }] : []),
+          ],
+          payload: {
+            employee_id: emp.id,
+            starts_on: startsOn,
+            ends_on: endsOn,
+            note: str(input.note) ?? "",
+          },
+        },
+      };
+    }
+    case "propose_end_sick_leave": {
+      const emp = await resolveEmployee(orgId, String(input.employee ?? ""));
+      if (!emp) return { ok: false, error: "employee_not_found" };
+      if ("ambiguous" in emp) {
+        return { ok: false, error: `employee_ambiguous: ${emp.ambiguous.join(", ")}` };
+      }
+      const endsOn = day(input.endsOn);
+      if (!endsOn) return { ok: false, error: "invalid_date" };
+      const supabase = await createClient();
+      const { data: open } = await supabase
+        .from("sick_leaves")
+        .select("id, starts_on")
+        .eq("organization_id", orgId)
+        .eq("employee_id", emp.id)
+        .is("ends_on", null)
+        .order("starts_on", { ascending: false })
+        .limit(1);
+      const leave = open?.[0];
+      if (!leave) return { ok: false, error: "no_open_sick_leave" };
+      return {
+        ok: true,
+        proposal: {
+          action: "end_sick_leave",
+          fields: [
+            { label: L("assistEmployee"), value: emp.full_name },
+            { label: L("assistPeriod"), value: `${leave.starts_on} — ${endsOn}` },
+          ],
+          payload: { id: leave.id, employee_id: emp.id, ends_on: endsOn },
+        },
+      };
+    }
+    case "propose_set_leave_status": {
+      const emp = await resolveEmployee(orgId, String(input.employee ?? ""));
+      if (!emp) return { ok: false, error: "employee_not_found" };
+      if ("ambiguous" in emp) {
+        return { ok: false, error: `employee_ambiguous: ${emp.ambiguous.join(", ")}` };
+      }
+      const status = input.status === "approved" || input.status === "planned" ? String(input.status) : null;
+      if (!status) return { ok: false, error: "invalid_payload" };
+      const supabase = await createClient();
+      const today = new Date().toISOString().slice(0, 10);
+      const { data } = await supabase
+        .from("leaves")
+        .select("id, starts_on, ends_on, status")
+        .eq("organization_id", orgId)
+        .eq("employee_id", emp.id)
+        .gte("ends_on", today)
+        .order("starts_on");
+      const wantedStart = day(input.startsOn);
+      const candidates = (data ?? []).filter((l) => !wantedStart || l.starts_on === wantedStart);
+      if (candidates.length === 0) return { ok: false, error: "leave_not_found" };
+      if (candidates.length > 1) {
+        return {
+          ok: false,
+          error: `leave_ambiguous: ${candidates.map((l) => l.starts_on).join(", ")}`,
+        };
+      }
+      const leave = candidates[0];
+      return {
+        ok: true,
+        proposal: {
+          action: "set_leave_status",
+          fields: [
+            { label: L("assistEmployee"), value: emp.full_name },
+            { label: L("assistPeriod"), value: `${leave.starts_on} — ${leave.ends_on}` },
+            { label: L("status"), value: L(status === "approved" ? "statusApproved" : "statusPlanned") },
+          ],
+          payload: { id: leave.id, status },
+        },
+      };
+    }
+    case "propose_create_tour": {
+      const tourNumber = str(input.tourNumber);
+      if (!tourNumber) return { ok: false, error: "invalid_payload" };
+      const dup = await resolveTour(orgId, tourNumber);
+      if (dup) return { ok: false, error: `tour_already_exists: ${dup.tour_number}` };
+      const zone = str(input.zone);
+      return {
+        ok: true,
+        proposal: {
+          action: "create_tour",
+          fields: [{ label: L("tour"), value: zone ? `${tourNumber} · ${zone}` : tourNumber }],
+          payload: { tour_number: tourNumber, zone },
+        },
+      };
+    }
+    case "propose_assign_tour": {
+      // Без tourNumber — снять тур с авто.
+      let tour: Awaited<ReturnType<typeof resolveTour>> = null;
+      const tourRef = str(input.tourNumber);
+      if (tourRef) {
+        tour = await resolveTour(orgId, tourRef);
+        if (!tour) return { ok: false, error: "tour_not_found" };
+      }
+      return {
+        ok: true,
+        proposal: {
+          action: "assign_tour",
+          fields: [...vehicleField, { label: L("tour"), value: tour?.tour_number ?? "—" }],
+          payload: { vehicle_id: vehicle!.id, tour_id: tour?.id ?? null },
+        },
+      };
+    }
+    case "propose_add_vehicle_document":
+    case "propose_add_employee_document": {
+      const forVehicle = name === "propose_add_vehicle_document";
+      const allowed = forVehicle
+        ? ["registration", "accounting_control", "insurance", "tuv_hu", "leasing", "other"]
+        : ["contract", "ausweis", "drivers_license", "other"];
+      const docType = str(input.docType);
+      if (!docType || !allowed.includes(docType)) return { ok: false, error: "invalid_payload" };
+      let emp: { id: string; full_name: string } | null = null;
+      if (!forVehicle) {
+        const hit = await resolveEmployee(orgId, String(input.employee ?? ""));
+        if (!hit) return { ok: false, error: "employee_not_found" };
+        if ("ambiguous" in hit) {
+          return { ok: false, error: `employee_ambiguous: ${hit.ambiguous.join(", ")}` };
+        }
+        emp = hit;
+      }
+      const DOC_KEY: Record<string, string> = {
+        registration: "vdocRegistration",
+        accounting_control: "vdocAccounting",
+        insurance: "vdocInsurance",
+        tuv_hu: "vdocTuvHu",
+        leasing: "vdocLeasing",
+        contract: "contractDoc",
+        ausweis: "ausweisDoc",
+        drivers_license: "licenseDoc",
+        other: "otherDoc",
+      };
+      const issuedOn = day(input.issuedOn);
+      const expiresOn = day(input.expiresOn);
+      const base = {
+        doc_type: docType,
+        provider: str(input.provider),
+        number: str(input.number),
+        issued_on: issuedOn,
+        expires_on: expiresOn,
+      };
+      return {
+        ok: true,
+        proposal: {
+          action: forVehicle ? "add_vehicle_document" : "add_employee_document",
+          fields: [
+            ...(forVehicle
+              ? vehicleField
+              : [{ label: L("assistEmployee"), value: emp!.full_name }]),
+            { label: L("documentType"), value: L(DOC_KEY[docType]) },
+            ...(str(input.provider) ? [{ label: L("provider"), value: String(input.provider) }] : []),
+            ...(str(input.number) ? [{ label: L("docNumber"), value: String(input.number) }] : []),
+            ...(issuedOn ? [{ label: L("issuedOn"), value: issuedOn }] : []),
+            ...(expiresOn ? [{ label: L("expiresOn"), value: expiresOn }] : []),
+          ],
+          payload: forVehicle
+            ? { vehicle_id: vehicle!.id, ...base }
+            : { employee_id: emp!.id, ...base },
         },
       };
     }

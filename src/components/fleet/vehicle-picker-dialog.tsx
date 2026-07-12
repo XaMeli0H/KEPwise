@@ -22,12 +22,14 @@ export type PickerVehicle = {
 export function VehiclePickerDialog({
   vehicles,
   buttonLabel,
+  buttonClassName,
   title,
   placeholder,
   empty,
 }: {
   vehicles: PickerVehicle[];
   buttonLabel: string;
+  buttonClassName?: string;
   title: string;
   placeholder: string;
   empty: string;
@@ -45,7 +47,7 @@ export function VehiclePickerDialog({
 
   return (
     <>
-      <Button variant="secondary" className="px-3" onClick={() => setOpen(true)}>
+      <Button variant="secondary" className={`px-3 ${buttonClassName ?? ""}`} onClick={() => setOpen(true)}>
         <AppIcon name="wrench" className="inline size-4 -translate-y-px" /> {buttonLabel}
       </Button>
       {open &&

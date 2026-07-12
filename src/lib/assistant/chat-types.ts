@@ -19,7 +19,21 @@ export type AssistantProposal = {
     | "add_repair"
     | "add_complaint"
     | "add_leave"
-    | "add_vehicle";
+    | "add_vehicle"
+    | "report_breakdown"
+    | "assign_vehicle"
+    | "start_repair"
+    | "complete_repair"
+    | "set_task_status"
+    | "update_complaint_status"
+    | "add_employee"
+    | "add_sick_leave"
+    | "end_sick_leave"
+    | "set_leave_status"
+    | "create_tour"
+    | "assign_tour"
+    | "add_vehicle_document"
+    | "add_employee_document";
   /** Локализованные пары «подпись → значение» для карточки (сервер собирает). */
   fields: { label: string; value: string }[];
   /** Аргументы для server action (уже с uuid вместо номеров/имён). */

@@ -491,7 +491,9 @@ export async function reportBreakdown(input: {
 
   // 2b. Создаём запись ремонта — чтобы авто сразу появилось во вкладке «Ремонты»
   // (единая система). Открытая, major; описание из комментария или дефолт.
-  await supabase.from("repairs").insert({
+  // RLS ремонтов требует права maintenance: у fleet-редактора без него запись
+  // не создастся — поломку не валим, но фиксируем в логе (иначе теряется молча).
+  const { error: repairError } = await supabase.from("repairs").insert({
     organization_id: orgId,
     vehicle_id: input.vehicleId,
     occurred_on: new Date().toISOString().slice(0, 10),
@@ -512,6 +514,9 @@ export async function reportBreakdown(input: {
     comment: "",
     recorded_by: session.userId,
   });
+  if (repairError) {
+    console.error("[reportBreakdown] repair record failed:", repairError.message);
+  }
 
   // 3. Назначить водителя на замену (теперь сломанное авто уже без водителя).
   if (willReassign && input.replacementVehicleId) {

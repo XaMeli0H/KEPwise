@@ -15,6 +15,12 @@ if (!key || vals.length !== 6) {
   process.exit(1);
 }
 
+// Ключ попадает в RegExp и в код messages.ts — допускаем только идентификатор.
+if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key)) {
+  console.error(`Invalid key "${key}" — must be a plain identifier (letters, digits, _).`);
+  process.exit(1);
+}
+
 let s = readFileSync(path, "utf8");
 if (new RegExp(`\\n\\s+${key}:\\s`).test(s)) {
   console.error(`Key "${key}" already exists — aborting.`);

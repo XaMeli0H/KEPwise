@@ -247,6 +247,35 @@ export const TOOLS: AssistantTool[] = [
     },
   },
   {
+    name: "propose_report_breakdown",
+    module: "fleet",
+    mode: "write",
+    description:
+      "Предложить оформление поломки авто: статус → ремонт/простой, событие в историю, запись ремонта; опционально пересадить водителя на свободное авто-замену. Вызывать, когда пользователь говорит «машина сломалась», «попала в ДТП», «замени машину». Замену не выдумывай: если пользователь её не назвал — предложи свободные авто (list_vehicles, без водителя и не в ремонте) или оформи без замены.",
+    input_schema: {
+      type: "object",
+      properties: {
+        ...vehicleRef,
+        targetStatus: {
+          type: "string",
+          enum: ["in_maintenance", "out_of_service"],
+          description: "Куда перевести: in_maintenance (в ремонт) или out_of_service (простой); сомневаешься — in_maintenance",
+        },
+        reason: {
+          type: "string",
+          enum: ["breakdown", "accident", "scheduled"],
+          description: "Причина; не сказано — breakdown",
+        },
+        replacementVehicle: {
+          type: "string",
+          description: "Авто-замена (номер парка или госномер), на которую пересадить водителя (необязательно)",
+        },
+        comment: { type: "string", description: "Что случилось (необязательно)" },
+      },
+      required: ["vehicle", "targetStatus"],
+    },
+  },
+  {
     name: "propose_add_vehicle",
     module: "fleet",
     mode: "write",
@@ -272,6 +301,226 @@ export const TOOLS: AssistantTool[] = [
         odometer: { type: "number", description: "Текущий пробег, км (необязательно)" },
       },
       required: ["plateNumber", "make", "model"],
+    },
+  },
+  {
+    name: "propose_assign_vehicle",
+    module: "fleet",
+    mode: "write",
+    description:
+      "Предложить назначение водителя на авто или снятие с авто. Вызывать на «посади X на машину Y», «сними X с машины». Без vehicle — водитель снимается с текущего авто.",
+    input_schema: {
+      type: "object",
+      properties: {
+        employee: { type: "string", description: "Имя сотрудника, как назвал пользователь" },
+        vehicle: {
+          type: "string",
+          description: "Авто (номер парка или госномер); не указано — снять водителя с текущего авто",
+        },
+      },
+      required: ["employee"],
+    },
+  },
+  {
+    name: "propose_start_repair",
+    module: "maintenance",
+    mode: "write",
+    description:
+      "Предложить старт работ по открытому ремонту авто: ремонт → «В процессе», авто → «На ремонте».",
+    input_schema: { type: "object", properties: { ...vehicleRef }, required: ["vehicle"] },
+  },
+  {
+    name: "propose_complete_repair",
+    module: "maintenance",
+    mode: "write",
+    description:
+      "Предложить завершение текущего ремонта авто: ремонт закрывается, авто возвращается в строй (если нет других открытых ремонтов). Вызывать на «машина починена / вернулась из ремонта / ремонт готов».",
+    input_schema: {
+      type: "object",
+      properties: {
+        ...vehicleRef,
+        laborCost: { type: "number", description: "Стоимость работ, EUR (если названа)" },
+      },
+      required: ["vehicle"],
+    },
+  },
+  {
+    name: "propose_set_task_status",
+    module: "fleet",
+    mode: "write",
+    description:
+      "Предложить отметить задачу на авто выполненной (done) или снова открыть (open). Задачу называть частью названия.",
+    input_schema: {
+      type: "object",
+      properties: {
+        ...vehicleRef,
+        task: { type: "string", description: "Название задачи или его часть" },
+        status: { type: "string", enum: ["done", "open"], description: "done — выполнена, open — открыть заново" },
+      },
+      required: ["vehicle", "task", "status"],
+    },
+  },
+  {
+    name: "propose_update_complaint_status",
+    module: "claims",
+    mode: "write",
+    description:
+      "Предложить смену статуса СУЩЕСТВУЮЩЕЙ жалобы: инструмент сам найдёт её по номеру посылки, других данных не нужно — не переспрашивай тип/сумму. Статус GLS и/или внутренний, хотя бы один.",
+    input_schema: {
+      type: "object",
+      properties: {
+        parcelNumber: { type: "string", description: "Номер посылки жалобы" },
+        glsStatus: {
+          type: "string",
+          enum: ["open", "submitted", "accepted", "rejected"],
+          description: "Статус GLS (если меняем)",
+        },
+        internalStatus: {
+          type: "string",
+          enum: ["open", "in_progress", "resolved"],
+          description: "Внутренний статус (если меняем)",
+        },
+      },
+      required: ["parcelNumber"],
+    },
+  },
+  {
+    name: "propose_add_employee",
+    module: "hr",
+    mode: "write",
+    description:
+      "Предложить добавление сотрудника: имя, табельный номер (необязательно), водитель ли. Детали (телефон, адрес, даты) заполняются потом в карточке сотрудника.",
+    input_schema: {
+      type: "object",
+      properties: {
+        fullName: { type: "string", description: "Полное имя" },
+        employeeCode: { type: "string", description: "Табельный номер (необязательно)" },
+        isDriver: { type: "boolean", description: "Водитель ли; не сказано — true" },
+      },
+      required: ["fullName"],
+    },
+  },
+  {
+    name: "propose_add_sick_leave",
+    module: "hr",
+    mode: "write",
+    description:
+      "Предложить больничный сотрудника («X заболел / на больничном»). Дата окончания не обязательна — больничный можно закрыть позже.",
+    input_schema: {
+      type: "object",
+      properties: {
+        employee: { type: "string", description: "Имя сотрудника" },
+        startsOn: { type: "string", description: "Начало YYYY-MM-DD; сегодня, если не сказано иное" },
+        endsOn: { type: "string", description: "Окончание YYYY-MM-DD (необязательно)" },
+        note: { type: "string", description: "Заметка (необязательно)" },
+      },
+      required: ["employee", "startsOn"],
+    },
+  },
+  {
+    name: "propose_end_sick_leave",
+    module: "hr",
+    mode: "write",
+    description:
+      "Предложить закрытие открытого больничного («X вышел с больничного/выздоровел»): фиксируется дата выхода.",
+    input_schema: {
+      type: "object",
+      properties: {
+        employee: { type: "string", description: "Имя сотрудника" },
+        endsOn: { type: "string", description: "Дата окончания YYYY-MM-DD; сегодня, если не сказано иное" },
+      },
+      required: ["employee", "endsOn"],
+    },
+  },
+  {
+    name: "propose_set_leave_status",
+    module: "scheduling",
+    mode: "write",
+    description:
+      "Предложить согласование отпуска: статус approved (согласован) или planned (вернуть в план). Если у сотрудника несколько отпусков — уточни дату начала.",
+    input_schema: {
+      type: "object",
+      properties: {
+        employee: { type: "string", description: "Имя сотрудника" },
+        status: { type: "string", enum: ["approved", "planned"], description: "Новый статус" },
+        startsOn: { type: "string", description: "Начало отпуска YYYY-MM-DD (для выбора при нескольких)" },
+      },
+      required: ["employee", "status"],
+    },
+  },
+  {
+    name: "propose_create_tour",
+    module: "scheduling",
+    mode: "write",
+    description: "Предложить создание тура GLS: номер тура и зона (необязательно).",
+    input_schema: {
+      type: "object",
+      properties: {
+        tourNumber: { type: "string", description: "Номер тура" },
+        zone: { type: "string", description: "Зона/район (необязательно)" },
+      },
+      required: ["tourNumber"],
+    },
+  },
+  {
+    name: "propose_assign_tour",
+    module: "scheduling",
+    mode: "write",
+    description:
+      "Предложить привязку существующего тура GLS к авто (или снятие тура, если tourNumber не указан). Нет такого тура — сначала предложи создать его через propose_create_tour.",
+    input_schema: {
+      type: "object",
+      properties: {
+        ...vehicleRef,
+        tourNumber: { type: "string", description: "Номер тура; не указан — снять тур с авто" },
+      },
+      required: ["vehicle"],
+    },
+  },
+  {
+    name: "propose_add_vehicle_document",
+    module: "fleet",
+    mode: "write",
+    description:
+      "Предложить запись документа авто (без файла — только данные): тип, номер, даты. Файл пользователь прикрепит в карточке авто.",
+    input_schema: {
+      type: "object",
+      properties: {
+        ...vehicleRef,
+        docType: {
+          type: "string",
+          enum: ["registration", "accounting_control", "insurance", "tuv_hu", "leasing", "other"],
+          description: "Тип: registration (Zulassung), accounting_control, insurance, tuv_hu (ТО), leasing, other",
+        },
+        provider: { type: "string", description: "Провайдер/страховая (необязательно)" },
+        number: { type: "string", description: "Номер документа (необязательно)" },
+        issuedOn: { type: "string", description: "Выдан YYYY-MM-DD (необязательно)" },
+        expiresOn: { type: "string", description: "Действует до YYYY-MM-DD (необязательно)" },
+      },
+      required: ["vehicle", "docType"],
+    },
+  },
+  {
+    name: "propose_add_employee_document",
+    module: "hr",
+    mode: "write",
+    description:
+      "Предложить запись документа сотрудника (без файла): тип, номер, даты. Файл пользователь прикрепит в карточке сотрудника.",
+    input_schema: {
+      type: "object",
+      properties: {
+        employee: { type: "string", description: "Имя сотрудника" },
+        docType: {
+          type: "string",
+          enum: ["contract", "ausweis", "drivers_license", "other"],
+          description: "Тип: contract (договор), ausweis (KEP-Ausweis), drivers_license (права), other",
+        },
+        provider: { type: "string", description: "Кем выдан (необязательно)" },
+        number: { type: "string", description: "Номер документа (необязательно)" },
+        issuedOn: { type: "string", description: "Выдан YYYY-MM-DD (необязательно)" },
+        expiresOn: { type: "string", description: "Действует до YYYY-MM-DD (необязательно)" },
+      },
+      required: ["employee", "docType"],
     },
   },
 ];
