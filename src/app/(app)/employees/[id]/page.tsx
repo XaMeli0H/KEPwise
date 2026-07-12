@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { archiveEmployee, restoreEmployee } from "@/lib/actions/personnel";
 import { setEmployeeDetails } from "@/lib/actions/employees";
@@ -10,6 +11,7 @@ import { getSignedUrl } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OnboardingChecklist } from "@/components/personnel/onboarding-checklist";
 import { DocumentsSection } from "@/components/personnel/documents-section";
+import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
 import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
 import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
@@ -146,6 +148,65 @@ export default async function EmployeeDetailPage({
   }));
   const currentVehicleId =
     (orgVehicles ?? []).find((v) => v.assigned_employee_id === id)?.id ?? null;
+
+  // --- Доступ в приложение: связь сотрудника с аккаунтом организации ---
+  const canManageAccess = isAdmin(session);
+  const [{ data: memberRows }, { data: linkedEmps }] = await Promise.all([
+    supabase
+      .from("organization_members")
+      .select("id, user_id, is_active, module_access, is_owner")
+      .eq("organization_id", orgId),
+    supabase
+      .from("employees")
+      .select("user_id")
+      .eq("organization_id", orgId)
+      .not("user_id", "is", null),
+  ]);
+  // Email'ы — через сервисный клиент; без ключа секция работает без email/подсказки.
+  const emailByUserId = new Map<string, string>();
+  try {
+    const admin = createAdminClient();
+    const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
+    for (const u of list?.users ?? []) emailByUserId.set(u.id, u.email ?? "");
+  } catch {
+    // нет service-role ключа — fail-soft
+  }
+  // Локализованное краткое описание прав: владелец — «owner», иначе модули с уровнем.
+  const ACCESS_MODULE_KEY: Record<string, string> = { inspection: "walkaround", admin: "adminArea" };
+  const linkedMember = e.user_id
+    ? (memberRows ?? []).find((m) => m.user_id === e.user_id)
+    : undefined;
+  const linkedAccount = linkedMember
+    ? {
+        email: emailByUserId.get(linkedMember.user_id) ?? "",
+        isActive: linkedMember.is_active as boolean,
+        accessSummary: linkedMember.is_owner
+          ? t(locale, "owner")
+          : Object.entries((linkedMember.module_access ?? {}) as Record<string, string>)
+              .map(
+                ([k, v]) =>
+                  `${t(locale, ACCESS_MODULE_KEY[k] ?? k)} (${t(locale, v === "edit" ? "accessEdit" : "accessView")})`,
+              )
+              .join(", "),
+      }
+    : null;
+  const linkedUserIds = new Set((linkedEmps ?? []).map((r) => r.user_id as string));
+  const unlinkedRows = canManageAccess
+    ? (memberRows ?? []).filter((m) => !m.is_owner && m.is_active && !linkedUserIds.has(m.user_id))
+    : [];
+  const nameByUserId = new Map<string, string>();
+  if (unlinkedRows.length > 0) {
+    const { data: profileRows } = await supabase
+      .from("profiles")
+      .select("id, full_name")
+      .in("id", unlinkedRows.map((m) => m.user_id as string));
+    for (const p of profileRows ?? []) nameByUserId.set(p.id as string, (p.full_name as string) ?? "");
+  }
+  const unlinkedMembers = unlinkedRows.map((m) => ({
+    memberId: m.id as string,
+    email: emailByUserId.get(m.user_id) ?? "",
+    fullName: nameByUserId.get(m.user_id) ?? "",
+  }));
 
   return (
     <div className="space-y-4">
@@ -345,6 +406,14 @@ export default async function EmployeeDetailPage({
       )}
 
       <OnboardingChecklist employeeId={id} onboarding={e.onboarding} locale={locale} canEdit={canEdit} />
+
+      <EmployeeAccessSection
+        employeeId={id}
+        employeeName={e.full_name}
+        linked={linkedAccount}
+        unlinkedMembers={unlinkedMembers}
+        canManage={canManageAccess}
+      />
 
       <DocumentsSection
         employeeId={id}
