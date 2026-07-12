@@ -132,15 +132,19 @@ export async function grantEmployeeAccess(input: {
   });
   if (!res.ok || !res.userId) return res;
 
-  const { error: linkErr } = await supabase
+  const { data: linked, error: linkErr } = await supabase
     .from("employees")
     .update({ user_id: res.userId })
     .eq("id", input.employeeId)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .is("user_id", null)
+    .select("id");
   if (linkErr) {
     // Аккаунт создан, но связь не встала — вернём креды с ошибкой связи, не маскируя.
     return { ...res, ok: false, error: linkErr.code === "23505" ? "alreadyLinked" : linkErr.message };
   }
+  // Гонка: сотрудника успели связать параллельно — не перезаписываем чужую связь.
+  if (!linked?.length) return { ...res, ok: false, error: "alreadyLinked" };
   revalidatePath(`/employees/${input.employeeId}`);
   revalidatePath("/settings/team");
   return res;
