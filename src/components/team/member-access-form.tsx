@@ -11,11 +11,7 @@ import {
 import { type ModuleAccess, type ModuleLevel, type OrganizationMember } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 import { CredentialField } from "@/components/settings/credential-field";
-
-// Функциональные модули с реальным UI (порядок как в ответственных).
-const MODULES = ["fleet", "inspection", "maintenance", "claims", "hr", "scheduling", "fuel"] as const;
-// Ярлык модуля: ключ "inspection" в i18n = «Повреждения», а модуль — обход (walkaround).
-const MODULE_LABEL: Record<string, string> = { inspection: "walkaround" };
+import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 
 export function MemberAccessForm({
   member,
@@ -30,12 +26,17 @@ export function MemberAccessForm({
   const [pending, start] = useTransition();
   const [access, setAccess] = useState<ModuleAccess>(member.module_access ?? {});
 
+  // Каждое изменение сразу сохраняется на сервере (как и раньше).
+  function apply(next: ModuleAccess) {
+    setAccess(next);
+    start(() => updateMemberAccess(member.id, next));
+  }
+
   function setLevel(key: string, value: "" | ModuleLevel) {
     const next: ModuleAccess = { ...access };
     if (value === "") delete next[key as keyof ModuleAccess];
     else next[key as keyof ModuleAccess] = value;
-    setAccess(next);
-    start(() => updateMemberAccess(member.id, next));
+    apply(next);
   }
 
   // Владелец — всегда полный доступ, права не редактируются.
@@ -52,21 +53,7 @@ export function MemberAccessForm({
 
   return (
     <div className="space-y-2 rounded-2xl border border-border bg-card p-4">
-      {MODULES.map((module) => (
-        <div key={module} className="flex items-center justify-between gap-3">
-          <span className="text-sm">{t(MODULE_LABEL[module] ?? module)}</span>
-          <select
-            value={access[module] ?? ""}
-            disabled={pending}
-            onChange={(e) => setLevel(module, e.target.value as "" | ModuleLevel)}
-            className="min-h-9 rounded-lg border border-border bg-card px-2 text-sm"
-          >
-            <option value="">{t("accessNone")}</option>
-            <option value="view">{t("accessView")}</option>
-            <option value="edit">{t("accessEdit")}</option>
-          </select>
-        </div>
-      ))}
+      <ModuleAccessPicker value={access} onChange={apply} disabled={pending} />
 
       {viewerIsOwner && (
         <label className="flex items-center justify-between gap-3 border-t border-border pt-3 text-sm font-medium">

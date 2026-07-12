@@ -19,6 +19,7 @@ import { EmployeeVehicleForm } from "@/components/personnel/employee-vehicle-for
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
+import { MODULE_LABEL } from "@/lib/team/module-access";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import type { Employee, EmployeeDocument, EmploymentType, SickLeave } from "@/types/database";
 
@@ -192,7 +193,8 @@ export default async function EmployeeDetailPage({
     for (const u of authUsers) emailByUserId.set(u.id, u.email ?? "");
   }
   // Локализованное краткое описание прав: владелец — «owner», иначе модули с уровнем.
-  const ACCESS_MODULE_KEY: Record<string, string> = { inspection: "walkaround", admin: "adminArea" };
+  // Ярлыки — из общего словаря пикера; admin в пикере нет, добавляем его ключ сверху.
+  const ACCESS_MODULE_KEY: Record<string, string> = { ...MODULE_LABEL, admin: "adminArea" };
   const linkedMember = e.user_id
     ? memberRows.find((m) => m.user_id === e.user_id)
     : undefined;

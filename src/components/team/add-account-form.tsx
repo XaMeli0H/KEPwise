@@ -5,9 +5,7 @@ import { inviteAccount } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 import { CredentialsBox } from "@/components/team/credentials-box";
-
-const MODULES = ["fleet", "inspection", "maintenance", "claims", "hr", "scheduling", "fuel"] as const;
-const MODULE_LABEL: Record<string, string> = { inspection: "walkaround" };
+import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 
 export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
   const { t } = useI18n();
@@ -71,20 +69,7 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
       <p className="text-xs text-muted-foreground">{t("inviteHint")}</p>
 
       <div className="space-y-2 border-t border-border pt-3">
-        {MODULES.map((m) => (
-          <div key={m} className="flex items-center justify-between gap-3">
-            <span className="text-sm">{t(MODULE_LABEL[m] ?? m)}</span>
-            <select
-              className="min-h-9 rounded-lg border border-border bg-card px-2 text-sm"
-              value={access[m] ?? ""}
-              onChange={(e) => setLevel(m, e.target.value as "" | ModuleLevel)}
-            >
-              <option value="">{t("accessNone")}</option>
-              <option value="view">{t("accessView")}</option>
-              <option value="edit">{t("accessEdit")}</option>
-            </select>
-          </div>
-        ))}
+        <ModuleAccessPicker value={access} onChange={setAccess} />
         {viewerIsOwner && (
           <label className="flex items-center justify-between gap-3 border-t border-border pt-3 text-sm font-medium">
             <span>🛡 {t("adminArea")}</span>

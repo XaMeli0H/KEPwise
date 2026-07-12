@@ -7,13 +7,11 @@ import {
   linkEmployeeAccount,
   unlinkEmployeeAccess,
 } from "@/lib/actions/team";
-import { type ModuleAccess, type ModuleLevel } from "@/types/database";
+import { type ModuleAccess } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 import { CredentialsBox } from "@/components/team/credentials-box";
+import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 
-// Тот же набор модулей и уровней, что и в add-account-form.tsx / member-access-form.tsx.
-const MODULES = ["fleet", "inspection", "maintenance", "claims", "hr", "scheduling", "fuel"] as const;
-const MODULE_LABEL: Record<string, string> = { inspection: "walkaround" };
 // Известные i18n-ключи ошибок экшенов; всё остальное — generic "error".
 const KNOWN_ERRORS = new Set(["notFound", "alreadyLinked", "emailExists", "serviceKeyMissing"]);
 
@@ -46,13 +44,6 @@ export function EmployeeAccessSection({
     // Неизвестную ошибку маскируем generic-текстом, но не теряем — в консоль.
     if (key && !KNOWN_ERRORS.has(key)) console.error(key);
     setError(t(key && KNOWN_ERRORS.has(key) ? key : "error"));
-  }
-
-  function setLevel(key: string, value: "" | ModuleLevel) {
-    const next: ModuleAccess = { ...access };
-    if (value === "") delete next[key as keyof ModuleAccess];
-    else next[key as keyof ModuleAccess] = value;
-    setAccess(next);
   }
 
   const suggestion = !linked
@@ -198,21 +189,7 @@ export function EmployeeAccessSection({
                 required
               />
               <div className="space-y-2 border-t border-border pt-3">
-                {MODULES.map((m) => (
-                  <div key={m} className="flex items-center justify-between gap-3">
-                    <span className="text-sm">{t(MODULE_LABEL[m] ?? m)}</span>
-                    <select
-                      aria-label={t(MODULE_LABEL[m] ?? m)}
-                      className="min-h-9 rounded-lg border border-border bg-card px-2 text-sm"
-                      value={access[m] ?? ""}
-                      onChange={(e) => setLevel(m, e.target.value as "" | ModuleLevel)}
-                    >
-                      <option value="">{t("accessNone")}</option>
-                      <option value="view">{t("accessView")}</option>
-                      <option value="edit">{t("accessEdit")}</option>
-                    </select>
-                  </div>
-                ))}
+                <ModuleAccessPicker value={access} onChange={setAccess} />
               </div>
               <div className="flex gap-2">
                 <button
