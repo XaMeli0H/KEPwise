@@ -79,7 +79,7 @@ export async function getVehicleHistory(
       .eq("status", "submitted"),
     supabase
       .from("repairs")
-      .select("occurred_on, severity, description, status")
+      .select("occurred_on, severity, description, status, recorded_by")
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId),
     supabase
@@ -99,6 +99,7 @@ export async function getVehicleHistory(
     ...(statusEvents.data ?? []).map((s) => s.actor_id as string | null),
     ...(inspections.data ?? []).map((i) => i.inspected_by as string | null),
     ...(damages.data ?? []).map((d) => d.created_by as string | null),
+    ...(repairs.data ?? []).map((r) => r.recorded_by as string | null),
     ...(odo.data ?? []).map((o) => o.recorded_by as string | null),
   ]);
   const authorOf = (userId: unknown): string | undefined =>
@@ -205,6 +206,7 @@ export async function getVehicleHistory(
         ? `${t(locale, "maintenance")}: ${r.description}`
         : t(locale, "maintenance"),
       detail: t(locale, r.severity === "major" ? "repairMajor" : "repairMinor"),
+      author: authorOf(r.recorded_by),
     });
   }
 
