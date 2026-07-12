@@ -130,24 +130,26 @@ export async function grantEmployeeAccess(input: {
     email: input.email,
     moduleAccess: input.moduleAccess,
   });
-  if (!res.ok || !res.userId) return res;
+  // userId — внутренняя деталь, клиенту его не сериализуем.
+  const { userId, ...pub } = res;
+  if (!res.ok || !userId) return pub;
 
   const { data: linked, error: linkErr } = await supabase
     .from("employees")
-    .update({ user_id: res.userId })
+    .update({ user_id: userId })
     .eq("id", input.employeeId)
     .eq("organization_id", orgId)
     .is("user_id", null)
     .select("id");
   if (linkErr) {
     // Аккаунт создан, но связь не встала — вернём креды с ошибкой связи, не маскируя.
-    return { ...res, ok: false, error: linkErr.code === "23505" ? "alreadyLinked" : linkErr.message };
+    return { ...pub, ok: false, error: linkErr.code === "23505" ? "alreadyLinked" : linkErr.message };
   }
   // Гонка: сотрудника успели связать параллельно — не перезаписываем чужую связь.
-  if (!linked?.length) return { ...res, ok: false, error: "alreadyLinked" };
+  if (!linked?.length) return { ...pub, ok: false, error: "alreadyLinked" };
   revalidatePath(`/employees/${input.employeeId}`);
   revalidatePath("/settings/team");
-  return res;
+  return pub;
 }
 
 // Привязать существующий аккаунт к сотруднику.
@@ -158,6 +160,15 @@ export async function linkEmployeeAccount(
   const session = await requireAdmin();
   const orgId = session.organization!.id;
   const supabase = await createClient();
+
+  const { data: emp } = await supabase
+    .from("employees")
+    .select("id, user_id")
+    .eq("id", employeeId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!emp) return { ok: false, error: "notFound" };
+  if (emp.user_id) return { ok: false, error: "alreadyLinked" };
 
   const { data: member } = await supabase
     .from("organization_members")
@@ -185,15 +196,18 @@ export async function linkEmployeeAccount(
 }
 
 // Отвязать аккаунт от сотрудника (аккаунт остаётся жить).
-export async function unlinkEmployeeAccess(employeeId: string): Promise<{ ok: boolean }> {
+export async function unlinkEmployeeAccess(
+  employeeId: string,
+): Promise<{ ok: boolean; error?: string }> {
   const session = await requireAdmin();
   const orgId = session.organization!.id;
   const supabase = await createClient();
-  await supabase
+  const { error } = await supabase
     .from("employees")
     .update({ user_id: null })
     .eq("id", employeeId)
     .eq("organization_id", orgId);
+  if (error) return { ok: false, error: error.message };
   revalidatePath(`/employees/${employeeId}`);
   revalidatePath("/settings/team");
   return { ok: true };
