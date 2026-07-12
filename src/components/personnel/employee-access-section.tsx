@@ -43,6 +43,8 @@ export function EmployeeAccessSection({
   const [creds, setCreds] = useState<{ email: string; password: string } | null>(null);
 
   function showError(key?: string) {
+    // Неизвестную ошибку маскируем generic-текстом, но не теряем — в консоль.
+    if (key && !KNOWN_ERRORS.has(key)) console.error(key);
     setError(t(key && KNOWN_ERRORS.has(key) ? key : "error"));
   }
 
@@ -70,6 +72,7 @@ export function EmployeeAccessSection({
 
   function runUnlink() {
     setError("");
+    setCreds(null);
     start(async () => {
       const res = await unlinkEmployeeAccess(employeeId);
       if (!res.ok) showError(res.error);
@@ -199,6 +202,7 @@ export function EmployeeAccessSection({
                   <div key={m} className="flex items-center justify-between gap-3">
                     <span className="text-sm">{t(MODULE_LABEL[m] ?? m)}</span>
                     <select
+                      aria-label={t(MODULE_LABEL[m] ?? m)}
                       className="min-h-9 rounded-lg border border-border bg-card px-2 text-sm"
                       value={access[m] ?? ""}
                       onChange={(e) => setLevel(m, e.target.value as "" | ModuleLevel)}
@@ -232,6 +236,7 @@ export function EmployeeAccessSection({
           {mode === "link" && (
             <div className="space-y-3 rounded-2xl border border-border p-3">
               <select
+                aria-label={t("linkAccountBtn")}
                 className={field}
                 value={selectedMember}
                 onChange={(e) => setSelectedMember(e.target.value)}
@@ -270,7 +275,11 @@ export function EmployeeAccessSection({
           <CredentialsBox email={creds.email} password={creds.password} />
         </div>
       )}
-      {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-2 text-xs text-danger">
+          {error}
+        </p>
+      )}
     </section>
   );
 }

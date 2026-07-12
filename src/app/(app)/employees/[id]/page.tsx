@@ -151,38 +151,58 @@ export default async function EmployeeDetailPage({
 
   // --- Доступ в приложение: связь сотрудника с аккаунтом организации ---
   const canManageAccess = isAdmin(session);
-  const [{ data: memberRows }, { data: linkedEmps }] = await Promise.all([
-    supabase
-      .from("organization_members")
-      .select("id, user_id, is_active, module_access, is_owner")
-      .eq("organization_id", orgId),
-    supabase
-      .from("employees")
-      .select("user_id")
-      .eq("organization_id", orgId)
-      .not("user_id", "is", null),
-  ]);
-  // Email'ы — через сервисный клиент; без ключа секция работает без email/подсказки.
+  type MemberRow = {
+    id: string;
+    user_id: string;
+    is_active: boolean;
+    module_access: Record<string, string> | null;
+    is_owner: boolean;
+  };
+  let memberRows: MemberRow[] = [];
+  let linkedEmps: { user_id: string }[] = [];
   const emailByUserId = new Map<string, string>();
-  try {
-    const admin = createAdminClient();
-    const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
-    for (const u of list?.users ?? []) emailByUserId.set(u.id, u.email ?? "");
-  } catch {
-    // нет service-role ключа — fail-soft
+  // Не-админу без привязки секция показывает только «Без доступа» — данные не нужны.
+  if (canManageAccess || e.user_id) {
+    const [membersRes, linkedRes, authUsers] = await Promise.all([
+      supabase
+        .from("organization_members")
+        .select("id, user_id, is_active, module_access, is_owner")
+        .eq("organization_id", orgId),
+      // Занятые аккаунты нужны только админу (селект/подсказка привязки).
+      canManageAccess
+        ? supabase
+            .from("employees")
+            .select("user_id")
+            .eq("organization_id", orgId)
+            .not("user_id", "is", null)
+        : Promise.resolve({ data: null }),
+      // Email'ы — через сервисный клиент; без ключа секция работает без email/подсказки.
+      (async () => {
+        try {
+          const admin = createAdminClient();
+          const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
+          return list?.users ?? [];
+        } catch {
+          return []; // нет service-role ключа — fail-soft
+        }
+      })(),
+    ]);
+    memberRows = (membersRes.data as MemberRow[] | null) ?? [];
+    linkedEmps = (linkedRes.data as { user_id: string }[] | null) ?? [];
+    for (const u of authUsers) emailByUserId.set(u.id, u.email ?? "");
   }
   // Локализованное краткое описание прав: владелец — «owner», иначе модули с уровнем.
   const ACCESS_MODULE_KEY: Record<string, string> = { inspection: "walkaround", admin: "adminArea" };
   const linkedMember = e.user_id
-    ? (memberRows ?? []).find((m) => m.user_id === e.user_id)
+    ? memberRows.find((m) => m.user_id === e.user_id)
     : undefined;
   const linkedAccount = linkedMember
     ? {
         email: emailByUserId.get(linkedMember.user_id) ?? "",
-        isActive: linkedMember.is_active as boolean,
+        isActive: linkedMember.is_active,
         accessSummary: linkedMember.is_owner
           ? t(locale, "owner")
-          : Object.entries((linkedMember.module_access ?? {}) as Record<string, string>)
+          : Object.entries(linkedMember.module_access ?? {})
               .map(
                 ([k, v]) =>
                   `${t(locale, ACCESS_MODULE_KEY[k] ?? k)} (${t(locale, v === "edit" ? "accessEdit" : "accessView")})`,
@@ -190,9 +210,9 @@ export default async function EmployeeDetailPage({
               .join(", "),
       }
     : null;
-  const linkedUserIds = new Set((linkedEmps ?? []).map((r) => r.user_id as string));
+  const linkedUserIds = new Set(linkedEmps.map((r) => r.user_id));
   const unlinkedRows = canManageAccess
-    ? (memberRows ?? []).filter((m) => !m.is_owner && m.is_active && !linkedUserIds.has(m.user_id))
+    ? memberRows.filter((m) => !m.is_owner && m.is_active && !linkedUserIds.has(m.user_id))
     : [];
   const nameByUserId = new Map<string, string>();
   if (unlinkedRows.length > 0) {
