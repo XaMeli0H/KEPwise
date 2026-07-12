@@ -64,7 +64,7 @@ export async function inviteAccount(input: {
   fullName: string;
   email: string;
   moduleAccess: ModuleAccess;
-}): Promise<{ ok: boolean; error?: string; email?: string; password?: string }> {
+}): Promise<{ ok: boolean; error?: string; email?: string; password?: string; userId?: string }> {
   const session = await requireAdmin();
   const orgId = session.organization!.id;
 
@@ -102,7 +102,97 @@ export async function inviteAccount(input: {
   });
   if (mErr) return { ok: false, error: mErr.message };
   revalidatePath("/settings/team");
-  return { ok: true, email, password };
+  return { ok: true, email, password, userId: data.user.id };
+}
+
+// Создать аккаунт для сотрудника и связать: ядро inviteAccount + employees.user_id.
+export async function grantEmployeeAccess(input: {
+  employeeId: string;
+  fullName: string;
+  email: string;
+  moduleAccess: ModuleAccess;
+}): Promise<{ ok: boolean; error?: string; email?: string; password?: string }> {
+  const session = await requireAdmin();
+  const orgId = session.organization!.id;
+  const supabase = await createClient();
+
+  const { data: emp } = await supabase
+    .from("employees")
+    .select("id, user_id")
+    .eq("id", input.employeeId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!emp) return { ok: false, error: "notFound" };
+  if (emp.user_id) return { ok: false, error: "alreadyLinked" };
+
+  const res = await inviteAccount({
+    fullName: input.fullName,
+    email: input.email,
+    moduleAccess: input.moduleAccess,
+  });
+  if (!res.ok || !res.userId) return res;
+
+  const { error: linkErr } = await supabase
+    .from("employees")
+    .update({ user_id: res.userId })
+    .eq("id", input.employeeId)
+    .eq("organization_id", orgId);
+  if (linkErr) {
+    // Аккаунт создан, но связь не встала — вернём креды с ошибкой связи, не маскируя.
+    return { ...res, ok: false, error: linkErr.code === "23505" ? "alreadyLinked" : linkErr.message };
+  }
+  revalidatePath(`/employees/${input.employeeId}`);
+  revalidatePath("/settings/team");
+  return res;
+}
+
+// Привязать существующий аккаунт к сотруднику.
+export async function linkEmployeeAccount(
+  employeeId: string,
+  memberId: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requireAdmin();
+  const orgId = session.organization!.id;
+  const supabase = await createClient();
+
+  const { data: member } = await supabase
+    .from("organization_members")
+    .select("user_id")
+    .eq("id", memberId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!member) return { ok: false, error: "notFound" };
+
+  const { data: updated, error } = await supabase
+    .from("employees")
+    .update({ user_id: member.user_id })
+    .eq("id", employeeId)
+    .eq("organization_id", orgId)
+    .is("user_id", null)
+    .select("id");
+  if (error) {
+    // 23505 — аккаунт уже привязан к другому сотруднику (уникальный индекс).
+    return { ok: false, error: error.code === "23505" ? "alreadyLinked" : error.message };
+  }
+  if (!updated?.length) return { ok: false, error: "alreadyLinked" }; // сотрудник уже связан
+  revalidatePath(`/employees/${employeeId}`);
+  revalidatePath("/settings/team");
+  return { ok: true };
+}
+
+// Отвязать аккаунт от сотрудника (аккаунт остаётся жить).
+export async function unlinkEmployeeAccess(employeeId: string): Promise<{ ok: boolean }> {
+  const session = await requireAdmin();
+  const orgId = session.organization!.id;
+  const supabase = await createClient();
+  await supabase
+    .from("employees")
+    .update({ user_id: null })
+    .eq("id", employeeId)
+    .eq("organization_id", orgId);
+  revalidatePath(`/employees/${employeeId}`);
+  revalidatePath("/settings/team");
+  return { ok: true };
 }
 
 // Возвращает результат (а не кидает) — чтобы реальная причина показывалась пользователю,
@@ -232,6 +322,12 @@ export async function deleteMember(memberId: string): Promise<{ ok: boolean; err
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
+  // Рвём связь с кадровой записью этой организации (auth-юзер может жить в другой орг).
+  await admin
+    .from("employees")
+    .update({ user_id: null })
+    .eq("organization_id", orgId)
+    .eq("user_id", userId);
   await admin.from("organization_members").delete().eq("id", memberId).eq("organization_id", orgId);
   const { data: others } = await admin
     .from("organization_members")
