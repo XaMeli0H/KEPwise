@@ -335,6 +335,8 @@ export interface Employee {
   vacation_days_per_year: number | null;
   vacation_days_adjustment: number;
   photo_path: string | null;
+  // Привязанный аккаунт (organization_members.user_id); null = без доступа в приложение.
+  user_id: string | null;
   onboarding: Record<string, unknown>;
   archived_at: string | null;
   archived_by: string | null;
