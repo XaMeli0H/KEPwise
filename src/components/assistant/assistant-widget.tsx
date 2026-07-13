@@ -246,10 +246,7 @@ export function AssistantWidget() {
                   <div className="flex size-14 items-center justify-center rounded-full bg-accent/15 text-accent">
                     <AppIcon name="sparkles" className="size-7" />
                   </div>
-                  <div>
-                    <p className="text-base font-semibold">{t("assistHint")}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{t("assistWelcomeSubtitle")}</p>
-                  </div>
+                  <p className="text-base font-semibold">{t("assistHint")}</p>
                   <div className="mt-1 flex w-full max-w-72 flex-col items-stretch gap-1.5">
                     {(["assistSuggestion1", "assistSuggestion2", "assistSuggestion3"] as const).map((k) => (
                       <button
