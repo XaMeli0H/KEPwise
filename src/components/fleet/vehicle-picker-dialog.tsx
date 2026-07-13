@@ -69,9 +69,10 @@ export function VehiclePickerDialog({
                 </button>
               </div>
               <div className="px-3 pt-3">
+                {/* Без autoFocus: мгновенная клавиатура закрывала пол-листа и
+                    триггерила iOS-зум/репейнт-баг fixed-слоя (iPhone 12 Pro). */}
                 <input
                   type="search"
-                  autoFocus
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   placeholder={placeholder}

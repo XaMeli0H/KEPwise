@@ -96,6 +96,7 @@ export function PhotoBatch({
         description: String(p.description ?? ""),
         value: typeof p.value === "number" ? p.value : 0,
         driverId: (p.driverId as string | null) ?? null,
+        tourNumber: String(p.tourNumber ?? ""),
         comment: String(p.comment ?? ""),
       };
       const missing = (json.missing ?? []) as string[];
@@ -185,6 +186,7 @@ export function PhotoBatch({
         glsStatus: "open",
         internalStatus: "open",
         value: card.data.value,
+        tourNumber: card.data.tourNumber || null,
         comment: card.data.comment,
         sourcePhotoPaths: paths,
       });

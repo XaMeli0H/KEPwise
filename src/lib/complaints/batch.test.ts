@@ -15,6 +15,7 @@ const ok: BatchCardData = {
   description: "Empfänger reklamiert",
   value: 25,
   driverId: null,
+  tourNumber: "6402",
   comment: "",
 };
 
@@ -77,7 +78,7 @@ describe("mergeExtractions", () => {
       description: "Empfänger reklamiert, Paket nicht erhalten — GEO prüfen",
       value: 0,
       driverId: null,
-      comment: "GLS Tour 6402",
+      comment: "Tour 6402",
     } as BatchCardData,
     missing: [] as string[],
   };
@@ -89,7 +90,7 @@ describe("mergeExtractions", () => {
       description: "BusinessParcel, Zugestellt 25.06, BRO LOGISTIK",
       value: 120,
       driverId: "drv-1",
-      comment: "GLS Tour 6402",
+      comment: "Tour 6402",
     } as BatchCardData,
     missing: ["occurredOn", "value"],
   };
@@ -102,7 +103,7 @@ describe("mergeExtractions", () => {
     expect(m.data.value).toBe(120);
     expect(m.data.description).toContain("Empfänger reklamiert");
     expect(m.data.description).toContain("BusinessParcel");
-    expect(m.data.comment).toBe("GLS Tour 6402"); // дубль не задваивается
+    expect(m.data.comment).toBe("Tour 6402"); // дубль не задваивается
   });
   it("missing остаётся только если поле не прочиталось с ОБЕИХ бумаг", () => {
     const m = mergeExtractions(paketdaten, taskReport);

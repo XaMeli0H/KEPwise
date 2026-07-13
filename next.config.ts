@@ -7,6 +7,9 @@ const nextConfig: NextConfig = {
     // Writes still bust it via revalidatePath() in the server actions, so data
     // stays fresh after add/edit/delete.
     staleTimes: { dynamic: 30, static: 180 },
+    // Файлы через server actions не гоняем (фото — напрямую в Storage);
+    // 2mb — страховка для длинного текста и множества полей формы.
+    serverActions: { bodySizeLimit: "2mb" },
   },
   async headers() {
     return [

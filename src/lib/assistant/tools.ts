@@ -114,7 +114,7 @@ export const TOOLS: AssistantTool[] = [
     module: "compliance",
     mode: "read",
     description:
-      "Статистика PQ-KEP (соответствие GLS): парк по классам (N1/N2/…), персонал по типам занятости, у каких водителей нет действующего KEP-Ausweis.",
+      "Статистика PQ-KEP (соответствие требованиям перевозчика): парк по классам (N1/N2/…), персонал по типам занятости, у каких водителей нет действующего KEP-Ausweis.",
     input_schema: { type: "object", properties: {} },
   },
   // ── запись (только предложения; пишет пользователь кнопкой на карточке) ──
@@ -224,6 +224,7 @@ export const TOOLS: AssistantTool[] = [
         description: { type: "string" },
         value: { type: "number", description: "Сумма ущерба, EUR" },
         driver: { type: "string", description: "Имя водителя, если назван (необязательно)" },
+        tourNumber: { type: "string", description: "Номер тура (Tour-Nr, обычно 4 цифры), если назван" },
       },
       required: ["occurredOn", "type", "description", "value"],
     },
@@ -365,7 +366,7 @@ export const TOOLS: AssistantTool[] = [
     module: "claims",
     mode: "write",
     description:
-      "Предложить смену статуса СУЩЕСТВУЮЩЕЙ жалобы: инструмент сам найдёт её по номеру посылки, других данных не нужно — не переспрашивай тип/сумму. Статус GLS и/или внутренний, хотя бы один.",
+      "Предложить смену статуса СУЩЕСТВУЮЩЕЙ жалобы: инструмент сам найдёт её по номеру посылки, других данных не нужно — не переспрашивай тип/сумму. Статус перевозчика и/или внутренний, хотя бы один.",
     input_schema: {
       type: "object",
       properties: {
@@ -373,7 +374,7 @@ export const TOOLS: AssistantTool[] = [
         glsStatus: {
           type: "string",
           enum: ["open", "submitted", "accepted", "rejected"],
-          description: "Статус GLS (если меняем)",
+          description: "Статус перевозчика (если меняем)",
         },
         internalStatus: {
           type: "string",
@@ -452,7 +453,7 @@ export const TOOLS: AssistantTool[] = [
     name: "propose_create_tour",
     module: "scheduling",
     mode: "write",
-    description: "Предложить создание тура GLS: номер тура и зона (необязательно).",
+    description: "Предложить создание тура: номер тура и зона (необязательно).",
     input_schema: {
       type: "object",
       properties: {
@@ -467,7 +468,7 @@ export const TOOLS: AssistantTool[] = [
     module: "scheduling",
     mode: "write",
     description:
-      "Предложить привязку существующего тура GLS к авто (или снятие тура, если tourNumber не указан). Нет такого тура — сначала предложи создать его через propose_create_tour.",
+      "Предложить привязку существующего тура к авто (или снятие тура, если tourNumber не указан). Нет такого тура — сначала предложи создать его через propose_create_tour.",
     input_schema: {
       type: "object",
       properties: {

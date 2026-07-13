@@ -575,6 +575,10 @@ export async function buildProposal(
         const emp = await resolveEmployee(orgId, driverRef);
         if (emp && !("ambiguous" in emp)) driver = emp;
       }
+      // Тур с бумаги (Tour-Nr): в карточке виден до записи; несуществующий
+      // помечаем «(новый)» — создастся при подтверждении, тихого мусора нет.
+      const complaintTour = str(input.tourNumber);
+      const knownTour = complaintTour ? await resolveTour(orgId, complaintTour) : null;
       return {
         ok: true,
         proposal: {
@@ -587,6 +591,9 @@ export async function buildProposal(
             { label: L("assistType"), value: type },
             { label: L("assistWork"), value: description },
             { label: L("assistCost"), value: `${value} €` },
+            ...(complaintTour
+              ? [{ label: L("tour"), value: knownTour ? complaintTour : `${complaintTour} (${L("tourNew")})` }]
+              : []),
             ...(driver ? [{ label: L("assistEmployee"), value: driver.full_name }] : []),
             ...(str(input.comment) ? [{ label: L("notes"), value: String(input.comment) }] : []),
           ],
@@ -599,6 +606,7 @@ export async function buildProposal(
             value,
             glsStatus: "open",
             internalStatus: "open",
+            ...(complaintTour ? { tourNumber: complaintTour } : {}),
             comment: str(input.comment) ?? "",
           },
         },

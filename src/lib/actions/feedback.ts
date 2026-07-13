@@ -3,13 +3,16 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext } from "@/lib/auth/session";
-import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { isValidFeedbackPhotoPath } from "@/lib/feedback/paths";
 
 const MAX_PHOTOS = 8;
 
 /**
- * «Поддержка»: клиент отправляет проблему или идею с фото. Доставка провайдеру — через
- * экран /platform (без email). Для «проблемы» с согласием — заодно включаем доступ провайдера.
+ * «Поддержка»: клиент отправляет проблему или идею. Фото уже загружены с клиента
+ * напрямую в Storage (см. lib/feedback/photo.ts) — сюда приходят только пути;
+ * File через тело action не гоняем (лимит bodySizeLimit). Доставка провайдеру —
+ * через экран /platform (без email). Для «проблемы» с согласием — заодно включаем
+ * доступ провайдера.
  */
 export async function submitFeedback(
   formData: FormData,
@@ -24,42 +27,20 @@ export async function submitFeedback(
   const orgId = session.organization.id;
   const supabase = await createClient();
 
-  const { data: row, error: insertErr } = await supabase
-    .from("feedback_messages")
-    .insert({
-      organization_id: orgId,
-      user_id: session.userId,
-      kind,
-      message,
-      photo_paths: [],
-    })
-    .select("id")
-    .single();
-  if (insertErr || !row) return { ok: false, error: "error" };
-
-  // Загружаем до 8 фото (любой формат). Ошибка одного файла не валит отправку.
-  const files = formData
-    .getAll("photos")
-    .filter((f): f is File => f instanceof File && f.size > 0)
+  const photoPaths = formData
+    .getAll("photoPaths")
+    .filter((p): p is string => typeof p === "string")
+    .filter((p) => isValidFeedbackPhotoPath(orgId, p))
     .slice(0, MAX_PHOTOS);
 
-  const uploaded: string[] = [];
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_") || "_";
-    const path = `${orgId}/feedback/${row.id}/${Date.now()}-${i}-${safeName}`;
-    const { error } = await supabase.storage
-      .from(STORAGE_BUCKETS.documents)
-      .upload(path, file, { upsert: false });
-    if (!error) uploaded.push(path);
-  }
-
-  if (uploaded.length > 0) {
-    await supabase
-      .from("feedback_messages")
-      .update({ photo_paths: uploaded })
-      .eq("id", row.id);
-  }
+  const { error: insertErr } = await supabase.from("feedback_messages").insert({
+    organization_id: orgId,
+    user_id: session.userId,
+    kind,
+    message,
+    photo_paths: photoPaths,
+  });
+  if (insertErr) return { ok: false, error: "error" };
 
   // «Решить проблему» + согласие → включаем доступ провайдера.
   if (kind === "problem" && formData.get("consent") === "on") {

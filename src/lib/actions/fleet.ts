@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule, isAdmin } from "@/lib/auth/session";
 import { resolvePostalZone } from "@/lib/fleet/geozone";
+import { findOrCreateTour } from "@/lib/tours/resolve";
 import type {
   VehicleStatus,
   VehicleType,
@@ -40,6 +41,11 @@ export type VehicleFormInput = {
   fuel_type: VehicleFuelType;
   avg_fuel_consumption?: number | null;
   assigned_employee_id?: string | null;
+  /** Выбранный существующий тур; null — снять тур. */
+  tour_id?: string | null;
+  /** Инлайн-создание тура из формы: номер. Приоритетнее tour_id. */
+  new_tour_number?: string | null;
+  /** Легаси-текст: путь ассистента/импорта; для него тур создаётся автоматически. */
   gls_tour_number?: string | null;
   postal_code?: string | null;
   geo_zone?: string | null;
@@ -69,6 +75,43 @@ async function findDriverConflict(
   if (excludeVehicleId) q = q.neq("id", excludeVehicleId);
   const { data } = await q.limit(1).maybeSingle();
   return (data?.fleet_number as string) ?? null;
+}
+
+// Тур пишем в ОБА поля (dual-write): структурный tour_id и легаси-текст
+// gls_tour_number — списки/CSV/Vision пока читают текст (снос — по ROADMAP).
+// Возвращает патч колонок; {} — форма тур не трогала. new_tour_number и
+// gls_tour_number создают недостающий тур автоматически (find-or-create).
+async function resolveTourColumns(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  input: VehicleFormInput,
+): Promise<{ tour_id: string | null; gls_tour_number: string | null } | Record<string, never>> {
+  const newNumber = input.new_tour_number?.trim();
+  if (newNumber) {
+    const tour = await findOrCreateTour(supabase, orgId, newNumber);
+    if (tour) return { tour_id: tour.id, gls_tour_number: tour.tour_number };
+    return { tour_id: null, gls_tour_number: newNumber };
+  }
+  if (input.tour_id !== undefined) {
+    if (!input.tour_id) return { tour_id: null, gls_tour_number: null };
+    const { data } = await supabase
+      .from("tours")
+      .select("id, tour_number")
+      .eq("id", input.tour_id)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    return data
+      ? { tour_id: data.id, gls_tour_number: data.tour_number }
+      : { tour_id: null, gls_tour_number: null };
+  }
+  if (input.gls_tour_number !== undefined) {
+    if (!input.gls_tour_number?.trim()) return { tour_id: null, gls_tour_number: null };
+    const tour = await findOrCreateTour(supabase, orgId, input.gls_tour_number);
+    return tour
+      ? { tour_id: tour.id, gls_tour_number: tour.tour_number }
+      : { tour_id: null, gls_tour_number: input.gls_tour_number.trim() };
+  }
+  return {};
 }
 
 // Ведёт историю назначений водителя (vehicle_assignments): при смене водителя
@@ -200,11 +243,19 @@ export async function createVehicle(
     geoZone = await resolvePostalZone(input.postal_code);
   }
 
+  // new_tour_* — не колонки БД, в insert не попадают; тур — через resolveTourColumns.
+  const cols: Partial<VehicleFormInput> = { ...input };
+  delete cols.new_tour_number;
+  delete cols.tour_id;
+  delete cols.gls_tour_number;
+  const tourCols = await resolveTourColumns(supabase, session.organization!.id, input);
+
   const { data, error } = await supabase
     .from("vehicles")
     .insert({
       organization_id: session.organization!.id,
-      ...input,
+      ...cols,
+      ...tourCols,
       geo_zone: geoZone,
     })
     .select("id")
@@ -246,9 +297,15 @@ export async function updateVehicle(
     geoZone = await resolvePostalZone(input.postal_code);
   }
 
+  const cols: Partial<VehicleFormInput> = { ...input };
+  delete cols.new_tour_number;
+  delete cols.tour_id;
+  delete cols.gls_tour_number;
+  const tourCols = await resolveTourColumns(supabase, session.organization!.id, input);
+
   const { error } = await supabase
     .from("vehicles")
-    .update({ ...input, geo_zone: geoZone })
+    .update({ ...cols, ...tourCols, geo_zone: geoZone })
     .eq("id", id)
     .eq("organization_id", session.organization!.id);
 

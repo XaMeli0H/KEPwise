@@ -34,6 +34,42 @@ export async function createTour(input: {
   revalidatePath("/scheduling");
 }
 
+// Закрепление тура за сотрудником — зеркало vehicles.assigned_employee_id:
+// на туре один ответственный, у сотрудника туров может быть несколько
+// (unique-индекса нет намеренно). employee_id = null — снять закрепление.
+export async function assignTourToEmployee(input: {
+  tour_id: string;
+  employee_id: string | null;
+}): Promise<{ ok: boolean; error?: string }> {
+  let session;
+  try {
+    session = await requireSchedulingAccess();
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Forbidden" };
+  }
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  const { error } = await supabase
+    .from("tours")
+    .update({ assigned_employee_id: input.employee_id })
+    .eq("id", input.tour_id)
+    .eq("organization_id", orgId);
+  if (error) return { ok: false, error: error.message };
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "tour",
+    entityId: input.tour_id,
+    action: input.employee_id ? "assigned" : "unassigned",
+    payload: { employee_id: input.employee_id },
+  });
+  revalidatePath("/scheduling");
+  if (input.employee_id) revalidatePath(`/employees/${input.employee_id}`);
+  revalidatePath("/employees");
+  return { ok: true };
+}
+
 export async function assignVehicleTour(input: {
   vehicle_id: string;
   tour_id: string | null;

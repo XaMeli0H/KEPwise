@@ -144,6 +144,7 @@ export default async function SettingsPage() {
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-3 text-sm font-medium"><AppIcon name="support" className="inline size-4 -translate-y-px" /> {t(locale, "supportSectionTitle")}</p>
         <SupportSection
+          orgId={session.organization.id}
           supportEnabled={session.organization.support_access_enabled ?? false}
           isAdmin={isAdmin(session)}
         />

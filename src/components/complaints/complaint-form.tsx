@@ -10,6 +10,7 @@ import type {
   ComplaintType,
   ComplaintGlsStatus,
   ComplaintInternalStatus,
+  Tour,
 } from "@/types/database";
 import type { DriverOption } from "@/lib/complaints/query";
 
@@ -19,9 +20,11 @@ function todayISO() {
 
 export function ComplaintForm({
   drivers,
+  tours = [],
   complaint,
 }: {
   drivers: DriverOption[];
+  tours?: Tour[];
   complaint?: Complaint;
 }) {
   const { t } = useI18n();
@@ -38,6 +41,7 @@ export function ComplaintForm({
   const [internal, setInternal] = useState<ComplaintInternalStatus>(
     complaint?.internal_status ?? "open",
   );
+  const [tourId, setTourId] = useState(complaint?.tour_id ?? "");
   const [value, setValue] = useState(complaint ? String(complaint.value) : "");
   const [error, setError] = useState(false);
 
@@ -58,6 +62,7 @@ export function ComplaintForm({
           description: description.trim(),
           glsStatus: gls,
           internalStatus: internal,
+          tourId: tourId || null,
           value: Number(value) || 0,
         };
         if (complaint) {
@@ -97,15 +102,28 @@ export function ComplaintForm({
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} required />
         </label>
       </div>
-      <label className={label}>
-        {t("complaintDriver")}
-        <select value={driverId} onChange={(e) => setDriverId(e.target.value)} className={field}>
-          <option value="">—</option>
-          {drivers.map((d) => (
-            <option key={d.id} value={d.id}>{d.full_name}</option>
-          ))}
-        </select>
-      </label>
+      <div className="grid grid-cols-2 gap-3">
+        <label className={label}>
+          {t("complaintDriver")}
+          <select value={driverId} onChange={(e) => setDriverId(e.target.value)} className={field}>
+            <option value="">—</option>
+            {drivers.map((d) => (
+              <option key={d.id} value={d.id}>{d.full_name}</option>
+            ))}
+          </select>
+        </label>
+        <label className={label}>
+          {t("tour")}
+          <select value={tourId} onChange={(e) => setTourId(e.target.value)} className={field}>
+            <option value="">—</option>
+            {tours.map((tr) => (
+              <option key={tr.id} value={tr.id}>
+                {tr.tour_number}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <label className={label}>
         {t("complaintType")}
         <select value={type} onChange={(e) => setType(e.target.value as ComplaintType)} className={field}>

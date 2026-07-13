@@ -66,7 +66,7 @@ export default async function TeamSettingsPage() {
           return (
             <div key={member.id}>
               <p className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium">
-                {profile?.full_name || member.user_id}
+                {profile?.full_name || emailById.get(member.user_id) || t(locale, "teamMemberNoName")}
                 {linkedEmployee && (
                   <Link
                     href={`/employees/${linkedEmployee.id}`}

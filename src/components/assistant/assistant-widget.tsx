@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
+import { useKeyboardInset } from "@/lib/hooks/use-keyboard-inset";
 import { useSpeech, speak } from "./use-speech";
 import { ProposalCard, type ProposalOutcome } from "./proposal-card";
 import type { AssistantProposal, ChatMessage } from "@/lib/assistant/chat-types";
@@ -41,6 +42,15 @@ export function AssistantWidget() {
   const fileRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const { supported, listening, denied, toggle, stop: stopSpeech } = useSpeech(locale, setInput);
+  // Софт-клавиатура: поднимаем панель сами (iOS fixed-элементы не двигает).
+  const kbInset = useKeyboardInset();
+  // Переход по вкладкам/ссылкам — панель закрывается, чтобы не загораживать
+  // контент. Разговор в sessionStorage, ничего не теряется.
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (prevPathname !== pathname) {
+    setPrevPathname(pathname);
+    setOpen(false);
+  }
   useEffect(() => {
     try {
       sessionStorage.setItem(STORE_KEY, JSON.stringify(entries));
@@ -203,12 +213,22 @@ export function AssistantWidget() {
       {open && (
         // pointer-events-none на обёртке: прозрачная зона (в т.ч. под шаром)
         // не должна перехватывать клики — иначе ассистент не закрыть.
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg px-2 pb-40">
-          {/* Разговор разросся — панель раскрывается почти на весь экран */}
+        <div
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg px-2 pb-40"
+          // Клавиатура открыта: панель встаёт прямо над ней (вместо pb-40 под таб-бар)
+          style={kbInset > 0 ? { paddingBottom: kbInset + 8 } : undefined}
+        >
+          {/* Разговор разросся — панель раскрывается почти на весь экран;
+              пустой чат — «полэкрана» под welcome-герой */}
           <div
             className={`pointer-events-auto flex min-h-64 flex-col rounded-2xl border border-border bg-card shadow-xl transition-[height,max-height] duration-300 ${
-              entries.length >= 4 ? "h-[calc(100dvh-11rem)]" : "max-h-[60dvh]"
+              entries.length >= 4
+                ? "h-[calc(100dvh-11rem)]"
+                : entries.length === 0
+                  ? "h-[50dvh]"
+                  : "max-h-[60dvh]"
             }`}
+            style={kbInset > 0 ? { maxHeight: `calc(100dvh - ${kbInset + 24}px)` } : undefined}
           >
             <div className="flex items-center justify-between border-b border-border px-4 py-2">
               <p className="text-sm font-semibold"><AppIcon name="sparkles" className="inline size-4 -translate-y-px" /> {t("assistTitle")}</p>
@@ -222,7 +242,28 @@ export function AssistantWidget() {
             </div>
             <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto p-3">
               {entries.length === 0 && (
-                <p className="text-xs text-muted-foreground">{t("assistHint")}</p>
+                <div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
+                  <div className="flex size-14 items-center justify-center rounded-full bg-accent/15 text-accent">
+                    <AppIcon name="sparkles" className="size-7" />
+                  </div>
+                  <div>
+                    <p className="text-base font-semibold">{t("assistHint")}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{t("assistWelcomeSubtitle")}</p>
+                  </div>
+                  <div className="mt-1 flex w-full max-w-72 flex-col items-stretch gap-1.5">
+                    {(["assistSuggestion1", "assistSuggestion2", "assistSuggestion3"] as const).map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => send(t(k))}
+                        className="rounded-full border border-border bg-background px-3 py-2 text-xs text-foreground/80 transition-colors hover:bg-muted disabled:opacity-50"
+                      >
+                        {t(k)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
               {entries.map((e, i) =>
                 e.kind === "nav" ? (

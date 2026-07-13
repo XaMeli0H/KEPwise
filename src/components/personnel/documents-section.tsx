@@ -168,7 +168,7 @@ export function DocumentsSection({
         <div className="grid grid-cols-2 gap-2">
           <div>
             <Label htmlFor="provider">{t(locale, "provider")}</Label>
-            <Input id="provider" name="provider" placeholder="GLS / DPD" />
+            <Input id="provider" name="provider" placeholder="GLS / DPD / Hermes" />
           </div>
           <div>
             <Label htmlFor="number">{t(locale, "docNumber")}</Label>

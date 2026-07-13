@@ -9,6 +9,8 @@ export type BatchCardData = {
   description: string;
   value: number;
   driverId: string | null;
+  /** Tour-Nr с бумаги; при записи тур находится или создаётся. */
+  tourNumber: string;
   comment: string;
 };
 
@@ -89,6 +91,7 @@ export function mergeExtractions(a: Extraction, b: Extraction): Extraction {
       description,
       value: Math.max(a.data.value, b.data.value),
       driverId: a.data.driverId ?? b.data.driverId,
+      tourNumber: a.data.tourNumber || b.data.tourNumber,
       comment: [...new Set(commentParts)].join(" · "),
     },
     missing: [...am].filter((k) => bm.has(k)),

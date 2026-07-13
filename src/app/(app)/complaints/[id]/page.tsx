@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
+import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getComplaint } from "@/lib/complaints/query";
@@ -23,6 +24,18 @@ export default async function ComplaintDetailPage({
 
   const { complaint, driverName, overdue } = data;
   const canEdit = canEditModule(session, "claims");
+
+  // Номер тура — по связке (Vision предзаполняет из Tour-Nr на бумаге).
+  let tourNumber: string | null = null;
+  if (complaint.tour_id) {
+    const supabase = await createClient();
+    const { data: tour } = await supabase
+      .from("tours")
+      .select("tour_number")
+      .eq("id", complaint.tour_id)
+      .maybeSingle();
+    if (tour) tourNumber = tour.tour_number;
+  }
 
   // Фото бумаг-первоисточников (жалоба из фото — их может быть несколько);
   // битые ключи не роняют страницу, просто пропускаются.
@@ -62,6 +75,11 @@ export default async function ComplaintDetailPage({
 
       <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm text-sm">
         <p className="text-foreground">{complaint.description}</p>
+        {tourNumber && (
+          <p className="text-muted-foreground">
+            {t(locale, "tour")}: {tourNumber}
+          </p>
+        )}
         {complaint.value > 0 && (
           <p className="text-muted-foreground">
             {t(locale, "complaintValue")}: {complaint.value.toFixed(2)} €

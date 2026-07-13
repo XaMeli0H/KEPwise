@@ -24,6 +24,13 @@ import type {
 import { decimatePoints, DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS, zoneLabelKey } from '@/lib/fleet/damage-marks'
 import { useI18n } from '@/lib/i18n/context'
 import { sketchForView, type SketchShape } from '@/components/fleet/van-sketch/paths'
+import {
+  computeZoomedViewBox,
+  formatViewBox,
+  parseViewBox,
+  MAX_SKETCH_ZOOM,
+  PAN_TAP_THRESHOLD_PX,
+} from '@/lib/fleet/sketch-zoom'
 
 const ALL_VIEWS: VehicleView[] = ['front', 'rear', 'left', 'right', 'top']
 
@@ -424,8 +431,59 @@ function VehicleSvgView({
   const { data, mirrored } = sketchForView(view)
   const [, , vbWidth] = data.viewBox.split(' ').map(Number)
 
+  // Зум = под-прямоугольник базового viewBox; вся математика кликов/меток
+  // работает без изменений (getScreenCTM учитывает текущий viewBox).
+  const base = parseViewBox(data.viewBox)
+  const [zoomScale, setZoomScale] = useState(1)
+  const [zoomCenter, setZoomCenter] = useState<SketchPoint | null>(null)
+  const lastTapRef = useRef<{ time: number; x: number; y: number; addedMark: boolean } | null>(null)
+  const panRef = useRef<{ startX: number; startY: number; lastX: number; lastY: number; moved: boolean } | null>(null)
+  // Пан завершился движением — следующий click синтетический, метку не ставим
+  const suppressClickRef = useRef(false)
+  // Смена вида — сброс зума (паттерн «adjust state during render», не эффект)
+  const [prevView, setPrevView] = useState(view)
+  if (prevView !== view) {
+    setPrevView(view)
+    setZoomScale(1)
+    setZoomCenter(null)
+  }
+  const vb =
+    zoomScale > 1
+      ? computeZoomedViewBox(
+          base,
+          zoomScale,
+          zoomCenter?.x ?? base.x + base.w / 2,
+          zoomCenter?.y ?? base.y + base.h / 2,
+        )
+      : base
+
+  function applyZoom(scale: number, center?: SketchPoint) {
+    const s = Math.min(MAX_SKETCH_ZOOM, Math.max(1, scale))
+    setZoomScale(s)
+    if (s === 1) setZoomCenter(null)
+    else if (center) setZoomCenter(center)
+  }
+
   function handleClick(e: ReactMouseEvent<SVGSVGElement>) {
-    if (readonly || !svgRef.current) return
+    if (!svgRef.current) return
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false
+      return
+    }
+    // Двойной тап: зум 2× к точке / сброс. Метку от первого тапа убираем.
+    const now = Date.now()
+    const last = lastTapRef.current
+    if (last && now - last.time < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30) {
+      lastTapRef.current = null
+      if (last.addedMark && marks.length > 0) removeMark(marks.length - 1)
+      setPendingLineStart(null)
+      const p = svgPointFromClient(svgRef.current, e.clientX, e.clientY)
+      applyZoom(zoomScale > 1 ? 1 : 2, p)
+      return
+    }
+    const tap = { time: now, x: e.clientX, y: e.clientY, addedMark: false }
+    lastTapRef.current = tap
+    if (readonly) return
     // Режим «указать точно»: клик уточняет позицию предложения ИИ, метку не добавляет
     if (onPickPoint) {
       const zone = zoneFromEventTarget(e.target)
@@ -455,14 +513,27 @@ function VehicleSvgView({
           ],
         })
         setPendingLineStart(null)
+        tap.addedMark = true
       }
       return
     }
     addMark({ view, zoneId: zone.zoneId, label, markKind: 'point', damageType: activeType, points: [p] })
+    tap.addedMark = true
   }
 
   function handlePointerDown(e: ReactPointerEvent<SVGSVGElement>) {
-    if (readonly || onPickPoint || tool !== 'stroke' || !svgRef.current) return
+    if (!svgRef.current) return
+    // При зуме палец тянет схему (кроме инструмента «штрих» — он рисует)
+    if (zoomScale > 1 && (readonly || onPickPoint || tool !== 'stroke')) {
+      panRef.current = { startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }
+      try {
+        svgRef.current.setPointerCapture(e.pointerId)
+      } catch {
+        // указатель мог уже быть отпущен
+      }
+      return
+    }
+    if (readonly || onPickPoint || tool !== 'stroke') return
     const zone = zoneFromEventTarget(e.target)
     if (!zone) return
     e.preventDefault()
@@ -478,7 +549,24 @@ function VehicleSvgView({
   }
 
   function handlePointerMove(e: ReactPointerEvent<SVGSVGElement>) {
-    if (readonly || tool !== 'stroke' || strokePointsRef.current.length === 0 || !svgRef.current) return
+    if (!svgRef.current) return
+    const pan = panRef.current
+    if (pan) {
+      if (!pan.moved && Math.hypot(e.clientX - pan.startX, e.clientY - pan.startY) < PAN_TAP_THRESHOLD_PX) return
+      pan.moved = true
+      const rect = svgRef.current.getBoundingClientRect()
+      const dx = (e.clientX - pan.lastX) * (vb.w / rect.width)
+      const dy = (e.clientY - pan.lastY) * (vb.h / rect.height)
+      pan.lastX = e.clientX
+      pan.lastY = e.clientY
+      // Схема следует за пальцем: центр движется противоположно жесту
+      setZoomCenter((c) => {
+        const cur = c ?? { x: base.x + base.w / 2, y: base.y + base.h / 2 }
+        return { x: cur.x - dx, y: cur.y - dy }
+      })
+      return
+    }
+    if (readonly || tool !== 'stroke' || strokePointsRef.current.length === 0) return
     const p = svgPointFromClient(svgRef.current, e.clientX, e.clientY)
     const last = strokePointsRef.current[strokePointsRef.current.length - 1]
     if (Math.hypot(p.x - last.x, p.y - last.y) < STROKE_MIN_DIST) return
@@ -487,6 +575,11 @@ function VehicleSvgView({
   }
 
   function handlePointerUp() {
+    if (panRef.current) {
+      if (panRef.current.moved) suppressClickRef.current = true
+      panRef.current = null
+      return
+    }
     if (readonly || tool !== 'stroke' || strokePointsRef.current.length === 0) return
     const points = decimatePoints(strokePointsRef.current, STROKE_MIN_DIST)
     if (points.length >= 2 && draftZoneRef.current) {
@@ -539,11 +632,43 @@ function VehicleSvgView({
   )
 
   return (
-    <svg
+    <div className="relative">
+      {/* Зум: кнопки — гарантированный путь; двойной тап — быстрый */}
+      <div className="absolute right-1 top-1 z-10 flex flex-col gap-1">
+        <button
+          type="button"
+          aria-label={t('sketchZoomIn')}
+          disabled={zoomScale >= MAX_SKETCH_ZOOM}
+          onClick={() => applyZoom(zoomScale + 1, zoomCenter ?? undefined)}
+          className="flex size-9 items-center justify-center rounded-lg border border-border bg-card/90 text-base shadow-sm disabled:opacity-40"
+        >
+          +
+        </button>
+        <button
+          type="button"
+          aria-label={t('sketchZoomOut')}
+          disabled={zoomScale <= 1}
+          onClick={() => applyZoom(zoomScale - 1, zoomCenter ?? undefined)}
+          className="flex size-9 items-center justify-center rounded-lg border border-border bg-card/90 text-base shadow-sm disabled:opacity-40"
+        >
+          −
+        </button>
+        {zoomScale > 1 && (
+          <button
+            type="button"
+            aria-label={t('sketchZoomReset')}
+            onClick={() => applyZoom(1)}
+            className="flex size-9 items-center justify-center rounded-lg border border-border bg-card/90 text-xs font-medium text-accent shadow-sm"
+          >
+            {zoomScale}×
+          </button>
+        )}
+      </div>
+      <svg
       ref={svgRef}
-      viewBox={data.viewBox}
+      viewBox={formatViewBox(vb)}
       className="w-full h-auto max-h-[420px]"
-      style={{ touchAction: !readonly && tool === 'stroke' ? 'none' : 'manipulation' }}
+      style={{ touchAction: (!readonly && tool === 'stroke') || zoomScale > 1 ? 'none' : 'manipulation' }}
       role="img"
       aria-label={`${t('vanDiagram')}: ${t(VIEW_LABEL_KEYS[view])}`}
       onClick={handleClick}
@@ -595,6 +720,7 @@ function VehicleSvgView({
         )}
       </g>
     </svg>
+    </div>
   )
 }
 

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getComplaintDrivers } from "@/lib/complaints/query";
+import { getOrgTours } from "@/lib/tours/query";
 import { ComplaintForm } from "@/components/complaints/complaint-form";
 
 export default async function NewComplaintPage() {
@@ -9,12 +10,15 @@ export default async function NewComplaintPage() {
   if (!session?.organization) redirect("/login");
   if (!canEditModule(session, "claims")) redirect("/fleet");
   const locale = resolveLocale(session.profile?.locale);
-  const drivers = await getComplaintDrivers(session.organization.id);
+  const [drivers, tours] = await Promise.all([
+    getComplaintDrivers(session.organization.id),
+    getOrgTours(session.organization.id),
+  ]);
 
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{t(locale, "complaintAdd")}</h1>
-      <ComplaintForm drivers={drivers} />
+      <ComplaintForm drivers={drivers} tours={tours} />
     </div>
   );
 }

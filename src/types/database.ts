@@ -24,6 +24,8 @@ export interface Tour {
   tour_number: string;
   zone: string | null;
   is_active: boolean;
+  /** Ответственный сотрудник (один на тур; у сотрудника туров может быть несколько). */
+  assigned_employee_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -184,6 +186,8 @@ export interface Complaint {
   description: string;
   gls_status: ComplaintGlsStatus;
   internal_status: ComplaintInternalStatus;
+  /** Тур, к которому относится рекламация (Vision предзаполняет по Tour-Nr). */
+  tour_id: string | null;
   value: number;
   comment: string;
   /** Ключи фото бумаг-первоисточников в бакете documents ([] — внесена вручную). */
@@ -323,6 +327,8 @@ export interface Employee {
   full_name: string;
   employee_code: string | null;
   is_driver: boolean;
+  /** FLEX-водитель («универсальный»): перемещается по разным турам со своей машиной. */
+  is_flex: boolean;
   is_active: boolean;
   employment_type: EmploymentType;
   first_name: string;

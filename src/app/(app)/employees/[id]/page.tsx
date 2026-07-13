@@ -17,9 +17,10 @@ import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
 import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
 import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
 import { EmployeeVehicleForm } from "@/components/personnel/employee-vehicle-form";
+import { EmployeeTourForm } from "@/components/personnel/employee-tour-form";
 import { Button } from "@/components/ui/button";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
-import { Input, Label, Select } from "@/components/ui/input";
+import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
 import { MODULE_LABEL } from "@/lib/team/module-access";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
@@ -109,6 +110,7 @@ export default async function EmployeeDetailPage({
       birth_date: String(formData.get("birth_date") ?? "").trim() || null,
       employed_since: String(formData.get("employed_since") ?? "").trim() || null,
       notes: String(formData.get("notes") ?? "").trim(),
+      is_flex: formData.get("is_flex") === "on",
       vacation_days_per_year: vacationRaw ? Number(vacationRaw) : null,
       vacation_days_adjustment_delta: adjustRaw ? Number(adjustRaw) : 0,
     });
@@ -122,7 +124,9 @@ export default async function EmployeeDetailPage({
 
   const employeeFacts: { label: string; value: string }[] = [
     { label: t(locale, "employmentType"), value: t(locale, EMPLOYMENT_KEY[e.employment_type]) },
-    ...(e.is_driver ? [{ label: t(locale, "role"), value: t(locale, "driver") }] : []),
+    ...(e.is_driver
+      ? [{ label: t(locale, "role"), value: e.is_flex ? `${t(locale, "driver")} · FLEX` : t(locale, "driver") }]
+      : []),
     ...(e.phone ? [{ label: t(locale, "phone"), value: e.phone }] : []),
     ...(e.birth_date ? [{ label: t(locale, "birthDate"), value: e.birth_date }] : []),
     ...(e.employed_since ? [{ label: t(locale, "employedSince"), value: e.employed_since }] : []),
@@ -155,6 +159,25 @@ export default async function EmployeeDetailPage({
   }));
   const currentVehicleId =
     (orgVehicles ?? []).find((v) => v.assigned_employee_id === id)?.id ?? null;
+
+  // Туры: селект закрепления (несколько на сотрудника; на туре — один человек).
+  const { data: orgTours } = await supabase
+    .from("tours")
+    .select("id, tour_number, zone, assigned_employee_id, employee:employees(full_name)")
+    .eq("organization_id", session.organization.id)
+    .eq("is_active", true)
+    .order("tour_number");
+  const tourOptions = (orgTours ?? []).map((tr) => ({
+    id: tr.id as string,
+    label: `${tr.tour_number}${tr.zone ? ` · ${tr.zone}` : ""}`,
+    assignedTo:
+      tr.assigned_employee_id && tr.assigned_employee_id !== id
+        ? ((tr.employee as unknown as { full_name: string } | null)?.full_name ?? null)
+        : null,
+  }));
+  const assignedTourIds = (orgTours ?? [])
+    .filter((tr) => tr.assigned_employee_id === id)
+    .map((tr) => tr.id as string);
 
   // --- Доступ в приложение: связь сотрудника с аккаунтом организации ---
   const canManageAccess = isAdmin(session);
@@ -311,6 +334,7 @@ export default async function EmployeeDetailPage({
               <Input id="last_name" name="last_name" defaultValue={lastNameValue} />
             </div>
           </div>
+          <Checkbox name="is_flex" label={t(locale, "flexDriver")} defaultChecked={e.is_flex} />
           <div>
             <Label htmlFor="phone">{t(locale, "phone")}</Label>
             <Input id="phone" name="phone" type="tel" inputMode="tel" defaultValue={e.phone} />
@@ -430,6 +454,13 @@ export default async function EmployeeDetailPage({
             vehicles={vehicleOptions}
             currentVehicleId={currentVehicleId}
           />
+        </section>
+      )}
+
+      {(canEditModule(session, "scheduling") || canEditModule(session, "hr")) && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium"><AppIcon name="globe" className="inline size-4 -translate-y-px" /> {t(locale, "assignedTours")}</p>
+          <EmployeeTourForm employeeId={id} tours={tourOptions} assignedTourIds={assignedTourIds} />
         </section>
       )}
 

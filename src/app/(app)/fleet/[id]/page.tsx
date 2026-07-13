@@ -26,7 +26,7 @@ import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, monthLabel, type Period
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import type { Employee, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
+import type { Employee, Tour, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
 
 const PERIOD_LABEL: Record<Period, string> = {
   month: "periodMonth",
@@ -65,10 +65,11 @@ export default async function VehicleDetailPage({
   const orgId = session.organization.id;
   const repairsData = tab === "repairs" ? await getVehicleRepairs(orgId, id) : null;
 
-  const [{ data: vehicle }, { data: health }, { data: employees }] = await Promise.all([
+  const [{ data: vehicle }, { data: health }, { data: employees }, { data: tours }] = await Promise.all([
     supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).single(),
     supabase.from("vehicle_health").select("*").eq("id", id).maybeSingle(),
     supabase.from("employees").select("*").eq("organization_id", orgId).eq("is_active", true),
+    supabase.from("tours").select("*").eq("organization_id", orgId).eq("is_active", true).order("tour_number"),
   ]);
 
   let replacement = null;
@@ -331,7 +332,12 @@ export default async function VehicleDetailPage({
               ✕ {t(locale, "cancel")}
             </Link>
           </div>
-          <VehicleForm vehicle={v} employees={(employees as Employee[]) ?? []} occupiedBy={occupiedBy} />
+          <VehicleForm
+            vehicle={v}
+            employees={(employees as Employee[]) ?? []}
+            tours={(tours as Tour[]) ?? []}
+            occupiedBy={occupiedBy}
+          />
         </div>
       )}
 

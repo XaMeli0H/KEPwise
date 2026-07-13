@@ -4,6 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { findOrCreateTour } from "@/lib/tours/resolve";
 import type {
   ComplaintType,
   ComplaintGlsStatus,
@@ -29,13 +30,34 @@ export type ComplaintInput = {
   internalStatus: ComplaintInternalStatus;
   value: number;
   comment?: string;
+  /** Тур: id существующего (из селекта формы)… */
+  tourId?: string | null;
+  /** …или номер с бумаги (Vision/пакет): тур находится или создаётся. */
+  tourNumber?: string | null;
   /** Ключи фото бумаг в бакете documents (жалоба из фото; бумаг может быть 2). */
   sourcePhotoPaths?: string[];
 };
 
+// tourId приоритетнее; tourNumber (с бумаги) — find-or-create: пользователь
+// видел номер в карточке/форме до сохранения, тихого мусора от OCR нет.
+async function resolveComplaintTourId(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  input: Pick<ComplaintInput, "tourId" | "tourNumber">,
+): Promise<string | null | undefined> {
+  if (input.tourId !== undefined) return input.tourId || null;
+  if (input.tourNumber !== undefined) {
+    if (!input.tourNumber?.trim()) return null;
+    const tour = await findOrCreateTour(supabase, orgId, input.tourNumber);
+    return tour?.id ?? null;
+  }
+  return undefined; // поле не трогали
+}
+
 export async function addComplaint(input: ComplaintInput) {
   const session = await requireClaimsAccess();
   const supabase = await createClient();
+  const tourId = await resolveComplaintTourId(supabase, session.organization!.id, input);
   const { data, error } = await supabase
     .from("complaints")
     .insert({
@@ -47,6 +69,7 @@ export async function addComplaint(input: ComplaintInput) {
       description: input.description,
       gls_status: input.glsStatus,
       internal_status: input.internalStatus,
+      tour_id: tourId ?? null,
       value: input.value,
       comment: input.comment ?? "",
       source_photo_paths: input.sourcePhotoPaths ?? [],
@@ -60,9 +83,11 @@ export async function addComplaint(input: ComplaintInput) {
 }
 
 export async function updateComplaint(input: { id: string } & Partial<ComplaintInput>) {
-  await requireClaimsAccess();
+  const session = await requireClaimsAccess();
   const supabase = await createClient();
   const patch: Record<string, unknown> = {};
+  const tourId = await resolveComplaintTourId(supabase, session.organization!.id, input);
+  if (tourId !== undefined) patch.tour_id = tourId;
   if (input.parcelNumber !== undefined) patch.parcel_number = input.parcelNumber;
   if (input.driverId !== undefined) patch.driver_id = input.driverId || null;
   if (input.occurredOn !== undefined) patch.occurred_on = input.occurredOn;

@@ -57,7 +57,7 @@ export async function POST(req: Request) {
     });
     if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
 
-    // Водителя на бумаге нет — определяем через Tour-Nr: авто с этим GLS-туром
+    // Водителя на бумаге нет — определяем через Tour-Nr: авто с этим туром
     // → назначенный водитель (реальные Task Report несут только номер тура).
     let driverName = extraction.driver;
     const supabase2 = await createClient();
@@ -87,7 +87,7 @@ export async function POST(req: Request) {
       type: extraction.type ?? "other",
       description: extraction.description ?? "—",
       value: extraction.value ?? 0,
-      comment: extraction.tourNumber ? `GLS Tour ${extraction.tourNumber}` : undefined,
+      comment: extraction.tourNumber ? `Tour ${extraction.tourNumber}` : undefined,
     };
     const built = await buildProposal("propose_add_complaint", input, orgId, locale);
     if (!built.ok) {

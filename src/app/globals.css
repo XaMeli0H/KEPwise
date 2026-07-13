@@ -166,3 +166,17 @@ body {
 .no-scrollbar::-webkit-scrollbar {
   display: none; /* WebKit / Blink */
 }
+
+/* iOS Safari (и Chrome на iOS — тот же WebKit): авто-зум страницы срабатывает
+   при фокусе на поле с font-size < 16px и часто не откатывается — «прыгающий»
+   и «уменьшенный» масштаб. Поднимаем только контролы до 16px на iOS; pinch-зум
+   страницы остаётся доступен (WCAG 1.4.4 — maximum-scale не трогаем).
+   @supports-хак таргетит только iOS/WebKit; !important нужен, чтобы победить
+   utility-класс text-sm на самих элементах. */
+@supports (-webkit-touch-callout: none) {
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1em) !important;
+  }
+}

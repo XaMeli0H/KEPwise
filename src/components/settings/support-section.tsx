@@ -4,18 +4,24 @@ import { useRef, useState, useTransition } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 import { setSupportAccess } from "@/lib/actions/organization";
 import { submitFeedback } from "@/lib/actions/feedback";
+import { uploadFeedbackPhoto } from "@/lib/feedback/photo";
 import { useI18n } from "@/lib/i18n/context";
 
 type Kind = "problem" | "idea";
 
+const MAX_PHOTOS = 8;
+
 /**
  * Единый блок «Поддержка»: две опции — решить проблему / предложить идею. Каждая
  * раскрывает форму (текст + фото); «проблема» добавляет чекбокс согласия на доступ провайдера.
+ * Фото сжимаются и грузятся в Storage прямо с клиента — через action идут только пути.
  */
 export function SupportSection({
+  orgId,
   supportEnabled,
   isAdmin = false,
 }: {
+  orgId: string;
   supportEnabled: boolean;
   isAdmin?: boolean;
 }) {
@@ -23,17 +29,32 @@ export function SupportSection({
   const [open, setOpen] = useState<Kind | null>(null);
   const [sent, setSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [disablePending, startDisable] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
 
   async function onSubmit(formData: FormData) {
     setSubmitting(true);
+    setFailed(false);
+    const files = formData
+      .getAll("photos")
+      .filter((f): f is File => f instanceof File && f.size > 0)
+      .slice(0, MAX_PHOTOS);
+    formData.delete("photos");
+    // Ошибка одного файла не валит отправку — остальные фото и текст уходят.
+    for (const file of files) {
+      try {
+        formData.append("photoPaths", await uploadFeedbackPhoto(orgId, file));
+      } catch {}
+    }
     const res = await submitFeedback(formData);
     setSubmitting(false);
     if (res.ok) {
       formRef.current?.reset();
       setOpen(null);
       setSent(true);
+    } else {
+      setFailed(true);
     }
   }
 
@@ -62,6 +83,7 @@ export function SupportSection({
           accept="image/*"
           className="block w-full text-sm text-muted-foreground file:mr-2 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-sm"
         />
+        {failed && <p className="text-sm text-danger">✕ {t("error")}</p>}
         {open === "problem" && isAdmin && (
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" name="consent" className="mt-0.5 h-4 w-4" />
