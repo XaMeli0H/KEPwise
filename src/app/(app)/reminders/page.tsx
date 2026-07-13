@@ -75,26 +75,10 @@ export default async function RemindersPage() {
   const orgId = session.organization.id;
   // Каждому — только его уведомления (по ответственным; нет ответственного →
   // владельцу; платформенный админ видит все). Общий сборщик с бейджем в шапке.
-  const [{ reminders: routed, has2fa }, doneTasks] = await Promise.all([
+  const [{ reminders }, doneTasks] = await Promise.all([
     routedReminders(session),
     getDoneVehicleTasks(orgId),
   ]);
-
-  // Персональное: у зрителя нет 2FA — предложить настроить (исчезает после включения).
-  const reminders: Reminder[] = has2fa
-    ? routed
-    : [
-        {
-          key: "security-2fa",
-          category: "security",
-          title: t(locale, "twoFaTitle"),
-          detail: t(locale, "twoFaReminderHint"),
-          href: "/settings#security",
-          severity: "red",
-          actionRequired: true,
-        },
-        ...routed,
-      ];
 
   const action = reminders.filter((r) => r.actionRequired);
   const info = reminders.filter((r) => !r.actionRequired);

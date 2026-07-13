@@ -12,6 +12,8 @@ const base: SessionContext = {
   observerMode: false,
   supportMode: false,
   supportExpiresAt: null,
+  hasVerifiedTotp: true,
+  needsMfaChallenge: false,
 };
 
 const member = (module_access: Record<string, string>, is_owner = false) =>

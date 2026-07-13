@@ -1,11 +1,11 @@
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getActionSession, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { getComplaints } from "@/lib/complaints/query";
 import { typeLabel, glsLabel, internalLabel } from "@/lib/complaints/labels";
 import { buildWorkbook, xlsxResponse } from "@/lib/export/workbook";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 
 export async function GET() {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (
     !session?.organization ||
     (!isAdmin(session) && !hasModuleAccess(session, "claims"))

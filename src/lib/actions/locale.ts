@@ -4,11 +4,11 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext } from "@/lib/auth/session";
+import { getActionSession } from "@/lib/auth/session";
 import { LOCALES, type Locale } from "@/lib/i18n/messages";
 
 export async function setLocale(locale: Locale) {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (!session) throw new Error("Unauthorized");
   if (!(LOCALES as string[]).includes(locale)) {
     throw new Error("Unsupported locale");

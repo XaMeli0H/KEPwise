@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getActionSession, isAdmin, canEditModule } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 
 /**
@@ -15,7 +15,7 @@ import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 export async function exportEmployeeData(
   employeeId: string,
 ): Promise<{ ok: boolean; error?: string; data?: object }> {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (!session?.organization) return { ok: false, error: "unauthorized" };
   const allowed =
     isAdmin(session) || canEditModule(session, "hr") || canEditModule(session, "fleet");
@@ -53,7 +53,7 @@ export async function exportEmployeeData(
 export async function deleteEmployeeData(
   employeeId: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (!session || !isAdmin(session) || !session.organization) return { ok: false, error: "forbidden" };
 
   const orgId = session.organization.id;

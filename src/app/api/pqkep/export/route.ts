@@ -1,10 +1,10 @@
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getActionSession, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { getPqKepSummary } from "@/lib/pqkep/query";
 import { buildWorkbook, xlsxResponse, type Cell } from "@/lib/export/workbook";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 
 export async function GET() {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (
     !session?.organization ||
     (!isAdmin(session) && !hasModuleAccess(session, "compliance"))

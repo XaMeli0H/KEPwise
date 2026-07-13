@@ -3,11 +3,11 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, isAdmin } from "@/lib/auth/session";
+import { getActionSession, isAdmin } from "@/lib/auth/session";
 import type { ResponsibilityCategory } from "@/types/database";
 
 async function requireAdmin() {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (!session || !isAdmin(session) || !session.organization) {
     throw new Error("Forbidden");
   }

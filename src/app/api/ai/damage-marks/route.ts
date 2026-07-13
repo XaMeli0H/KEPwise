@@ -1,6 +1,6 @@
 // Vision-анализ фото повреждения: guard → лимит → Claude → учёт → предложения.
 // Fail-soft: любая ошибка не мешает ручному потоку в мастере осмотра.
-import { canEditModule, getSessionContext, hasAiAccess } from "@/lib/auth/session";
+import { canEditModule, getActionSession, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { analyzeDamagePhoto, damageAiConfigured } from "@/lib/ai/damage-vision";
 import { getUsageStatus } from "@/lib/ai/usage-server";
@@ -12,7 +12,7 @@ export const maxDuration = 120;
 const VIEWS: VehicleView[] = ["front", "rear", "left", "right", "top"];
 
 export async function POST(req: Request) {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (
     !session?.organization ||
     (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) ||

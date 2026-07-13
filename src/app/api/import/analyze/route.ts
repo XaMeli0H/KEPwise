@@ -1,6 +1,6 @@
 // Импорт-анализ файла: guard → лимит ИИ → Claude → учёт вызова и токенов.
 // Любой вызов ИИ (Vision, импорт) проходит через квоту организации.
-import { getSessionContext, hasModuleAccess, isAdmin, hasAiAccess } from "@/lib/auth/session";
+import { getActionSession, hasModuleAccess, isAdmin, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { detectKind, extract } from "@/lib/import/extract";
 import { analyze, importConfigured } from "@/lib/import/ai";
@@ -82,7 +82,7 @@ async function loadExisting(
 export const maxDuration = 300;
 
 export async function POST(req: Request) {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (
     !session?.organization ||
     (!isAdmin(session) &&

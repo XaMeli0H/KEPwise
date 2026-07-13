@@ -4,7 +4,7 @@
 // и любым пользователем через Настройки → Безопасность.
 // TwoFactorEnroll: регистрация аутентификатора (QR + код).
 // TwoFactorChallenge: ввод кода при входе (сессия aal1 → aal2).
-// TwoFactorManage: статус + отключение (код обязателен).
+// Отключения нет: 2FA обязательна для всех (сброс — админом в «Команда и права»).
 
 import { AppIcon } from "@/components/ui/app-icon";
 import { useState, useTransition } from "react";
@@ -122,80 +122,6 @@ export function TwoFactorEnroll({
               {t("twoFaVerify")}
             </button>
           </div>
-        </div>
-      )}
-      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
-    </div>
-  );
-}
-
-/** Настройки → Безопасность: 2FA включена — статус и отключение по коду. */
-export function TwoFactorManage({ factorId }: { factorId: string }) {
-  const { t } = useI18n();
-  const router = useRouter();
-  const supabase = createClient();
-  const [pending, start] = useTransition();
-  const [disabling, setDisabling] = useState(false);
-  const [code, setCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  function disable() {
-    setError(null);
-    start(async () => {
-      // Отключение — чувствительное действие: сначала код (aal2), потом unenroll
-      const { data: ch, error: chErr } = await supabase.auth.mfa.challenge({ factorId });
-      if (chErr || !ch) {
-        setError(chErr?.message ?? t("error"));
-        return;
-      }
-      const { error: vErr } = await supabase.auth.mfa.verify({
-        factorId,
-        challengeId: ch.id,
-        code: code.trim(),
-      });
-      if (vErr) {
-        setError(t("twoFaInvalidCode"));
-        return;
-      }
-      const { error: uErr } = await supabase.auth.mfa.unenroll({ factorId });
-      if (uErr) {
-        setError(uErr.message);
-        return;
-      }
-      router.refresh();
-    });
-  }
-
-  return (
-    <div>
-      <p className="text-sm text-success">✓ {t("twoFaEnabled")}</p>
-      {!disabling ? (
-        <button
-          type="button"
-          onClick={() => setDisabling(true)}
-          className="mt-2 min-h-9 rounded-lg px-2 text-xs text-danger hover:underline"
-        >
-          {t("twoFaDisable")}
-        </button>
-      ) : (
-        <div className="mt-2 flex items-center gap-2">
-          <input
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder={t("twoFaCodePlaceholder")}
-            className="min-h-11 w-32 rounded-lg border border-border bg-card px-3 text-center font-mono text-lg tracking-widest"
-          />
-          <button
-            type="button"
-            disabled={pending || code.trim().length < 6}
-            onClick={disable}
-            className="min-h-11 rounded-xl bg-danger px-4 text-sm font-medium text-white disabled:opacity-50"
-          >
-            {t("twoFaDisable")}
-          </button>
         </div>
       )}
       {error && <p className="mt-2 text-sm text-danger">{error}</p>}

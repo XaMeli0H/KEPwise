@@ -2,11 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { getActionSession, canEditModule } from "@/lib/auth/session";
 import type { EmploymentType } from "@/types/database";
 
 async function requireEmployeeAccess() {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (!session?.membership || !session.organization) {
     throw new Error("Unauthorized");
   }

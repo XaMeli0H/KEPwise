@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { getActionSession, canEditModule } from "@/lib/auth/session";
 import { isValidMarkGeometry, zoneLabelKey } from "@/lib/fleet/damage-marks";
 import {
   hasRequiredSignatures,
@@ -115,7 +115,7 @@ export async function submitVehicleInspection(
   vehicleId: string,
   payload: InspectionSessionPayload,
 ): Promise<SaveInspectionResult> {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (!session?.organization) return { success: false, error: "unauthorized" };
   if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
     return { success: false, error: "forbidden" };
@@ -318,7 +318,7 @@ export async function createBodyRepair(
   vehicleId: string,
   payload: BodyRepairPayload,
 ): Promise<SaveInspectionResult> {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (!session?.organization) return { success: false, error: "unauthorized" };
   if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
     return { success: false, error: "forbidden" };

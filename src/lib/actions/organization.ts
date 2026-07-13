@@ -3,12 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, isAdmin } from "@/lib/auth/session";
+import { getActionSession, isAdmin } from "@/lib/auth/session";
 import { EUROPE_TIMEZONES } from "@/lib/i18n/datetime";
 
 // Доступ провайдера «по согласию»: клиент включает/выключает поддержку. Только админ-область.
 export async function setSupportAccess(enabled: boolean) {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (!session || !isAdmin(session) || !session.organization) throw new Error("Forbidden");
   const supabase = await createClient();
   const { error } = await supabase
@@ -31,7 +31,7 @@ async function decideSupportRequest(
   requestId: string,
   approve: boolean,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   const m = session?.membership;
   if (!session?.organization || !m || !(m.is_owner || m.module_access?.admin === "edit")) {
     throw new Error("Forbidden");
@@ -81,7 +81,7 @@ export async function rejectSupportRequest(requestId: string) {
 // Фиксируем доказательство (когда, кто, с какого IP) для подотчётности DSGVO.
 // Повторное принятие разрешено — просто перезаписываем.
 export async function acceptAvv() {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (!session || !isAdmin(session) || !session.organization) throw new Error("Forbidden");
 
   const forwarded = (await headers()).get("x-forwarded-for");
@@ -102,7 +102,7 @@ export async function acceptAvv() {
 
 // Часовой пояс компании — только админ-область. Принимаем только из списка европейских.
 export async function setOrgTimezone(timezone: string) {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (!session || !isAdmin(session) || !session.organization) throw new Error("Forbidden");
   if (!EUROPE_TIMEZONES.some((z) => z.value === timezone)) throw new Error("Invalid timezone");
 
@@ -117,7 +117,7 @@ export async function setOrgTimezone(timezone: string) {
 
 // Периодичность обходов (месяцы) — только админ-область.
 export async function setInspectionInterval(months: number) {
-  const session = await getSessionContext();
+  const session = await getActionSession();
   if (!session || !isAdmin(session) || !session.organization) throw new Error("Forbidden");
   const value = Math.max(1, Math.round(months));
 
