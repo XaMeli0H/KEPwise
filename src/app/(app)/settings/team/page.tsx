@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { AppIcon } from "@/components/ui/app-icon";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, isAdmin, isOwner } from "@/lib/auth/session";
 import { MemberAccessForm } from "@/components/team/member-access-form";
 import { AddAccountForm } from "@/components/team/add-account-form";
+import { TwoFactorEnroll, TwoFactorChallenge } from "@/components/auth/two-factor";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import type { OrganizationMember, Profile } from "@/types/database";
 
@@ -12,8 +14,42 @@ export default async function TeamSettingsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session)) redirect("/fleet");
+  const locale = resolveLocale(session.profile?.locale);
 
   const supabase = await createClient();
+
+  // 2FA обязательна для доступа к «Команда и права» (защита от взлома аккаунтов
+  // сотрудников — здесь заводят логины и раздают права). Без аутентификатора —
+  // экран настройки; с ним, но без пройденного кода — ввод кода. Остальное
+  // приложение остаётся доступным без 2FA.
+  const [{ data: aal }, { data: factors }] = await Promise.all([
+    supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+    supabase.auth.mfa.listFactors(),
+  ]);
+  const verifiedTotp = (factors?.totp ?? []).find((f) => f.status === "verified");
+  if (!verifiedTotp) {
+    return (
+      <div className="mx-auto max-w-md space-y-4">
+        <h1 className="text-xl font-semibold">
+          <AppIcon name="lock" className="inline size-5 -translate-y-px" /> {t(locale, "team")}
+        </h1>
+        <p className="text-sm text-muted-foreground">{t(locale, "twoFaTeamGate")}</p>
+        <TwoFactorEnroll hintKey="twoFaEnrollHintUser" />
+      </div>
+    );
+  }
+  if (aal?.currentLevel !== "aal2") {
+    return (
+      <div className="mx-auto max-w-md space-y-4">
+        <h1 className="text-xl font-semibold">
+          <AppIcon name="lock" className="inline size-5 -translate-y-px" /> {t(locale, "team")}
+        </h1>
+        <p className="text-sm text-muted-foreground">{t(locale, "twoFaTeamGate")}</p>
+        <TwoFactorChallenge factorId={verifiedTotp.id} />
+      </div>
+    );
+  }
+
   const { data: members } = await supabase
     .from("organization_members")
     .select("*")
@@ -51,7 +87,6 @@ export default async function TeamSettingsPage() {
     // нет service-role ключа — просто не показываем email
   }
 
-  const locale = resolveLocale(session.profile?.locale);
   const viewerIsOwner = isOwner(session);
 
   return (

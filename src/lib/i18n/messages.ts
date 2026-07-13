@@ -49,6 +49,10 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    twoFaResetConfirm: "2FA dieses Kontos zurücksetzen? Die Person richtet den Authenticator beim nächsten Zugriff auf «Team & Rechte» neu ein.",
+    twoFaResetDone: "Zurückgesetzt",
+    twoFaReset: "2FA zurücksetzen",
+    twoFaTeamGate: "Der Zugriff auf «Team & Rechte» erfordert eine Zwei-Faktor-Authentifizierung. Richten Sie sie ein, um fortzufahren.",
     aiUsageRequests: "{count} Anfragen",
     aiUsageByAccount: "Nach Konten",
     aiAccessOff: "Deaktiviert",
@@ -833,6 +837,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    twoFaResetConfirm: "Сбросить 2FA этого аккаунта? Сотрудник настроит аутентификатор заново при следующем заходе в «Команда и права».",
+    twoFaResetDone: "Сброшено",
+    twoFaReset: "Сбросить 2FA",
+    twoFaTeamGate: "Доступ к разделу «Команда и права» требует двухфакторной аутентификации. Настройте её, чтобы продолжить.",
     aiUsageRequests: "{count} запросов",
     aiUsageByAccount: "По аккаунтам",
     aiAccessOff: "Выключен",
@@ -1617,6 +1625,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    twoFaResetConfirm: "Resetați 2FA pentru acest cont? Persoana va reconfigura autentificatorul la următorul acces la «Echipă și drepturi».",
+    twoFaResetDone: "Resetat",
+    twoFaReset: "Resetați 2FA",
+    twoFaTeamGate: "Accesul la «Echipă și drepturi» necesită autentificare cu doi factori. Configurați-o pentru a continua.",
     aiUsageRequests: "{count} cereri",
     aiUsageByAccount: "Pe conturi",
     aiAccessOff: "Dezactivat",
@@ -2401,6 +2413,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    twoFaResetConfirm: "Reset 2FA for this account? The person will set up the authenticator again on next access to “Team & rights”.",
+    twoFaResetDone: "Reset",
+    twoFaReset: "Reset 2FA",
+    twoFaTeamGate: "Access to “Team & rights” requires two-factor authentication. Set it up to continue.",
     aiUsageRequests: "{count} requests",
     aiUsageByAccount: "By account",
     aiAccessOff: "Disabled",
@@ -3185,6 +3201,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    twoFaResetConfirm: "Bu hesabın 2FA'sı sıfırlansın mı? Kişi «Ekip ve yetkiler»e bir sonraki erişiminde doğrulayıcıyı yeniden kuracak.",
+    twoFaResetDone: "Sıfırlandı",
+    twoFaReset: "2FA'yı sıfırla",
+    twoFaTeamGate: "«Ekip ve yetkiler» bölümüne erişim iki adımlı doğrulama gerektirir. Devam etmek için kurun.",
     aiUsageRequests: "{count} istek",
     aiUsageByAccount: "Hesaplara göre",
     aiAccessOff: "Kapalı",
@@ -3969,6 +3989,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    twoFaResetConfirm: "Zresetować 2FA tego konta? Osoba skonfiguruje aplikację ponownie przy następnym dostępie do «Zespół i uprawnienia».",
+    twoFaResetDone: "Zresetowano",
+    twoFaReset: "Zresetuj 2FA",
+    twoFaTeamGate: "Dostęp do sekcji «Zespół i uprawnienia» wymaga uwierzytelniania dwuskładnikowego. Skonfiguruj je, aby kontynuować.",
     aiUsageRequests: "{count} zapytań",
     aiUsageByAccount: "Wg kont",
     aiAccessOff: "Wyłączony",

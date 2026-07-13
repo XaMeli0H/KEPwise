@@ -6,6 +6,7 @@ import {
   updateMemberAccess,
   setMemberActive,
   resetMemberPassword,
+  resetMemberTwoFa,
   changeMemberEmail,
   deleteMember,
 } from "@/lib/actions/team";
@@ -26,6 +27,7 @@ export function MemberAccessForm({
   const { t } = useI18n();
   const [pending, start] = useTransition();
   const [access, setAccess] = useState<ModuleAccess>(member.module_access ?? {});
+  const [twoFaReset, setTwoFaReset] = useState(false);
 
   // Каждое изменение сразу сохраняется на сервере (как и раньше).
   function apply(next: ModuleAccess) {
@@ -90,6 +92,21 @@ export function MemberAccessForm({
             className="text-xs text-muted-foreground hover:underline disabled:opacity-50"
           >
             {t("deactivate")}
+          </button>
+          {/* Потерян телефон: сброс факторов, при следующем заходе в раздел — настройка заново. */}
+          <button
+            type="button"
+            disabled={pending || twoFaReset}
+            onClick={() => {
+              if (!confirm(t("twoFaResetConfirm"))) return;
+              start(async () => {
+                const res = await resetMemberTwoFa(member.id);
+                if (res.ok) setTwoFaReset(true);
+              });
+            }}
+            className="text-xs text-muted-foreground hover:underline disabled:opacity-50"
+          >
+            {twoFaReset ? `✓ ${t("twoFaResetDone")}` : t("twoFaReset")}
           </button>
           <button
             type="button"

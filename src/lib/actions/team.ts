@@ -21,6 +21,16 @@ async function requireAdmin() {
   if (!session || !isAdmin(session) || !session.organization) {
     throw new Error("Forbidden");
   }
+  // 2FA обязательна для управления командой: если аутентификатор зарегистрирован,
+  // но код в этой сессии не введён (aal1) — действие отклоняем (защита от прямого
+  // вызова в обход UI-гейта страницы). Платформенный админ проходит свой гейт.
+  if (!session.isPlatformAdmin) {
+    const supabase = await createClient();
+    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aal?.currentLevel !== "aal2") {
+      throw new Error("Forbidden");
+    }
+  }
   return session;
 }
 
@@ -295,6 +305,26 @@ export async function resetMemberPassword(
   }
   const { error: uErr } = await admin.auth.admin.updateUserById(userId, { password });
   if (uErr) return { ok: false, error: uErr.message };
+  return { ok: true };
+}
+
+// Сбросить 2FA сотрудника (потерял телефон): admin API удаляет его факторы,
+// при следующем заходе в «Команда и права» он настроит аутентификатор заново.
+export async function resetMemberTwoFa(memberId: string): Promise<{ ok: boolean; error?: string }> {
+  const { userId, error } = await resolveMemberUser(memberId);
+  if (!userId) return { ok: false, error };
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { data, error: lErr } = await admin.auth.admin.mfa.listFactors({ userId });
+  if (lErr) return { ok: false, error: lErr.message };
+  for (const f of data?.factors ?? []) {
+    const { error: dErr } = await admin.auth.admin.mfa.deleteFactor({ userId, id: f.id });
+    if (dErr) return { ok: false, error: dErr.message };
+  }
   return { ok: true };
 }
 
