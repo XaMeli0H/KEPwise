@@ -3,7 +3,6 @@ import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/layout/app-shell";
 import { RouteProgress } from "@/components/layout/route-progress";
-import { TwoFaGate } from "@/components/auth/two-fa-gate";
 import { CanEditProvider } from "@/lib/auth/can-edit";
 import { I18nProvider } from "@/lib/i18n/context";
 import { resolveLocale, messagesFor } from "@/lib/i18n/messages";
@@ -22,19 +21,17 @@ export default async function AppLayout({
   const session = await getSessionContext();
   if (!session) redirect("/login");
 
-  // 2FA обязательна для всех. Фактор есть, но код в этой сессии не введён
-  // (aal1) — на челлендж; фактора нет вовсе — блокирующий экран настройки
-  // (до всех остальных запросов и гейтов: защита аккаунта — предусловие).
-  if (session.needsMfaChallenge) redirect("/login/2fa?next=/fleet");
+  // 2FA-гейт: у пользователя включён аутентификатор, но код в этой сессии не
+  // введён (aal1) — пропуск челленджа не должен открывать приложение.
+  {
+    const supabase = await createClient();
+    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
+      redirect("/login/2fa?next=/fleet");
+    }
+  }
 
   const locale = resolveLocale(session.profile?.locale);
-  if (!session.hasVerifiedTotp) {
-    return (
-      <I18nProvider locale={locale} messages={messagesFor(locale)}>
-        <TwoFaGate />
-      </I18nProvider>
-    );
-  }
   const canSchedule = isAdmin(session) || hasModuleAccess(session, "scheduling");
   const canFuel = isAdmin(session) || hasModuleAccess(session, "fuel");
   const canClaims = isAdmin(session) || hasModuleAccess(session, "claims");
@@ -82,12 +79,12 @@ export default async function AppLayout({
     lastEnterReason = (lastEnter?.reason as string | null) ?? "";
   }
 
-  // Бейдж на колокольчике: персональные напоминания зрителя.
-  // Fail-soft: ошибка = без цифры.
+  // Бейдж на колокольчике: персональные напоминания зрителя (+1, если 2FA не
+  // настроена — на /reminders это отдельная строка). Fail-soft: ошибка = без цифры.
   let reminderCount = 0;
   try {
-    const { reminders } = await routedReminders(session);
-    reminderCount = reminders.length;
+    const { reminders, has2fa } = await routedReminders(session);
+    reminderCount = reminders.length + (has2fa ? 0 : 1);
   } catch {
     /* бейдж не критичен */
   }

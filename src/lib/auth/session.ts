@@ -15,18 +15,6 @@ export const getSessionContext = cache(
 
     if (!user) return null;
 
-    // Обязательная 2FA: статус фактора берём из СВЕЖИХ user.factors (getUser),
-    // а не из aal.nextLevel — тот считается по куке и не видит фактор,
-    // зарегистрированный после выдачи сессии. currentLevel — локальный разбор JWT.
-    const verifiedTotp = (user.factors ?? []).some(
-      (f) => f.factor_type === "totp" && f.status === "verified",
-    );
-    let needsMfaChallenge = false;
-    if (verifiedTotp) {
-      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      needsMfaChallenge = aal?.currentLevel !== "aal2";
-    }
-
     // profile / membership / platform-admin — все зависят только от user.id.
     const [{ data: profile }, { data: membership }, { data: platformRow }] = await Promise.all([
       supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
@@ -105,21 +93,9 @@ export const getSessionContext = cache(
       observerMode,
       supportMode,
       supportExpiresAt,
-      hasVerifiedTotp: verifiedTotp,
-      needsMfaChallenge,
     };
   },
 );
-
-// Для server actions и API-роутов: как getSessionContext, но сессия БЕЗ
-// настроенной 2FA или без пройденного челленджа (украденный пароль!) не
-// действует. UI-гейты в layout это же требование показывают экраном; здесь —
-// жёсткая серверная граница, которую нельзя обойти прямым вызовом action/API.
-export const getActionSession = cache(async (): Promise<SessionContext | null> => {
-  const session = await getSessionContext();
-  if (!session) return null;
-  return session.hasVerifiedTotp && !session.needsMfaChallenge ? session : null;
-});
 
 // Владелец компании — всегда полный доступ.
 export function isOwner(session: SessionContext): boolean {

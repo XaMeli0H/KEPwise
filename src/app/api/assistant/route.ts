@@ -3,7 +3,7 @@
 // Образец гардов: src/app/api/ai/damage-marks/route.ts.
 import { notifyProviderLimit } from "@/lib/platform/provider-alert";
 import Anthropic from "@anthropic-ai/sdk";
-import { getActionSession, canAdmin, hasAiAccess } from "@/lib/auth/session";
+import { getSessionContext, canAdmin, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { getOrgSecret, orgSecretConfigured } from "@/lib/platform/secrets";
 import { getUsageStatus } from "@/lib/ai/usage-server";
@@ -63,7 +63,7 @@ function moveCacheMarker(messages: Anthropic.MessageParam[]): void {
 }
 
 export async function POST(req: Request) {
-  const session = await getActionSession();
+  const session = await getSessionContext();
   if (!session?.organization) return Response.json({ error: "failed" }, { status: 401 });
   if (!hasAiAccess(session)) return Response.json({ error: "forbidden" }, { status: 403 });
   const orgId = session.organization.id;

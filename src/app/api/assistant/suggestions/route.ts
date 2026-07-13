@@ -2,7 +2,7 @@
 // (только доступные ему модули) → Haiku → 3 коротких вопроса. Клиент кэширует
 // результат на день (localStorage), при любой ошибке молча остаются статичные
 // подсказки. Гарды и учёт токенов — по образцу /api/assistant/complaint-photo.
-import { getActionSession, hasModuleAccess, hasAiAccess } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { orgSecretConfigured } from "@/lib/platform/secrets";
 import { getUsageStatus } from "@/lib/ai/usage-server";
@@ -12,7 +12,7 @@ import { generateSuggestions, type SuggestionFacts } from "@/lib/assistant/sugge
 export const maxDuration = 30;
 
 export async function POST() {
-  const session = await getActionSession();
+  const session = await getSessionContext();
   if (!session?.organization || !hasAiAccess(session)) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }

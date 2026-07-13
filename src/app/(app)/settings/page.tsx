@@ -15,6 +15,7 @@ import { SupportSection } from "@/components/settings/support-section";
 import { AvvAcceptForm } from "@/components/settings/avv-accept-form";
 import { CredentialField } from "@/components/settings/credential-field";
 import { ChangePasswordForm } from "@/components/settings/change-password-form";
+import { TwoFactorEnroll, TwoFactorManage } from "@/components/auth/two-factor";
 import { changeOwnEmail } from "@/lib/actions/auth";
 import { getUsageStatus, type OrgAiUsage } from "@/lib/ai/usage-server";
 import { usagePercent } from "@/lib/ai/usage";
@@ -104,6 +105,9 @@ export default async function SettingsPage() {
     }
   }
 
+  // 2FA: есть ли у пользователя подтверждённый аутентификатор
+  const { data: factors } = await supabase.auth.mfa.listFactors();
+  const verifiedTotp = (factors?.totp ?? []).find((f) => f.status === "verified");
   const { data: accessLog } = isAdmin(session)
     ? await supabase
         .from("platform_access_log")
@@ -123,10 +127,11 @@ export default async function SettingsPage() {
       </section>
       <section id="security" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-2 text-sm font-medium"><AppIcon name="lock" className="inline size-4 -translate-y-px" /> {t(locale, "securityTitle")}</p>
-        {/* 2FA обязательна для всех — до этого экрана без фактора не дойти
-            (гейт в layout), поэтому здесь только статус, без отключения. */}
-        <p className="text-sm text-success">✓ {t(locale, "twoFaEnabled")}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{t(locale, "twoFaMandatoryNote")}</p>
+        {verifiedTotp ? (
+          <TwoFactorManage factorId={verifiedTotp.id} />
+        ) : (
+          <TwoFactorEnroll hintKey="twoFaEnrollHintUser" />
+        )}
       </section>
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-2 text-sm font-medium">{t(locale, "language")}</p>

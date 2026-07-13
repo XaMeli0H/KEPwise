@@ -3,11 +3,11 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getActionSession, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import type { VehicleDocumentType } from "@/types/database";
 
 async function requireVehicleDocAccess() {
-  const session = await getActionSession();
+  const session = await getSessionContext();
   if (!session?.membership || !session.organization) throw new Error("Unauthorized");
   const ok =
     canEditModule(session, "fleet") ||

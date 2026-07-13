@@ -5,7 +5,7 @@
 // На этих данных строится памятка типичных ошибок для промпта (обучение).
 
 import { createClient } from "@/lib/supabase/server";
-import { getActionSession } from "@/lib/auth/session";
+import { getSessionContext } from "@/lib/auth/session";
 
 export type AiFeedbackAction = "accepted" | "edited" | "dismissed";
 
@@ -18,7 +18,7 @@ export async function logAiFeedback(input: {
   final?: unknown;
 }): Promise<void> {
   try {
-    const session = await getActionSession();
+    const session = await getSessionContext();
     if (!session?.organization) return;
     const supabase = await createClient();
     await supabase.from("ai_feedback").insert({

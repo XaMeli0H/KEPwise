@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getActionSession, canEditModule, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, canEditModule, isAdmin } from "@/lib/auth/session";
 import { resolvePostalZone } from "@/lib/fleet/geozone";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import type {
@@ -13,7 +13,7 @@ import type {
 } from "@/types/database";
 
 async function requireFleetAccess() {
-  const session = await getActionSession();
+  const session = await getSessionContext();
   // Платформенный админ работает в активной орг без собственного членства — требуем только орг.
   if (!session?.organization) {
     throw new Error("Unauthorized");
@@ -649,7 +649,7 @@ export async function confirmReplacement(
 }
 
 export async function markNotificationRead(notificationId: string) {
-  const session = await getActionSession();
+  const session = await getSessionContext();
   if (!session?.organization) throw new Error("Unauthorized");
 
   const supabase = await createClient();

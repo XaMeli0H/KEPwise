@@ -4,7 +4,7 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getActionSession, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { pickNoteTranslation, type NoteTranslations } from "@/lib/i18n/note-translations";
 import {
@@ -76,7 +76,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string; reportId: string }> },
 ) {
   const { id: vehicleId, reportId } = await params;
-  const session = await getActionSession();
+  const session = await getSessionContext();
   if (!session?.organization) return new NextResponse("unauthorized", { status: 401 });
   if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
     return new NextResponse("forbidden", { status: 403 });

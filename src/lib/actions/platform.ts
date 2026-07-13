@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generatePassword } from "@/lib/auth/password";
 import { sendEmail } from "@/lib/email/send";
-import { getActionSession } from "@/lib/auth/session";
+import { getSessionContext } from "@/lib/auth/session";
 import {
   SECRET_NAMES,
   invalidateSecretCache,
@@ -21,7 +21,7 @@ import {
 } from "@/lib/ai/feature-models";
 
 async function requirePlatform() {
-  const session = await getActionSession();
+  const session = await getSessionContext();
   if (!session?.isPlatformAdmin) throw new Error("Forbidden");
   // 2FA: если у админа зарегистрирован аутентификатор, платформенные действия
   // требуют завершённого челленджа (aal2) в текущей сессии.

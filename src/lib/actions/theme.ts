@@ -4,7 +4,7 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getActionSession } from "@/lib/auth/session";
+import { getSessionContext } from "@/lib/auth/session";
 
 const THEMES = ["dark", "light"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -13,7 +13,7 @@ export async function setTheme(theme: Theme) {
   if (!(THEMES as readonly string[]).includes(theme)) {
     throw new Error("Unsupported theme");
   }
-  const session = await getActionSession();
+  const session = await getSessionContext();
   if (!session) throw new Error("Unauthorized");
 
   const supabase = await createClient();
@@ -42,7 +42,7 @@ export async function setStyle(style: UiStyle) {
   if (!(STYLES as readonly string[]).includes(style)) {
     throw new Error("Unsupported style");
   }
-  const session = await getActionSession();
+  const session = await getSessionContext();
   if (!session) throw new Error("Unauthorized");
 
   const supabase = await createClient();

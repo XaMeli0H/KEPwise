@@ -1,4 +1,4 @@
-import { getActionSession, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { buildWorkbook, xlsxResponse, type Cell } from "@/lib/export/workbook";
 import { t, resolveLocale } from "@/lib/i18n/messages";
@@ -10,7 +10,7 @@ const TYPE_KEY: Record<string, string> = {
 };
 
 export async function GET() {
-  const session = await getActionSession();
+  const session = await getSessionContext();
   if (
     !session?.organization ||
     (!isAdmin(session) && !hasModuleAccess(session, "scheduling"))

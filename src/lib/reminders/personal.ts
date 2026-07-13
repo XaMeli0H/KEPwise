@@ -12,25 +12,27 @@ type SessionLike = {
 
 /**
  * Напоминания, адресованные зрителю (роутинг по ответственным; платформенный
- * админ видит все). 2FA здесь больше не проверяется: она обязательна для всех
- * (жёсткий гейт в layout), мягкое напоминание потеряло смысл.
+ * админ видит все), + есть ли у него 2FA (нет — страница/бейдж добавляют
+ * pseudo-напоминание «настройте 2FA»).
  */
 export async function routedReminders(
   session: SessionLike,
-): Promise<{ reminders: Reminder[] }> {
-  if (!session.organization) return { reminders: [] };
+): Promise<{ reminders: Reminder[]; has2fa: boolean }> {
+  if (!session.organization) return { reminders: [], has2fa: true };
   const orgId = session.organization.id;
   const supabase = await createClient();
-  const [allReminders, responsibilities, { data: ownerRow }] = await Promise.all([
-    getReminders(orgId),
-    getResponsibilities(orgId),
-    supabase
-      .from("organization_members")
-      .select("id")
-      .eq("organization_id", orgId)
-      .eq("is_owner", true)
-      .maybeSingle(),
-  ]);
+  const [allReminders, responsibilities, { data: ownerRow }, { data: factors }] =
+    await Promise.all([
+      getReminders(orgId),
+      getResponsibilities(orgId),
+      supabase
+        .from("organization_members")
+        .select("id")
+        .eq("organization_id", orgId)
+        .eq("is_owner", true)
+        .maybeSingle(),
+      supabase.auth.mfa.listFactors(),
+    ]);
 
   const reminders = session.isPlatformAdmin
     ? allReminders
@@ -39,5 +41,6 @@ export async function routedReminders(
         viewerMemberId: session.membership?.id ?? null,
         ownerMemberId: ownerRow?.id ?? null,
       });
-  return { reminders };
+  const has2fa = (factors?.totp ?? []).some((f) => f.status === "verified");
+  return { reminders, has2fa };
 }

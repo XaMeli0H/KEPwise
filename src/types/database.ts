@@ -504,10 +504,4 @@ export interface SessionContext {
   supportMode: boolean;
   // Конец сессии поддержки (ISO) — для обратного отсчёта в баннере.
   supportExpiresAt: string | null;
-  // 2FA обязательна для всех: есть ли подтверждённый TOTP-фактор (по свежим
-  // user.factors из getUser, не из протухшей куки). Нет — layout блокирует
-  // приложение экраном настройки, actions/API отклоняют (getActionSession).
-  hasVerifiedTotp: boolean;
-  // Фактор есть, но код в этой сессии не введён (aal1) — нужен челлендж.
-  needsMfaChallenge: boolean;
 }

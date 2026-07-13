@@ -8,7 +8,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getActionSession, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import type { SessionContext } from "@/types/database";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { zoneLabelKey } from "@/lib/fleet/damage-marks";
@@ -472,7 +472,7 @@ async function importDamagesSection(
 
 /** Единый коммит всех подтверждённых разделов в порядке зависимостей. */
 export async function importAll(payload: ImportPayload): Promise<ImportSummary> {
-  const session = await getActionSession();
+  const session = await getSessionContext();
   if (!session?.membership || !session.organization) throw new Error("Unauthorized");
   const supabase = await createClient();
   const orgId = session.organization.id;

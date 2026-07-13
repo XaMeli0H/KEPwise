@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getActionSession } from "@/lib/auth/session";
+import { getSessionContext } from "@/lib/auth/session";
 import { isValidFeedbackPhotoPath } from "@/lib/feedback/paths";
 
 const MAX_PHOTOS = 8;
@@ -17,7 +17,7 @@ const MAX_PHOTOS = 8;
 export async function submitFeedback(
   formData: FormData,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await getActionSession();
+  const session = await getSessionContext();
   if (!session?.organization) return { ok: false, error: "unauthorized" };
 
   const kind = formData.get("kind") === "problem" ? "problem" : "idea";

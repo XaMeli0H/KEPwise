@@ -3,7 +3,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getActionSession, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import type {
   ComplaintType,
@@ -12,7 +12,7 @@ import type {
 } from "@/types/database";
 
 async function requireClaimsAccess() {
-  const session = await getActionSession();
+  const session = await getSessionContext();
   if (!session?.membership || !session.organization) throw new Error("Unauthorized");
   if (!canEditModule(session, "claims")) {
     throw new Error("Forbidden");

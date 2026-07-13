@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getActionSession, isAdmin, isOwner } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, isOwner } from "@/lib/auth/session";
 import { generatePassword } from "@/lib/auth/password";
 import { type ModuleAccess } from "@/types/database";
 
@@ -17,7 +17,7 @@ export async function siteOrigin(): Promise<string> {
 }
 
 async function requireAdmin() {
-  const session = await getActionSession();
+  const session = await getSessionContext();
   if (!session || !isAdmin(session) || !session.organization) {
     throw new Error("Forbidden");
   }
@@ -295,26 +295,6 @@ export async function resetMemberPassword(
   }
   const { error: uErr } = await admin.auth.admin.updateUserById(userId, { password });
   if (uErr) return { ok: false, error: uErr.message };
-  return { ok: true };
-}
-
-// Сбросить 2FA сотрудника (потерял телефон): admin API удаляет его факторы,
-// при следующем входе обязательный гейт заставит настроить аутентификатор заново.
-export async function resetMemberTwoFa(memberId: string): Promise<{ ok: boolean; error?: string }> {
-  const { userId, error } = await resolveMemberUser(memberId);
-  if (!userId) return { ok: false, error };
-  let admin;
-  try {
-    admin = createAdminClient();
-  } catch {
-    return { ok: false, error: "serviceKeyMissing" };
-  }
-  const { data, error: lErr } = await admin.auth.admin.mfa.listFactors({ userId });
-  if (lErr) return { ok: false, error: lErr.message };
-  for (const f of data?.factors ?? []) {
-    const { error: dErr } = await admin.auth.admin.mfa.deleteFactor({ userId, id: f.id });
-    if (dErr) return { ok: false, error: dErr.message };
-  }
   return { ok: true };
 }
 
