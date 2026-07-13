@@ -111,7 +111,7 @@ function LogTab({
       {complaints.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t(locale, "complaintNone")}</p>
       ) : (
-        <div className="space-y-2">
+        <div className="stagger space-y-2">
           {complaints.map((c) => (
             <Link key={c.id} href={`/complaints/${c.id}`} className="block rounded-2xl bg-card p-4 shadow-sm">
               <div className="flex items-center justify-between gap-2">

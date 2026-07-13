@@ -242,7 +242,7 @@ export default async function EmployeesPage({
       )}
 
       {/* Roster (filtered by the selected status chip) */}
-      <div className="space-y-2">
+      <div className="stagger space-y-2">
         {shown.length ? (
           shown.map(card)
         ) : (

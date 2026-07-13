@@ -31,7 +31,7 @@ export function FleetSearchList({
         placeholder={placeholder}
         className="mb-4 min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none ring-blue-500 focus:ring-2"
       />
-      <div className="space-y-3">
+      <div className="stagger space-y-3">
         {shown.length ? (
           shown.map((c) => <div key={c.key}>{c.node}</div>)
         ) : (

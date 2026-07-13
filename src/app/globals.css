@@ -180,3 +180,75 @@ body {
     font-size: max(16px, 1em) !important;
   }
 }
+
+/* Плавность загрузки (v0.19.0): страница «проявляется», карточки каскадом,
+   скелетоны с бегущим бликом, прогресс-полоска при переходах. Чистый CSS. */
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.page-in { animation: page-in 0.3s ease-out both; }
+
+/* Каскад: первые 8 детей с шагом 50мс, дальше — без задержки. */
+.stagger > * { animation: page-in 0.32s ease-out both; }
+.stagger > *:nth-child(1) { animation-delay: 0ms; }
+.stagger > *:nth-child(2) { animation-delay: 50ms; }
+.stagger > *:nth-child(3) { animation-delay: 100ms; }
+.stagger > *:nth-child(4) { animation-delay: 150ms; }
+.stagger > *:nth-child(5) { animation-delay: 200ms; }
+.stagger > *:nth-child(6) { animation-delay: 250ms; }
+.stagger > *:nth-child(7) { animation-delay: 300ms; }
+.stagger > *:nth-child(8) { animation-delay: 350ms; }
+
+/* Бегущий блик поверх скелетона (дополняет animate-pulse). */
+.shimmer { position: relative; overflow: hidden; }
+.shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foreground) 6%, transparent), transparent);
+  animation: shimmer-sweep 1.4s infinite;
+}
+@keyframes shimmer-sweep { to { transform: translateX(100%); } }
+
+/* Прогресс-полоска маршрута (route-progress.tsx). */
+.route-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  z-index: 90;
+  pointer-events: none;
+}
+.route-progress > span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, white));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 80%, transparent);
+  border-radius: 0 99px 99px 0;
+  opacity: 0;
+}
+.route-progress.running > span {
+  opacity: 1;
+  animation: route-progress-grow 8s cubic-bezier(0.15, 0.6, 0.3, 1) both;
+}
+.route-progress.done > span {
+  width: 100%;
+  opacity: 0;
+  transition: width 0.2s ease-out, opacity 0.45s ease-out 0.2s;
+}
+@keyframes route-progress-grow {
+  0% { width: 0; }
+  12% { width: 42%; }
+  40% { width: 74%; }
+  100% { width: 92%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-in, .stagger > * { animation-duration: 0.01s; animation-delay: 0s !important; }
+  .shimmer::after { animation: none; }
+  .route-progress.running > span { animation-duration: 0.01s; }
+}
