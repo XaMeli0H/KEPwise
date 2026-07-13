@@ -2,9 +2,9 @@
 import { AppIcon } from "@/components/ui/app-icon";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getSessionContext, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, canSeeAiUsage } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
-import { resolveLocale, t } from "@/lib/i18n/messages";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDateTime } from "@/lib/i18n/datetime";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ThemeSwitcher } from "@/components/layout/theme-switcher";
@@ -41,17 +41,69 @@ export default async function SettingsPage() {
   const sc = store.get("kepwise-style2")?.value;
   const uiStyle: UiStyle = sc === "liquid" || sc === "classic" ? sc : "liquid_black";
 
-  // Использование ИИ за текущий месяц: показываем всем участникам; при ошибке
-  // чтения секция просто скрывается (fail-soft, гейт роута всё равно fail-closed).
+  // Использование ИИ за текущий месяц: видят владелец/админ и обладатели
+  // права «Счётчик ИИ» (module_access.ai_usage = 'view'); при ошибке чтения
+  // секция просто скрывается (fail-soft, гейт роута всё равно fail-closed).
+  const showAiUsage = canSeeAiUsage(session);
   let aiUsage: OrgAiUsage | null = null;
-  try {
-    aiUsage = await getUsageStatus(session.organization.id);
-  } catch {
-    aiUsage = null;
+  if (showAiUsage) {
+    try {
+      aiUsage = await getUsageStatus(session.organization.id);
+    } catch {
+      aiUsage = null;
+    }
   }
 
   // Прозрачность DSGVO: владелец/админ видит, когда и зачем провайдер заходил в его данные.
   const supabase = await createClient();
+
+  // Расход по аккаунтам за текущий месяц (журнал ai_usage_events, RLS пускает
+  // только админа/обладателя права): агрегируем по пользователю, имена — из
+  // profiles, фолбэк — email (как на «Команда и права»).
+  let usageByAccount: { name: string; tokens: number; count: number }[] = [];
+  if (showAiUsage && aiUsage) {
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+    const { data: events } = await supabase
+      .from("ai_usage_events")
+      .select("user_id, input_tokens, output_tokens")
+      .eq("organization_id", session.organization.id)
+      .gte("created_at", monthStart.toISOString());
+    const agg = new Map<string, { tokens: number; count: number }>();
+    for (const ev of events ?? []) {
+      const key = (ev.user_id as string | null) ?? "unknown";
+      const cur = agg.get(key) ?? { tokens: 0, count: 0 };
+      cur.tokens += Number(ev.input_tokens) + Number(ev.output_tokens);
+      cur.count += 1;
+      agg.set(key, cur);
+    }
+    if (agg.size > 0) {
+      const ids = [...agg.keys()].filter((id) => id !== "unknown");
+      const { data: profiles } = await supabase
+        .from("profiles")
+        .select("id, full_name")
+        .in("id", ids);
+      const nameById = new Map((profiles ?? []).map((p) => [p.id as string, p.full_name as string]));
+      try {
+        const { createAdminClient } = await import("@/lib/supabase/admin");
+        const admin = createAdminClient();
+        const { data: list } = await admin.auth.admin.listUsers({ perPage: 200 });
+        for (const u of list?.users ?? []) {
+          if (ids.includes(u.id) && !nameById.get(u.id)) nameById.set(u.id, u.email ?? "");
+        }
+      } catch {
+        // нет сервисного ключа — показываем без email-фолбэка
+      }
+      usageByAccount = [...agg.entries()]
+        .map(([id, v]) => ({
+          name: nameById.get(id) || t(locale, "teamMemberNoName"),
+          tokens: v.tokens,
+          count: v.count,
+        }))
+        .sort((a, b) => b.tokens - a.tokens);
+    }
+  }
 
   // 2FA: есть ли у пользователя подтверждённый аутентификатор
   const { data: factors } = await supabase.auth.mfa.listFactors();
@@ -129,6 +181,27 @@ export default async function SettingsPage() {
             <AppIcon name="chart" className="inline size-3.5 -translate-y-px" /> {t(locale, "aiTokensMonth")}: {aiUsage.tokens.toLocaleString()} /{" "}
             {aiUsage.tokenLimit.toLocaleString()}
           </p>
+          {usageByAccount.length > 0 && (
+            <details className="mt-2">
+              <summary className="cursor-pointer select-none text-xs font-medium text-accent">
+                {t(locale, "aiUsageByAccount")} ▾
+              </summary>
+              <ul className="mt-2 space-y-1">
+                {usageByAccount.map((row) => (
+                  <li
+                    key={row.name}
+                    className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="min-w-0 truncate">{row.name}</span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">
+                      {row.tokens.toLocaleString()} ·{" "}
+                      {tFormat(locale, "aiUsageRequests", { count: row.count })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {aiUsage.status === "warning" && (
             <p className="mt-2 text-xs text-warning">
               {t(locale, "aiLimitWarning")

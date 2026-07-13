@@ -21,7 +21,7 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
   function setLevel(key: string, value: "" | ModuleLevel) {
     const next: ModuleAccess = { ...access };
     if (value === "") delete next[key as keyof ModuleAccess];
-    else next[key as keyof ModuleAccess] = value;
+    else (next as Record<string, ModuleLevel>)[key] = value;
     setAccess(next);
   }
 

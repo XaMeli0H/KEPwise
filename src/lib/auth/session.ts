@@ -123,6 +123,27 @@ export function hasModuleAccess(session: SessionContext, module: string): boolea
   return level === "view" || level === "edit";
 }
 
+// Доступ к ИИ (ассистент, фото-разбор, подсказки, Vision, ИИ-импорт).
+// Семантика ОБРАТНАЯ обычным модулям: ключа 'ai' нет → доступ ЕСТЬ
+// (обратная совместимость), 'none' → владелец выключил. Админ — всегда.
+export function hasAiAccess(session: SessionContext): boolean {
+  if (session.isPlatformAdmin) return true;
+  const m = session.membership;
+  if (!m) return false;
+  if (m.is_owner || m.module_access?.admin === "edit") return true;
+  return m.module_access?.ai !== "none";
+}
+
+// Видимость счётчика расхода ИИ: админ/владелец всегда, остальные — по праву
+// 'ai_usage' = 'view' (отдельный пункт в «Команда и права»).
+export function canSeeAiUsage(session: SessionContext): boolean {
+  if (session.isPlatformAdmin) return true;
+  const m = session.membership;
+  if (!m) return false;
+  if (m.is_owner || m.module_access?.admin === "edit") return true;
+  return m.module_access?.ai_usage === "view";
+}
+
 // Редактирование модуля: владелец / админ-область / уровень edit.
 // Платформенный админ-наблюдатель (чужая орг) — запись только в режиме поддержки.
 export function canEditModule(session: SessionContext, module: string): boolean {

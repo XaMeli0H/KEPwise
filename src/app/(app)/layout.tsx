@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/layout/app-shell";
 import { CanEditProvider } from "@/lib/auth/can-edit";
@@ -114,10 +114,12 @@ export default async function AppLayout({
   const needsAvv =
     isAdmin(session) && !session.isPlatformAdmin && !session.organization?.avv_accepted_at;
 
-  // Ассистент: fail-soft — без ключа ИИ виджет просто не рендерится.
-  const assistantOn = session.organization
-    ? await orgSecretConfigured(session.organization.id, "ANTHROPIC_API_KEY")
-    : false;
+  // Ассистент: fail-soft — без ключа ИИ или без права «ИИ-ассистент»
+  // (module_access.ai = 'none') виджет просто не рендерится.
+  const assistantOn =
+    session.organization && hasAiAccess(session)
+      ? await orgSecretConfigured(session.organization.id, "ANTHROPIC_API_KEY")
+      : false;
   if (needsAvv) {
     return (
       <I18nProvider locale={locale} messages={messagesFor(locale)}>

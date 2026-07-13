@@ -62,7 +62,13 @@ export type ModuleKey =
 export type ModuleLevel = "view" | "edit";
 
 // Спец-ключ "admin" — область администрирования (аккаунты/права/настройки).
-export type ModuleAccess = Partial<Record<ModuleKey | "admin", ModuleLevel>>;
+// Спец-ключ "ai" — доступ к ИИ; семантика ОБРАТНАЯ: ключа нет = доступ ЕСТЬ,
+// "none" = владелец выключил (обратная совместимость с существующими членами).
+// Спец-ключ "ai_usage" — видимость счётчика расхода ИИ ("view"); админ видит всегда.
+export type ModuleAccess = Partial<Record<ModuleKey | "admin", ModuleLevel>> & {
+  ai?: "none";
+  ai_usage?: "view";
+};
 
 export type ResponsibilityCategory =
   | "fleet"

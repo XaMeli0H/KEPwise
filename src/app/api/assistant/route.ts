@@ -3,7 +3,7 @@
 // Образец гардов: src/app/api/ai/damage-marks/route.ts.
 import { notifyProviderLimit } from "@/lib/platform/provider-alert";
 import Anthropic from "@anthropic-ai/sdk";
-import { getSessionContext, canAdmin } from "@/lib/auth/session";
+import { getSessionContext, canAdmin, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { getOrgSecret, orgSecretConfigured } from "@/lib/platform/secrets";
 import { getUsageStatus } from "@/lib/ai/usage-server";
@@ -65,6 +65,7 @@ function moveCacheMarker(messages: Anthropic.MessageParam[]): void {
 export async function POST(req: Request) {
   const session = await getSessionContext();
   if (!session?.organization) return Response.json({ error: "failed" }, { status: 401 });
+  if (!hasAiAccess(session)) return Response.json({ error: "forbidden" }, { status: 403 });
   const orgId = session.organization.id;
 
   if (!(await orgSecretConfigured(orgId, "ANTHROPIC_API_KEY"))) {
@@ -233,6 +234,7 @@ export async function POST(req: Request) {
       org_id: orgId,
       in_tokens: inTok,
       out_tokens: outTok,
+      feature: "chat",
     });
     if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
 

@@ -1,6 +1,6 @@
 // Импорт-анализ файла: guard → лимит ИИ → Claude → учёт вызова и токенов.
 // Любой вызов ИИ (Vision, импорт) проходит через квоту организации.
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { detectKind, extract } from "@/lib/import/extract";
 import { analyze, importConfigured } from "@/lib/import/ai";
@@ -87,7 +87,8 @@ export async function POST(req: Request) {
     !session?.organization ||
     (!isAdmin(session) &&
       !hasModuleAccess(session, "fleet") &&
-      !hasModuleAccess(session, "fuel"))
+      !hasModuleAccess(session, "fuel")) ||
+    !hasAiAccess(session)
   ) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
@@ -144,6 +145,7 @@ export async function POST(req: Request) {
       org_id: orgId,
       in_tokens: tokens.inputTokens,
       out_tokens: tokens.outputTokens,
+      feature: "import",
     });
     if (rpcError) {
       console.error("increment_ai_usage failed:", rpcError.message);

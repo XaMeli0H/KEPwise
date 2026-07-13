@@ -1,6 +1,6 @@
 // Vision-анализ фото повреждения: guard → лимит → Claude → учёт → предложения.
 // Fail-soft: любая ошибка не мешает ручному потоку в мастере осмотра.
-import { canEditModule, getSessionContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { analyzeDamagePhoto, damageAiConfigured } from "@/lib/ai/damage-vision";
 import { getUsageStatus } from "@/lib/ai/usage-server";
@@ -15,7 +15,8 @@ export async function POST(req: Request) {
   const session = await getSessionContext();
   if (
     !session?.organization ||
-    (!canEditModule(session, "inspection") && !canEditModule(session, "fleet"))
+    (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) ||
+    !hasAiAccess(session)
   ) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
@@ -67,6 +68,7 @@ export async function POST(req: Request) {
         org_id: orgId,
         in_tokens: tokens.inputTokens,
         out_tokens: tokens.outputTokens,
+        feature: "damage",
       },
     );
     if (rpcError) {
