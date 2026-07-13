@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/layout/app-shell";
-import { RouteProgress } from "@/components/layout/route-progress";
 import { CanEditProvider } from "@/lib/auth/can-edit";
 import { I18nProvider } from "@/lib/i18n/context";
 import { resolveLocale, messagesFor } from "@/lib/i18n/messages";
@@ -159,7 +158,6 @@ export default async function AppLayout({
         {children}
       </AppShell>
       <InstallPrompt />
-      <RouteProgress />
       {assistantOn && <AssistantWidget userKey={session.userId.slice(0, 8)} />}
       </CanEditProvider>
     </I18nProvider>
