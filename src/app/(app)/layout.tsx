@@ -156,7 +156,7 @@ export default async function AppLayout({
         {children}
       </AppShell>
       <InstallPrompt />
-      {assistantOn && <AssistantWidget />}
+      {assistantOn && <AssistantWidget userKey={session.userId.slice(0, 8)} />}
       </CanEditProvider>
     </I18nProvider>
   );

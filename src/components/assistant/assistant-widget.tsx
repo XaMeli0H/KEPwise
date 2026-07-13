@@ -19,8 +19,24 @@ type Entry =
   | { kind: "nav"; text: string; href: string; label: string };
 
 const STORE_KEY = "kepwise-assistant-v1";
+// ИИ-подсказки welcome-экрана: кэш на день на пользователя (localStorage) —
+// одна дешёвая генерация Haiku в день; при любой ошибке остаются статичные.
+const SUGG_KEY = "kepwise-assist-sugg-v1";
 
-export function AssistantWidget() {
+function readCachedSuggestions(userKey: string): string[] | null {
+  try {
+    const raw = localStorage.getItem(SUGG_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { d?: string; u?: string; s?: string[] };
+    const today = new Date().toISOString().slice(0, 10);
+    if (parsed.d !== today || parsed.u !== userKey) return null;
+    return Array.isArray(parsed.s) && parsed.s.length === 3 ? parsed.s : null;
+  } catch {
+    return null;
+  }
+}
+
+export function AssistantWidget({ userKey = "" }: { userKey?: string }) {
   const { t, locale } = useI18n();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -44,6 +60,33 @@ export function AssistantWidget() {
   const { supported, listening, denied, toggle, stop: stopSpeech } = useSpeech(locale, setInput);
   // Софт-клавиатура: поднимаем панель сами (iOS fixed-элементы не двигает).
   const kbInset = useKeyboardInset();
+  // Персональные подсказки: из дневного кэша сразу, иначе фон-запрос при открытии.
+  const [aiSuggestions, setAiSuggestions] = useState<string[] | null>(() =>
+    typeof window === "undefined" ? null : readCachedSuggestions(userKey),
+  );
+  const suggFetchedRef = useRef(false);
+  useEffect(() => {
+    if (!open || aiSuggestions || suggFetchedRef.current) return;
+    suggFetchedRef.current = true;
+    fetch("/api/assistant/suggestions", { method: "POST" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const s = data?.suggestions;
+        if (!Array.isArray(s) || s.length !== 3) return;
+        setAiSuggestions(s);
+        try {
+          localStorage.setItem(
+            SUGG_KEY,
+            JSON.stringify({ d: new Date().toISOString().slice(0, 10), u: userKey, s }),
+          );
+        } catch {
+          /* приватный режим */
+        }
+      })
+      .catch(() => {
+        /* остаются статичные подсказки */
+      });
+  }, [open, aiSuggestions, userKey]);
   // Переход по вкладкам/ссылкам — панель закрывается, чтобы не загораживать
   // контент. Разговор в sessionStorage, ничего не теряется.
   const [prevPathname, setPrevPathname] = useState(pathname);
@@ -248,15 +291,15 @@ export function AssistantWidget() {
                   </div>
                   <p className="text-base font-semibold">{t("assistHint")}</p>
                   <div className="mt-1 flex w-full max-w-72 flex-col items-stretch gap-1.5">
-                    {(["assistSuggestion1", "assistSuggestion2", "assistSuggestion3"] as const).map((k) => (
+                    {(aiSuggestions ?? [t("assistSuggestion1"), t("assistSuggestion2"), t("assistSuggestion3")]).map((text) => (
                       <button
-                        key={k}
+                        key={text}
                         type="button"
                         disabled={busy}
-                        onClick={() => send(t(k))}
+                        onClick={() => send(text)}
                         className="rounded-full border border-border bg-background px-3 py-2 text-xs text-foreground/80 transition-colors hover:bg-muted disabled:opacity-50"
                       >
-                        {t(k)}
+                        {text}
                       </button>
                     ))}
                   </div>

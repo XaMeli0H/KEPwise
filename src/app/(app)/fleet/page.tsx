@@ -181,20 +181,22 @@ export default async function FleetPage({
   return (
     <div>
       {(canAddDamage || canEdit) && (
-        <div className="mb-3 grid grid-cols-2 gap-2">
+        <div className="mb-3 grid grid-cols-2 items-stretch gap-2">
+          {/* items-stretch + h-full: обе кнопки одной высоты, даже когда длинная
+              подпись переносится на две строки — симметрично на любой ширине. */}
           {canAddDamage && (
             <VehiclePickerDialog
               vehicles={pickerVehicles}
               buttonLabel={t(locale, "dmgAddDamages")}
-              buttonClassName={canEdit ? "w-full" : "col-span-2 w-full"}
+              buttonClassName={canEdit ? "h-full w-full" : "col-span-2 w-full"}
               title={t(locale, "pickVehicleTitle")}
               placeholder={t(locale, "search")}
               empty={t(locale, "noVehicles")}
             />
           )}
           {canEdit && (
-            <Link href="/fleet/new" className={canAddDamage ? "" : "col-span-2"}>
-              <Button className="w-full px-3">＋ {t(locale, "addVehicle")}</Button>
+            <Link href="/fleet/new" className={canAddDamage ? "h-full" : "col-span-2"}>
+              <Button className="h-full w-full px-3">＋ {t(locale, "addVehicle")}</Button>
             </Link>
           )}
         </div>

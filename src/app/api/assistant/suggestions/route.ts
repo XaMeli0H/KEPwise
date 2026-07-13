@@ -1,0 +1,142 @@
+// Персональные подсказки welcome-экрана: компактная сводка данных пользователя
+// (только доступные ему модули) → Haiku → 3 коротких вопроса. Клиент кэширует
+// результат на день (localStorage), при любой ошибке молча остаются статичные
+// подсказки. Гарды и учёт токенов — по образцу /api/assistant/complaint-photo.
+import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
+import { orgSecretConfigured } from "@/lib/platform/secrets";
+import { getUsageStatus } from "@/lib/ai/usage-server";
+import { resolveLocale } from "@/lib/i18n/messages";
+import { generateSuggestions, type SuggestionFacts } from "@/lib/assistant/suggestions";
+
+export const maxDuration = 30;
+
+export async function POST() {
+  const session = await getSessionContext();
+  if (!session?.organization) {
+    return Response.json({ error: "forbidden" }, { status: 403 });
+  }
+  const orgId = session.organization.id;
+  if (!(await orgSecretConfigured(orgId, "ANTHROPIC_API_KEY"))) {
+    return Response.json({ error: "not_configured" }, { status: 503 });
+  }
+  let usage;
+  try {
+    usage = await getUsageStatus(orgId);
+  } catch {
+    return Response.json({ error: "usage_unavailable" }, { status: 503 });
+  }
+  if (usage.status === "blocked") {
+    return Response.json({ error: "ai_limit_reached" }, { status: 429 });
+  }
+
+  const supabase = await createClient();
+  const today = new Date().toISOString().slice(0, 10);
+  const modules = ["fleet", "scheduling", "hr", "claims", "fuel"].filter((m) =>
+    hasModuleAccess(session, m),
+  );
+
+  const facts: SuggestionFacts = {
+    userName: session.profile?.full_name ?? null,
+    modules,
+  };
+
+  try {
+    if (modules.includes("fleet")) {
+      const [{ count: total }, { count: inRepair }, { data: soon }] = await Promise.all([
+        supabase
+          .from("vehicles")
+          .select("id", { count: "exact", head: true })
+          .eq("organization_id", orgId)
+          .eq("is_archived", false),
+        supabase
+          .from("vehicles")
+          .select("id", { count: "exact", head: true })
+          .eq("organization_id", orgId)
+          .eq("is_archived", false)
+          .eq("status", "in_maintenance"),
+        supabase
+          .from("vehicle_health")
+          .select("fleet_number, km_until_service")
+          .eq("organization_id", orgId)
+          .lte("km_until_service", 2000)
+          .order("km_until_service")
+          .limit(2),
+      ]);
+      facts.fleet = {
+        total: total ?? 0,
+        inRepair: inRepair ?? 0,
+        serviceSoon: (soon ?? []).map((v) => ({
+          fleetNumber: String(v.fleet_number),
+          km: Number(v.km_until_service),
+        })),
+      };
+    }
+
+    if (modules.includes("scheduling") || modules.includes("hr")) {
+      const { count } = await supabase
+        .from("leaves")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .lte("starts_on", today)
+        .gte("ends_on", today);
+      facts.onVacationToday = count ?? 0;
+    }
+
+    if (modules.includes("claims")) {
+      const { count } = await supabase
+        .from("complaints")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .neq("internal_status", "resolved");
+      facts.openComplaints = count ?? 0;
+    }
+
+    // Связанный сотрудник: его машина и туры — самые личные подсказки.
+    const { data: me } = await supabase
+      .from("employees")
+      .select("id, is_driver, is_flex")
+      .eq("organization_id", orgId)
+      .eq("user_id", session.userId)
+      .maybeSingle();
+    if (me) {
+      const [{ data: myVehicle }, { data: myTours }] = await Promise.all([
+        supabase
+          .from("vehicles")
+          .select("fleet_number")
+          .eq("organization_id", orgId)
+          .eq("assigned_employee_id", me.id)
+          .eq("is_archived", false)
+          .maybeSingle(),
+        supabase
+          .from("tours")
+          .select("tour_number")
+          .eq("organization_id", orgId)
+          .eq("assigned_employee_id", me.id),
+      ]);
+      facts.me = {
+        isDriver: Boolean(me.is_driver),
+        isFlex: Boolean(me.is_flex),
+        vehicleFleetNumber: myVehicle ? String(myVehicle.fleet_number) : null,
+        tourNumbers: (myTours ?? []).map((t) => String(t.tour_number)),
+      };
+    }
+  } catch {
+    // сводка неполная — не страшно, генерируем из того, что собралось
+  }
+
+  const locale = resolveLocale(session.profile?.locale);
+  try {
+    const { suggestions, tokens } = await generateSuggestions(orgId, facts, locale);
+    const { error: rpcError } = await supabase.rpc("increment_ai_usage", {
+      org_id: orgId,
+      in_tokens: tokens.input,
+      out_tokens: tokens.output,
+    });
+    if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
+    return Response.json({ suggestions });
+  } catch (e) {
+    console.error("[api/assistant/suggestions] failed:", e);
+    return Response.json({ error: "failed" }, { status: 502 });
+  }
+}
