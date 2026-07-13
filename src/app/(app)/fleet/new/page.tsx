@@ -4,7 +4,7 @@ import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { VehicleForm } from "@/components/fleet/vehicle-form";
 import { getDriverOccupancy } from "@/lib/fleet/occupancy";
 import { t, resolveLocale } from "@/lib/i18n/messages";
-import type { Employee, Tour } from "@/types/database";
+import type { Employee } from "@/types/database";
 
 export default async function NewVehiclePage() {
   const session = await getSessionContext();
@@ -21,24 +21,13 @@ export default async function NewVehiclePage() {
     .eq("is_active", true)
     .order("full_name");
 
-  const { data: tours } = await supabase
-    .from("tours")
-    .select("*")
-    .eq("organization_id", session.organization.id)
-    .eq("is_active", true)
-    .order("tour_number");
-
   const occupiedBy = await getDriverOccupancy(session.organization.id);
   const locale = resolveLocale(session.profile?.locale);
 
   return (
     <div>
       <h1 className="mb-4 text-xl font-semibold">{t(locale, "addVehicle")}</h1>
-      <VehicleForm
-        employees={(employees as Employee[]) ?? []}
-        tours={(tours as Tour[]) ?? []}
-        occupiedBy={occupiedBy}
-      />
+      <VehicleForm employees={(employees as Employee[]) ?? []} occupiedBy={occupiedBy} />
     </div>
   );
 }

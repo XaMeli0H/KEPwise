@@ -51,7 +51,7 @@ export default async function FleetPage({
     .eq("is_archived", false)
     .order("fleet_number");
 
-  const [{ data: vehicles }, { data: healthRows }, { data: employees }, { data: archivedRows }] =
+  const [{ data: vehicles }, { data: healthRows }, { data: employees }, { data: archivedRows }, { data: tourRows }] =
     await Promise.all([
       vehiclesQuery,
       supabase.from("vehicle_health").select("*").eq("organization_id", orgId),
@@ -62,6 +62,11 @@ export default async function FleetPage({
         .eq("organization_id", orgId)
         .eq("is_archived", true)
         .order("archived_at", { ascending: false }),
+      supabase
+        .from("tours")
+        .select("tour_number, zone, assigned_employee_id")
+        .eq("organization_id", orgId)
+        .eq("is_active", true),
     ]);
   const archived = (archivedRows as
     | { id: string; fleet_number: string; plate_number: string; make: string; model: string; archived_at: string | null }[]
@@ -125,6 +130,18 @@ export default async function FleetPage({
   const driverOf = (v: Vehicle) =>
     v.assigned_employee_id ? employeeMap.get(v.assigned_employee_id) : undefined;
   const driverNameOf = (v: Vehicle) => driverOf(v)?.full_name ?? "";
+  // Тур/индекс машины — от закреплённого водителя (для живого поиска по списку).
+  const toursByEmp = new Map<string, string>();
+  for (const tr of (tourRows as { tour_number: string; zone: string | null; assigned_employee_id: string | null }[] | null) ?? []) {
+    if (!tr.assigned_employee_id) continue;
+    const label = `${tr.tour_number} ${tr.zone ?? ""}`.trim();
+    toursByEmp.set(
+      tr.assigned_employee_id,
+      [toursByEmp.get(tr.assigned_employee_id), label].filter(Boolean).join(" "),
+    );
+  }
+  const tourOf = (v: Vehicle) =>
+    v.assigned_employee_id ? toursByEmp.get(v.assigned_employee_id) ?? "" : "";
   const driverPhotoOf = (v: Vehicle) => {
     const path = driverOf(v)?.photo_path;
     return path ? photoUrls.get(path) ?? null : null;
@@ -136,7 +153,7 @@ export default async function FleetPage({
     id: v.id,
     title: `${v.plate_number} · ${[v.make, v.model].filter(Boolean).join(" ")}`,
     subtitle: `№ ${v.fleet_number}${driverNameOf(v) ? ` · ${driverNameOf(v)}` : ""}`,
-    haystack: [v.fleet_number, v.plate_number, v.make, v.model, driverNameOf(v), v.gls_tour_number ?? ""]
+    haystack: [v.fleet_number, v.plate_number, v.make, v.model, driverNameOf(v), tourOf(v)]
       .join(" ")
       .toLowerCase(),
   }));
@@ -150,7 +167,7 @@ export default async function FleetPage({
       v.model,
       v.year ?? "",
       driverNameOf(v),
-      v.gls_tour_number ?? "",
+      tourOf(v),
       v.status,
       v.fuel_type ?? "",
     ]

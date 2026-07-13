@@ -26,7 +26,7 @@ import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, monthLabel, type Period
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import type { Employee, Tour, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
+import type { Employee, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
 
 const PERIOD_LABEL: Record<Period, string> = {
   month: "periodMonth",
@@ -65,11 +65,10 @@ export default async function VehicleDetailPage({
   const orgId = session.organization.id;
   const repairsData = tab === "repairs" ? await getVehicleRepairs(orgId, id) : null;
 
-  const [{ data: vehicle }, { data: health }, { data: employees }, { data: tours }] = await Promise.all([
+  const [{ data: vehicle }, { data: health }, { data: employees }] = await Promise.all([
     supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).single(),
     supabase.from("vehicle_health").select("*").eq("id", id).maybeSingle(),
     supabase.from("employees").select("*").eq("organization_id", orgId).eq("is_active", true),
-    supabase.from("tours").select("*").eq("organization_id", orgId).eq("is_active", true).order("tour_number"),
   ]);
 
   let replacement = null;
@@ -112,6 +111,24 @@ export default async function VehicleDetailPage({
     ? (employees as Employee[] | null)?.find((e) => e.id === v.assigned_employee_id) ?? null
     : null;
   const driverName = driver?.full_name ?? null;
+
+  // Тур машины НЕ хранится на машине — подтягивается от закреплённого водителя
+  // (водитель — якорь: сменил машину — тур и индекс уехали с ним).
+  let driverTourLabel: string | null = null;
+  if (driver) {
+    const { data: driverTours } = await supabase
+      .from("tours")
+      .select("tour_number, zone")
+      .eq("organization_id", orgId)
+      .eq("assigned_employee_id", driver.id)
+      .eq("is_active", true)
+      .order("tour_number");
+    if (driverTours?.length) {
+      driverTourLabel = driverTours
+        .map((tr) => `${tr.tour_number}${tr.zone ? ` (${tr.zone})` : ""}`)
+        .join(", ");
+    }
+  }
   const driverPhotoUrl = driver?.photo_path
     ? (await getSignedUrls(STORAGE_BUCKETS.documents, [driver.photo_path])).get(driver.photo_path) ?? null
     : null;
@@ -128,7 +145,7 @@ export default async function VehicleDetailPage({
           accent: h.km_until_service <= 2000 ? "text-warning" : undefined,
         }]
       : []),
-    ...(v.gls_tour_number ? [{ label: t(locale, "tour"), value: v.gls_tour_number }] : []),
+    ...(driverTourLabel ? [{ label: t(locale, "tour"), value: driverTourLabel }] : []),
   ];
 
   // Данные для вкладки «Ремонты». «Всё» — браузер по годам (12 столбцов/год).
@@ -332,12 +349,7 @@ export default async function VehicleDetailPage({
               ✕ {t(locale, "cancel")}
             </Link>
           </div>
-          <VehicleForm
-            vehicle={v}
-            employees={(employees as Employee[]) ?? []}
-            tours={(tours as Tour[]) ?? []}
-            occupiedBy={occupiedBy}
-          />
+          <VehicleForm vehicle={v} employees={(employees as Employee[]) ?? []} occupiedBy={occupiedBy} />
         </div>
       )}
 

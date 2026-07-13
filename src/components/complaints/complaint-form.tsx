@@ -42,6 +42,10 @@ export function ComplaintForm({
     complaint?.internal_status ?? "open",
   );
   const [tourId, setTourId] = useState(complaint?.tour_id ?? "");
+  // «＋ Новый тур»: вводится номер, тур создастся при сохранении жалобы
+  // (find-or-create на сервере) — управление турами живёт в «Сотрудниках».
+  const [newTourMode, setNewTourMode] = useState(false);
+  const [newTourNumber, setNewTourNumber] = useState("");
   const [value, setValue] = useState(complaint ? String(complaint.value) : "");
   const [error, setError] = useState(false);
 
@@ -62,7 +66,9 @@ export function ComplaintForm({
           description: description.trim(),
           glsStatus: gls,
           internalStatus: internal,
-          tourId: tourId || null,
+          ...(newTourMode
+            ? { tourNumber: newTourNumber.trim() || null }
+            : { tourId: tourId || null }),
           value: Number(value) || 0,
         };
         if (complaint) {
@@ -114,14 +120,46 @@ export function ComplaintForm({
         </label>
         <label className={label}>
           {t("tour")}
-          <select value={tourId} onChange={(e) => setTourId(e.target.value)} className={field}>
-            <option value="">—</option>
-            {tours.map((tr) => (
-              <option key={tr.id} value={tr.id}>
-                {tr.tour_number}
-              </option>
-            ))}
-          </select>
+          {newTourMode ? (
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={newTourNumber}
+                onChange={(e) => setNewTourNumber(e.target.value)}
+                placeholder="6402"
+                className={field}
+              />
+              <button
+                type="button"
+                onClick={() => setNewTourMode(false)}
+                aria-label={t("cancel")}
+                className="min-h-11 shrink-0 rounded-xl border border-border px-3 text-sm text-muted-foreground"
+              >
+                ✕
+              </button>
+            </div>
+          ) : (
+            <select
+              value={tourId}
+              onChange={(e) => {
+                if (e.target.value === "__new__") {
+                  setNewTourMode(true);
+                  return;
+                }
+                setTourId(e.target.value);
+              }}
+              className={field}
+            >
+              <option value="">—</option>
+              {tours.map((tr) => (
+                <option key={tr.id} value={tr.id}>
+                  {tr.tour_number}
+                  {tr.zone ? ` · ${tr.zone}` : ""}
+                </option>
+              ))}
+              <option value="__new__">＋ {t("createNewTour")}…</option>
+            </select>
+          )}
         </label>
       </div>
       <label className={label}>

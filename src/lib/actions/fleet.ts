@@ -292,10 +292,14 @@ export async function updateVehicle(
     if (occ) return { ok: false, error: `DRIVER_OCCUPIED::${occ}` };
   }
 
+  // Форма индекс/гео-зону больше не шлёт (живут на туре у водителя) —
+  // трогаем колонку только если поле явно пришло (ассистент/импорт).
   let geoZone = input.geo_zone ?? null;
   if (input.postal_code && !geoZone) {
     geoZone = await resolvePostalZone(input.postal_code);
   }
+  const geoPatch =
+    input.postal_code !== undefined || input.geo_zone !== undefined ? { geo_zone: geoZone } : {};
 
   const cols: Partial<VehicleFormInput> = { ...input };
   delete cols.new_tour_number;
@@ -305,7 +309,7 @@ export async function updateVehicle(
 
   const { error } = await supabase
     .from("vehicles")
-    .update({ ...cols, ...tourCols, geo_zone: geoZone })
+    .update({ ...cols, ...tourCols, ...geoPatch })
     .eq("id", id)
     .eq("organization_id", session.organization!.id);
 

@@ -57,23 +57,36 @@ export async function POST(req: Request) {
     });
     if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
 
-    // Водителя на бумаге нет — определяем через Tour-Nr: авто с этим туром
-    // → назначенный водитель (реальные Task Report несут только номер тура).
+    // Водителя на бумаге нет — определяем через Tour-Nr (реальные Task Report
+    // несут только номер тура): сначала ПОСТОЯННОЕ закрепление водителя на туре
+    // (tours.assigned_employee_id — водитель якорь), затем легаси-фолбэк через
+    // авто. Предложение всё равно уходит в карточку на подтверждение.
     let driverName = extraction.driver;
     const supabase2 = await createClient();
     if (!driverName && extraction.tourNumber) {
-      const { data: v } = await supabase2
-        .from("vehicles")
+      let employeeId: string | null = null;
+      const { data: tour } = await supabase2
+        .from("tours")
         .select("assigned_employee_id")
         .eq("organization_id", orgId)
-        .eq("gls_tour_number", extraction.tourNumber)
-        .eq("is_archived", false)
+        .eq("tour_number", extraction.tourNumber)
         .maybeSingle();
-      if (v?.assigned_employee_id) {
+      employeeId = tour?.assigned_employee_id ?? null;
+      if (!employeeId) {
+        const { data: v } = await supabase2
+          .from("vehicles")
+          .select("assigned_employee_id")
+          .eq("organization_id", orgId)
+          .eq("gls_tour_number", extraction.tourNumber)
+          .eq("is_archived", false)
+          .maybeSingle();
+        employeeId = v?.assigned_employee_id ?? null;
+      }
+      if (employeeId) {
         const { data: emp } = await supabase2
           .from("employees")
           .select("full_name")
-          .eq("id", v.assigned_employee_id)
+          .eq("id", employeeId)
           .maybeSingle();
         driverName = emp?.full_name ?? undefined;
       }

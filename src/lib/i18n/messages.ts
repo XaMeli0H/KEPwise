@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    tourArchive: "In Archiv",
+    toursTitle: "Touren",
     flexDriver: "FLEX-Fahrer (universell, fährt verschiedene Touren)",
     tourNew: "neu",
     tourDetectedOnPhoto: "Auf dem Foto erkannte Tour: {number}",
@@ -825,6 +827,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    tourArchive: "В архив",
+    toursTitle: "Туры",
     flexDriver: "FLEX-водитель (универсальный, ездит по разным турам)",
     tourNew: "новый",
     tourDetectedOnPhoto: "На фото распознан тур: {number}",
@@ -1601,6 +1605,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    tourArchive: "Arhivează",
+    toursTitle: "Tururi",
     flexDriver: "Șofer FLEX (universal, conduce pe tururi diferite)",
     tourNew: "nou",
     tourDetectedOnPhoto: "Tur detectat în fotografie: {number}",
@@ -2377,6 +2383,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    tourArchive: "Archive",
+    toursTitle: "Tours",
     flexDriver: "FLEX driver (universal, covers different tours)",
     tourNew: "new",
     tourDetectedOnPhoto: "Tour detected on photo: {number}",
@@ -3153,6 +3161,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    tourArchive: "Arşivle",
+    toursTitle: "Turlar",
     flexDriver: "FLEX sürücü (evrensel, farklı turlarda çalışır)",
     tourNew: "yeni",
     tourDetectedOnPhoto: "Fotoğrafta algılanan tur: {number}",
@@ -3929,6 +3939,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    tourArchive: "Archiwizuj",
+    toursTitle: "Trasy",
     flexDriver: "Kierowca FLEX (uniwersalny, jeździ na różnych trasach)",
     tourNew: "nowa",
     tourDetectedOnPhoto: "Trasa rozpoznana na zdjęciu: {number}",

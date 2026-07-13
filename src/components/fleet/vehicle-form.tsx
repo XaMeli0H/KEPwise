@@ -18,7 +18,7 @@ import {
   findModel,
   generationLabel,
 } from "@/lib/fleet/vehicle-catalog";
-import type { Employee, Tour, Vehicle, VehicleFuelType } from "@/types/database";
+import type { Employee, Vehicle, VehicleFuelType } from "@/types/database";
 
 const OTHER = "__other__";
 const MAKES = listMakes();
@@ -27,12 +27,10 @@ const inCatalog = (make: string | undefined | null) => !!make && MAKES.includes(
 export function VehicleForm({
   vehicle,
   employees,
-  tours = [],
   occupiedBy = {},
 }: {
   vehicle?: Vehicle;
   employees: Employee[];
-  tours?: Tour[];
   /** employeeId -> fleet_number авто, за которым он уже закреплён (без текущего). */
   occupiedBy?: Record<string, string>;
 }) {
@@ -51,9 +49,6 @@ export function VehicleForm({
   const [model, setModel] = useState(catalogVehicle ? vehicle!.model : "");
   const [year, setYear] = useState(vehicle?.year ? String(vehicle.year) : "");
   const [fuel, setFuel] = useState<VehicleFuelType>(vehicle?.fuel_type ?? "diesel");
-  // Тур: селект существующих; «+ Новый тур…» переключает на инлайн-ввод номера.
-  const [newTour, setNewTour] = useState(false);
-  const [tourId, setTourId] = useState(vehicle?.tour_id ?? "");
 
   const models = manual ? [] : modelsForMake(make);
   const gens = manual ? [] : generationsFor(make, model);
@@ -107,11 +102,6 @@ export function VehicleForm({
         ? Number(formData.get("avg_fuel_consumption"))
         : null,
       assigned_employee_id: String(formData.get("assigned_employee_id") || "") || null,
-      ...(newTour
-        ? { new_tour_number: String(formData.get("new_tour_number") ?? "") || null }
-        : { tour_id: tourId || null }),
-      postal_code: String(formData.get("postal_code") ?? "") || null,
-      geo_zone: String(formData.get("geo_zone") ?? "") || null,
       warranty_expires_at: String(formData.get("warranty_expires_at") ?? "") || null,
       warranty_dealer_name: String(formData.get("warranty_dealer_name") ?? "") || null,
       has_scanner: formData.get("has_scanner") === "on",
@@ -322,52 +312,8 @@ export function VehicleForm({
             })}
           </Select>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label htmlFor={newTour ? "new_tour_number" : "tour_id"}>{t("tour")}</Label>
-            {newTour ? (
-              <div className="space-y-2">
-                <Input id="new_tour_number" name="new_tour_number" placeholder="6402" />
-                <button
-                  type="button"
-                  onClick={() => setNewTour(false)}
-                  className="text-sm text-accent underline-offset-2 hover:underline"
-                >
-                  ← {t("tour")}
-                </button>
-              </div>
-            ) : (
-              <Select
-                id="tour_id"
-                value={tourId}
-                onChange={(e) => {
-                  if (e.target.value === OTHER) {
-                    setNewTour(true);
-                    return;
-                  }
-                  setTourId(e.target.value);
-                }}
-              >
-                <option value="">—</option>
-                {tours.map((tr) => (
-                  <option key={tr.id} value={tr.id}>
-                    {tr.tour_number}
-                    {tr.zone ? ` · ${tr.zone}` : ""}
-                  </option>
-                ))}
-                <option value={OTHER}>＋ {t("createNewTour")}…</option>
-              </Select>
-            )}
-          </div>
-          <div>
-            <Label htmlFor="postal_code">{t("postalCode")}</Label>
-            <Input id="postal_code" name="postal_code" defaultValue={vehicle?.postal_code ?? ""} />
-          </div>
-        </div>
-        <div>
-          <Label htmlFor="geo_zone">{t("geoZone")}</Label>
-          <Input id="geo_zone" name="geo_zone" defaultValue={vehicle?.geo_zone ?? ""} placeholder={t("geoZoneAuto")} />
-        </div>
+        {/* Тур и индекс у машины НЕ редактируются: водитель — якорь, тур (и его
+            индекс) закрепляются за сотрудником и подтягиваются от водителя. */}
         <div className="rounded-2xl border border-border p-4">
           <p className="mb-3 text-sm font-semibold">{t("equipment")}</p>
           <div className="space-y-2">

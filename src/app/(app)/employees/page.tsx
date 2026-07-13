@@ -7,6 +7,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
 import { onboardingProgress } from "@/lib/personnel/onboarding";
+import { TourManager } from "@/components/personnel/tour-manager";
 import { documentStatus } from "@/lib/personnel/documents";
 import { absentEmployeesInRange, type AbsencePeriod } from "@/lib/scheduling/absence";
 import { getSignedUrls } from "@/lib/storage/client";
@@ -44,18 +45,30 @@ export default async function EmployeesPage({
       ? sp.status
       : null;
 
+  // Туры живут в «Сотрудниках» (водитель — якорь): менеджер для scheduling/hr.
+  const canManageTours = canEditModule(session, "scheduling") || canEditModule(session, "hr");
+
   const [
     { data: employees },
     { data: documents },
     { data: leaves },
     { data: sick },
     { data: vehicles },
+    { data: tours },
   ] = await Promise.all([
     supabase.from("employees").select("*").eq("organization_id", orgId).order("full_name"),
     supabase.from("employee_documents").select("employee_id, expires_on").eq("organization_id", orgId),
     supabase.from("leaves").select("employee_id, starts_on, ends_on").eq("organization_id", orgId),
     supabase.from("sick_leaves").select("employee_id, starts_on, ends_on").eq("organization_id", orgId),
     supabase.from("vehicles").select("fleet_number, assigned_employee_id").eq("organization_id", orgId),
+    canManageTours
+      ? supabase
+          .from("tours")
+          .select("id, tour_number, zone, assigned_employee_id")
+          .eq("organization_id", orgId)
+          .eq("is_active", true)
+          .order("tour_number")
+      : Promise.resolve({ data: null }),
   ]);
 
   const locale = resolveLocale(session.profile?.locale);
@@ -86,6 +99,14 @@ export default async function EmployeesPage({
   for (const v of (vehicles as { fleet_number: string; assigned_employee_id: string | null }[] | null) ?? []) {
     if (v.assigned_employee_id) vehByEmp.set(v.assigned_employee_id, v.fleet_number);
   }
+
+  const empName = new Map(all.map((e) => [e.id, e.full_name]));
+  const managedTours = ((tours as { id: string; tour_number: string; zone: string | null; assigned_employee_id: string | null }[] | null) ?? []).map((tr) => ({
+    id: tr.id,
+    tour_number: tr.tour_number,
+    zone: tr.zone,
+    holder: tr.assigned_employee_id ? (empName.get(tr.assigned_employee_id) ?? null) : null,
+  }));
 
   let availN = 0, vacN = 0, sickN = 0;
   for (const e of active) {
@@ -200,6 +221,8 @@ export default async function EmployeesPage({
           );
         })}
       </div>
+
+      {canManageTours && <TourManager tours={managedTours} />}
 
       {/* Attention */}
       {(docList.length > 0 || obList.length > 0) && (

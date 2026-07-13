@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
+import { findOrCreateTour } from "@/lib/tours/resolve";
 import type { LeaveStatus, LeaveType } from "@/types/database";
 
 async function requireSchedulingAccess() {
@@ -32,6 +33,84 @@ export async function createTour(input: {
   });
   if (error) throw new Error(error.message);
   revalidatePath("/scheduling");
+}
+
+// Новый тур прямо из карточки сотрудника: find-or-create по номеру + сразу
+// закрепление. Возвращает тур для мгновенного обновления списка на клиенте.
+export async function createTourForEmployee(input: {
+  tour_number: string;
+  /** Почтовый индекс / зона тура — задаётся при создании тура. */
+  zone?: string | null;
+  employee_id: string;
+}): Promise<{ ok: boolean; tour?: { id: string; tour_number: string }; error?: string }> {
+  let session;
+  try {
+    session = await requireSchedulingAccess();
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Forbidden" };
+  }
+  const number = input.tour_number.trim();
+  if (!number) return { ok: false, error: "empty" };
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  const tour = await findOrCreateTour(supabase, orgId, number, input.zone);
+  if (!tour) return { ok: false, error: "create_failed" };
+  // Номер мог существовать в архиве — возвращаем тур в работу.
+  const { error } = await supabase
+    .from("tours")
+    .update({ assigned_employee_id: input.employee_id, is_active: true })
+    .eq("id", tour.id)
+    .eq("organization_id", orgId);
+  if (error) return { ok: false, error: error.message };
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "tour",
+    entityId: tour.id,
+    action: "assigned",
+    payload: { employee_id: input.employee_id, created_inline: true },
+  });
+  revalidatePath("/scheduling");
+  revalidatePath(`/employees/${input.employee_id}`);
+  revalidatePath("/employees");
+  return { ok: true, tour };
+}
+
+// Архив вместо удаления (правило проекта): is_active=false убирает тур из всех
+// селектов, история жалоб/машин со ссылкой на тур не теряется.
+export async function setTourActive(input: {
+  tour_id: string;
+  is_active: boolean;
+}): Promise<{ ok: boolean; error?: string }> {
+  let session;
+  try {
+    session = await requireSchedulingAccess();
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Forbidden" };
+  }
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  const { error } = await supabase
+    .from("tours")
+    .update({
+      is_active: input.is_active,
+      // Архивный тур никого не держит — закрепление снимается.
+      ...(input.is_active ? {} : { assigned_employee_id: null }),
+    })
+    .eq("id", input.tour_id)
+    .eq("organization_id", orgId);
+  if (error) return { ok: false, error: error.message };
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "tour",
+    entityId: input.tour_id,
+    action: input.is_active ? "restored" : "archived",
+    payload: {},
+  });
+  revalidatePath("/scheduling");
+  revalidatePath("/employees");
+  return { ok: true };
 }
 
 // Закрепление тура за сотрудником — зеркало vehicles.assigned_employee_id:
