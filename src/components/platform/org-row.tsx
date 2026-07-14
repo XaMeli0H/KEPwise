@@ -243,7 +243,9 @@ export function OrgRow({
         </button>
       </div>
 
-      <div className="mt-2 flex items-center gap-2">
+      {/* <form> вокруг password-поля — иначе Chrome шумит «Password field is not
+          contained in a form»; сохраняем по кнопке, onSubmit гасим. */}
+      <form className="mt-2 flex items-center gap-2" onSubmit={(e) => e.preventDefault()}>
         <label className="shrink-0 text-xs text-muted-foreground"><AppIcon name="key" className="inline size-3 -translate-y-px" /> {t("orgAiKey")}</label>
         {anthropicKeyMask ? (
           <>
@@ -283,7 +285,7 @@ export function OrgRow({
         >
           {t("save")}
         </button>
-      </div>
+      </form>
 
       {ownerEmail && (
         <div className="mt-3 space-y-2 border-t border-border pt-3">

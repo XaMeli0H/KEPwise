@@ -1,7 +1,7 @@
 // src/components/personnel/documents-section.tsx
 import { addEmployeeDocument, updateEmployeeDocument, deleteEmployeeDocument } from "@/lib/actions/personnel";
 import { documentStatus, type DocumentStatus } from "@/lib/personnel/documents";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { DocumentType, EmployeeDocument } from "@/types/database";
@@ -129,7 +129,7 @@ export function DocumentsSection({
                         <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docExpiryHint")}</p>
                       </div>
                     </div>
-                    <Button type="submit" variant="secondary" className="w-full">{t(locale, "save")}</Button>
+                    <SubmitButton variant="secondary" className="w-full">{t(locale, "save")}</SubmitButton>
                   </form>
                   <form
                     action={async () => {
@@ -186,9 +186,9 @@ export function DocumentsSection({
             <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docExpiryHint")}</p>
           </div>
         </div>
-        <Button type="submit" className="w-full">
+        <SubmitButton className="w-full">
           {t(locale, "save")}
-        </Button>
+        </SubmitButton>
       </form>
       )}
     </section>

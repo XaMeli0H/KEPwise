@@ -134,7 +134,8 @@ export async function getVehicleHistory(
       date: t(locale, "historyNow"),
       icon: "user",
       title: `${t(locale, "driver")}: ${currentDriver}`,
-      detail: t(locale, "historyNow"),
+      // Дату «сейчас» уже показывает поле date — в detail её не дублируем.
+      detail: "",
     });
   }
 
@@ -152,8 +153,11 @@ export async function getVehicleHistory(
       et === "breakdown" ? "warn" : et === "accident" ? "car" : et === "scheduled" ? "wrench" : "car";
     const statusLabel = t(locale, STATUS_KEY[s.new_status as string] ?? "outOfService");
     const title = reasonKey ? t(locale, reasonKey) : statusLabel;
-    // Для причинных событий показываем, в какой статус перешла машина: «→ Простой».
-    const detail = [reasonKey ? `→ ${statusLabel}` : "", (s.comment as string) || ""]
+    // Системные события (архивация) пишут в comment служебную строку на английском
+    // («Vehicle archived») — её не показываем; статус уже локализован в title.
+    // Пользовательский comment (поломка/авария) остаётся.
+    const showComment = et !== "archived";
+    const detail = [reasonKey ? `→ ${statusLabel}` : "", showComment ? (s.comment as string) || "" : ""]
       .filter(Boolean)
       .join(" · ");
     events.push({

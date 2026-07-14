@@ -1,7 +1,8 @@
 // src/components/fuel/fuel-entry-form.tsx
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { addFuelEntry } from "@/lib/actions/fuel";
@@ -28,7 +29,7 @@ export function FuelEntryForm({
   const { t } = useI18n();
   const units = fuelUnitKeys(fuelType);
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const [pending, start] = useGuardedSubmit();
   const [month, setMonth] = useState(currentMonth);
   const [odometer, setOdometer] = useState("");
   const [liters, setLiters] = useState("");

@@ -474,7 +474,9 @@ export async function archiveVehicle(vehicleId: string) {
     new_status: "out_of_service",
     event_type: "archived",
     actor_id: session.userId,
-    comment: "Vehicle archived",
+    // Событие узнаётся по event_type; текст истории локализуется при показе
+    // (см. lib/fleet/history.ts). Служебную английскую строку не пишем.
+    comment: null,
   });
 
   if (replacementId) {

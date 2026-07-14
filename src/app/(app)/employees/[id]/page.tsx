@@ -18,7 +18,7 @@ import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-men
 import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
 import { EmployeeVehicleForm } from "@/components/personnel/employee-vehicle-form";
 import { EmployeeTourForm } from "@/components/personnel/employee-tour-form";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
@@ -403,9 +403,9 @@ export default async function EmployeeDetailPage({
               className="min-h-11 w-full rounded-full border border-border bg-card px-3 py-2 text-sm outline-none ring-blue-500 focus:ring-2"
             />
           </div>
-          <Button type="submit" variant="secondary" className="w-full">
+          <SubmitButton variant="secondary" className="w-full">
             {t(locale, "save")}
-          </Button>
+          </SubmitButton>
         </form>
       </section>
       )}
@@ -501,9 +501,9 @@ export default async function EmployeeDetailPage({
                 await restoreEmployee({ id });
               }}
             >
-              <Button type="submit" variant="secondary" className="w-full">
+              <SubmitButton variant="secondary" className="w-full">
                 {t(locale, "restoreEmployee")}
-              </Button>
+              </SubmitButton>
             </form>
           ) : (
             <form
@@ -512,9 +512,9 @@ export default async function EmployeeDetailPage({
                 await archiveEmployee({ id });
               }}
             >
-              <Button type="submit" variant="danger" className="w-full">
+              <SubmitButton variant="danger" className="w-full">
                 {t(locale, "archiveEmployee")}
-              </Button>
+              </SubmitButton>
             </form>
           )}
           {/* Права субъекта данных (DSGVO Art. 15–17): выгрузка / безвозвратное удаление. */}

@@ -1,7 +1,8 @@
 // src/components/maintenance/part-form.tsx
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { addRepairPart } from "@/lib/actions/maintenance";
@@ -9,7 +10,7 @@ import { addRepairPart } from "@/lib/actions/maintenance";
 export function PartForm({ repairId }: { repairId: string }) {
   const { t } = useI18n();
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const [pending, start] = useGuardedSubmit();
   const [name, setName] = useState("");
   const [number, setNumber] = useState("");
   const [supplier, setSupplier] = useState("");

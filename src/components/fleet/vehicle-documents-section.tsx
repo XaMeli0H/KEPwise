@@ -1,7 +1,7 @@
 // src/components/fleet/vehicle-documents-section.tsx
 import { addVehicleDocument, updateVehicleDocument, deleteVehicleDocument } from "@/lib/actions/vehicle-documents";
 import { documentStatus, type DocumentStatus } from "@/lib/personnel/documents";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { VehicleDocument, VehicleDocumentType } from "@/types/database";
@@ -140,7 +140,7 @@ export function VehicleDocumentsSection({
                   <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docExpiryHint")}</p>
                 </div>
               </div>
-              <Button type="submit" variant="secondary" className="w-full">{t(locale, "save")}</Button>
+              <SubmitButton variant="secondary" className="w-full">{t(locale, "save")}</SubmitButton>
             </form>
             <form
               action={async () => {
@@ -222,9 +222,9 @@ export function VehicleDocumentsSection({
               <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docExpiryHint")}</p>
             </div>
           </div>
-          <Button type="submit" className="w-full">
+          <SubmitButton className="w-full">
             {t(locale, "save")}
-          </Button>
+          </SubmitButton>
         </form>
       )}
     </section>

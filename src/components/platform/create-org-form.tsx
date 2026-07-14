@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { createOrganization } from "@/lib/actions/platform";
 import { useI18n } from "@/lib/i18n/context";
 import { CredentialsBox } from "@/components/team/credentials-box";
@@ -11,7 +12,7 @@ export function CreateOrgForm() {
   const [name, setName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
   const [limit, setLimit] = useState("35");
-  const [pending, start] = useTransition();
+  const [pending, start] = useGuardedSubmit();
   const [error, setError] = useState("");
   const [creds, setCreds] = useState<{ email: string; password: string } | null>(null);
 

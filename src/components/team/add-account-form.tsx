@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { AppIcon } from "@/components/ui/app-icon";
 import { inviteAccount } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel } from "@/types/database";
@@ -11,7 +12,7 @@ import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [pending, start] = useTransition();
+  const [pending, start] = useGuardedSubmit();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [access, setAccess] = useState<ModuleAccess>({});

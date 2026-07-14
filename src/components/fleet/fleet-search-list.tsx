@@ -13,10 +13,14 @@ export function FleetSearchList({
   cards,
   placeholder,
   empty,
+  noResults,
 }: {
   cards: FleetCard[];
   placeholder: string;
+  /** Список действительно пуст (нет ни одной машины). */
   empty: string;
+  /** Есть машины, но поиск ничего не нашёл. */
+  noResults: string;
 }) {
   const [q, setQ] = useState("");
   const query = q.trim().toLowerCase();
@@ -36,7 +40,7 @@ export function FleetSearchList({
           shown.map((c) => <div key={c.key}>{c.node}</div>)
         ) : (
           <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
-            {empty}
+            {query ? noResults : empty}
           </p>
         )}
       </div>

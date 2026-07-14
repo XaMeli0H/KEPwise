@@ -8,8 +8,10 @@ import { MakeLogo } from "@/components/fleet/make-logo";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
 import { HealthBadge } from "@/components/ui/health-badge";
 import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
+import { ArchiveVehicleButton } from "@/components/fleet/archive-vehicle-button";
 import type { VehicleStatus } from "@/types/database";
-import { archiveVehicle, confirmReplacement } from "@/lib/actions/fleet";
+import { confirmReplacement } from "@/lib/actions/fleet";
 import { getDriverOccupancy } from "@/lib/fleet/occupancy";
 import { RepairForm } from "@/components/maintenance/repair-form";
 import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
@@ -399,17 +401,9 @@ export default async function VehicleDetailPage({
             </Button>
           </Link>
           {!v.is_archived && (
-            <form
-              action={async () => {
-                "use server";
-                await archiveVehicle(id);
-              }}
-              className="flex-1"
-            >
-              <Button type="submit" variant="danger" className="w-full">
-                {t(locale, "archive")}
-              </Button>
-            </form>
+            <div className="flex-1">
+              <ArchiveVehicleButton vehicleId={id} />
+            </div>
           )}
         </div>
       )}
@@ -431,7 +425,7 @@ export default async function VehicleDetailPage({
             }}
             className="mt-3"
           >
-            <Button type="submit">{t(locale, "confirmReplacement")}</Button>
+            <SubmitButton>{t(locale, "confirmReplacement")}</SubmitButton>
           </form>
         </div>
       )}

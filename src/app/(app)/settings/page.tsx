@@ -139,7 +139,7 @@ export default async function SettingsPage() {
       </section>
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-2 text-sm font-medium">{t(locale, "theme")}</p>
-        <ThemeSwitcher current={theme} />
+        <ThemeSwitcher current={theme} locked={uiStyle === "liquid_black"} />
       </section>
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-2 text-sm font-medium">{t(locale, "interfaceStyle")}</p>

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import Script from "next/script";
 import { signIn } from "@/lib/actions/auth";
 import { getSessionContext } from "@/lib/auth/session";
-import { Button } from "@/components/ui/button";
+import { LoginSubmit } from "@/components/auth/login-submit";
 import { Input, Label } from "@/components/ui/input";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
 
@@ -49,7 +49,8 @@ export default async function LoginPage({
 
         {params.error && (
           <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
-            {params.error}
+            {/* Известные коды локализуем; остальное показываем как есть (запас). */}
+            {params.error === "captcha" ? t(locale, "loginCaptchaError") : params.error}
           </p>
         )}
 
@@ -92,9 +93,11 @@ export default async function LoginPage({
               data-theme="auto"
             />
           )}
-          <Button type="submit" className="w-full">
-            {t(locale, "login")}
-          </Button>
+          <LoginSubmit
+            gated={Boolean(turnstileSiteKey)}
+            label={t(locale, "login")}
+            waiting={t(locale, "loginVerifying")}
+          />
         </form>
       </div>
       {turnstileSiteKey && (

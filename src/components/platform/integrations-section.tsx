@@ -47,7 +47,10 @@ function SecretRow({ item }: { item: SecretStatusItem }) {
           {statusText}
         </p>
       </div>
-      <div className="flex items-center gap-2">
+      {/* <form> вокруг password-поля: без него Chrome шлёт в консоль
+          «Password field is not contained in a form» и хуже дружит с
+          менеджерами паролей. onSubmit гасим — сохраняем по кнопке. */}
+      <form className="flex items-center gap-2" onSubmit={(e) => e.preventDefault()}>
         <input
           type="password"
           value={value}
@@ -87,7 +90,7 @@ function SecretRow({ item }: { item: SecretStatusItem }) {
             {t("secretRemove")}
           </button>
         )}
-      </div>
+      </form>
       {error && <p className="mt-1 text-xs text-danger">{error}</p>}
     </div>
   );

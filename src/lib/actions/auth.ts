@@ -25,7 +25,10 @@ export async function signIn(formData: FormData) {
   });
 
   if (error) {
-    redirect(`/login?error=${encodeURIComponent(error.message)}`);
+    // Ошибку капчи отдаём стабильным кодом — страница логина покажет
+    // локализованный текст вместо сырой англ. строки Supabase.
+    const isCaptcha = /captcha/i.test(error.message);
+    redirect(`/login?error=${isCaptcha ? "captcha" : encodeURIComponent(error.message)}`);
   }
 
   // 2FA: у пользователя включён аутентификатор — пароль даёт только aal1,

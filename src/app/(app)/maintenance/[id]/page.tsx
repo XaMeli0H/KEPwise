@@ -14,7 +14,7 @@ import {
 import { isUnderWarranty } from "@/lib/maintenance/calc";
 import { PartForm } from "@/components/maintenance/part-form";
 import { RepairActionsMenu } from "@/components/maintenance/repair-actions-menu";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
 import type { RepairStatus } from "@/types/database";
 
@@ -91,9 +91,9 @@ export default async function RepairDetailPage({
           </div>
           <p className="mb-3 text-xs text-muted-foreground">{t(locale, "deleteIrreversible")}</p>
           <form action={deleteRepairAction}>
-            <Button type="submit" variant="danger" className="w-full">
+            <SubmitButton variant="danger" className="w-full">
               <AppIcon name="trash" className="inline size-4 -translate-y-px" /> {t(locale, "deleteRepair")}
-            </Button>
+            </SubmitButton>
           </form>
         </section>
       )}
@@ -161,9 +161,9 @@ export default async function RepairDetailPage({
                 placeholder="0"
               />
             </div>
-            <Button type="submit" variant="secondary">
+            <SubmitButton variant="secondary">
               {t(locale, "save")}
-            </Button>
+            </SubmitButton>
           </form>
         ) : (
           <div className="flex justify-between text-sm">

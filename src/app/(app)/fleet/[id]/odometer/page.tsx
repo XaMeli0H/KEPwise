@@ -2,7 +2,7 @@ import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { recordOdometer } from "@/lib/actions/fleet";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { Vehicle } from "@/types/database";
@@ -62,9 +62,9 @@ export default async function OdometerPage({
           <Label htmlFor="comment">{t(locale, "comment")}</Label>
           <Input id="comment" name="comment" />
         </div>
-        <Button type="submit" className="w-full">
+        <SubmitButton className="w-full">
           {t(locale, "save")}
-        </Button>
+        </SubmitButton>
       </form>
     </div>
   );

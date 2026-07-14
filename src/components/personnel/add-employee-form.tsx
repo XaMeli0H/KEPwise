@@ -5,13 +5,13 @@ import { useActionState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { addEmployeeFormAction, type AddEmployeeState } from "@/lib/actions/employees";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
 
 export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSuccess?: boolean }) {
   const { t } = useI18n();
   const router = useRouter();
-  const [state, action, pending] = useActionState<AddEmployeeState, FormData>(
+  const [state, action] = useActionState<AddEmployeeState, FormData>(
     addEmployeeFormAction,
     {},
   );
@@ -91,9 +91,9 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
         />
       </div>
       {state.error && <p className="text-sm text-danger">{t(state.error)}</p>}
-      <Button type="submit" disabled={pending} className="w-full">
+      <SubmitButton className="w-full">
         {t("save")}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }

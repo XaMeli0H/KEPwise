@@ -3,7 +3,8 @@
 // авто · описание · тяжесть · стадия · плановое ТО. Статус машины выводится из стадии.
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -28,7 +29,7 @@ export function RepairForm({
 }) {
   const { t } = useI18n();
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const [pending, start] = useGuardedSubmit();
   const editing = Boolean(repair);
   const lockedVehicle = !editing && (Boolean(defaultVehicleId) || breakdown);
 

@@ -26,13 +26,17 @@ export function VehiclePickerDialog({
   title,
   placeholder,
   empty,
+  noResults,
 }: {
   vehicles: PickerVehicle[];
   buttonLabel: string;
   buttonClassName?: string;
   title: string;
   placeholder: string;
+  /** Машин в парке нет вовсе. */
   empty: string;
+  /** Есть машины, но поиск ничего не нашёл. */
+  noResults: string;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -93,7 +97,7 @@ export function VehiclePickerDialog({
                     </button>
                   ))
                 ) : (
-                  <p className="rounded-xl bg-muted p-6 text-center text-sm text-muted-foreground">{empty}</p>
+                  <p className="rounded-xl bg-muted p-6 text-center text-sm text-muted-foreground">{query ? noResults : empty}</p>
                 )}
               </div>
             </div>

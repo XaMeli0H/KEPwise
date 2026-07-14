@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { addLeave, deleteLeave } from "@/lib/actions/scheduling";
 import { LeaveEmployeeFilter } from "./leave-employee-filter";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { Employee, Leave, LeaveType } from "@/types/database";
@@ -151,9 +151,9 @@ export function LeaveManager({
             <Input id="ends_on" name="ends_on" type="date" required />
           </div>
         </div>
-        <Button type="submit" className="w-full">
+        <SubmitButton className="w-full">
           {t(locale, "save")}
-        </Button>
+        </SubmitButton>
       </form>
       )}
     </section>

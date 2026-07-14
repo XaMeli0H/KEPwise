@@ -1,7 +1,8 @@
 // src/components/complaints/complaint-form.tsx
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { addComplaint, updateComplaint, deleteComplaint } from "@/lib/actions/complaints";
@@ -29,7 +30,7 @@ export function ComplaintForm({
 }) {
   const { t } = useI18n();
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const [pending, start] = useGuardedSubmit();
   const editing = Boolean(complaint);
 
   const [parcel, setParcel] = useState(complaint?.parcel_number ?? "");

@@ -209,6 +209,7 @@ export default async function FleetPage({
               title={t(locale, "pickVehicleTitle")}
               placeholder={t(locale, "search")}
               empty={t(locale, "noVehicles")}
+              noResults={t(locale, "nothingFound")}
             />
           )}
           {canEdit && (
@@ -263,6 +264,7 @@ export default async function FleetPage({
         cards={cards}
         placeholder={t(locale, "search")}
         empty={t(locale, "noVehicles")}
+        noResults={t(locale, "nothingFound")}
       />
 
       {archived.length > 0 && (

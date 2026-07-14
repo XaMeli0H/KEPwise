@@ -17,10 +17,15 @@ const nextConfig: NextConfig = {
         // Baseline security headers for every response. A full CSP (script-src
         // etc.) is deferred: Turnstile/Supabase/Next inline scripts need careful
         // allowlisting; frame-ancestors alone already blocks clickjacking.
+        // 'self' (not 'none') so the app can frame its OWN pages — e.g. the
+        // damage-report preview iframe — while still blocking cross-origin
+        // framing (clickjacking needs a THIRD-party origin). Multiple CSP
+        // headers intersect, so a route can't loosen 'none' locally; it must be
+        // 'self' here.
         source: "/:path*",
         headers: [
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
-          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -36,7 +37,7 @@ export function VehicleForm({
 }) {
   const { t } = useI18n();
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useGuardedSubmit();
   const [error, setError] = useState<string | null>(null);
   const fmt = (key: string, vars: Record<string, string>) =>
     Object.entries(vars).reduce((s, [k, val]) => s.replace(`{${k}}`, val), t(key));

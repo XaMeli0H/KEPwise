@@ -32,29 +32,39 @@ export function SupportSection({
   const [failed, setFailed] = useState(false);
   const [disablePending, startDisable] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
+  // Синхронный замок: setSubmitting(true) применяется только после ре-рендера, а
+  // из-за await на загрузке фото между быстрыми кликами кнопка ещё активна —
+  // без этого гварда обращение уходило 2–3 раза.
+  const submittingRef = useRef(false);
 
   async function onSubmit(formData: FormData) {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setFailed(false);
-    const files = formData
-      .getAll("photos")
-      .filter((f): f is File => f instanceof File && f.size > 0)
-      .slice(0, MAX_PHOTOS);
-    formData.delete("photos");
-    // Ошибка одного файла не валит отправку — остальные фото и текст уходят.
-    for (const file of files) {
-      try {
-        formData.append("photoPaths", await uploadFeedbackPhoto(orgId, file));
-      } catch {}
-    }
-    const res = await submitFeedback(formData);
-    setSubmitting(false);
-    if (res.ok) {
-      formRef.current?.reset();
-      setOpen(null);
-      setSent(true);
-    } else {
-      setFailed(true);
+    try {
+      const files = formData
+        .getAll("photos")
+        .filter((f): f is File => f instanceof File && f.size > 0)
+        .slice(0, MAX_PHOTOS);
+      formData.delete("photos");
+      // Ошибка одного файла не валит отправку — остальные фото и текст уходят.
+      for (const file of files) {
+        try {
+          formData.append("photoPaths", await uploadFeedbackPhoto(orgId, file));
+        } catch {}
+      }
+      const res = await submitFeedback(formData);
+      if (res.ok) {
+        formRef.current?.reset();
+        setOpen(null);
+        setSent(true);
+      } else {
+        setFailed(true);
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   }
 

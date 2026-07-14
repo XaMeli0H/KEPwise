@@ -1,7 +1,7 @@
 // src/components/personnel/sick-leave-section.tsx
 import { addSickLeave, endSickLeave } from "@/lib/actions/personnel";
 import { sickLeaveStats } from "@/lib/personnel/sick-leave";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { SickLeave } from "@/types/database";
@@ -106,9 +106,9 @@ export function SickLeaveSection({
           <Label htmlFor="note">{t(locale, "note")}</Label>
           <Input id="note" name="note" />
         </div>
-        <Button type="submit" className="w-full">
+        <SubmitButton className="w-full">
           {t(locale, "save")}
-        </Button>
+        </SubmitButton>
       </form>
       )}
     </section>
