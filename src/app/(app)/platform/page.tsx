@@ -23,6 +23,8 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   support_end: "accessSupportEnd",
   create_org: "accessCreateOrg",
   delete_org: "accessDeleteOrg",
+  set_limit: "accessSetLimit",
+  set_carrier: "accessSetCarrier",
   set_ai_limit: "accessSetAiLimit",
   set_secret: "accessSetSecret",
   delete_secret: "accessDeleteSecret",

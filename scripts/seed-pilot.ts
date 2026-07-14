@@ -87,7 +87,7 @@ async function main() {
   } else {
     const { data, error } = await supabase
       .from("organizations")
-      .insert({ name: "GLS Pilot", vehicle_limit: 60 })
+      .insert({ name: "GLS Pilot", vehicle_limit: 60, carrier: "GLS" })
       .select("id")
       .single();
     if (error) throw error;
@@ -109,7 +109,7 @@ async function main() {
       .from("organizations")
       // support_access_enabled: без согласия клиента хост не войдёт даже наблюдателем —
       // для демо-организации включаем сразу.
-      .insert({ name: "Demo Nord", vehicle_limit: 10, support_access_enabled: true })
+      .insert({ name: "Demo Nord", vehicle_limit: 10, support_access_enabled: true, carrier: "DPD" })
       .select("id")
       .single();
     if (nordError) throw nordError;

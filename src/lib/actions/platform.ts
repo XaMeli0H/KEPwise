@@ -258,6 +258,7 @@ export async function createOrganization(input: {
   name: string;
   vehicleLimit: number;
   ownerEmail?: string;
+  carrier?: string;
 }): Promise<{ ok: boolean; error?: string; email?: string; password?: string }> {
   const session = await requirePlatform();
   const supabase = await createClient();
@@ -295,7 +296,11 @@ export async function createOrganization(input: {
 
   const { data, error } = await supabase
     .from("organizations")
-    .insert({ name: input.name.trim(), vehicle_limit: Math.max(1, Math.round(input.vehicleLimit)) })
+    .insert({
+      name: input.name.trim(),
+      vehicle_limit: Math.max(1, Math.round(input.vehicleLimit)),
+      carrier: input.carrier?.trim().slice(0, 40) || "GLS",
+    })
     .select("id")
     .single();
   if (error) {
@@ -452,18 +457,40 @@ export async function setAiFeatureModel(feature: AiFeature, model: string | null
   revalidatePath("/platform");
 }
 
+// RLS на organizations разрешает UPDATE только админам самой организации, поэтому
+// платформенные правки чужих компаний идут через service-role после requirePlatform().
 export async function setOrgLimit(orgId: string, limit: number) {
   const session = await requirePlatform();
-  const supabase = await createClient();
-  const { error } = await supabase
+  const admin = createAdminClient();
+  const { error } = await admin
     .from("organizations")
     .update({ vehicle_limit: Math.max(1, Math.round(limit)) })
     .eq("id", orgId);
   if (error) throw new Error(error.message);
-  await supabase.from("platform_access_log").insert({
+  await admin.from("platform_access_log").insert({
     admin_user_id: session.userId,
     organization_id: orgId,
     action: "set_limit",
+  });
+  revalidatePath("/platform");
+}
+
+// Перевозчик компании задаёт ТОЛЬКО провайдер из кабинета платформы (клиенты
+// его не видят и не меняют). Свободный текст с пресетами в UI.
+export async function setOrgCarrier(orgId: string, carrier: string) {
+  const session = await requirePlatform();
+  const value = carrier.trim().slice(0, 40);
+  if (!value) throw new Error("Empty carrier");
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("organizations")
+    .update({ carrier: value })
+    .eq("id", orgId);
+  if (error) throw new Error(error.message);
+  await admin.from("platform_access_log").insert({
+    admin_user_id: session.userId,
+    organization_id: orgId,
+    action: "set_carrier",
   });
   revalidatePath("/platform");
 }

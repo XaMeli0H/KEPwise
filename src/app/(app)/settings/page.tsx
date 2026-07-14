@@ -26,6 +26,9 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   enter_org: "accessEnterOrg",
   create_org: "accessCreateOrg",
   delete_org: "accessDeleteOrg",
+  set_limit: "accessSetLimit",
+  set_carrier: "accessSetCarrier",
+  set_ai_limit: "accessSetAiLimit",
   request_access: "accessRequestAccess",
 };
 

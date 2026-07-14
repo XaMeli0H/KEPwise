@@ -105,6 +105,8 @@ export const MODULE_KEYS: ModuleKey[] = [
 export interface Organization {
   id: string;
   name: string;
+  /** Перевозчик, которого обслуживает компания (GLS/DPD/Hermes/DHL/…). */
+  carrier: string | null;
   vehicle_limit: number;
   ai_monthly_limit: number;
   ai_token_limit: number;

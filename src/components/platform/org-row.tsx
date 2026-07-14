@@ -6,6 +6,7 @@ import {
   setActiveOrg,
   requestSupportAccess,
   setOrgLimit,
+  setOrgCarrier,
   setOrgAiLimit,
   setOrgAiTokenLimit,
   setOrgSecret,
@@ -14,6 +15,7 @@ import {
   setOwnerEmail,
   resetOwnerPassword,
 } from "@/lib/actions/platform";
+import { CARRIER_PRESETS } from "@/lib/org/carriers";
 import { useI18n } from "@/lib/i18n/context";
 import { usagePercent, usageStatus } from "@/lib/ai/usage";
 import { supportEntryState } from "@/lib/platform/support-request";
@@ -41,6 +43,7 @@ export function OrgRow({
   org: {
     id: string;
     name: string;
+    carrier: string | null;
     vehicle_limit: number;
     ai_monthly_limit: number;
     ai_token_limit: number;
@@ -62,6 +65,7 @@ export function OrgRow({
   const { t } = useI18n();
   const [pending, start] = useTransition();
   const [limit, setLimit] = useState(String(org.vehicle_limit));
+  const [carrier, setCarrier] = useState(org.carrier ?? "GLS");
   const [aiLimit, setAiLimit] = useState(String(org.ai_monthly_limit));
   const [aiTokenLimit, setAiTokenLimit] = useState(String(org.ai_token_limit));
   const [orgKey, setOrgKey] = useState("");
@@ -91,6 +95,11 @@ export function OrgRow({
           <p className="truncate font-semibold">
             {isActive && <span className="text-amber-500">● </span>}
             {org.name}
+            {org.carrier && (
+              <span className="ml-1.5 rounded-full bg-muted px-2 py-0.5 align-middle text-[10px] font-medium text-muted-foreground">
+                {org.carrier}
+              </span>
+            )}
             {isOwnOrg && (
               <span className="ml-1.5 rounded-full bg-accent/15 px-2 py-0.5 align-middle text-[10px] font-medium text-accent">
                 {t("ownOrgBadge")}
@@ -180,6 +189,32 @@ export function OrgRow({
           className="ml-auto min-h-9 rounded-lg px-2 text-xs text-danger hover:underline disabled:opacity-50"
         >
           {t("deleteOrg")}
+        </button>
+      </div>
+
+      <div className="mt-2 flex items-center gap-2">
+        <label className="shrink-0 text-xs text-muted-foreground"><AppIcon name="truck" className="inline size-3.5 -translate-y-px" /> {t("carrier")}</label>
+        <input
+          list="carrier-presets-platform"
+          value={carrier}
+          onChange={(e) => setCarrier(e.target.value)}
+          maxLength={40}
+          placeholder="GLS"
+          title={t("carrierHint")}
+          className="min-h-9 w-28 rounded-lg border border-border bg-card px-2 text-sm"
+        />
+        <datalist id="carrier-presets-platform">
+          {CARRIER_PRESETS.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
+        <button
+          type="button"
+          disabled={pending || !carrier.trim()}
+          onClick={() => start(() => setOrgCarrier(org.id, carrier))}
+          className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
+        >
+          {t("save")}
         </button>
       </div>
 

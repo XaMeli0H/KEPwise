@@ -49,6 +49,10 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    accessSetLimit: "Fahrzeuglimit geändert",
+    accessSetCarrier: "Transportdienst geändert",
+    carrierHint: "Für welchen Transportdienst diese Firma fährt (GLS, DPD, Hermes, DHL …) — passt Begriffe und Berichte an.",
+    carrier: "Transportdienst",
     themeLockedByGlass: "Schwarzes Glas ist immer dunkel.",
     loginCaptchaError: "Sicherheitsprüfung nicht abgeschlossen. Bitte warten Sie einen Moment und versuchen Sie es erneut.",
     loginVerifying: "Prüfung…",
@@ -845,6 +849,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    accessSetLimit: "Изменён лимит авто",
+    accessSetCarrier: "Изменён перевозчик",
+    carrierHint: "Какого перевозчика обслуживает компания (GLS, DPD, Hermes, DHL…) — под него подстраиваются термины и отчёты.",
+    carrier: "Перевозчик",
     themeLockedByGlass: "Чёрное стекло всегда тёмное.",
     loginCaptchaError: "Проверка безопасности не завершилась. Подождите секунду и попробуйте снова.",
     loginVerifying: "Проверка…",
@@ -1641,6 +1649,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    accessSetLimit: "Limită vehicule modificată",
+    accessSetCarrier: "Curier modificat",
+    carrierHint: "Pentru ce curier lucrează firma (GLS, DPD, Hermes, DHL…) — adaptează termenii și rapoartele.",
+    carrier: "Curier",
     themeLockedByGlass: "Sticla neagră este mereu întunecată.",
     loginCaptchaError: "Verificarea de securitate nu s-a finalizat. Așteptați o clipă și încercați din nou.",
     loginVerifying: "Verificare…",
@@ -2437,6 +2449,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    accessSetLimit: "Vehicle limit changed",
+    accessSetCarrier: "Carrier changed",
+    carrierHint: "Which carrier this company works for (GLS, DPD, Hermes, DHL…) — tailors terms and reports.",
+    carrier: "Carrier",
     themeLockedByGlass: "Black glass is always dark.",
     loginCaptchaError: "Security check did not complete. Please wait a moment and try again.",
     loginVerifying: "Verifying…",
@@ -3233,6 +3249,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    accessSetLimit: "Araç limiti değiştirildi",
+    accessSetCarrier: "Taşıyıcı değiştirildi",
+    carrierHint: "Bu firma hangi taşıyıcı için çalışıyor (GLS, DPD, Hermes, DHL…) — terimleri ve raporları uyarlar.",
+    carrier: "Taşıyıcı",
     themeLockedByGlass: "Siyah cam her zaman koyudur.",
     loginCaptchaError: "Güvenlik doğrulaması tamamlanmadı. Lütfen bir an bekleyip tekrar deneyin.",
     loginVerifying: "Doğrulanıyor…",
@@ -4029,6 +4049,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    accessSetLimit: "Zmieniono limit pojazdów",
+    accessSetCarrier: "Zmieniono przewoźnika",
+    carrierHint: "Dla jakiego przewoźnika pracuje firma (GLS, DPD, Hermes, DHL…) — dostosowuje terminy i raporty.",
+    carrier: "Przewoźnik",
     themeLockedByGlass: "Czarne szkło jest zawsze ciemne.",
     loginCaptchaError: "Weryfikacja bezpieczeństwa nie zakończyła się. Poczekaj chwilę i spróbuj ponownie.",
     loginVerifying: "Weryfikacja…",
