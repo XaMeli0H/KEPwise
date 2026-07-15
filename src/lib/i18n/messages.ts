@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    aiFeatReport: "Wochenbericht (Plattform)",
     accessSetLimit: "Fahrzeuglimit geändert",
     accessSetCarrier: "Transportdienst geändert",
     carrierHint: "Für welchen Transportdienst diese Firma fährt (GLS, DPD, Hermes, DHL …) — passt Begriffe und Berichte an.",
@@ -849,6 +850,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    aiFeatReport: "Отчёт платформы",
     accessSetLimit: "Изменён лимит авто",
     accessSetCarrier: "Изменён перевозчик",
     carrierHint: "Какого перевозчика обслуживает компания (GLS, DPD, Hermes, DHL…) — под него подстраиваются термины и отчёты.",
@@ -1649,6 +1651,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    aiFeatReport: "Raport platformă",
     accessSetLimit: "Limită vehicule modificată",
     accessSetCarrier: "Curier modificat",
     carrierHint: "Pentru ce curier lucrează firma (GLS, DPD, Hermes, DHL…) — adaptează termenii și rapoartele.",
@@ -2449,6 +2452,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    aiFeatReport: "Platform report",
     accessSetLimit: "Vehicle limit changed",
     accessSetCarrier: "Carrier changed",
     carrierHint: "Which carrier this company works for (GLS, DPD, Hermes, DHL…) — tailors terms and reports.",
@@ -3249,6 +3253,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    aiFeatReport: "Platform raporu",
     accessSetLimit: "Araç limiti değiştirildi",
     accessSetCarrier: "Taşıyıcı değiştirildi",
     carrierHint: "Bu firma hangi taşıyıcı için çalışıyor (GLS, DPD, Hermes, DHL…) — terimleri ve raporları uyarlar.",
@@ -4049,6 +4054,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    aiFeatReport: "Raport platformy",
     accessSetLimit: "Zmieniono limit pojazdów",
     accessSetCarrier: "Zmieniono przewoźnika",
     carrierHint: "Dla jakiego przewoźnika pracuje firma (GLS, DPD, Hermes, DHL…) — dostosowuje terminy i raporty.",

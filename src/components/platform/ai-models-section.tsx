@@ -13,6 +13,7 @@ const FEATURE_LABEL: Record<AiFeature, { icon: AppIconName; key: string }> = {
   damage: { icon: "wrench", key: "aiFeatDamage" },
   complaint: { icon: "package", key: "aiFeatComplaint" },
   import: { icon: "import", key: "assistCatImport" },
+  report: { icon: "chart", key: "aiFeatReport" },
 };
 
 function defaultLabel(feature: AiFeature): string {

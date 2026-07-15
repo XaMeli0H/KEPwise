@@ -3,17 +3,18 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AI_MODEL_VERSIONS } from "@/lib/assistant/model";
 
-export type AiFeature = "chat" | "damage" | "complaint" | "import";
+export type AiFeature = "chat" | "damage" | "complaint" | "import" | "report";
 
-export const AI_FEATURES: AiFeature[] = ["chat", "damage", "complaint", "import"];
+export const AI_FEATURES: AiFeature[] = ["chat", "damage", "complaint", "import", "report"];
 
 /** Дефолты подобраны по цене/задаче: чат — баланс, vision повреждений — максимум,
- *  массовый разбор бумаг — дёшево, импорт — точность. */
+ *  массовый разбор бумаг — дёшево, импорт — точность, отчёт — качество текста. */
 export const FEATURE_DEFAULTS: Record<AiFeature, string> = {
   chat: "claude-sonnet-5",
   damage: "claude-opus-4-8",
   complaint: "claude-haiku-4-5",
   import: "claude-opus-4-8",
+  report: "claude-sonnet-4-6",
 };
 
 const FEATURE_ENV: Record<AiFeature, string | undefined> = {
@@ -21,6 +22,7 @@ const FEATURE_ENV: Record<AiFeature, string | undefined> = {
   damage: process.env.DAMAGE_MODEL,
   complaint: process.env.COMPLAINT_MODEL,
   import: process.env.IMPORT_MODEL,
+  report: process.env.REPORT_MODEL,
 };
 
 /** Чистый выбор: сохранённое значение (если из белого списка) → env → дефолт. */
@@ -69,6 +71,7 @@ export async function getFeatureModelSettings(): Promise<Record<AiFeature, strin
     damage: null,
     complaint: null,
     import: null,
+    report: null,
   };
   try {
     const admin = createAdminClient();

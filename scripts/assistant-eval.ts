@@ -3,9 +3,19 @@
 // Требует: npx supabase start; npm run db:reset && npm run seed; npm run dev.
 // Запуск: npm run eval:assistant
 import { createClient } from "@supabase/supabase-js";
-import { config } from "dotenv";
+import { existsSync, readFileSync } from "fs";
+import { resolve } from "path";
 
-config({ path: ".env.local" });
+// .env.local без dotenv — тот же паттерн, что scripts/seed-pilot.ts
+function loadEnv() {
+  const envPath = resolve(process.cwd(), ".env.local");
+  if (!existsSync(envPath)) return;
+  for (const line of readFileSync(envPath, "utf8").split("\n")) {
+    const m = line.match(/^([^#=]+)=(.*)$/);
+    if (m) process.env[m[1].trim()] = m[2].trim().replace(/^["']|["']$/g, "");
+  }
+}
+loadEnv();
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const ANON = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
