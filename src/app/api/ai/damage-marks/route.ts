@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { analyzeDamagePhoto, damageAiConfigured } from "@/lib/ai/damage-vision";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { usageStatus } from "@/lib/ai/usage";
+import { logAiUsage } from "@/lib/ai/usage-log";
 import type { VehicleView } from "@/types/vehicle-inspection";
 
 export const maxDuration = 120;
@@ -56,7 +57,15 @@ export async function POST(req: Request) {
     const bufs = await Promise.all(
       files.map(async (f) => Buffer.from(await f.arrayBuffer())),
     );
-    const { tokens, ...result } = await analyzeDamagePhoto(orgId, bufs, viewHint);
+    const { tokens, model, ...result } = await analyzeDamagePhoto(orgId, bufs, viewHint);
+    logAiUsage({
+      feature: "damage",
+      model,
+      inputTokens: tokens.inputTokens,
+      outputTokens: tokens.outputTokens,
+      cacheReadTokens: tokens.cacheReadTokens,
+      cacheCreationTokens: tokens.cacheCreationTokens,
+    });
 
     // Считаем только успешные анализы. Ошибка учёта не должна ронять ответ,
     // но обязана попасть в логи.
@@ -69,6 +78,9 @@ export async function POST(req: Request) {
         in_tokens: tokens.inputTokens,
         out_tokens: tokens.outputTokens,
         feature: "damage",
+        model,
+        cache_read_tokens: tokens.cacheReadTokens,
+        cache_creation_tokens: tokens.cacheCreationTokens,
       },
     );
     if (rpcError) {

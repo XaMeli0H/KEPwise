@@ -8,6 +8,7 @@ import { getUsageStatus } from "@/lib/ai/usage-server";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import { extractComplaintFromFile } from "@/lib/assistant/complaint-photo";
+import { logAiUsage } from "@/lib/ai/usage-log";
 import { notifyProviderLimit } from "@/lib/platform/provider-alert";
 import { buildProposal } from "@/lib/assistant/execute";
 
@@ -43,11 +44,19 @@ export async function POST(req: Request) {
 
   const locale = resolveLocale(session.profile?.locale);
   try {
-    const { extraction, tokens } = await extractComplaintFromFile(
+    const { extraction, tokens, model } = await extractComplaintFromFile(
       orgId,
       { data: Buffer.from(await file.arrayBuffer()), mediaType: file.type },
       todayIn(session.organization.timezone),
     );
+    logAiUsage({
+      feature: "complaint",
+      model,
+      inputTokens: tokens.input,
+      outputTokens: tokens.output,
+      cacheReadTokens: tokens.cacheRead,
+      cacheCreationTokens: tokens.cacheWrite,
+    });
 
     const supabase = await createClient();
     const { error: rpcError } = await supabase.rpc("increment_ai_usage", {
@@ -55,6 +64,9 @@ export async function POST(req: Request) {
       in_tokens: tokens.input,
       out_tokens: tokens.output,
       feature: "complaint",
+      model,
+      cache_read_tokens: tokens.cacheRead,
+      cache_creation_tokens: tokens.cacheWrite,
     });
     if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
 

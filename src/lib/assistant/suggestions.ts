@@ -47,7 +47,11 @@ export async function generateSuggestions(
   organizationId: string,
   facts: SuggestionFacts,
   locale: Locale,
-): Promise<{ suggestions: string[]; tokens: { input: number; output: number } }> {
+): Promise<{
+  suggestions: string[];
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  model: string;
+}> {
   const apiKey = await getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("not_configured");
   const anthropic = new Anthropic({ apiKey });
@@ -84,6 +88,12 @@ export async function generateSuggestions(
   if (suggestions.length < 3) throw new Error("bad_suggestions");
   return {
     suggestions,
-    tokens: { input: res.usage.input_tokens, output: res.usage.output_tokens },
+    model: MODEL,
+    tokens: {
+      input: res.usage.input_tokens,
+      output: res.usage.output_tokens,
+      cacheRead: res.usage.cache_read_input_tokens ?? 0,
+      cacheWrite: res.usage.cache_creation_input_tokens ?? 0,
+    },
   };
 }

@@ -284,12 +284,14 @@ function normalize(raw: Record<string, unknown>): AnalyzeResult {
 export interface ImportTokenUsage {
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
 }
 
 export async function analyze(
   parts: ExtractedPart[],
   organizationId: string,
-): Promise<AnalyzeResult & { tokens: ImportTokenUsage }> {
+): Promise<AnalyzeResult & { tokens: ImportTokenUsage; model: string }> {
   const apiKey = await getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
   const client = new Anthropic({ apiKey }); // ключ орги → кабинет → env
@@ -320,8 +322,9 @@ export async function analyze(
   }
   userContent.push({ type: "text", text: "Extract the data from all files and call report_data." });
 
+  const model = await getFeatureModel("import");
   const msg = await client.messages.create({
-    model: await getFeatureModel("import"),
+    model,
     max_tokens: 16000,
     system: systemPrompt(),
     tools: [TOOL],
@@ -335,9 +338,12 @@ export async function analyze(
   }
   return {
     ...normalize(block.input as Record<string, unknown>),
+    model,
     tokens: {
       inputTokens: msg.usage?.input_tokens ?? 0,
       outputTokens: msg.usage?.output_tokens ?? 0,
+      cacheReadTokens: msg.usage?.cache_read_input_tokens ?? 0,
+      cacheCreationTokens: msg.usage?.cache_creation_input_tokens ?? 0,
     },
   };
 }

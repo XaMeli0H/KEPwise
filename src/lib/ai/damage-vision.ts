@@ -115,6 +115,8 @@ Rules:
 export interface AiTokenUsage {
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
 }
 
 /**
@@ -126,7 +128,7 @@ export async function analyzeDamagePhoto(
   organizationId: string,
   jpegs: Buffer[],
   viewHint?: VehicleView,
-): Promise<AiAnalysisResult & { tokens: AiTokenUsage }> {
+): Promise<AiAnalysisResult & { tokens: AiTokenUsage; model: string }> {
   const apiKey = await getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
   const client = new Anthropic({ apiKey }); // ключ орги → кабинет → env
@@ -155,8 +157,9 @@ export async function analyzeDamagePhoto(
     },
   ];
 
+  const model = await getFeatureModel("damage");
   const msg = await client.messages.create({
-    model: await getFeatureModel("damage"),
+    model,
     max_tokens: 2000,
     system: systemPrompt(),
     tools: [TOOL],
@@ -170,9 +173,12 @@ export async function analyzeDamagePhoto(
   }
   return {
     ...normalizeAiMarks(block.input),
+    model,
     tokens: {
       inputTokens: msg.usage?.input_tokens ?? 0,
       outputTokens: msg.usage?.output_tokens ?? 0,
+      cacheReadTokens: msg.usage?.cache_read_input_tokens ?? 0,
+      cacheCreationTokens: msg.usage?.cache_creation_input_tokens ?? 0,
     },
   };
 }

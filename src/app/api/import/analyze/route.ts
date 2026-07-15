@@ -11,6 +11,7 @@ import {
   type ExistingData,
 } from "@/lib/import/duplicates";
 import { markMissing } from "@/lib/import/completeness";
+import { logAiUsage } from "@/lib/ai/usage-log";
 
 // Существующие данные организации для разметки дублей в предпросмотре.
 async function loadExisting(
@@ -134,7 +135,15 @@ export async function POST(req: Request) {
         ),
       ),
     );
-    const { tokens, ...rawResult } = await analyze(parts, orgId);
+    const { tokens, model, ...rawResult } = await analyze(parts, orgId);
+    logAiUsage({
+      feature: "import",
+      model,
+      inputTokens: tokens.inputTokens,
+      outputTokens: tokens.outputTokens,
+      cacheReadTokens: tokens.cacheReadTokens,
+      cacheCreationTokens: tokens.cacheCreationTokens,
+    });
 
     // Разметка дублей: что уже есть в базе — бейдж в предпросмотре.
     const supabase = await createClient();
@@ -146,6 +155,9 @@ export async function POST(req: Request) {
       in_tokens: tokens.inputTokens,
       out_tokens: tokens.outputTokens,
       feature: "import",
+      model,
+      cache_read_tokens: tokens.cacheReadTokens,
+      cache_creation_tokens: tokens.cacheCreationTokens,
     });
     if (rpcError) {
       console.error("increment_ai_usage failed:", rpcError.message);

@@ -8,6 +8,7 @@ import { orgSecretConfigured } from "@/lib/platform/secrets";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { generateSuggestions, type SuggestionFacts } from "@/lib/assistant/suggestions";
+import { logAiUsage } from "@/lib/ai/usage-log";
 
 export const maxDuration = 30;
 
@@ -127,12 +128,23 @@ export async function POST() {
 
   const locale = resolveLocale(session.profile?.locale);
   try {
-    const { suggestions, tokens } = await generateSuggestions(orgId, facts, locale);
+    const { suggestions, tokens, model } = await generateSuggestions(orgId, facts, locale);
+    logAiUsage({
+      feature: "suggestions",
+      model,
+      inputTokens: tokens.input,
+      outputTokens: tokens.output,
+      cacheReadTokens: tokens.cacheRead,
+      cacheCreationTokens: tokens.cacheWrite,
+    });
     const { error: rpcError } = await supabase.rpc("increment_ai_usage", {
       org_id: orgId,
       in_tokens: tokens.input,
       out_tokens: tokens.output,
       feature: "suggestions",
+      model,
+      cache_read_tokens: tokens.cacheRead,
+      cache_creation_tokens: tokens.cacheWrite,
     });
     if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
     return Response.json({ suggestions });

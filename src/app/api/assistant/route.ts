@@ -14,6 +14,7 @@ import { executeReadTool, buildProposal } from "@/lib/assistant/execute";
 import { systemPrompt, volatileContext } from "@/lib/assistant/prompt";
 import { trimHistory } from "@/lib/assistant/history";
 import { getFeatureModel } from "@/lib/ai/feature-models";
+import { logAiUsage } from "@/lib/ai/usage-log";
 import type { AssistantProposal, ChatMessage } from "@/lib/assistant/chat-types";
 
 export const maxDuration = 60;
@@ -222,11 +223,16 @@ export async function POST(req: Request) {
       }
     }
 
-    // Диагностика кэша: cacheRead=0 при повторных запросах = кэш сломан
+    // Диагностика кэша: cache_read=0 при повторных запросах = кэш сломан
     // (кто-то добавил волатильное в промпт/инструменты) — см. prompt.ts.
-    console.log(
-      `[assistant] inTok=${inTok} outTok=${outTok} cacheRead=${cacheRead} cacheWrite=${cacheWrite}`,
-    );
+    logAiUsage({
+      feature: "chat",
+      model: MODEL,
+      inputTokens: inTok,
+      outputTokens: outTok,
+      cacheReadTokens: cacheRead,
+      cacheCreationTokens: cacheWrite,
+    });
 
     // Учёт: один диалоговый ход = один conversation, токены суммарные за цикл.
     const supabase = await createClient();
@@ -235,6 +241,9 @@ export async function POST(req: Request) {
       in_tokens: inTok,
       out_tokens: outTok,
       feature: "chat",
+      model: MODEL,
+      cache_read_tokens: cacheRead,
+      cache_creation_tokens: cacheWrite,
     });
     if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
 
