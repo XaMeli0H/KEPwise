@@ -3,7 +3,8 @@
 // через существующий server action. Здесь insert/update НЕТ.
 import { createClient } from "@/lib/supabase/server";
 import { getInspectionOverview } from "@/lib/inspection/query";
-import { getFuelOverview } from "@/lib/fuel/query";
+import { computeRows, getFuelOverview } from "@/lib/fuel/query";
+import { complaintsBreakdown, fuelTrend } from "./aggregates";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
 import { getReminders } from "@/lib/reminders/query";
@@ -197,6 +198,69 @@ export async function executeReadTool(
           })),
         };
       }
+      case "fuel_trends": {
+        const months = Math.min(Math.max(Number(input.months) || 6, 1), 12);
+        // +1 месяц назад: первый месяц окна — baseline для км/л·100км
+        const since = new Date();
+        since.setUTCDate(1);
+        since.setUTCMonth(since.getUTCMonth() - months);
+        const sinceIso = since.toISOString().slice(0, 10);
+
+        let vehicleFilter: string | null = null;
+        if (typeof input.vehicle === "string" && input.vehicle.trim()) {
+          const v = await resolveVehicle(orgId, input.vehicle);
+          if (!v) return { ok: false, error: `vehicle not found: ${input.vehicle}` };
+          vehicleFilter = v.id;
+        }
+        const [{ data: vehicles }, { data: entries }] = await Promise.all([
+          supabase
+            .from("vehicles")
+            .select("id, fleet_number, avg_fuel_consumption")
+            .eq("organization_id", orgId)
+            .eq("is_archived", false),
+          supabase
+            .from("fuel_entries")
+            .select("id, vehicle_id, period_month, odometer, liters, comment, recorded_by")
+            .eq("organization_id", orgId)
+            .gte("period_month", sinceIso)
+            .order("period_month", { ascending: true }),
+        ]);
+        const byVehicle = new Map<string, NonNullable<typeof entries>>();
+        for (const e of entries ?? []) {
+          if (vehicleFilter && e.vehicle_id !== vehicleFilter) continue;
+          const list = byVehicle.get(e.vehicle_id) ?? [];
+          list.push(e);
+          byVehicle.set(e.vehicle_id, list);
+        }
+        const trends = [...byVehicle.entries()]
+          .map(([vid, list]) => {
+            const v = (vehicles ?? []).find((x) => x.id === vid);
+            const rows = computeRows(
+              { avg_fuel_consumption: v?.avg_fuel_consumption ?? null },
+              list,
+            );
+            return fuelTrend(
+              v?.fleet_number ?? "?",
+              rows
+                .filter((r) => !r.isBaseline) // baseline-месяц не показываем
+                .map((r) => ({
+                  periodMonth: r.periodMonth.slice(0, 7),
+                  liters: r.liters,
+                  km: r.km,
+                  lPer100: r.lPer100,
+                })),
+            );
+          })
+          .filter((t) => t.months.length > 0)
+          .sort(
+            (a, b) =>
+              b.risingStreak - a.risingStreak ||
+              Math.abs(b.months.at(-1)?.deltaPct ?? 0) -
+                Math.abs(a.months.at(-1)?.deltaPct ?? 0),
+          )
+          .slice(0, MAX_ROWS);
+        return { ok: true, json: { months, trends } };
+      }
       case "list_vehicle_tasks": {
         const rows = await getOpenVehicleTasks(orgId);
         return {
@@ -255,6 +319,58 @@ export async function executeReadTool(
               .sort((a, b) => b.count - a.count)
               .slice(0, MAX_ROWS),
             byType: [...byType].map(([type, count]) => ({ type, count })),
+          },
+        };
+      }
+      case "complaints_breakdown": {
+        const by =
+          input.by === "tour" || input.by === "driver" || input.by === "type"
+            ? input.by
+            : "tour";
+        const months = Math.min(Math.max(Number(input.months) || 3, 1), 6);
+        const since = new Date();
+        since.setUTCDate(1);
+        since.setUTCMonth(since.getUTCMonth() - (months - 1));
+        const sinceIso = since.toISOString().slice(0, 10);
+
+        const [{ data: complaints }, { data: employees }, { data: tours }] =
+          await Promise.all([
+            supabase
+              .from("complaints")
+              .select("driver_id, type, occurred_on, comment")
+              .eq("organization_id", orgId)
+              .gte("occurred_on", sinceIso),
+            supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
+            supabase
+              .from("tours")
+              .select("tour_number, assigned_employee_id")
+              .eq("organization_id", orgId),
+          ]);
+        const nameOf = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
+        const tourOfDriver = new Map(
+          (tours ?? [])
+            .filter((t) => t.assigned_employee_id)
+            .map((t) => [t.assigned_employee_id as string, t.tour_number]),
+        );
+        const rows = (complaints ?? []).map((c) => {
+          let key = "—";
+          if (by === "type") key = c.type;
+          else if (by === "driver") key = (c.driver_id && nameOf.get(c.driver_id)) || "—";
+          else {
+            const viaDriver = c.driver_id ? tourOfDriver.get(c.driver_id) : undefined;
+            const viaComment = /tour\s+(\S+)/i.exec(c.comment ?? "")?.[1];
+            key = viaDriver ?? viaComment ?? "—";
+            if (key !== "—" && !key.toLowerCase().startsWith("tour")) key = `Tour ${key}`;
+          }
+          return { key, month: String(c.occurred_on).slice(0, 7) };
+        });
+        return {
+          ok: true,
+          json: {
+            by,
+            months,
+            total: rows.length,
+            groups: complaintsBreakdown(rows).slice(0, MAX_ROWS),
           },
         };
       }

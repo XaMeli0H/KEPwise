@@ -57,6 +57,26 @@ export const TOOLS: AssistantTool[] = [
     input_schema: { type: "object", properties: {} },
   },
   {
+    name: "fuel_trends",
+    module: "fuel",
+    mode: "read",
+    description:
+      "Динамика расхода топлива по месяцам: литры, км, л/100км, изменение к прошлому месяцу, серия роста. " +
+      "Call this when the user asks about trends, anomalies, rising consumption, month-over-month comparisons or 'what changed over time'.",
+    input_schema: {
+      type: "object",
+      properties: {
+        months: {
+          type: "integer",
+          minimum: 1,
+          maximum: 12,
+          description: "Сколько последних месяцев (по умолчанию 6)",
+        },
+        ...vehicleRef,
+      },
+    },
+  },
+  {
     name: "list_vehicle_tasks",
     module: "fleet",
     mode: "read",
@@ -84,6 +104,31 @@ export const TOOLS: AssistantTool[] = [
     description:
       "Сводка жалоб: количество и суммы по водителям и типам — для вопросов «кто даёт больше всего жалоб».",
     input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "complaints_breakdown",
+    module: "claims",
+    mode: "read",
+    description:
+      "Жалобы сгруппированно по туру, водителю или типу: количество, доля в %, динамика по месяцам. " +
+      "Call this when the user asks which tour/driver generates complaints, shares in percent, or complaint trends over months.",
+    input_schema: {
+      type: "object",
+      properties: {
+        by: {
+          type: "string",
+          enum: ["tour", "driver", "type"],
+          description: "Группировка",
+        },
+        months: {
+          type: "integer",
+          minimum: 1,
+          maximum: 6,
+          description: "Период в месяцах (по умолчанию 3)",
+        },
+      },
+      required: ["by"],
+    },
   },
   {
     name: "vehicle_costs_summary",
