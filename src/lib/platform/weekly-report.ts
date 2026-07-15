@@ -65,10 +65,11 @@ async function collectOrgWeek(
   start: string,
   end: string,
 ): Promise<OrgWeekSummary> {
-  // Топливо помесячное: берём 3 месяца + baseline, чтобы поймать серии роста.
+  // Топливо помесячное: 5 месяцев назад — первый месяц уходит под baseline
+  // (км считаются от предыдущего одометра), остаются 3 дельты для серий роста.
   const fuelSince = new Date(`${start}T00:00:00Z`);
   fuelSince.setUTCDate(1);
-  fuelSince.setUTCMonth(fuelSince.getUTCMonth() - 3);
+  fuelSince.setUTCMonth(fuelSince.getUTCMonth() - 5);
   const [
     { data: vehicles },
     { data: complaints },
