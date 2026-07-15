@@ -20,6 +20,7 @@
     "@anthropic-ai/sdk": "^0.105.0",
     "@supabase/ssr": "^0.10.3",
     "@supabase/supabase-js": "^2.107.0",
+    "ai": "^7.0.28",
     "exceljs": "^4.4.0",
     "heic-convert": "^2.1.0",
     "heic-to": "^1.5.2",
