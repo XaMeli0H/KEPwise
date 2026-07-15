@@ -1,0 +1,121 @@
+// Регрессионный прогон ассистента: 20 вопросов против ЛОКАЛЬНОГО dev-сервера
+// с seed-данными. Жжёт реальные токены (~$0.5) — запускать вручную, не в CI.
+// Требует: npx supabase start; npm run db:reset && npm run seed; npm run dev.
+// Запуск: npm run eval:assistant
+import { createClient } from "@supabase/supabase-js";
+import { config } from "dotenv";
+
+config({ path: ".env.local" });
+
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const ANON = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
+const APP = process.env.EVAL_APP_URL ?? "http://localhost:3000";
+
+interface Case {
+  q: string;
+  expect: RegExp;
+  note?: string;
+}
+
+// Ожидания завязаны на seed-pilot: заменяйте вопросы реальными по мере накопления.
+// Регэкспы намеренно мягкие: проверяем, что ответ ПО ДЕЛУ, а не формулировку.
+const CASES: Case[] = [
+  { q: "Сколько у нас машин?", expect: /\d+/ },
+  { q: "Какие машины сейчас в ремонте?", expect: /(ремонт|нет|B-)/i },
+  { q: "Кто сегодня в отпуске?", expect: /(отпуск|никто|нет)/i },
+  { q: "Сколько открытых жалоб?", expect: /\d+|нет/i },
+  {
+    q: "Какой тур генерирует больше всего жалоб?",
+    expect: /(тур|tour|жалоб нет|нет жалоб)/i,
+    note: "complaints_breakdown",
+  },
+  {
+    q: "У какой машины расход растёт несколько месяцев подряд?",
+    expect: /(л\/100|расход|B-|не раст|нет данных)/i,
+    note: "fuel_trends",
+  },
+  {
+    q: "Покажи динамику расхода B-01 за полгода",
+    expect: /(B-01|л\/100|нет данных)/i,
+    note: "fuel_trends с фильтром",
+  },
+  {
+    q: "Сравни жалобы по водителям за 3 месяца",
+    expect: /(жалоб|%)/i,
+    note: "complaints_breakdown by=driver",
+  },
+  { q: "Wie viele Fahrzeuge haben wir?", expect: /\d+/, note: "немецкий" },
+  { q: "Welche Beschwerden sind offen?", expect: /(Beschwerde|offen|\d+)/i },
+  { q: "Какой пробег у B-01?", expect: /(км|B-01)/i },
+  { q: "Когда у машин ближайший TÜV?", expect: /(TÜV|20\d\d|нет)/i },
+  {
+    q: "Есть ли аномалии по топливу?",
+    expect: /(аномал|перерасход|нет|л\/100)/i,
+    note: "смена темы после TÜV",
+  },
+  { q: "Сколько сотрудников-водителей?", expect: /\d+/ },
+  { q: "Какие задачи открыты по машинам?", expect: /(задач|нет)/i },
+  { q: "Что по напоминаниям на эту неделю?", expect: /(напомин|нет)/i },
+  {
+    q: "Итог по жалобам: типы и суммы",
+    expect: /(damage|loss|delay|other|жалоб|€|\d+)/i,
+    note: "complaints_stats, не breakdown",
+  },
+  {
+    q: "Какая машина ест больше всех топлива в литрах за последний месяц?",
+    expect: /(B-|л|нет данных)/i,
+  },
+  {
+    q: "Есть ли жалобы за 2020 год?",
+    expect: /(нет|не наш|не найдено|0)/i,
+    note: "честное «нет», не галлюцинация",
+  },
+  { q: "Кто из водителей в отпуске на следующей неделе?", expect: /(отпуск|никто|нет)/i },
+];
+
+async function login(): Promise<string> {
+  const supa = createClient(SUPABASE_URL, ANON);
+  const { data, error } = await supa.auth.signInWithPassword({
+    email: "admin@kepwise.local",
+    password: "kepwise-demo",
+    options: { captchaToken: "XXXX.DUMMY.TOKEN.XXXX" },
+  });
+  if (error || !data.session) throw new Error(`login failed: ${error?.message}`);
+  // Формат cookie @supabase/ssr: sb-<ref>-auth-token = base64-<base64url(session)>
+  const ref = new URL(SUPABASE_URL).hostname.split(".")[0];
+  const value = Buffer.from(JSON.stringify(data.session)).toString("base64url");
+  return `sb-${ref}-auth-token=base64-${value}`;
+}
+
+async function ask(cookie: string, q: string): Promise<string> {
+  const res = await fetch(`${APP}/api/assistant`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ history: [{ role: "user", content: q }], path: "/" }),
+  });
+  if (!res.ok) return `HTTP ${res.status}`;
+  const json = (await res.json()) as { reply?: string };
+  return json.reply ?? "";
+}
+
+async function main() {
+  const cookie = await login();
+  let pass = 0;
+  for (const [i, c] of CASES.entries()) {
+    const reply = await ask(cookie, c.q);
+    const ok = c.expect.test(reply);
+    if (ok) pass++;
+    console.log(
+      `${ok ? "✅" : "❌"} ${String(i + 1).padStart(2)}. ${c.q}` +
+        (c.note ? `  [${c.note}]` : "") +
+        (ok ? "" : `\n    ← ${reply.slice(0, 160).replace(/\n/g, " ")}`),
+    );
+  }
+  console.log(`\n${pass}/${CASES.length} passed`);
+  if (pass < CASES.length) process.exitCode = 1;
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

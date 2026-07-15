@@ -13,6 +13,7 @@
     "seed:photos": "tsx scripts/seed-photos.ts",
     "db:reset": "supabase db reset",
     "test:smoke": "tsx scripts/smoke-health.ts",
+    "eval:assistant": "tsx scripts/assistant-eval.ts",
     "i18n:add": "node scripts/i18n-add.mjs"
   },
   "dependencies": {
