@@ -176,7 +176,14 @@ export default async function SettingsPage() {
                       ? "bg-warning"
                       : "bg-success"
                 }`}
-                style={{ width: `${usagePercent(aiUsage.count, aiUsage.limit)}%` }}
+                style={{
+                  // Ширина — худший из двух лимитов (вызовы и токены), как и цвет:
+                  // иначе при перерасходе токенов полоска красная, но не полная.
+                  width: `${Math.max(
+                    usagePercent(aiUsage.count, aiUsage.limit),
+                    usagePercent(aiUsage.tokens, aiUsage.tokenLimit),
+                  )}%`,
+                }}
               />
             </span>
           </div>
