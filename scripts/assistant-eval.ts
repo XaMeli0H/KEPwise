@@ -85,8 +85,10 @@ const CASES: Case[] = [
 
 async function login(): Promise<string> {
   const supa = createClient(SUPABASE_URL, ANON);
+  // Выделенный eval-пользователь (см. seed-pilot.ts): все модули, БЕЗ 2FA —
+  // у владельца настроен TOTP, и парольная сессия (aal1) была бы отклонена.
   const { data, error } = await supa.auth.signInWithPassword({
-    email: "admin@kepwise.local",
+    email: "eval@kepwise.local",
     password: "kepwise-demo",
     options: { captchaToken: "XXXX.DUMMY.TOKEN.XXXX" },
   });
@@ -103,7 +105,12 @@ async function ask(cookie: string, q: string): Promise<string> {
     headers: { "content-type": "application/json", cookie },
     body: JSON.stringify({ history: [{ role: "user", content: q }], path: "/" }),
   });
-  if (!res.ok) return `HTTP ${res.status}`;
+  // HTTP-ошибка — жёсткий fail: цифры статуса не должны случайно совпасть
+  // с регэкспом кейса (урок первого прогона: "HTTP 401" прошёл /\d+/).
+  if (!res.ok) {
+    console.error(`    HTTP ${res.status}`);
+    return "__http_error__";
+  }
   const json = (await res.json()) as { reply?: string };
   return json.reply ?? "";
 }

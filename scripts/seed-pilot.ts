@@ -35,6 +35,8 @@ const USERS = [
   { email: "admin@kepwise.local", password: "kepwise-demo", isOwner: true, name: "Admin User", modules: {} },
   { email: "petru@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Petru Coordinator", modules: { fleet: "edit", scheduling: "edit", fuel: "view" } },
   { email: "ciprian@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Ciprian Fleet", modules: { fleet: "edit", inspection: "edit" } },
+  // Для eval-прогона ассистента (scripts/assistant-eval.ts): все модули, без 2FA.
+  { email: "eval@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Eval Bot", modules: { fleet: "edit", inspection: "edit", scheduling: "edit", fuel: "edit", claims: "edit", hr: "edit", maintenance: "edit", compliance: "edit" } },
 ] as const;
 
 const DRIVER_NAMES = [
