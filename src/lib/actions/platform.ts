@@ -14,6 +14,7 @@ import {
   invalidateOrgSecretCache,
 } from "@/lib/platform/secrets";
 import { isAllowedAiModel } from "@/lib/assistant/model";
+import { generateWeeklyReport } from "@/lib/platform/weekly-report";
 import {
   AI_FEATURES,
   invalidateFeatureModelCache,
@@ -455,6 +456,15 @@ export async function setAiFeatureModel(feature: AiFeature, model: string | null
   if (error) throw new Error(error.message);
   invalidateFeatureModelCache();
   revalidatePath("/platform");
+}
+
+// Ручная генерация еженедельного отчёта по всем фирмам — только платформенный
+// админ. Тот же генератор, что у cron (/api/platform/weekly-report).
+export async function generatePlatformReport(): Promise<{ ok: boolean }> {
+  await requirePlatform();
+  await generateWeeklyReport();
+  revalidatePath("/platform");
+  return { ok: true };
 }
 
 // RLS на organizations разрешает UPDATE только админам самой организации, поэтому
