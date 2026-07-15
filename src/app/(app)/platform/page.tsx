@@ -11,6 +11,7 @@ import { OrgRow } from "@/components/platform/org-row";
 import { CreateOrgForm } from "@/components/platform/create-org-form";
 import { IntegrationsSection } from "@/components/platform/integrations-section";
 import { AiModelsSection } from "@/components/platform/ai-models-section";
+import { ReportsSection } from "@/components/platform/reports-section";
 import { getFeatureModelSettings } from "@/lib/ai/feature-models";
 import { TwoFactorEnroll, TwoFactorChallenge } from "@/components/auth/two-factor";
 import { markFeedbackHandled } from "@/lib/actions/platform";
@@ -86,6 +87,12 @@ export default async function PlatformPage() {
     // Висящие запросы на наблюдение (fail-soft: до миграции 062 придёт ошибка → null).
     supabase.from("platform_access_requests").select("organization_id").eq("status", "pending"),
   ]);
+  // Еженедельные отчёты (fail-soft: до миграции 068 придёт ошибка → null).
+  const { data: reports } = await supabase
+    .from("platform_reports")
+    .select("id, period_start, period_end, content_md, model, created_at")
+    .order("period_start", { ascending: false })
+    .limit(12);
   const ownOrgIds = new Set((ownMemberships ?? []).map((m) => m.organization_id as string));
   const pendingReqOrgIds = new Set((pendingReqs ?? []).map((r) => r.organization_id as string));
   const feedbackRows = (feedback as FeedbackMessage[] | null) ?? [];
@@ -164,6 +171,8 @@ export default async function PlatformPage() {
       <IntegrationsSection statuses={secretStatuses} />
 
       <AiModelsSection settings={aiModelSettings} />
+
+      <ReportsSection reports={reports ?? []} />
 
       <div>
         <p className="mb-2 text-sm font-medium">{t(locale, "allOrganizations")}</p>

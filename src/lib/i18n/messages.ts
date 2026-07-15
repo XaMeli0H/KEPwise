@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    platformReportsEmpty: "Noch keine Berichte",
+    platformReportsGenerate: "Jetzt generieren",
+    platformReports: "Wochenberichte",
     aiFeatReport: "Wochenbericht (Plattform)",
     accessSetLimit: "Fahrzeuglimit geändert",
     accessSetCarrier: "Transportdienst geändert",
@@ -850,6 +853,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    platformReportsEmpty: "Отчётов пока нет",
+    platformReportsGenerate: "Сгенерировать сейчас",
+    platformReports: "Отчёты",
     aiFeatReport: "Отчёт платформы",
     accessSetLimit: "Изменён лимит авто",
     accessSetCarrier: "Изменён перевозчик",
@@ -1651,6 +1657,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    platformReportsEmpty: "Încă nu există rapoarte",
+    platformReportsGenerate: "Generează acum",
+    platformReports: "Rapoarte",
     aiFeatReport: "Raport platformă",
     accessSetLimit: "Limită vehicule modificată",
     accessSetCarrier: "Curier modificat",
@@ -2452,6 +2461,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    platformReportsEmpty: "No reports yet",
+    platformReportsGenerate: "Generate now",
+    platformReports: "Reports",
     aiFeatReport: "Platform report",
     accessSetLimit: "Vehicle limit changed",
     accessSetCarrier: "Carrier changed",
@@ -3253,6 +3265,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    platformReportsEmpty: "Henüz rapor yok",
+    platformReportsGenerate: "Şimdi oluştur",
+    platformReports: "Raporlar",
     aiFeatReport: "Platform raporu",
     accessSetLimit: "Araç limiti değiştirildi",
     accessSetCarrier: "Taşıyıcı değiştirildi",
@@ -4054,6 +4069,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    platformReportsEmpty: "Brak raportów",
+    platformReportsGenerate: "Wygeneruj teraz",
+    platformReports: "Raporty",
     aiFeatReport: "Raport platformy",
     accessSetLimit: "Zmieniono limit pojazdów",
     accessSetCarrier: "Zmieniono przewoźnika",
