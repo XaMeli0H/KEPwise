@@ -6,11 +6,10 @@ import { getSessionContext, hasModuleAccess, canEditModule } from "@/lib/auth/se
 import { VehicleForm } from "@/components/fleet/vehicle-form";
 import { MakeLogo } from "@/components/fleet/make-logo";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
-import { HealthBadge } from "@/components/ui/health-badge";
+import { StageBadge } from "@/components/fleet/stage-badge";
 import { Button } from "@/components/ui/button";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { ArchiveVehicleButton } from "@/components/fleet/archive-vehicle-button";
-import type { VehicleStatus } from "@/types/database";
 import { confirmReplacement } from "@/lib/actions/fleet";
 import { getDriverOccupancy } from "@/lib/fleet/occupancy";
 import { RepairForm } from "@/components/maintenance/repair-form";
@@ -29,6 +28,7 @@ import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import type { Employee, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
+import { resolveVehicleStage, STAGE_LABEL_KEY } from "@/lib/fleet/stage";
 
 const PERIOD_LABEL: Record<Period, string> = {
   month: "periodMonth",
@@ -102,13 +102,6 @@ export default async function VehicleDetailPage({
   // История внизу карточки — только на вкладке «Авто» (на «Ремонтах» не нужна).
   const history = tab === "vehicle" ? await getVehicleHistory(orgId, id, locale) : null;
 
-  const STATUS_KEY: Record<VehicleStatus, string> = {
-    active: "active",
-    at_base: "atBase",
-    in_maintenance: "inMaintenance",
-    out_of_service: "outOfService",
-    reserved: "reserved",
-  };
   const driver = v.assigned_employee_id
     ? (employees as Employee[] | null)?.find((e) => e.id === v.assigned_employee_id) ?? null
     : null;
@@ -138,7 +131,13 @@ export default async function VehicleDetailPage({
   // Аккуратная сводка ключевых фактов (без «100500 пунктов»).
   const facts: { label: string; value: string; accent?: string; photoUrl?: string | null }[] = [
     { label: t(locale, "driver"), value: driverName || t(locale, "noDriver"), photoUrl: driverPhotoUrl },
-    { label: t(locale, "status"), value: t(locale, STATUS_KEY[v.status]) },
+    {
+      label: t(locale, "status"),
+      value: t(
+        locale,
+        STAGE_LABEL_KEY[resolveVehicleStage(v.status, h?.health_status ?? "green")],
+      ),
+    },
     { label: t(locale, "odometer"), value: `${v.current_odometer.toLocaleString(locale)} km` },
     ...(h && Number.isFinite(h.km_until_service)
       ? [{
@@ -373,7 +372,7 @@ export default async function VehicleDetailPage({
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1.5">
             <FuelBadge fuel={v.fuel_type ?? "diesel"} locale={locale} />
-            {h && <HealthBadge status={h.health_status} vehicleStatus={v.status} />}
+            <StageBadge status={v.status} health={h?.health_status ?? "green"} />
           </div>
         </div>
 

@@ -72,8 +72,8 @@ export function BreakdownDialog({
           value={status}
           onChange={(e) => setStatus(e.target.value as typeof status)}
         >
-          <option value="out_of_service">{t("outOfService")}</option>
-          <option value="in_maintenance">{t("inMaintenance")}</option>
+          <option value="out_of_service">{t("vehicleStageBroken")}</option>
+          <option value="in_maintenance">{t("vehicleStageInRepair")}</option>
         </Select>
       </div>
       {hasDriver && (

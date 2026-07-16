@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Vehicle, VehicleHealth } from "@/types/database";
-import { HealthBadge } from "@/components/ui/health-badge";
+import { StageBadge } from "@/components/fleet/stage-badge";
 import { VehicleImage } from "@/components/fleet/vehicle-image";
 import { MakeLogo } from "@/components/fleet/make-logo";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
@@ -57,7 +57,7 @@ export function VehicleCard({
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <FuelBadge fuel={vehicle.fuel_type ?? "diesel"} locale={locale} />
-          {health && <HealthBadge status={health.health_status} vehicleStatus={vehicle.status} />}
+          <StageBadge status={vehicle.status} health={health?.health_status ?? "green"} />
         </div>
       </div>
 
