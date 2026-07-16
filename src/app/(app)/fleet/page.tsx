@@ -10,6 +10,13 @@ import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-acti
 import { Button } from "@/components/ui/button";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
+import {
+  resolveVehicleStage,
+  stageToFilter,
+  VEHICLE_STAGE_FILTERS,
+  STAGE_FILTER_LABEL_KEY,
+  type VehicleStageFilter,
+} from "@/lib/fleet/stage";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import type {
@@ -18,19 +25,10 @@ import type {
   VehicleHealth,
 } from "@/types/database";
 
-// Операционное состояние машины для фильтра: свободна / в ремонте / занята.
-type VehicleState = "free" | "repair" | "busy";
-const VEHICLE_STATES: VehicleState[] = ["free", "repair", "busy"];
-const STATE_KEY: Record<VehicleState, string> = {
-  free: "freeVehicles",
-  repair: "filterInRepair",
-  busy: "filterBusy",
-};
-
 export default async function FleetPage({
   searchParams,
 }: {
-  searchParams: Promise<{ health?: string; state?: string }>;
+  searchParams: Promise<{ stage?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -90,41 +88,34 @@ export default async function FleetPage({
       .filter((p): p is string => Boolean(p)),
   );
 
-  const stateFilter = VEHICLE_STATES.includes(params.state as VehicleState)
-    ? (params.state as VehicleState)
+  const stageFilter = VEHICLE_STAGE_FILTERS.includes(
+    params.stage as VehicleStageFilter,
+  )
+    ? (params.stage as VehicleStageFilter)
     : null;
 
-  // Свободное авто = без водителя И доступно (не сломано / не в ремонте).
-  const AVAILABLE = new Set(["active", "at_base", "reserved"]);
-  const isFree = (v: Vehicle) => v.assigned_employee_id === null && AVAILABLE.has(v.status);
-  // «В ремонте» = оба нерабочих статуса (исходы «поломки»: ремонт и простой).
-  const REPAIR = new Set(["in_maintenance", "out_of_service"]);
-  const stateOf = (v: Vehicle): VehicleState | null =>
-    REPAIR.has(v.status) ? "repair" : v.assigned_employee_id !== null ? "busy" : isFree(v) ? "free" : null;
+  // Стадия-фильтр машины = схлопнутая стадия (обе сервисных → «service»).
+  const stageOf = (v: Vehicle): VehicleStageFilter =>
+    stageToFilter(
+      resolveVehicleStage(v.status, healthMap.get(v.id)?.health_status ?? "green"),
+    );
 
   // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
   const allVehicles = ((vehicles as Vehicle[] | null) ?? []).sort((a, b) =>
     compareFleetNumbers(a.fleet_number, b.fleet_number),
   );
-  const filtered = allVehicles.filter((v) => {
-    if (params.health) {
-      const health = healthMap.get(v.id);
-      if (health?.health_status !== params.health) return false;
-    }
-    if (stateFilter && stateOf(v) !== stateFilter) return false;
-    return true;
-  });
+  const filtered = stageFilter
+    ? allVehicles.filter((v) => stageOf(v) === stageFilter)
+    : allVehicles;
 
-  const counts = { green: 0, yellow: 0, red: 0 };
-  for (const h of healthRows ?? []) {
-    counts[h.health_status as keyof typeof counts]++;
-  }
-
-  const stateCounts: Record<VehicleState, number> = { free: 0, repair: 0, busy: 0 };
-  for (const v of allVehicles) {
-    const s = stateOf(v);
-    if (s) stateCounts[s]++;
-  }
+  const stageCounts: Record<VehicleStageFilter, number> = {
+    free: 0,
+    working: 0,
+    service: 0,
+    in_repair: 0,
+    broken: 0,
+  };
+  for (const v of allVehicles) stageCounts[stageOf(v)]++;
 
   // View-models for the cards: server-rendered VehicleCard + a haystack for live search.
   const driverOf = (v: Vehicle) =>
@@ -184,15 +175,10 @@ export default async function FleetPage({
     ),
   }));
 
-  // Build a /fleet URL toggling one filter while preserving the others.
-  const hrefWith = (next: { health?: string | null; state?: string | null }) => {
-    const sp = new URLSearchParams();
-    const health = next.health !== undefined ? next.health : params.health;
-    const state = next.state !== undefined ? next.state : stateFilter;
-    if (health) sp.set("health", health);
-    if (state) sp.set("state", state);
-    const qs = sp.toString();
-    return qs ? `/fleet?${qs}` : "/fleet";
+  // Build a /fleet URL toggling the stage filter.
+  const hrefWith = (nextStage: string | null) => {
+    const qs = nextStage ? `?stage=${nextStage}` : "";
+    return `/fleet${qs}`;
   };
 
   return (
@@ -220,41 +206,23 @@ export default async function FleetPage({
         </div>
       )}
 
-      <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs">
-        {(["green", "yellow", "red"] as const).map((status) => {
-          const active = params.health === status;
-          // Toggle: clicking the active chip clears the health filter.
-          return (
-            <Link
-              key={status}
-              href={hrefWith({ health: active ? null : status })}
-              aria-pressed={active}
-              className={`rounded-xl p-3 shadow-sm ${
-                active ? "bg-accent/15 ring-1 ring-accent" : "bg-card"
-              }`}
-            >
-              <p className="font-semibold">{counts[status]}</p>
-              <p className="text-muted-foreground">{t(locale, status)}</p>
-            </Link>
-          );
-        })}
-      </div>
-
-      {/* Filter by vehicle state (free / in repair / busy) — toggle: tap active chip to clear. */}
+      {/* Фильтр по стадии техники — тап по активному чипу сбрасывает фильтр. */}
       <div className="mb-4 grid grid-cols-3 gap-2 text-center text-xs">
-        {VEHICLE_STATES.map((state) => {
-          const active = stateFilter === state;
+        {VEHICLE_STAGE_FILTERS.map((stage) => {
+          const active = stageFilter === stage;
           return (
             <Link
-              key={state}
-              href={hrefWith({ state: active ? null : state })}
+              key={stage}
+              href={hrefWith(active ? null : stage)}
               aria-pressed={active}
               className={`rounded-xl p-2 shadow-sm ${
                 active ? "bg-accent/15 ring-1 ring-accent" : "bg-card"
               }`}
             >
-              <p className="font-semibold">{stateCounts[state]}</p>
-              <p className="text-muted-foreground">{t(locale, STATE_KEY[state])}</p>
+              <p className="font-semibold">{stageCounts[stage]}</p>
+              <p className="text-muted-foreground">
+                {t(locale, STAGE_FILTER_LABEL_KEY[stage])}
+              </p>
             </Link>
           );
         })}
