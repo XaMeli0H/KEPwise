@@ -135,7 +135,13 @@ export default async function VehicleDetailPage({
       label: t(locale, "status"),
       value: t(
         locale,
-        STAGE_LABEL_KEY[resolveVehicleStage(v.status, h?.health_status ?? "green")],
+        STAGE_LABEL_KEY[
+          resolveVehicleStage(
+            v.status,
+            h?.health_status ?? "green",
+            Boolean(v.assigned_employee_id),
+          )
+        ],
       ),
     },
     { label: t(locale, "odometer"), value: `${v.current_odometer.toLocaleString(locale)} km` },
@@ -372,7 +378,11 @@ export default async function VehicleDetailPage({
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1.5">
             <FuelBadge fuel={v.fuel_type ?? "diesel"} locale={locale} />
-            <StageBadge status={v.status} health={h?.health_status ?? "green"} />
+            <StageBadge
+              status={v.status}
+              health={h?.health_status ?? "green"}
+              hasDriver={Boolean(v.assigned_employee_id)}
+            />
           </div>
         </div>
 

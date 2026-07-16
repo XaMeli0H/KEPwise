@@ -11,17 +11,20 @@ export type VehicleStage =
 
 // Схлопываем операционный статус + здоровье по ТО в одну стадию по приоритету:
 // сломана > на ремонте > просрочен сервис > скоро сервис > в работе > свободна.
+// «В работе» vs «Свободна» решает наличие закреплённого водителя, а не ручной
+// статус: есть водитель → машина на линии, нет → свободна.
 export function resolveVehicleStage(
   status: VehicleStatus,
   health: HealthStatus,
+  hasDriver: boolean,
 ): VehicleStage {
   if (status === "out_of_service") return "broken";
   if (status === "in_maintenance") return "in_repair";
-  // Доступна по статусу (active | at_base | reserved) — смотрим на сервис.
+  // Доступна (не в ремонте / не сломана) — смотрим на сервис.
   if (health === "red") return "service_overdue";
   if (health === "yellow") return "service_soon";
-  if (status === "active") return "working";
-  return "free"; // at_base | reserved при зелёном сервисе
+  if (hasDriver) return "working";
+  return "free"; // нет закреплённого водителя
 }
 
 // Цвет точки чипа (Tailwind-классы).

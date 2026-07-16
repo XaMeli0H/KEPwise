@@ -28,7 +28,7 @@ import type {
 export default async function FleetPage({
   searchParams,
 }: {
-  searchParams: Promise<{ stage?: string }>;
+  searchParams: Promise<{ stage?: string; fuel?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -93,21 +93,34 @@ export default async function FleetPage({
   )
     ? (params.stage as VehicleStageFilter)
     : null;
+  // Ортогональный фильтр по топливу — пока только «электро» (тумблер).
+  const electricOnly = params.fuel === "electric";
 
   // Стадия-фильтр машины = схлопнутая стадия (обе сервисных → «service»).
   const stageOf = (v: Vehicle): VehicleStageFilter =>
     stageToFilter(
-      resolveVehicleStage(v.status, healthMap.get(v.id)?.health_status ?? "green"),
+      resolveVehicleStage(
+        v.status,
+        healthMap.get(v.id)?.health_status ?? "green",
+        Boolean(v.assigned_employee_id),
+      ),
     );
 
   // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
   const allVehicles = ((vehicles as Vehicle[] | null) ?? []).sort((a, b) =>
     compareFleetNumbers(a.fleet_number, b.fleet_number),
   );
-  const filtered = stageFilter
-    ? allVehicles.filter((v) => stageOf(v) === stageFilter)
-    : allVehicles;
+  const filtered = allVehicles.filter(
+    (v) =>
+      (!stageFilter || stageOf(v) === stageFilter) &&
+      (!electricOnly || v.fuel_type === "electric"),
+  );
 
+  // Счётчики стадий считаем по «электро-срезу», когда тумблер включён —
+  // числа на чипах совпадают с тем, что видно в списке.
+  const stageBase = electricOnly
+    ? allVehicles.filter((v) => v.fuel_type === "electric")
+    : allVehicles;
   const stageCounts: Record<VehicleStageFilter, number> = {
     free: 0,
     working: 0,
@@ -115,7 +128,10 @@ export default async function FleetPage({
     in_repair: 0,
     broken: 0,
   };
-  for (const v of allVehicles) stageCounts[stageOf(v)]++;
+  for (const v of stageBase) stageCounts[stageOf(v)]++;
+  const electricCount = allVehicles.filter(
+    (v) => v.fuel_type === "electric",
+  ).length;
 
   // View-models for the cards: server-rendered VehicleCard + a haystack for live search.
   const driverOf = (v: Vehicle) =>
@@ -175,10 +191,15 @@ export default async function FleetPage({
     ),
   }));
 
-  // Build a /fleet URL toggling the stage filter.
-  const hrefWith = (nextStage: string | null) => {
-    const qs = nextStage ? `?stage=${nextStage}` : "";
-    return `/fleet${qs}`;
+  // Build a /fleet URL, changing only the named filter and keeping the other.
+  const buildHref = (next: { stage?: string | null; fuel?: string | null }) => {
+    const stage = next.stage !== undefined ? next.stage : stageFilter;
+    const fuel = next.fuel !== undefined ? next.fuel : electricOnly ? "electric" : null;
+    const qs = new URLSearchParams();
+    if (stage) qs.set("stage", stage);
+    if (fuel) qs.set("fuel", fuel);
+    const s = qs.toString();
+    return `/fleet${s ? `?${s}` : ""}`;
   };
 
   return (
@@ -207,13 +228,13 @@ export default async function FleetPage({
       )}
 
       {/* Фильтр по стадии техники — тап по активному чипу сбрасывает фильтр. */}
-      <div className="mb-4 grid grid-cols-3 gap-2 text-center text-xs">
+      <div className="mb-2 grid grid-cols-3 gap-2 text-center text-xs">
         {VEHICLE_STAGE_FILTERS.map((stage) => {
           const active = stageFilter === stage;
           return (
             <Link
               key={stage}
-              href={hrefWith(active ? null : stage)}
+              href={buildHref({ stage: active ? null : stage })}
               aria-pressed={active}
               className={`rounded-xl p-2 shadow-sm ${
                 active ? "bg-accent/15 ring-1 ring-accent" : "bg-card"
@@ -227,6 +248,23 @@ export default async function FleetPage({
           );
         })}
       </div>
+
+      {/* Тумблер «Электро» — ортогонален стадиям, комбинируется с ними. */}
+      {electricCount > 0 && (
+        <Link
+          href={buildHref({ fuel: electricOnly ? null : "electric" })}
+          aria-pressed={electricOnly}
+          className={`mb-4 flex items-center justify-center gap-1.5 rounded-xl p-2 text-xs shadow-sm ${
+            electricOnly
+              ? "bg-success/15 text-success ring-1 ring-success"
+              : "bg-card text-muted-foreground"
+          }`}
+        >
+          <AppIcon name="zap" className="size-3.5" />
+          <span className="font-semibold">{t(locale, "fuelElectric")}</span>
+          <span>· {electricCount}</span>
+        </Link>
+      )}
 
       <FleetSearchList
         cards={cards}

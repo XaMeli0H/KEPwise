@@ -12,12 +12,14 @@ import { useI18n } from "@/lib/i18n/context";
 export function StageBadge({
   status,
   health,
+  hasDriver,
 }: {
   status: VehicleStatus;
   health: HealthStatus;
+  hasDriver: boolean;
 }) {
   const { t } = useI18n();
-  const stage = resolveVehicleStage(status, health);
+  const stage = resolveVehicleStage(status, health, hasDriver);
   return (
     <span className="inline-flex items-center gap-2 text-xs font-medium">
       <span className={`size-2.5 rounded-full ${STAGE_COLOR[stage]}`} />

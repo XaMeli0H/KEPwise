@@ -57,7 +57,11 @@ export function VehicleCard({
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <FuelBadge fuel={vehicle.fuel_type ?? "diesel"} locale={locale} />
-          <StageBadge status={vehicle.status} health={health?.health_status ?? "green"} />
+          <StageBadge
+            status={vehicle.status}
+            health={health?.health_status ?? "green"}
+            hasDriver={Boolean(vehicle.assigned_employee_id)}
+          />
         </div>
       </div>
 
