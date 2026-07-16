@@ -26,12 +26,15 @@ function pad(n: number): string {
 export function MonthAbsenceCalendar({
   initialYear,
   initialMonth,
+  todayIso,
   absences,
   employees,
   locale,
 }: {
   initialYear: number;
   initialMonth: number;
+  /** Сегодня в ISO (YYYY-MM-DD), вычислено на сервере — детерминированно для гидрации. */
+  todayIso: string;
   absences: AbsencePeriod[];
   employees: { id: string; full_name: string }[];
   locale: Locale;
@@ -55,11 +58,14 @@ export function MonthAbsenceCalendar({
   const firstDow = new Date(Date.UTC(year, month, 1)).getUTCDay();
   const leading = (firstDow + 6) % 7;
 
-  const monthLabel = new Date(Date.UTC(year, month, 1)).toLocaleDateString(locale, {
+  // Капитализируем ТОЛЬКО первую букву (не CSS `capitalize`, который делал бы
+  // «Июль 2026 Г.» с заглавной «Г» в суффиксе года).
+  const rawMonthLabel = new Date(Date.UTC(year, month, 1)).toLocaleDateString(locale, {
     month: "long",
     year: "numeric",
     timeZone: "UTC",
   });
+  const monthLabel = rawMonthLabel.charAt(0).toUpperCase() + rawMonthLabel.slice(1);
 
   const weekdays = Array.from({ length: 7 }, (_, i) =>
     new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(locale, {
@@ -67,8 +73,6 @@ export function MonthAbsenceCalendar({
       timeZone: "UTC",
     }),
   );
-
-  const todayIso = `${initialYear}-${pad(initialMonth + 1)}-${pad(new Date().getUTCDate())}`;
 
   const cells: ({ day: number; iso: string; count: number; names: string[] } | null)[] = [];
   for (let i = 0; i < leading; i++) cells.push(null);
@@ -91,7 +95,11 @@ export function MonthAbsenceCalendar({
           ‹
         </button>
         <div className="flex items-center gap-2">
-          <p className="text-sm font-semibold capitalize">{monthLabel}</p>
+          {/* suppressHydrationWarning: toLocaleDateString может форматироваться
+              чуть иначе в ICU сервера (Node) и браузера — текст безопасно расходится. */}
+          <p className="text-sm font-semibold" suppressHydrationWarning>
+            {monthLabel}
+          </p>
           {!isCurrent && (
             <button
               type="button"
@@ -113,7 +121,7 @@ export function MonthAbsenceCalendar({
       </div>
       <div className="grid grid-cols-7 gap-1 text-center text-xs">
         {weekdays.map((w) => (
-          <div key={w} className="py-1 font-medium text-muted-foreground">
+          <div key={w} className="py-1 font-medium text-muted-foreground" suppressHydrationWarning>
             {w}
           </div>
         ))}

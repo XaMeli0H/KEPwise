@@ -125,8 +125,9 @@ export function VehicleForm({
       }
       const msg = res.error ?? "";
       const occupied = msg.match(/^DRIVER_OCCUPIED::(.+)$/);
-      // Показываем реальную причину (RLS/ограничение), а не общий текст.
-      setError(occupied ? fmt("driverOccupied", { fleet: occupied[1] }) : msg || t("saveFailed"));
+      // Понятную причину показываем только для распознанных кодов; сырые ошибки БД
+      // (constraint/RLS) не выводим — это утечка схемы и текст не локализован.
+      setError(occupied ? fmt("driverOccupied", { fleet: occupied[1] }) : t("saveFailed"));
     });
   }
 
@@ -283,20 +284,20 @@ export function VehicleForm({
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="current_odometer">{t("odometer")}</Label>
-            <Input id="current_odometer" name="current_odometer" type="number" defaultValue={vehicle?.current_odometer ?? 0} />
+            <Input id="current_odometer" name="current_odometer" type="number" min={0} defaultValue={vehicle?.current_odometer ?? 0} />
           </div>
           <div>
             <Label htmlFor="last_service_odometer">{t("lastServiceKm")}</Label>
-            <Input id="last_service_odometer" name="last_service_odometer" type="number" defaultValue={vehicle?.last_service_odometer ?? 0} />
+            <Input id="last_service_odometer" name="last_service_odometer" type="number" min={0} defaultValue={vehicle?.last_service_odometer ?? 0} />
           </div>
         </div>
         <div>
           <Label htmlFor="service_interval_km">{t("serviceInterval")}</Label>
-          <Input id="service_interval_km" name="service_interval_km" type="number" defaultValue={vehicle?.service_interval_km ?? 15000} />
+          <Input id="service_interval_km" name="service_interval_km" type="number" min={1} defaultValue={vehicle?.service_interval_km ?? 15000} />
         </div>
         <div>
           <Label htmlFor="avg_fuel_consumption">{t("avgConsumption")}</Label>
-          <Input id="avg_fuel_consumption" name="avg_fuel_consumption" type="number" step="0.1" defaultValue={vehicle?.avg_fuel_consumption ?? ""} />
+          <Input id="avg_fuel_consumption" name="avg_fuel_consumption" type="number" min={0} step="0.1" defaultValue={vehicle?.avg_fuel_consumption ?? ""} />
         </div>
         <div>
           <Label htmlFor="assigned_employee_id">{t("driver")}</Label>

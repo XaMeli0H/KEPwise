@@ -645,7 +645,8 @@ export async function confirmReplacement(
       replacement_suggested_vehicle_id: null,
       assigned_employee_id: null,
     })
-    .eq("id", archivedVehicleId);
+    .eq("id", archivedVehicleId)
+    .eq("organization_id", orgId);
 
   revalidatePath("/fleet");
 }

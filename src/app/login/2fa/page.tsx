@@ -4,6 +4,7 @@
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import { TwoFactorChallenge } from "@/components/auth/two-factor";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor, resolveRequestLocale } from "@/lib/i18n/messages";
@@ -14,7 +15,7 @@ export default async function LoginTwoFaPage({
   searchParams: Promise<{ next?: string }>;
 }) {
   const { next } = await searchParams;
-  const target = next && next.startsWith("/") && !next.startsWith("//") ? next : "/fleet";
+  const target = safeNextPath(next);
 
   const supabase = await createClient();
   const {

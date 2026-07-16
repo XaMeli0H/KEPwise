@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
+import { assertOwned } from "./ownership";
 import type { DocumentType, EmploymentType } from "@/types/database";
 
 async function requirePersonnelAccess() {
@@ -32,6 +33,7 @@ export async function addEmployeeDocument(input: {
   const session = await requirePersonnelAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
+  await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
 
   const { data, error } = await supabase
     .from("employee_documents")
@@ -185,8 +187,11 @@ export async function addSickLeave(input: {
   note?: string;
 }) {
   const session = await requirePersonnelAccess();
+  // Порядок дат: sick_leaves не имеет DB-CHECK; ends_on опционален («по сей день»).
+  if (input.ends_on && input.ends_on < input.starts_on) throw new Error("invalid_date_range");
   const supabase = await createClient();
   const orgId = session.organization!.id;
+  await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
 
   const { data, error } = await supabase
     .from("sick_leaves")

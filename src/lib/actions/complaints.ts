@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { findOrCreateTour } from "@/lib/tours/resolve";
+import { assertOwned } from "./ownership";
 import type {
   ComplaintType,
   ComplaintGlsStatus,
@@ -57,6 +58,7 @@ async function resolveComplaintTourId(
 export async function addComplaint(input: ComplaintInput) {
   const session = await requireClaimsAccess();
   const supabase = await createClient();
+  await assertOwned(supabase, "employees", input.driverId, session.organization!.id, "driver_not_found");
   const tourId = await resolveComplaintTourId(supabase, session.organization!.id, input);
   const { data, error } = await supabase
     .from("complaints")
@@ -97,15 +99,23 @@ export async function updateComplaint(input: { id: string } & Partial<ComplaintI
   if (input.internalStatus !== undefined) patch.internal_status = input.internalStatus;
   if (input.value !== undefined) patch.value = input.value;
   if (input.comment !== undefined) patch.comment = input.comment;
-  const { error } = await supabase.from("complaints").update(patch).eq("id", input.id);
+  const { error } = await supabase
+    .from("complaints")
+    .update(patch)
+    .eq("id", input.id)
+    .eq("organization_id", session.organization!.id);
   if (error) throw new Error(error.message);
   revalidatePath("/complaints", "layout");
 }
 
 export async function deleteComplaint(id: string) {
-  await requireClaimsAccess();
+  const session = await requireClaimsAccess();
   const supabase = await createClient();
-  const { error } = await supabase.from("complaints").delete().eq("id", id);
+  const { error } = await supabase
+    .from("complaints")
+    .delete()
+    .eq("id", id)
+    .eq("organization_id", session.organization!.id);
   if (error) throw new Error(error.message);
   revalidatePath("/complaints", "layout");
 }

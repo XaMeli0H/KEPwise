@@ -4,6 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { assertOwned } from "./ownership";
 import type { InspectionEquipmentKey } from "@/types/database";
 
 async function requireInspectionAccess() {
@@ -27,6 +28,7 @@ export async function addInspection(input: {
   const session = await requireInspectionAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
+  await assertOwned(supabase, "vehicles", input.vehicleId, orgId, "vehicle_not_found");
 
   const { error } = await supabase.from("vehicle_inspections").insert({
     organization_id: orgId,

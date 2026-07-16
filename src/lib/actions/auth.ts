@@ -5,13 +5,14 @@ import { cookies, headers } from "next/headers";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { safeNextPath } from "@/lib/auth/safe-next";
 
 export async function signIn(formData: FormData) {
   const email = String(formData.get("email") ?? "");
   const password = String(formData.get("password") ?? "");
-  // Только относительный путь — иначе ?next=https://evil.com уводил бы после входа наружу.
-  const raw = String(formData.get("next") ?? "/fleet");
-  const next = raw.startsWith("/") && !raw.startsWith("//") ? raw : "/fleet";
+  // Только относительный путь того же origin — иначе ?next=https://evil.com или
+  // backslash-обход ?next=/\evil.com уводил бы после входа наружу (open redirect).
+  const next = safeNextPath(formData.get("next"));
   const consent = formData.get("consent") === "on";
 
   // Turnstile (если включён): токен из скрытого поля виджета; проверяет Supabase
@@ -25,10 +26,16 @@ export async function signIn(formData: FormData) {
   });
 
   if (error) {
-    // Ошибку капчи отдаём стабильным кодом — страница логина покажет
-    // локализованный текст вместо сырой англ. строки Supabase.
-    const isCaptcha = /captcha/i.test(error.message);
-    redirect(`/login?error=${isCaptcha ? "captcha" : encodeURIComponent(error.message)}`);
+    // Стабильные коды вместо сырой англ. строки Supabase — страница логина
+    // показывает локализованный текст. `next` сохраняем, чтобы после повторного
+    // входа вернуться на исходную страницу.
+    const code = /captcha/i.test(error.message)
+      ? "captcha"
+      : /invalid login|invalid cred/i.test(error.message)
+        ? "invalid_credentials"
+        : "generic";
+    const suffix = next !== "/fleet" ? `&next=${encodeURIComponent(next)}` : "";
+    redirect(`/login?error=${code}${suffix}`);
   }
 
   // 2FA: у пользователя включён аутентификатор — пароль даёт только aal1,

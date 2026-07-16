@@ -37,9 +37,12 @@ export function CookieNotice({
 
   if (!visible) return null;
 
+  // Обёртка поднята над нижней навигацией (≈4rem + safe-area), иначе баннер
+  // перекрывал таб-бар и перехватывал тапы. pointer-events-none на обёртке +
+  // auto на карточке — прозрачные поля обёртки не блокируют навигацию под ними.
   return (
-    <div className="fixed inset-x-0 bottom-0 z-50 p-3">
-      <div className="mx-auto flex max-w-lg flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3 text-xs shadow-lg">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-50 p-3">
+      <div className="pointer-events-auto mx-auto flex max-w-lg flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3 text-xs shadow-lg">
         <span className="min-w-0 flex-1">
           🍪 {text}{" "}
           <a href="/datenschutz#cookies" target="_blank" className="underline">

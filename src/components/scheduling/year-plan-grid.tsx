@@ -21,21 +21,24 @@ export function YearPlanGrid({
   absences,
   locale,
   initialYear,
+  todayYear,
+  todayMonth,
 }: {
   employees: { id: string; full_name: string }[];
   absences: AbsencePeriod[];
   locale: Locale;
   initialYear: number;
+  /** Текущие год/месяц с сервера — детерминированно для гидрации (без клиентского new Date()). */
+  todayYear: number;
+  todayMonth: number;
 }) {
   const { t } = useI18n();
   const [year, setYear] = useState(initialYear);
   const [showPast, setShowPast] = useState(false);
 
-  const now = new Date();
-  const currentMonth = now.getUTCFullYear() === year ? now.getUTCMonth() : -1;
+  const currentMonth = todayYear === year ? todayMonth : -1;
   const isPast = (m: number) =>
-    year < now.getUTCFullYear() ||
-    (year === now.getUTCFullYear() && m < now.getUTCMonth());
+    year < todayYear || (year === todayYear && m < todayMonth);
 
   const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
   const byMonth: { name: string; days: number }[][] = Array.from({ length: 12 }, () => []);
@@ -73,7 +76,7 @@ export function YearPlanGrid({
         >
           <span className="flex items-center gap-2 capitalize">
             <span className={`size-2 rounded-full ${dotCls(0)}`} />
-            {monthName(m)}
+            <span suppressHydrationWarning>{monthName(m)}</span>
           </span>
           <span className="text-muted-foreground">—</span>
         </div>
@@ -85,7 +88,7 @@ export function YearPlanGrid({
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm">
           <span className={`flex items-center gap-2 capitalize ${isCurrent ? "font-semibold" : "font-medium"}`}>
             <span className={`size-2 rounded-full ${dotCls(people)}`} />
-            {monthName(m)}
+            <span suppressHydrationWarning>{monthName(m)}</span>
           </span>
           <span className="flex items-center gap-2 text-xs text-muted-foreground">
             {past && (

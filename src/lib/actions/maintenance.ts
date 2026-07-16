@@ -4,6 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { assertOwned } from "./ownership";
 import type { RepairSeverity, RepairStatus } from "@/types/database";
 
 async function requireMaintenanceAccess() {
@@ -34,6 +35,7 @@ export type RepairInput = {
 export async function addRepair(input: RepairInput) {
   const session = await requireMaintenanceAccess();
   const supabase = await createClient();
+  await assertOwned(supabase, "vehicles", input.vehicleId, session.organization!.id, "vehicle_not_found");
   const { data, error } = await supabase
     .from("repairs")
     .insert({
@@ -61,7 +63,7 @@ export async function addRepair(input: RepairInput) {
 }
 
 export async function updateRepair(input: { id: string } & Partial<RepairInput>) {
-  await requireMaintenanceAccess();
+  const session = await requireMaintenanceAccess();
   const supabase = await createClient();
   const patch: Record<string, unknown> = {};
   if (input.occurredOn !== undefined) patch.occurred_on = input.occurredOn;
@@ -76,7 +78,11 @@ export async function updateRepair(input: { id: string } & Partial<RepairInput>)
   if (input.invoiceNumber !== undefined) patch.invoice_number = input.invoiceNumber;
   if (input.odometer !== undefined) patch.odometer = input.odometer;
   if (input.comment !== undefined) patch.comment = input.comment;
-  const { error } = await supabase.from("repairs").update(patch).eq("id", input.id);
+  const { error } = await supabase
+    .from("repairs")
+    .update(patch)
+    .eq("id", input.id)
+    .eq("organization_id", session.organization!.id);
   if (error) throw new Error(error.message);
   revalidatePath("/maintenance", "layout");
 }
@@ -333,9 +339,13 @@ export async function advanceRepairStage(formData: FormData) {
 }
 
 export async function deleteRepair(id: string) {
-  await requireMaintenanceAccess();
+  const session = await requireMaintenanceAccess();
   const supabase = await createClient();
-  const { error } = await supabase.from("repairs").delete().eq("id", id);
+  const { error } = await supabase
+    .from("repairs")
+    .delete()
+    .eq("id", id)
+    .eq("organization_id", session.organization!.id);
   if (error) throw new Error(error.message);
   revalidatePath("/maintenance", "layout");
 }
@@ -352,6 +362,7 @@ export type RepairPartInput = {
 export async function addRepairPart(input: RepairPartInput) {
   const session = await requireMaintenanceAccess();
   const supabase = await createClient();
+  await assertOwned(supabase, "repairs", input.repairId, session.organization!.id, "repair_not_found");
   const { error } = await supabase.from("repair_parts").insert({
     organization_id: session.organization!.id,
     repair_id: input.repairId,
@@ -366,9 +377,13 @@ export async function addRepairPart(input: RepairPartInput) {
 }
 
 export async function deleteRepairPart(id: string) {
-  await requireMaintenanceAccess();
+  const session = await requireMaintenanceAccess();
   const supabase = await createClient();
-  const { error } = await supabase.from("repair_parts").delete().eq("id", id);
+  const { error } = await supabase
+    .from("repair_parts")
+    .delete()
+    .eq("id", id)
+    .eq("organization_id", session.organization!.id);
   if (error) throw new Error(error.message);
   revalidatePath("/maintenance", "layout");
 }

@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { findOrCreateTour } from "@/lib/tours/resolve";
+import { assertOwned } from "./ownership";
 import type { LeaveStatus, LeaveType } from "@/types/database";
 
 async function requireSchedulingAccess() {
@@ -174,8 +175,12 @@ export async function addLeave(input: {
   note?: string;
 }) {
   const session = await requireSchedulingAccess();
+  // Порядок дат: БД не имеет CHECK (ends_on >= starts_on) — валидируем здесь.
+  // Даты в формате YYYY-MM-DD → лексикографическое сравнение корректно.
+  if (input.ends_on < input.starts_on) throw new Error("invalid_date_range");
   const supabase = await createClient();
   const orgId = session.organization!.id;
+  await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
 
   const { data, error } = await supabase
     .from("leaves")

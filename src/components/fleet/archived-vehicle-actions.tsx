@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { restoreVehicle, deleteVehiclePermanently } from "@/lib/actions/fleet";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 export function ArchivedVehicleActions({
   vehicleId,
@@ -22,6 +23,7 @@ export function ArchivedVehicleActions({
   const { t } = useI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
+  const { confirm, dialog } = useConfirm();
 
   return (
     <div className="flex shrink-0 items-center gap-2">
@@ -42,8 +44,8 @@ export function ArchivedVehicleActions({
         <button
           type="button"
           disabled={pending}
-          onClick={() => {
-            if (!confirm(t("deleteVehicleForeverConfirm").replace("{plate}", plate))) return;
+          onClick={async () => {
+            if (!(await confirm(t("deleteVehicleForeverConfirm").replace("{plate}", plate)))) return;
             start(async () => {
               const r = await deleteVehiclePermanently(vehicleId);
               if (!r.ok) alert(t("error"));
@@ -55,6 +57,7 @@ export function ArchivedVehicleActions({
           {t("deleteVehicleForever")}
         </button>
       )}
+      {dialog}
     </div>
   );
 }

@@ -4,6 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { assertOwned } from "./ownership";
 import type { VehicleDocumentType } from "@/types/database";
 
 async function requireVehicleDocAccess() {
@@ -27,6 +28,7 @@ export async function addVehicleDocument(input: {
 }) {
   const session = await requireVehicleDocAccess();
   const supabase = await createClient();
+  await assertOwned(supabase, "vehicles", input.vehicle_id, session.organization!.id, "vehicle_not_found");
   const { error } = await supabase.from("vehicle_documents").insert({
     organization_id: session.organization!.id,
     vehicle_id: input.vehicle_id,

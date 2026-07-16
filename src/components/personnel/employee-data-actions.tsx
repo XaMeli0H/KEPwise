@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { exportEmployeeData, deleteEmployeeData } from "@/lib/actions/employee-data";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 /**
  * Права субъекта данных (DSGVO Art. 15–17): выгрузка всех данных сотрудника в JSON
@@ -14,6 +15,7 @@ export function EmployeeDataActions({ employeeId }: { employeeId: string }) {
   const { t } = useI18n();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const { confirm, dialog } = useConfirm();
 
   function onExport() {
     startTransition(async () => {
@@ -31,8 +33,8 @@ export function EmployeeDataActions({ employeeId }: { employeeId: string }) {
     });
   }
 
-  function onDelete() {
-    if (!window.confirm(t("deletePermanentlyConfirm"))) return;
+  async function onDelete() {
+    if (!(await confirm(t("deletePermanentlyConfirm")))) return;
     startTransition(async () => {
       const res = await deleteEmployeeData(employeeId);
       if (res.ok) router.push("/employees");
@@ -47,6 +49,7 @@ export function EmployeeDataActions({ employeeId }: { employeeId: string }) {
       <Button type="button" variant="danger" onClick={onDelete} disabled={pending}>
         {t("deletePermanently")}
       </Button>
+      {dialog}
     </div>
   );
 }

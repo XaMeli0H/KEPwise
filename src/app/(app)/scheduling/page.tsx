@@ -145,6 +145,7 @@ export default async function SchedulingPage({
       <MonthAbsenceCalendar
         initialYear={y}
         initialMonth={m}
+        todayIso={iso(today)}
         absences={absences}
         employees={empList}
         locale={locale}
@@ -154,6 +155,8 @@ export default async function SchedulingPage({
         absences={absences}
         locale={locale}
         initialYear={y}
+        todayYear={y}
+        todayMonth={m}
       />
       <LeaveManager
         employees={empList}

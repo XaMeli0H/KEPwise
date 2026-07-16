@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    loginErrorGeneric: "Anmeldung fehlgeschlagen. Bitte erneut versuchen.",
+    loginInvalidCredentials: "E-Mail oder Passwort ist falsch.",
     platformReportsEmpty: "Noch keine Berichte",
     platformReportsGenerate: "Jetzt generieren",
     platformReports: "Wochenberichte",
@@ -853,6 +855,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    loginErrorGeneric: "Не удалось войти. Попробуйте ещё раз.",
+    loginInvalidCredentials: "Неверный email или пароль.",
     platformReportsEmpty: "Отчётов пока нет",
     platformReportsGenerate: "Сгенерировать сейчас",
     platformReports: "Отчёты",
@@ -1657,6 +1661,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    loginErrorGeneric: "Autentificarea a eșuat. Încercați din nou.",
+    loginInvalidCredentials: "E-mail sau parolă incorectă.",
     platformReportsEmpty: "Încă nu există rapoarte",
     platformReportsGenerate: "Generează acum",
     platformReports: "Rapoarte",
@@ -2461,6 +2467,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    loginErrorGeneric: "Sign-in failed. Please try again.",
+    loginInvalidCredentials: "Incorrect email or password.",
     platformReportsEmpty: "No reports yet",
     platformReportsGenerate: "Generate now",
     platformReports: "Reports",
@@ -3265,6 +3273,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    loginErrorGeneric: "Giriş başarısız. Lütfen tekrar deneyin.",
+    loginInvalidCredentials: "E-posta veya şifre hatalı.",
     platformReportsEmpty: "Henüz rapor yok",
     platformReportsGenerate: "Şimdi oluştur",
     platformReports: "Raporlar",
@@ -4069,6 +4079,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    loginErrorGeneric: "Logowanie nie powiodło się. Spróbuj ponownie.",
+    loginInvalidCredentials: "Nieprawidłowy e-mail lub hasło.",
     platformReportsEmpty: "Brak raportów",
     platformReportsGenerate: "Wygeneruj teraz",
     platformReports: "Raporty",

@@ -17,6 +17,7 @@ import {
 } from "@/lib/actions/platform";
 import { CARRIER_PRESETS } from "@/lib/org/carriers";
 import { useI18n } from "@/lib/i18n/context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { usagePercent, usageStatus } from "@/lib/ai/usage";
 import { supportEntryState } from "@/lib/platform/support-request";
 import { CredentialField } from "@/components/settings/credential-field";
@@ -64,6 +65,7 @@ export function OrgRow({
 }) {
   const { t } = useI18n();
   const [pending, start] = useTransition();
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [limit, setLimit] = useState(String(org.vehicle_limit));
   const [carrier, setCarrier] = useState(org.carrier ?? "GLS");
   const [aiLimit, setAiLimit] = useState(String(org.ai_monthly_limit));
@@ -180,8 +182,8 @@ export function OrgRow({
         <button
           type="button"
           disabled={pending}
-          onClick={() => {
-            if (!confirm(t("deleteOrgConfirm"))) return;
+          onClick={async () => {
+            if (!(await confirm(t("deleteOrgConfirm")))) return;
             start(async () => {
               await deleteOrganization(org.id);
             });
@@ -190,6 +192,7 @@ export function OrgRow({
         >
           {t("deleteOrg")}
         </button>
+        {confirmDialog}
       </div>
 
       <div className="mt-2 flex items-center gap-2">

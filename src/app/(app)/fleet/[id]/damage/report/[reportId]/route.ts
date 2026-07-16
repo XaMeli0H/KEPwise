@@ -76,6 +76,12 @@ export async function GET(
   { params }: { params: Promise<{ id: string; reportId: string }> },
 ) {
   const { id: vehicleId, reportId } = await params;
+  // reportId идёт в PostgREST-фильтр `.or()` и в storage-ключ — строго UUID,
+  // иначе спецсимволы (`,` `.` `)`) могли бы менять выражение фильтра (инъекция).
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!UUID_RE.test(vehicleId) || !UUID_RE.test(reportId)) {
+    return new NextResponse("not found", { status: 404 });
+  }
   const session = await getSessionContext();
   if (!session?.organization) return new NextResponse("unauthorized", { status: 401 });
   if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {

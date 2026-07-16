@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import Script from "next/script";
 import { signIn } from "@/lib/actions/auth";
 import { getSessionContext } from "@/lib/auth/session";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import { LoginSubmit } from "@/components/auth/login-submit";
 import { Input, Label } from "@/components/ui/input";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
@@ -21,10 +22,7 @@ export default async function LoginPage({
   // иначе /login ↔ /fleet зациклятся (fleet без организации шлёт на /login).
   const session = await getSessionContext();
   if (session) {
-    const safeNext =
-      params.next && params.next.startsWith("/") && !params.next.startsWith("//")
-        ? params.next
-        : null;
+    const safeNext = params.next ? safeNextPath(params.next, "") || null : null;
     if (safeNext) redirect(safeNext);
     if (session.isPlatformAdmin) redirect(session.organization ? "/fleet" : "/platform");
     if (session.organization) redirect("/fleet");
@@ -49,13 +47,17 @@ export default async function LoginPage({
 
         {params.error && (
           <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
-            {/* Известные коды локализуем; остальное показываем как есть (запас). */}
-            {params.error === "captcha" ? t(locale, "loginCaptchaError") : params.error}
+            {/* Коды маппим в локализованный текст; сырую строку Supabase не показываем. */}
+            {params.error === "captcha"
+              ? t(locale, "loginCaptchaError")
+              : params.error === "invalid_credentials"
+                ? t(locale, "loginInvalidCredentials")
+                : t(locale, "loginErrorGeneric")}
           </p>
         )}
 
         <form action={signIn} className="mt-6 space-y-4">
-          <input type="hidden" name="next" value={params.next ?? "/fleet"} />
+          <input type="hidden" name="next" value={safeNextPath(params.next)} />
           <div>
             <Label htmlFor="email">{t(locale, "email")}</Label>
             <Input id="email" name="email" type="email" required autoComplete="email" />

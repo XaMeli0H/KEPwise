@@ -14,6 +14,7 @@ import { type ModuleAccess, type ModuleLevel, type OrganizationMember } from "@/
 import { useI18n } from "@/lib/i18n/context";
 import { CredentialField } from "@/components/settings/credential-field";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 export function MemberAccessForm({
   member,
@@ -28,6 +29,7 @@ export function MemberAccessForm({
   const [pending, start] = useTransition();
   const [access, setAccess] = useState<ModuleAccess>(member.module_access ?? {});
   const [twoFaReset, setTwoFaReset] = useState(false);
+  const { confirm, dialog } = useConfirm();
 
   // Каждое изменение сразу сохраняется на сервере (как и раньше).
   function apply(next: ModuleAccess) {
@@ -97,8 +99,8 @@ export function MemberAccessForm({
           <button
             type="button"
             disabled={pending || twoFaReset}
-            onClick={() => {
-              if (!confirm(t("twoFaResetConfirm"))) return;
+            onClick={async () => {
+              if (!(await confirm(t("twoFaResetConfirm")))) return;
               start(async () => {
                 const res = await resetMemberTwoFa(member.id);
                 if (res.ok) setTwoFaReset(true);
@@ -111,8 +113,8 @@ export function MemberAccessForm({
           <button
             type="button"
             disabled={pending}
-            onClick={() => {
-              if (!confirm(t("deleteAccountConfirm"))) return;
+            onClick={async () => {
+              if (!(await confirm(t("deleteAccountConfirm")))) return;
               start(async () => {
                 await deleteMember(member.id);
               });
@@ -123,6 +125,7 @@ export function MemberAccessForm({
           </button>
         </div>
       </div>
+      {dialog}
     </div>
   );
 }

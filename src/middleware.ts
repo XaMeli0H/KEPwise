@@ -34,7 +34,10 @@ export async function middleware(request: NextRequest) {
 
   const response = await updateSession(request);
 
-  if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) {
+  // Строгое совпадение по границе сегмента: `/login` и `/login/2fa` — публичны,
+  // но `/loginXXX` (случайный/вредоносный префикс) — НЕТ. Иначе будущий защищённый
+  // роут под таким префиксом молча стал бы публичным.
+  if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"))) {
     return response;
   }
 
