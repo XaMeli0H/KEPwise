@@ -227,8 +227,10 @@ export default async function FleetPage({
         </div>
       )}
 
-      {/* Фильтр по стадии техники — тап по активному чипу сбрасывает фильтр. */}
-      <div className="mb-2 grid grid-cols-3 gap-2 text-center text-xs">
+      {/* Фильтры: 5 стадий + «Электро» шестой ячейкой (сетка 3×2).
+          Тап по активному чипу сбрасывает свой фильтр; «Электро» ортогонален
+          стадиям (фуел-фильтр) и комбинируется с ними. */}
+      <div className="mb-4 grid grid-cols-3 gap-2 text-center text-xs">
         {VEHICLE_STAGE_FILTERS.map((stage) => {
           const active = stageFilter === stage;
           return (
@@ -247,24 +249,26 @@ export default async function FleetPage({
             </Link>
           );
         })}
-      </div>
-
-      {/* Тумблер «Электро» — ортогонален стадиям, комбинируется с ними. */}
-      {electricCount > 0 && (
         <Link
           href={buildHref({ fuel: electricOnly ? null : "electric" })}
           aria-pressed={electricOnly}
-          className={`mb-4 flex items-center justify-center gap-1.5 rounded-xl p-2 text-xs shadow-sm ${
-            electricOnly
-              ? "bg-success/15 text-success ring-1 ring-success"
-              : "bg-card text-muted-foreground"
+          className={`rounded-xl p-2 shadow-sm ${
+            electricOnly ? "bg-success/15 ring-1 ring-success" : "bg-card"
           }`}
         >
-          <AppIcon name="zap" className="size-3.5" />
-          <span className="font-semibold">{t(locale, "fuelElectric")}</span>
-          <span>· {electricCount}</span>
+          <p className={`font-semibold ${electricOnly ? "text-success" : ""}`}>
+            {electricCount}
+          </p>
+          <p
+            className={`inline-flex items-center gap-0.5 ${
+              electricOnly ? "text-success" : "text-muted-foreground"
+            }`}
+          >
+            <AppIcon name="zap" className="size-3" />
+            {t(locale, "fuelElectric")}
+          </p>
         </Link>
-      )}
+      </div>
 
       <FleetSearchList
         cards={cards}
