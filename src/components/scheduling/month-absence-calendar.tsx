@@ -79,7 +79,12 @@ export function MonthAbsenceCalendar({
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = `${year}-${pad(month + 1)}-${pad(d)}`;
     const ids = absentEmployeesInRange(absences, iso, iso);
-    const names = [...ids].map((id) => nameById.get(id) ?? id).sort((a, b) => a.localeCompare(b));
+    // Детерминированная сортировка по кодовым точкам: localeCompare без явной
+    // локали даёт РАЗНЫЙ порядок в Node (SSR) и браузере (кириллица vs латиница),
+    // из-за чего текст тултипа расходился при гидрации (React #418).
+    const names = [...ids]
+      .map((id) => nameById.get(id) ?? id)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     cells.push({ day: d, iso, count: ids.size, names });
   }
 
