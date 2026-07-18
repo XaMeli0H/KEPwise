@@ -5,6 +5,7 @@ import { signIn } from "@/lib/actions/auth";
 import { getSessionContext } from "@/lib/auth/session";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { LoginSubmit } from "@/components/auth/login-submit";
+import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Input, Label } from "@/components/ui/input";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
 
@@ -89,15 +90,7 @@ export default async function LoginPage({
               )
             </span>
           </label>
-          {turnstileSiteKey && (
-            // implicit-режим: виджет сам добавляет в форму скрытое поле
-            // cf-turnstile-response, серверный action передаёт его в Supabase
-            <div
-              className="cf-turnstile"
-              data-sitekey={turnstileSiteKey}
-              data-theme="auto"
-            />
-          )}
+          {turnstileSiteKey && <TurnstileWidget siteKey={turnstileSiteKey} />}
           <LoginSubmit
             gated={Boolean(turnstileSiteKey)}
             label={t(locale, "login")}
