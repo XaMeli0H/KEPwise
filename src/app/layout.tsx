@@ -5,6 +5,7 @@ import "./globals.css";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 import { CookieNotice } from "@/components/layout/cookie-notice";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
+import { siteUrl } from "@/lib/site";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -16,14 +17,13 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-// Прод-URL для абсолютных ссылок в метаданных (og:url, og:image).
-// При переезде на собственный домен задать NEXT_PUBLIC_SITE_URL в Vercel.
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://kepwise.vercel.app";
-
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: "KEPwise",
   description: "Smarte Logistik. Bessere Kontrolle.",
+  // Наследуется страницами без собственного canonical; страницы с дублями
+  // от query-параметров (/login?next=…) задают свой в page-level metadata.
+  alternates: { canonical: "/" },
   openGraph: {
     title: "KEPwise",
     description: "Smarte Logistik. Bessere Kontrolle.",
@@ -42,6 +42,36 @@ export const metadata: Metadata = {
     statusBarStyle: "default",
     title: "KEPwise",
   },
+};
+
+// Граф сущностей для поисковиков и AI-поиска. Без адреса/реквизитов —
+// появятся при легализации; без offers у SoftwareApplication — цен нет.
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${siteUrl}/#organization`,
+      name: "KEPwise",
+      url: siteUrl,
+      logo: `${siteUrl}/icon-512`,
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${siteUrl}/#website`,
+      name: "KEPwise",
+      url: siteUrl,
+      publisher: { "@id": `${siteUrl}/#organization` },
+    },
+    {
+      "@type": "SoftwareApplication",
+      name: "KEPwise",
+      applicationCategory: "BusinessApplication",
+      operatingSystem: "Web",
+      description: "Smarte Logistik. Bessere Kontrolle.",
+      url: siteUrl,
+    },
+  ],
 };
 
 export const viewport: Viewport = {
@@ -79,6 +109,10 @@ export default async function RootLayout({
       }`}
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
         <ServiceWorkerRegistrar />
         {children}
         <CookieNotice

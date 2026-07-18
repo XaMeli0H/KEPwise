@@ -2,7 +2,11 @@
 // Websites in DE. ЧЕРНОВИК: заполнить реальные реквизиты <…>. Публичная страница.
 import { AppIcon } from "@/components/ui/app-icon";
 
-export const metadata = { title: "Impressum — KEPwise" };
+export const metadata = {
+  title: "Impressum — KEPwise",
+  description: "Impressum und Anbieterkennzeichnung der KEPwise-Plattform.",
+  alternates: { canonical: "/impressum" },
+};
 
 export default function ImpressumPage() {
   return (

@@ -2,7 +2,12 @@
 // юр-страницы: финализирует юрист, плейсхолдеры <…> заполнить. Публичная.
 import { AppIcon } from "@/components/ui/app-icon";
 
-export const metadata = { title: "Nutzungsbedingungen — KEPwise" };
+export const metadata = {
+  title: "Nutzungsbedingungen — KEPwise",
+  description:
+    "Nutzungsbedingungen der KEPwise-Plattform: Leistungsumfang, Pflichten der Nutzer, Verfügbarkeit und Haftung.",
+  alternates: { canonical: "/nutzungsbedingungen" },
+};
 
 const SECTIONS: { h: string; body: React.ReactNode }[] = [
   {

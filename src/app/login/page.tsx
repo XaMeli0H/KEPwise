@@ -8,6 +8,9 @@ import { LoginSubmit } from "@/components/auth/login-submit";
 import { Input, Label } from "@/components/ui/input";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
 
+// Canonical схлопывает дубли от query-параметров (/login?next=…, /login?error=…).
+export const metadata = { alternates: { canonical: "/login" } };
+
 export default async function LoginPage({
   searchParams,
 }: {

@@ -4,7 +4,12 @@
 // Durchführungsbeschluss (EU) 2021/915), который сам по себе удовлетворяет ст. 28(3).
 import { AppIcon } from "@/components/ui/app-icon";
 
-export const metadata = { title: "Auftragsverarbeitungsvertrag (AVV) — KEPwise" };
+export const metadata = {
+  title: "Auftragsverarbeitungsvertrag (AVV) — KEPwise",
+  description:
+    "Auftragsverarbeitungsvertrag (AVV) nach Art. 28 DSGVO für die Nutzung der KEPwise-Plattform.",
+  alternates: { canonical: "/legal/avv" },
+};
 
 const SECTIONS: { h: string; p: string[] }[] = [
   {

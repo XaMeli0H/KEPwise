@@ -1,6 +1,12 @@
 import { cookies, headers } from "next/headers";
 import { resolveRequestLocale, t } from "@/lib/i18n/messages";
 
+// Служебная PWA-страница: краулерам не нужна (в robots.ts тоже закрыта).
+export const metadata = {
+  robots: { index: false, follow: false },
+  alternates: { canonical: null },
+};
+
 // Server Component: локаль — из выбора пользователя (cookie kepwise-locale),
 // иначе язык браузера. SW precache-ит /offline в контексте пользователя (с его
 // cookie), поэтому офлайн-копия уже на выбранном языке. Без клиентского JS.

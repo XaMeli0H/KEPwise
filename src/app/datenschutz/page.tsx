@@ -2,7 +2,12 @@
 // финализирует юрист/DSB, плейсхолдеры <…> заполнить. Публичная (вне группы (app)).
 import { AppIcon } from "@/components/ui/app-icon";
 
-export const metadata = { title: "Datenschutzerklärung — KEPwise" };
+export const metadata = {
+  title: "Datenschutzerklärung — KEPwise",
+  description:
+    "Datenschutzerklärung der KEPwise-Plattform: welche Daten wir verarbeiten, Rechtsgrundlagen, Speicherfristen und Ihre Rechte nach DSGVO.",
+  alternates: { canonical: "/datenschutz" },
+};
 
 const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
   {
