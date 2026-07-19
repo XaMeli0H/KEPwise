@@ -308,7 +308,9 @@ export default async function HomePage() {
         {/* Безопасность и контроль владельца */}
         <section id="sicherheit" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
           <Reveal>
-            <div className="flex flex-col items-center gap-10 lg:flex-row-reverse lg:gap-16">
+            {/* Телефон справа: чередование с соседями (отчёт справа → ИИ слева →
+                безопасность справа), иначе два левых телефона подряд. */}
+            <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-16">
               <div className="max-w-xl">
                 <span className="mb-3 inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-[#1d4ed8]">
                   🔒 {t.security.badge}
