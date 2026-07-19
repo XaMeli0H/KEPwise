@@ -7,6 +7,8 @@ import type { LandingCopy } from "@/lib/landing/copy";
 // Менять здесь — калькулятор и подпись пересчитаются сами.
 const BASE_EUR = 29;
 const PER_VEHICLE_EUR = 5;
+// Сегмент «ab 5 Fahrzeugen» — как в hero и подзаголовке блока цены.
+const MIN_VEHICLES = 5;
 const MAX_SLIDER = 100;
 
 export function priceFor(vehicles: number): number {
@@ -26,7 +28,7 @@ export function PriceCalculator({
 
   function update(raw: number) {
     if (Number.isNaN(raw)) return;
-    setCount(Math.min(999, Math.max(1, Math.round(raw))));
+    setCount(Math.min(999, Math.max(MIN_VEHICLES, Math.round(raw))));
   }
 
   return (
@@ -38,7 +40,7 @@ export function PriceCalculator({
         <input
           id="fleet-size"
           type="range"
-          min={1}
+          min={MIN_VEHICLES}
           max={MAX_SLIDER}
           value={Math.min(count, MAX_SLIDER)}
           onChange={(e) => update(e.target.valueAsNumber)}
@@ -51,7 +53,7 @@ export function PriceCalculator({
           <input
             id="fleet-size-input"
             type="number"
-            min={1}
+            min={MIN_VEHICLES}
             max={999}
             value={count}
             onChange={(e) => update(e.target.valueAsNumber)}

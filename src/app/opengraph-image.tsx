@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "KEPwise — Smarte Logistik. Bessere Kontrolle.";
+export const alt =
+  "KEPwise — Schluss mit dem Chaos: Fuhrpark, Fahrer und Touren — alles in einer App.";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -24,7 +25,10 @@ export default function OpenGraphImage() {
           KEPwise
         </div>
         <div style={{ display: "flex", marginTop: 24, fontSize: 44, color: "#94a3b8" }}>
-          Smarte Logistik. Bessere Kontrolle.
+          Schluss mit dem Chaos:
+        </div>
+        <div style={{ display: "flex", marginTop: 12, fontSize: 40, color: "#e2e8f0" }}>
+          Fuhrpark, Fahrer und Touren — alles in einer App.
         </div>
       </div>
     ),

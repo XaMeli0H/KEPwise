@@ -20,7 +20,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: "KEPwise",
-  description: "Smarte Logistik. Bessere Kontrolle.",
+  description: "Schluss mit dem Chaos: Fuhrpark, Fahrer und Touren — alles in einer App.",
   // Наследуется страницами без собственного canonical; страницы с дублями
   // от query-параметров (/login?next=…) задают свой в page-level metadata.
   alternates: { canonical: "/" },
@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     : undefined,
   openGraph: {
     title: "KEPwise",
-    description: "Smarte Logistik. Bessere Kontrolle.",
+    description: "Schluss mit dem Chaos: Fuhrpark, Fahrer und Touren — alles in einer App.",
     url: "/",
     siteName: "KEPwise",
     locale: "de_DE",
@@ -40,7 +40,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "KEPwise",
-    description: "Smarte Logistik. Bessere Kontrolle.",
+    description: "Schluss mit dem Chaos: Fuhrpark, Fahrer und Touren — alles in einer App.",
   },
   appleWebApp: {
     capable: true,
@@ -73,7 +73,7 @@ const jsonLd = {
       name: "KEPwise",
       applicationCategory: "BusinessApplication",
       operatingSystem: "Web",
-      description: "Smarte Logistik. Bessere Kontrolle.",
+      description: "Schluss mit dem Chaos: Fuhrpark, Fahrer und Touren — alles in einer App.",
       url: siteUrl,
     },
   ],

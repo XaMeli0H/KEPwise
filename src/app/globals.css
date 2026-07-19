@@ -70,6 +70,34 @@ body:has([data-landing]) .cookie-notice {
   bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
+/* Лендинг скроллится самим телом, и «резинка» iOS показывает канву (фон html) —
+   в тёмной теме приложения она почти чёрная, за белым футером выглядит как
+   «чёрный экран». Канву красим белым под футер, а над верхним краем страницы
+   рисуем тёмный экран-«запас» ::before, чтобы оверскролл над тёмным hero
+   не мигал белым. */
+html:has([data-landing]),
+body:has([data-landing]) {
+  background: #ffffff;
+}
+body:has([data-landing]) {
+  position: relative;
+}
+body:has([data-landing])::before {
+  content: "";
+  position: absolute;
+  inset: -100vh 0 auto 0;
+  height: 100vh;
+  background: #0f1b35;
+  pointer-events: none;
+}
+
+/* Встроенные браузеры (Telegram и т.п.) двигают layout viewport собственной
+   сворачивающейся панелью — sticky-шапка «прилипает» к середине экрана.
+   WebviewFix помечает <html>, шапка становится обычной (уезжает со скроллом). */
+html[data-inapp-browser] [data-landing-header] {
+  position: static;
+}
+
 /* ─── Liquid glass styles ────────────────────────────────────────────────────
    Two variants share the same frosted treatment via the [data-style^="liquid"]
    prefix selector: "liquid" (over the navy/light theme) and "liquid_black"

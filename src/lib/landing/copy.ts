@@ -15,6 +15,8 @@ export interface LandingCopy {
     title2Accent: string;
     subtitle: string;
     cta: string;
+    ctaWhatsApp: string;
+    ctaEmail: string;
     trust: string;
   };
   pains: {
@@ -75,6 +77,12 @@ export interface LandingCopy {
     bigFleet: string;
     contactCta: string;
   };
+  finalCta: {
+    title: string;
+    text: string;
+    whatsapp: string;
+    emailLabel: string;
+  };
   footer: { imprint: string; privacy: string; terms: string; rights: string };
 }
 
@@ -84,23 +92,25 @@ const de: LandingCopy = {
     description:
       "Die einfache App für Subunternehmer in der Paketlogistik: TÜV-Erinnerungen, Urlaub, Onboarding, Touren und PQ KEP — mobil und in 6 Sprachen.",
   },
-  header: { login: "Login", cta: "Jetzt starten" },
+  header: { login: "Login", cta: "Kostenlos testen" },
   hero: {
     eyebrow: "Für Subunternehmer in der Paketlogistik",
     title1: "Schluss mit dem Chaos.",
     title2: "Fuhrpark, Fahrer und Touren — ",
     title2Accent: "alles in einer App.",
     subtitle:
-      "KEPwise ist die einfache App für Ihren Betrieb — vom ersten Fahrzeug bis zur wachsenden Flotte: TÜV-Termine, Urlaub, Onboarding, Touren und PQ KEP. Mobil und in der Sprache Ihrer Fahrer.",
-    cta: "Jetzt kostenlos starten",
-    trust: "Von Praktikern aus der Paketlogistik entwickelt — im echten Betrieb erprobt.",
+      "Ihr ganzer Betrieb in einer App: Wer fährt, welcher Wagen, wann TÜV — ohne Zettel, ohne Excel, ohne 20 Anrufe am Tag. Ab 5 Fahrzeugen. In der Sprache Ihrer Fahrer.",
+    cta: "30 Tage kostenlos testen",
+    ctaWhatsApp: "Demo per WhatsApp anfragen",
+    ctaEmail: "Demo per E-Mail anfragen",
+    trust: "Von Praktikern aus der Paketlogistik entwickelt — läuft täglich in einem echten GLS-Subunternehmen.",
   },
   pains: {
-    title: "Kommt Ihnen das bekannt vor?",
+    title: "Ihr Tag klingt so?",
     items: [
       {
         quote: "Wer fährt morgen Tour 27?",
-        note: "Der ganze Plan lebt in Ihrem Kopf — und das Telefon steht nicht still.",
+        note: "20 Anrufe am Tag — und der Plan lebt nur in Ihrem Kopf. Sind Sie mal krank, steht der Betrieb.",
       },
       {
         quote: "Welcher Wagen ist gerade frei?",
@@ -108,7 +118,7 @@ const de: LandingCopy = {
       },
       {
         quote: "Der TÜV war letzte Woche fällig.",
-        note: "Der Brief lag im Papierstapel. Jetzt: Bußgeld, ein Standtag und Ärger mit dem Depot.",
+        note: "Der Brief lag im Papierstapel. Jetzt: Bußgeld, ein Standtag — schnell mehrere hundert Euro. Und das Depot merkt es sich.",
       },
       {
         quote: "Der Neue fängt Montag an.",
@@ -202,7 +212,7 @@ const de: LandingCopy = {
         { icon: "fuel", area: "Kraftstoff", person: "Mitarbeiter 2" },
         { icon: "calendar", area: "Urlaub & Schichten", person: "Mitarbeiter 3" },
         { icon: "users", area: "Personal", person: "Mitarbeiter 4" },
-        { icon: "inspection", area: "Rundgang", person: "Mitarbeiter 5" },
+        { icon: "inspection", area: "Fahrzeug-Rundgang (Übergabe)", person: "Mitarbeiter 5" },
         { icon: "package", area: "Reklamationen", person: "Mitarbeiter 6" },
         { icon: "list", area: "PQ KEP", person: "Mitarbeiter 7" },
       ],
@@ -215,7 +225,7 @@ const de: LandingCopy = {
     text: "Fragen Sie einfach — per Text oder Sprache. Der Assistent kennt Ihre Daten und antwortet in Ihrer Sprache.",
     bullets: [
       "Per Sprache oder Text fragen: „Wer hat morgen frei?“",
-      "Analysiert Ihre Daten: Verbrauch, Kosten, Trends",
+      "Fragen Sie: „Welcher Wagen verbraucht zu viel?“ — Antwort sofort, ohne Excel",
       "Schäden per Foto erkennen — die KI schlägt den Eintrag vor",
       "Reklamationen vom Foto erfassen — ohne Abtippen",
       "Liest Berichte und füllt sie selbst aus: Datei anhängen (Tanken, Personal) — der Assistent trägt alles ein",
@@ -229,8 +239,8 @@ const de: LandingCopy = {
     title: "Aus der Praxis — nicht aus dem Labor",
     text: "Entwickelt von Praktikern aus der KEP-Branche und im echten Betrieb erprobt. KEPwise arbeitet für Sie — rund um die Uhr, 7 Tage die Woche.",
     metrics: [
-      { value: "24/7", label: "für Sie im Einsatz" },
-      { value: "0", label: "verpasste TÜV-Termine" },
+      { value: "0", label: "verpasste TÜV-Termine seit Einführung" },
+      { value: "36", label: "Fahrzeuge täglich im System" },
       { value: "6", label: "Sprachen im Team" },
     ],
     support: [
@@ -241,19 +251,25 @@ const de: LandingCopy = {
   },
   pricing: {
     title: "Ein Preis, der mit Ihrem Fuhrpark wächst",
-    subtitle: "Alle Module inklusive. Monatlich kündbar. Keine Einrichtungsgebühr.",
+    subtitle: "Ab 5 Fahrzeugen. Alle Module inklusive. Keine Einrichtungsgebühr.",
     sliderLabel: "Wie viele Fahrzeuge haben Sie?",
     inputLabel: "oder Zahl eintippen",
     vehicles: "Fahrzeuge",
     perMonth: "€ / Monat",
     vatNote: "zzgl. MwSt.",
-    introNote: "Einführungspreis — unverbindlich, bis die Tarife final sind.",
+    introNote: "Einführungspreis für die ersten Pilotkunden — Ihr Preis bleibt 12 Monate garantiert.",
     allIn: "Alle Module · alle Sprachen · unbegrenzte Nutzer",
-    cta: "Jetzt kostenlos starten",
+    cta: "30 Tage kostenlos testen",
     ctaHint:
       "Der Online-Start ist bald verfügbar. Schreiben Sie uns kurz — wir schalten Sie noch heute frei:",
     bigFleet: "Mehr als 100 Fahrzeuge? Wir machen Ihnen ein individuelles Angebot.",
     contactCta: "E-Mail schreiben",
+  },
+  finalCta: {
+    title: "In 15 Minuten wissen Sie, ob KEPwise zu Ihnen passt.",
+    text: "Sie müssen nichts installieren und niemanden schulen. Schreiben Sie uns — wir zeigen Ihnen am Telefon, wie KEPwise für Ihren Betrieb aussieht. Auf Deutsch, Russisch oder Rumänisch.",
+    whatsapp: "Demo per WhatsApp anfragen",
+    emailLabel: "oder per E-Mail:",
   },
   footer: {
     imprint: "Impressum",
@@ -269,23 +285,25 @@ const ru: LandingCopy = {
     description:
       "Простое приложение для субподрядчиков посылочной логистики: напоминания TÜV, отпуска, онбординг, туры и PQ KEP — с телефона, на 6 языках.",
   },
-  header: { login: "Войти", cta: "Начать" },
+  header: { login: "Войти", cta: "Попробовать бесплатно" },
   hero: {
     eyebrow: "Для субподрядчиков в доставке посылок",
     title1: "Хватит хаоса.",
     title2: "Автопарк, водители и туры — ",
     title2Accent: "всё в одном приложении.",
     subtitle:
-      "KEPwise — простое приложение для вашей фирмы, от первого автомобиля до растущего парка: сроки TÜV, отпуска, онбординг, туры и PQ KEP. С телефона и на языке ваших водителей.",
-    cta: "Начать бесплатно",
-    trust: "Создано практиками посылочной логистики — проверено в реальной работе.",
+      "Вся ваша фирма в одном приложении: кто едет, какая машина, когда TÜV — без бумажек, без Excel, без 20 звонков в день. От 5 машин. На языке ваших водителей.",
+    cta: "30 дней бесплатно",
+    ctaWhatsApp: "Запросить демо в WhatsApp",
+    ctaEmail: "Запросить демо по почте",
+    trust: "Создано практиками посылочной логистики — каждый день работает в реальном GLS-субподряде.",
   },
   pains: {
-    title: "Знакомо?",
+    title: "Ваш день выглядит так?",
     items: [
       {
         quote: "Кто завтра на туре 27?",
-        note: "Весь план живёт у вас в голове — а телефон не умолкает.",
+        note: "20 звонков в день — а весь план только у вас в голове. Заболели — фирма встала.",
       },
       {
         quote: "Какая машина сейчас свободна?",
@@ -293,7 +311,7 @@ const ru: LandingCopy = {
       },
       {
         quote: "TÜV был на прошлой неделе.",
-        note: "Письмо утонуло в стопке бумаг. Итог: штраф, день простоя и разборки с депо.",
+        note: "Письмо утонуло в стопке бумаг. Итог: штраф, день простоя — это сразу несколько сотен евро. И депо это запомнит.",
       },
       {
         quote: "Новенький выходит в понедельник.",
@@ -387,7 +405,7 @@ const ru: LandingCopy = {
         { icon: "fuel", area: "Топливо", person: "Сотрудник 2" },
         { icon: "calendar", area: "Отпуска и смены", person: "Сотрудник 3" },
         { icon: "users", area: "Персонал", person: "Сотрудник 4" },
-        { icon: "inspection", area: "Обходы", person: "Сотрудник 5" },
+        { icon: "inspection", area: "Обход машины (передача)", person: "Сотрудник 5" },
         { icon: "package", area: "Рекламации", person: "Сотрудник 6" },
         { icon: "list", area: "PQ KEP", person: "Сотрудник 7" },
       ],
@@ -400,7 +418,7 @@ const ru: LandingCopy = {
     text: "Просто спросите — текстом или голосом. Ассистент знает ваши данные и отвечает на вашем языке.",
     bullets: [
       "Вопрос голосом или текстом: «Кто завтра выходной?»",
-      "Анализирует ваши данные: расход, затраты, тренды",
+      "Спросите: «Какая машина расходует слишком много топлива?» — ответ сразу, без Excel",
       "Распознаёт повреждения по фото — ИИ сам предложит запись",
       "Рекламация из фото — без перепечатывания",
       "Читает отчёты и сам их заполняет: прикрепите файл (топливо, сотрудники) — ассистент внесёт всё сам",
@@ -414,8 +432,8 @@ const ru: LandingCopy = {
     title: "Из практики — не из лаборатории",
     text: "Создано практиками KEP-отрасли и обкатано в реальной работе. KEPwise работает на вас — круглосуточно, 7 дней в неделю.",
     metrics: [
-      { value: "24/7", label: "работает на вас" },
-      { value: "0", label: "пропущенных сроков TÜV" },
+      { value: "0", label: "пропущенных сроков TÜV с момента запуска" },
+      { value: "36", label: "машин ежедневно в системе" },
       { value: "6", label: "языков в команде" },
     ],
     support: [
@@ -426,19 +444,25 @@ const ru: LandingCopy = {
   },
   pricing: {
     title: "Цена растёт вместе с вашим парком",
-    subtitle: "Все модули включены. Отмена в любой месяц. Без платы за подключение.",
+    subtitle: "От 5 машин. Все модули включены. Без платы за подключение.",
     sliderLabel: "Сколько у вас машин?",
     inputLabel: "или впишите число",
     vehicles: "машин",
     perMonth: "€ / месяц",
     vatNote: "плюс НДС",
-    introNote: "Стартовая цена — не окончательная, тарифы уточняются.",
+    introNote: "Стартовая цена для первых пилотных клиентов — ваша цена не меняется 12 месяцев.",
     allIn: "Все модули · все языки · без ограничения пользователей",
-    cta: "Начать бесплатно",
+    cta: "30 дней бесплатно",
     ctaHint:
       "Онлайн-старт скоро откроется. Напишите нам — подключим вас уже сегодня:",
     bigFleet: "Больше 100 машин? Сделаем индивидуальное предложение.",
     contactCta: "Написать на почту",
+  },
+  finalCta: {
+    title: "За 15 минут вы поймёте, подходит ли вам KEPwise.",
+    text: "Не нужно ничего устанавливать и никого обучать. Напишите нам — покажем по телефону, как KEPwise будет выглядеть для вашей фирмы. На немецком, русском или румынском.",
+    whatsapp: "Запросить демо в WhatsApp",
+    emailLabel: "или по почте:",
   },
   footer: {
     imprint: "Impressum",
@@ -454,23 +478,25 @@ const ro: LandingCopy = {
     description:
       "Aplicația simplă pentru subcontractori în livrarea de colete: TÜV, concedii, onboarding, tururi și PQ KEP — mobil, în 6 limbi.",
   },
-  header: { login: "Autentificare", cta: "Începe acum" },
+  header: { login: "Autentificare", cta: "Testați gratuit" },
   hero: {
     eyebrow: "Pentru subcontractori în livrarea de colete",
     title1: "Gata cu haosul.",
     title2: "Flota, șoferii și tururile — ",
     title2Accent: "totul într-o aplicație.",
     subtitle:
-      "KEPwise este aplicația simplă pentru firma dvs. — de la primul vehicul până la o flotă în creștere: termene TÜV, concedii, onboarding, tururi și PQ KEP. Mobil și în limba șoferilor dvs.",
-    cta: "Începe gratuit",
-    trust: "Dezvoltat de practicieni din logistica de colete — verificat în activitate reală.",
+      "Toată firma dvs. într-o aplicație: cine conduce, ce mașină, când e TÜV-ul — fără hârtii, fără Excel, fără 20 de telefoane pe zi. De la 5 vehicule. În limba șoferilor dvs.",
+    cta: "Testați gratuit 30 de zile",
+    ctaWhatsApp: "Cereți un demo pe WhatsApp",
+    ctaEmail: "Cereți un demo pe e-mail",
+    trust: "Dezvoltat de practicieni din logistica de colete — folosit zilnic la un subcontractor GLS real.",
   },
   pains: {
-    title: "Vă sună cunoscut?",
+    title: "Așa arată ziua dvs.?",
     items: [
       {
         quote: "Cine merge mâine pe turul 27?",
-        note: "Tot planul trăiește în capul dvs. — iar telefonul nu tace.",
+        note: "20 de telefoane pe zi — iar planul e doar în capul dvs. Dacă vă îmbolnăviți, firma se oprește.",
       },
       {
         quote: "Care mașină e liberă acum?",
@@ -478,7 +504,7 @@ const ro: LandingCopy = {
       },
       {
         quote: "TÜV-ul a expirat săptămâna trecută.",
-        note: "Scrisoarea s-a pierdut în teanc. Rezultatul: amendă, o zi de staționare și discuții cu depoul.",
+        note: "Scrisoarea s-a pierdut în teancul de hârtii. Rezultatul: amendă, o zi de staționare — ușor câteva sute de euro. Iar depoul ține minte.",
       },
       {
         quote: "Noul șofer începe luni.",
@@ -572,7 +598,7 @@ const ro: LandingCopy = {
         { icon: "fuel", area: "Combustibil", person: "Angajat 2" },
         { icon: "calendar", area: "Concedii & schimburi", person: "Angajat 3" },
         { icon: "users", area: "Personal", person: "Angajat 4" },
-        { icon: "inspection", area: "Inspecții", person: "Angajat 5" },
+        { icon: "inspection", area: "Inspecția vehiculului (predare)", person: "Angajat 5" },
         { icon: "package", area: "Reclamații", person: "Angajat 6" },
         { icon: "list", area: "PQ KEP", person: "Angajat 7" },
       ],
@@ -585,7 +611,7 @@ const ro: LandingCopy = {
     text: "Întrebați simplu — prin text sau voce. Asistentul vă cunoaște datele și răspunde în limba dvs.",
     bullets: [
       "Întrebați prin voce sau text: „Cine e liber mâine?“",
-      "Analizează datele dvs.: consum, costuri, tendințe",
+      "Întrebați: „Care mașină consumă prea mult?“ — răspuns imediat, fără Excel",
       "Recunoaște daunele din foto — AI propune înregistrarea",
       "Reclamație din fotografie — fără retastare",
       "Citește rapoarte și le completează singur: atașați fișierul (alimentări, personal) — asistentul introduce tot",
@@ -599,8 +625,8 @@ const ro: LandingCopy = {
     title: "Din practică — nu din laborator",
     text: "Dezvoltat de practicieni din branșa KEP și verificat în activitate reală. KEPwise lucrează pentru dvs. — non-stop, 7 zile pe săptămână.",
     metrics: [
-      { value: "24/7", label: "lucrează pentru dvs." },
-      { value: "0", label: "termene TÜV ratate" },
+      { value: "0", label: "termene TÜV ratate de la implementare" },
+      { value: "36", label: "vehicule zilnic în sistem" },
       { value: "6", label: "limbi în echipă" },
     ],
     support: [
@@ -611,18 +637,24 @@ const ro: LandingCopy = {
   },
   pricing: {
     title: "Un preț care crește cu flota dvs.",
-    subtitle: "Toate modulele incluse. Reziliere lunară. Fără taxă de instalare.",
+    subtitle: "De la 5 vehicule. Toate modulele incluse. Fără taxă de instalare.",
     sliderLabel: "Câte vehicule aveți?",
     inputLabel: "sau introduceți numărul",
     vehicles: "vehicule",
     perMonth: "€ / lună",
     vatNote: "plus TVA",
-    introNote: "Preț de lansare — orientativ, până la tarifele finale.",
+    introNote: "Preț de lansare pentru primii clienți-pilot — prețul dvs. rămâne garantat 12 luni.",
     allIn: "Toate modulele · toate limbile · utilizatori nelimitați",
-    cta: "Începe gratuit",
+    cta: "Testați gratuit 30 de zile",
     ctaHint: "Startul online vine în curând. Scrieți-ne — vă activăm chiar azi:",
     bigFleet: "Peste 100 de vehicule? Vă facem o ofertă individuală.",
     contactCta: "Scrieți-ne un e-mail",
+  },
+  finalCta: {
+    title: "În 15 minute știți dacă KEPwise se potrivește firmei dvs.",
+    text: "Nu trebuie să instalați nimic, nici să instruiți pe nimeni. Scrieți-ne — vă arătăm la telefon cum arată KEPwise pentru firma dvs. În germană, rusă sau română.",
+    whatsapp: "Cereți un demo pe WhatsApp",
+    emailLabel: "sau pe e-mail:",
   },
   footer: {
     imprint: "Impressum",
@@ -638,23 +670,25 @@ const en: LandingCopy = {
     description:
       "The simple app for parcel-delivery subcontractors: TÜV reminders, leave, onboarding, tours and PQ KEP — mobile, in 6 languages.",
   },
-  header: { login: "Login", cta: "Get started" },
+  header: { login: "Login", cta: "Try it free" },
   hero: {
     eyebrow: "For parcel-delivery subcontractors",
     title1: "End the chaos.",
     title2: "Fleet, drivers and tours — ",
     title2Accent: "all in one app.",
     subtitle:
-      "KEPwise is the simple app for your business — from your first vehicle to a growing fleet: TÜV deadlines, leave, onboarding, tours and PQ KEP. Mobile and in your drivers' language.",
-    cta: "Start for free",
-    trust: "Built by parcel-logistics practitioners — proven in real operations.",
+      "Your whole operation in one app: who drives, which van, when the TÜV is due — no paper, no Excel, no 20 calls a day. From 5 vehicles. In your drivers' language.",
+    cta: "Try free for 30 days",
+    ctaWhatsApp: "Request a demo on WhatsApp",
+    ctaEmail: "Request a demo by email",
+    trust: "Built by parcel-logistics practitioners — running every day at a real GLS subcontractor.",
   },
   pains: {
-    title: "Sound familiar?",
+    title: "Does your day sound like this?",
     items: [
       {
         quote: "Who drives tour 27 tomorrow?",
-        note: "The whole plan lives in your head — and the phone won't stop ringing.",
+        note: "20 calls a day — and the plan lives only in your head. The day you're sick, the operation stops.",
       },
       {
         quote: "Which van is actually free right now?",
@@ -662,7 +696,7 @@ const en: LandingCopy = {
       },
       {
         quote: "The TÜV was due last week.",
-        note: "The letter drowned in the paper pile. The result: a fine, a day off the road and trouble with the depot.",
+        note: "The letter got buried in the paper pile. The result: a fine and a day off the road — easily several hundred euros. And the depot remembers.",
       },
       {
         quote: "The new driver starts Monday.",
@@ -756,7 +790,7 @@ const en: LandingCopy = {
         { icon: "fuel", area: "Fuel", person: "Employee 2" },
         { icon: "calendar", area: "Leave & shifts", person: "Employee 3" },
         { icon: "users", area: "Staff", person: "Employee 4" },
-        { icon: "inspection", area: "Walkarounds", person: "Employee 5" },
+        { icon: "inspection", area: "Vehicle walkaround (handover)", person: "Employee 5" },
         { icon: "package", area: "Claims", person: "Employee 6" },
         { icon: "list", area: "PQ KEP", person: "Employee 7" },
       ],
@@ -769,7 +803,7 @@ const en: LandingCopy = {
     text: "Just ask — by text or voice. The assistant knows your data and answers in your language.",
     bullets: [
       "Ask by voice or text: \"Who is off tomorrow?\"",
-      "Analyses your data: consumption, costs, trends",
+      "Ask: \"Which van uses too much fuel?\" — instant answer, no Excel",
       "Recognises damage from a photo — the AI drafts the entry",
       "Claims captured from a photo — no retyping",
       "Reads reports and fills them in itself: attach a file (fuel, staff) — the assistant enters everything",
@@ -783,8 +817,8 @@ const en: LandingCopy = {
     title: "Built in practice — not in a lab",
     text: "Developed by KEP-industry practitioners and proven in real operations. KEPwise works for you — around the clock, 7 days a week.",
     metrics: [
-      { value: "24/7", label: "working for you" },
-      { value: "0", label: "missed TÜV deadlines" },
+      { value: "0", label: "missed TÜV deadlines since rollout" },
+      { value: "36", label: "vehicles in the system every day" },
       { value: "6", label: "languages on the team" },
     ],
     support: [
@@ -795,18 +829,24 @@ const en: LandingCopy = {
   },
   pricing: {
     title: "A price that grows with your fleet",
-    subtitle: "All modules included. Cancel monthly. No setup fee.",
+    subtitle: "From 5 vehicles. All modules included. No setup fee.",
     sliderLabel: "How many vehicles do you have?",
     inputLabel: "or type a number",
     vehicles: "vehicles",
     perMonth: "€ / month",
     vatNote: "plus VAT",
-    introNote: "Introductory price — non-binding until final pricing.",
+    introNote: "Introductory price for the first pilot customers — your price stays fixed for 12 months.",
     allIn: "All modules · all languages · unlimited users",
-    cta: "Start for free",
+    cta: "Try free for 30 days",
     ctaHint: "Online signup is coming soon. Drop us a line — we'll set you up today:",
     bigFleet: "More than 100 vehicles? We'll make you an individual offer.",
     contactCta: "Send an email",
+  },
+  finalCta: {
+    title: "In 15 minutes you'll know if KEPwise fits your business.",
+    text: "Nothing to install, nobody to train. Write to us — we'll show you on a call what KEPwise looks like for your operation. In German, Russian or Romanian.",
+    whatsapp: "Request a demo on WhatsApp",
+    emailLabel: "or by email:",
   },
   footer: {
     imprint: "Imprint",
@@ -822,23 +862,25 @@ const tr: LandingCopy = {
     description:
       "Kargo dağıtım taşeronları için basit uygulama: TÜV hatırlatmaları, izinler, işe alım, turlar ve PQ KEP — mobil, 6 dilde.",
   },
-  header: { login: "Giriş", cta: "Hemen başla" },
+  header: { login: "Giriş", cta: "Ücretsiz deneyin" },
   hero: {
     eyebrow: "Kargo dağıtım taşeronları için",
     title1: "Kaosa son.",
     title2: "Filo, sürücüler ve turlar — ",
     title2Accent: "hepsi tek uygulamada.",
     subtitle:
-      "KEPwise, işletmeniz için basit uygulama — ilk araçtan büyüyen filoya kadar: TÜV tarihleri, izinler, işe alım, turlar ve PQ KEP. Mobil ve sürücülerinizin dilinde.",
-    cta: "Ücretsiz başla",
-    trust: "Kargo lojistiği uygulayıcıları tarafından geliştirildi — gerçek operasyonda kanıtlandı.",
+      "Bütün işletmeniz tek uygulamada: kim sürüyor, hangi araç, TÜV ne zaman — kağıt yok, Excel yok, günde 20 telefon yok. 5 araç ve üzeri filolar için. Sürücülerinizin dilinde.",
+    cta: "30 gün ücretsiz deneyin",
+    ctaWhatsApp: "WhatsApp'tan demo isteyin",
+    ctaEmail: "E-postayla demo isteyin",
+    trust: "Kargo lojistiğinin içinden gelenler tarafından geliştirildi — gerçek bir GLS taşeronunda her gün kullanılıyor.",
   },
   pains: {
-    title: "Tanıdık geldi mi?",
+    title: "Gününüz böyle mi geçiyor?",
     items: [
       {
         quote: "Yarın 27. tura kim çıkıyor?",
-        note: "Bütün plan kafanızda — telefon ise hiç susmuyor.",
+        note: "Günde 20 telefon — plan ise yalnızca kafanızda. Bir gün hastalanırsanız işletme durur.",
       },
       {
         quote: "Şu an hangi araç boş?",
@@ -846,7 +888,7 @@ const tr: LandingCopy = {
       },
       {
         quote: "TÜV geçen hafta doldu.",
-        note: "Mektup kağıt yığınında kayboldu. Sonuç: ceza, bir gün bekleme ve depoyla tartışma.",
+        note: "Mektup kağıt yığınında kayboldu. Sonuç: ceza ve bir gün yatan araç — hesap hızla birkaç yüz euroyu bulur. Ve depo bunu unutmaz.",
       },
       {
         quote: "Yeni sürücü pazartesi başlıyor.",
@@ -940,7 +982,7 @@ const tr: LandingCopy = {
         { icon: "fuel", area: "Yakıt", person: "Çalışan 2" },
         { icon: "calendar", area: "İzinler & vardiyalar", person: "Çalışan 3" },
         { icon: "users", area: "Personel", person: "Çalışan 4" },
-        { icon: "inspection", area: "Kontroller", person: "Çalışan 5" },
+        { icon: "inspection", area: "Araç kontrolü (devir teslim)", person: "Çalışan 5" },
         { icon: "package", area: "Şikayetler", person: "Çalışan 6" },
         { icon: "list", area: "PQ KEP", person: "Çalışan 7" },
       ],
@@ -953,7 +995,7 @@ const tr: LandingCopy = {
     text: "Sadece sorun — yazıyla veya sesle. Asistan verilerinizi bilir ve sizin dilinizde yanıtlar.",
     bullets: [
       "Sesle veya yazıyla sorun: „Yarın kim izinli?“",
-      "Verilerinizi analiz eder: tüketim, maliyet, trendler",
+      "„Hangi araç fazla yakıt yakıyor?“ diye sorun — cevap anında, Excel'siz",
       "Fotoğraftan hasarı tanır — kaydı yapay zeka önerir",
       "Şikayet fotoğraftan — yeniden yazmadan",
       "Raporları okur ve kendisi doldurur: dosyayı ekleyin (yakıt, personel) — asistan her şeyi girer",
@@ -967,8 +1009,8 @@ const tr: LandingCopy = {
     title: "Laboratuvardan değil — sahadan",
     text: "KEP sektörü uygulayıcıları tarafından geliştirildi, gerçek operasyonda kanıtlandı. KEPwise sizin için çalışır — günün her saati, haftanın 7 günü.",
     metrics: [
-      { value: "7/24", label: "sizin için çalışıyor" },
-      { value: "0", label: "kaçırılan TÜV tarihi" },
+      { value: "0", label: "sistem devreye girdiğinden beri kaçırılan TÜV randevusu" },
+      { value: "36", label: "her gün sistemdeki araç" },
       { value: "6", label: "ekipteki dil" },
     ],
     support: [
@@ -979,18 +1021,24 @@ const tr: LandingCopy = {
   },
   pricing: {
     title: "Filonuzla birlikte büyüyen fiyat",
-    subtitle: "Tüm modüller dahil. Aylık iptal. Kurulum ücreti yok.",
+    subtitle: "5 araç ve üzeri. Tüm modüller dahil. Kurulum ücreti yok.",
     sliderLabel: "Kaç aracınız var?",
     inputLabel: "veya sayıyı yazın",
     vehicles: "araç",
     perMonth: "€ / ay",
     vatNote: "KDV hariç",
-    introNote: "Lansman fiyatı — tarifeler netleşene kadar bağlayıcı değildir.",
+    introNote: "İlk pilot müşteriler için lansman fiyatı — fiyatınız 12 ay boyunca garantilidir.",
     allIn: "Tüm modüller · tüm diller · sınırsız kullanıcı",
-    cta: "Ücretsiz başla",
+    cta: "30 gün ücretsiz deneyin",
     ctaHint: "Online başlangıç yakında. Bize yazın — bugün aktif edelim:",
     bigFleet: "100'den fazla araç mı? Size özel teklif hazırlarız.",
     contactCta: "E-posta gönder",
+  },
+  finalCta: {
+    title: "KEPwise'ın size uyup uymadığını 15 dakikada görürsünüz.",
+    text: "Hiçbir şey kurmanız, kimseyi eğitmeniz gerekmez. Bize yazın — telefonda KEPwise'ın işletmeniz için nasıl göründüğünü gösterelim. Almanca, Rusça veya Rumence.",
+    whatsapp: "WhatsApp'tan demo isteyin",
+    emailLabel: "veya e-postayla:",
   },
   footer: {
     imprint: "Künye",
@@ -1006,23 +1054,25 @@ const pl: LandingCopy = {
     description:
       "Prosta aplikacja dla podwykonawców w doręczaniu paczek: przypomnienia TÜV, urlopy, onboarding, trasy i PQ KEP — mobilnie, w 6 językach.",
   },
-  header: { login: "Logowanie", cta: "Zacznij teraz" },
+  header: { login: "Logowanie", cta: "Wypróbuj za darmo" },
   hero: {
     eyebrow: "Dla podwykonawców w doręczaniu paczek",
     title1: "Koniec z chaosem.",
     title2: "Flota, kierowcy i trasy — ",
     title2Accent: "wszystko w jednej aplikacji.",
     subtitle:
-      "KEPwise to prosta aplikacja dla Twojej firmy — od pierwszego pojazdu po rosnącą flotę: terminy TÜV, urlopy, onboarding, trasy i PQ KEP. Mobilnie i w języku Twoich kierowców.",
-    cta: "Zacznij za darmo",
-    trust: "Stworzone przez praktyków logistyki paczek — sprawdzone w prawdziwej pracy.",
+      "Cała Twoja firma w jednej aplikacji: kto jedzie, który pojazd, kiedy TÜV — bez karteczek, bez Excela, bez 20 telefonów dziennie. Od 5 pojazdów. W języku Twoich kierowców.",
+    cta: "30 dni za darmo",
+    ctaWhatsApp: "Zamów demo przez WhatsApp",
+    ctaEmail: "Zamów demo e-mailem",
+    trust: "Stworzone przez praktyków logistyki paczek — działa codziennie u prawdziwego podwykonawcy GLS.",
   },
   pains: {
-    title: "Brzmi znajomo?",
+    title: "Tak wygląda Twój dzień?",
     items: [
       {
         quote: "Kto jutro jedzie na trasie 27?",
-        note: "Cały plan siedzi w Twojej głowie — a telefon nie przestaje dzwonić.",
+        note: "20 telefonów dziennie — a plan siedzi tylko w Twojej głowie. Gdy zachorujesz, firma staje.",
       },
       {
         quote: "Który pojazd jest teraz wolny?",
@@ -1030,7 +1080,7 @@ const pl: LandingCopy = {
       },
       {
         quote: "TÜV minął w zeszłym tygodniu.",
-        note: "List utonął w stercie papierów. Efekt: mandat, dzień postoju i spięcia z bazą.",
+        note: "List utonął w stercie papierów. Efekt: mandat, dzień postoju — szybko robi się kilkaset euro. A baza to zapamięta.",
       },
       {
         quote: "Nowy kierowca zaczyna w poniedziałek.",
@@ -1124,7 +1174,7 @@ const pl: LandingCopy = {
         { icon: "fuel", area: "Paliwo", person: "Pracownik 2" },
         { icon: "calendar", area: "Urlopy i zmiany", person: "Pracownik 3" },
         { icon: "users", area: "Kadry", person: "Pracownik 4" },
-        { icon: "inspection", area: "Obchody", person: "Pracownik 5" },
+        { icon: "inspection", area: "Oględziny pojazdu (przekazanie)", person: "Pracownik 5" },
         { icon: "package", area: "Reklamacje", person: "Pracownik 6" },
         { icon: "list", area: "PQ KEP", person: "Pracownik 7" },
       ],
@@ -1137,7 +1187,7 @@ const pl: LandingCopy = {
     text: "Po prostu zapytaj — tekstem lub głosem. Asystent zna Twoje dane i odpowiada w Twoim języku.",
     bullets: [
       "Pytaj głosem lub tekstem: „Kto jutro ma wolne?”",
-      "Analizuje Twoje dane: spalanie, koszty, trendy",
+      "Zapytaj: „Które auto pali za dużo?” — odpowiedź od razu, bez Excela",
       "Rozpoznaje szkody ze zdjęcia — AI proponuje wpis",
       "Reklamacja ze zdjęcia — bez przepisywania",
       "Czyta raporty i sam je wypełnia: załącz plik (paliwo, kadry) — asystent wprowadzi wszystko",
@@ -1151,8 +1201,8 @@ const pl: LandingCopy = {
     title: "Z praktyki — nie z laboratorium",
     text: "Stworzone przez praktyków branży KEP i sprawdzone w prawdziwej pracy. KEPwise pracuje dla Ciebie — całą dobę, 7 dni w tygodniu.",
     metrics: [
-      { value: "24/7", label: "pracuje dla Ciebie" },
-      { value: "0", label: "przegapionych terminów TÜV" },
+      { value: "0", label: "przegapionych terminów TÜV od wdrożenia" },
+      { value: "36", label: "pojazdów codziennie w systemie" },
       { value: "6", label: "języków w zespole" },
     ],
     support: [
@@ -1163,18 +1213,24 @@ const pl: LandingCopy = {
   },
   pricing: {
     title: "Cena, która rośnie razem z Twoją flotą",
-    subtitle: "Wszystkie moduły w cenie. Rezygnacja co miesiąc. Bez opłaty startowej.",
+    subtitle: "Od 5 pojazdów. Wszystkie moduły w cenie. Bez opłaty startowej.",
     sliderLabel: "Ile masz pojazdów?",
     inputLabel: "albo wpisz liczbę",
     vehicles: "pojazdów",
     perMonth: "€ / mies.",
     vatNote: "plus VAT",
-    introNote: "Cena startowa — niewiążąca do czasu finalnych taryf.",
+    introNote: "Cena startowa dla pierwszych klientów pilotażowych — Twoja cena gwarantowana przez 12 miesięcy.",
     allIn: "Wszystkie moduły · wszystkie języki · bez limitu użytkowników",
-    cta: "Zacznij za darmo",
+    cta: "30 dni za darmo",
     ctaHint: "Start online już wkrótce. Napisz do nas — aktywujemy Cię jeszcze dziś:",
     bigFleet: "Ponad 100 pojazdów? Przygotujemy indywidualną ofertę.",
     contactCta: "Napisz e-mail",
+  },
+  finalCta: {
+    title: "W 15 minut wiesz, czy KEPwise pasuje do Twojej firmy.",
+    text: "Niczego nie musisz instalować ani nikogo szkolić. Napisz do nas — pokażemy Ci przez telefon, jak KEPwise będzie wyglądać w Twojej firmie. Po niemiecku, rosyjsku lub rumuńsku.",
+    whatsapp: "Zamów demo przez WhatsApp",
+    emailLabel: "albo e-mailem:",
   },
   footer: {
     imprint: "Impressum",
@@ -1195,8 +1251,11 @@ export const SOLUTION_SHOTS = [
 ] as const;
 
 // Контакт «для особых случаев» (кнопка-пустышка ведёт сюда, пока нет оплаты).
-// TODO: подставить реальный адрес/WhatsApp перед продакшн-запуском.
 export const LANDING_CONTACT_EMAIL = "info@kepwise.de";
+
+// Номер WhatsApp для кнопок «Demo anfragen»: только цифры, международный
+// формат без «+» (wa.me). Пустая строка — кнопки ведут на e-mail.
+export const LANDING_WHATSAPP = "491754291008";
 
 const COPY: Record<Locale, LandingCopy> = { de, ru, ro, en, tr, pl };
 

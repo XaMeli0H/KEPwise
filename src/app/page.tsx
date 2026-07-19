@@ -4,7 +4,12 @@ import { cookies, headers } from "next/headers";
 import type { Metadata } from "next";
 import { getSessionContext } from "@/lib/auth/session";
 import { resolveRequestLocale, LOCALES, LOCALE_LABELS, type Locale } from "@/lib/i18n/messages";
-import { landingFor, SOLUTION_SHOTS, LANDING_CONTACT_EMAIL } from "@/lib/landing/copy";
+import {
+  landingFor,
+  SOLUTION_SHOTS,
+  LANDING_CONTACT_EMAIL,
+  LANDING_WHATSAPP,
+} from "@/lib/landing/copy";
 import { SHOTS_VERSION } from "@/lib/landing/shots-version";
 import { PhoneFrame } from "@/components/landing/phone-frame";
 import { ReportPreview } from "@/components/landing/report-preview";
@@ -12,6 +17,15 @@ import { PriceCalculator } from "@/components/landing/price-calculator";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { Reveal } from "@/components/landing/reveal";
 import { LangSwitcher } from "@/components/landing/lang-switcher";
+
+// Детект встроенных браузеров (Telegram, Instagram, Facebook): там нативная
+// сворачивающаяся панель двигает layout viewport и sticky-шапка «прилипает»
+// к середине экрана — CSS по атрибуту делает её обычной (globals.css).
+// Именно инлайн-скрипт ДО шапки, а не useEffect: Telegram инжектит
+// TelegramWebviewProxy at-document-start (его UA неотличим от Safari/Chrome),
+// и атрибут выставляется до первой отрисовки — без мигания. У Meta-браузеров
+// хватает UA-маркеров.
+const INAPP_DETECT = `try{if('TelegramWebviewProxy'in window||'TelegramWebviewProxyProto'in window||'TelegramWebview'in window||/\\bInstagram|FBAN|FBAV|FB_IAB/i.test(navigator.userAgent))document.documentElement.setAttribute('data-inapp-browser','')}catch(e){}`;
 
 async function requestLocale(): Promise<Locale> {
   const store = await cookies();
@@ -27,9 +41,19 @@ export async function generateMetadata(): Promise<Metadata> {
     title: t.meta.title,
     description: t.meta.description,
     alternates: { canonical: "/" },
-    openGraph: { title: t.meta.title, description: t.meta.description },
+    // OG-title = заголовок hero: при шаринге (WhatsApp) карточка повторяет
+    // первое, что человек увидит на странице.
+    openGraph: {
+      title: `${t.hero.title1} ${t.hero.title2}${t.hero.title2Accent}`,
+      description: t.meta.description,
+    },
   };
 }
+
+// Единый контакт «запросить демо»: WhatsApp, пока номер задан, иначе e-mail.
+const DEMO_HREF = LANDING_WHATSAPP
+  ? `https://wa.me/${LANDING_WHATSAPP}`
+  : `mailto:${LANDING_CONTACT_EMAIL}`;
 
 // Лендинг живёт на фиксированной палитре (navy-hero → светлое тело) и НЕ
 // зависит от темы приложения (cookie kepwise-theme): маркетинговая страница
@@ -47,7 +71,11 @@ export default async function HomePage() {
 
   return (
     <div data-landing className="min-h-screen bg-[#0f1b35] text-white">
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0f1b35]/80 backdrop-blur-md">
+      <script dangerouslySetInnerHTML={{ __html: INAPP_DETECT }} />
+      <header
+        data-landing-header
+        className="sticky top-0 z-40 border-b border-white/10 bg-[#0f1b35]/80 backdrop-blur-md"
+      >
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6">
           <Link href="/" className="text-lg font-bold tracking-tight">
             KEPwise
@@ -91,12 +119,18 @@ export default async function HomePage() {
             <p className="mt-5 max-w-[48ch] text-base leading-relaxed text-slate-400 sm:text-lg">
               {t.hero.subtitle}
             </p>
-            <div className="mt-8">
+            <div className="mt-8 flex flex-wrap items-center gap-3">
               <a
                 href="#start"
                 className="inline-block rounded-full bg-[#2563eb] px-7 py-3.5 text-base font-semibold text-white shadow-lg shadow-blue-900/40 hover:bg-[#1d4ed8]"
               >
                 {t.hero.cta}
+              </a>
+              <a
+                href={DEMO_HREF}
+                className="inline-block rounded-full border border-white/25 bg-white/5 px-7 py-3.5 text-base font-semibold text-white hover:bg-white/10"
+              >
+                {LANDING_WHATSAPP ? t.hero.ctaWhatsApp : t.hero.ctaEmail}
               </a>
             </div>
             <p className="mt-6 flex items-center gap-2.5 text-sm text-slate-400">
@@ -414,6 +448,35 @@ export default async function HomePage() {
             </p>
             <div className="mt-10">
               <PriceCalculator t={t.pricing} contactEmail={LANDING_CONTACT_EMAIL} />
+            </div>
+          </Reveal>
+        </section>
+
+        {/* Финальный оффер: закрывающий блок с низким порогом входа */}
+        <section id="demo" className="mx-auto max-w-6xl px-4 pb-20 sm:px-6">
+          <Reveal>
+            <div className="rounded-3xl bg-[#0f1b35] px-6 py-12 text-center text-white sm:px-12">
+              <h2 className="text-3xl font-extrabold tracking-tight [text-wrap:balance] sm:text-4xl">
+                {t.finalCta.title}
+              </h2>
+              <p className="mx-auto mt-4 max-w-[54ch] text-slate-400">{t.finalCta.text}</p>
+              <div className="mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row">
+                <a
+                  href={DEMO_HREF}
+                  className="inline-block rounded-full bg-[#2563eb] px-7 py-3.5 text-base font-semibold text-white shadow-lg shadow-blue-900/40 hover:bg-[#1d4ed8]"
+                >
+                  {LANDING_WHATSAPP ? t.finalCta.whatsapp : t.hero.ctaEmail}
+                </a>
+                <p className="text-sm text-slate-400">
+                  {t.finalCta.emailLabel}{" "}
+                  <a
+                    href={`mailto:${LANDING_CONTACT_EMAIL}`}
+                    className="font-semibold text-blue-300 underline hover:text-blue-200"
+                  >
+                    {LANDING_CONTACT_EMAIL}
+                  </a>
+                </p>
+              </div>
             </div>
           </Reveal>
         </section>

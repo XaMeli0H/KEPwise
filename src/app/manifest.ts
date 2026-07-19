@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "KEPwise",
     short_name: "KEPwise",
-    description: "Smarte Logistik. Bessere Kontrolle.",
+    description: "Schluss mit dem Chaos: Fuhrpark, Fahrer und Touren — alles in einer App.",
     start_url: "/",
     display: "standalone",
     orientation: "portrait",
