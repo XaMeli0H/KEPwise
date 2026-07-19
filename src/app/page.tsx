@@ -105,7 +105,11 @@ export default async function HomePage() {
             </p>
           </div>
 
-          <div className="mx-auto w-[270px] sm:w-[300px] lg:w-[330px] lg:justify-self-end">
+          {/* mx-auto центрирует на мобильном; на десктопе его надо снять,
+              иначе auto-маргины перебивают justify-self-end и телефон
+              «уплывает» к центру колонки. items-start — верх телефона
+              на одной линии с текстовым блоком. */}
+          <div className="mx-auto w-[270px] sm:w-[300px] lg:mx-0 lg:w-[330px] lg:justify-self-end lg:self-start">
             <PhoneFrame
               src={shot("fleet-dashboard.png")}
               alt="KEPwise Dashboard"
