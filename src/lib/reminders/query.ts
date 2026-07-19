@@ -38,6 +38,18 @@ export type Reminder = {
 
 const SERVICE_SOON = 2000; // km
 const SERVICE_URGENT = 500; // km
+
+// Заголовок строки про авто: госномер + модель («B-DT 2002 · Ford Transit»).
+// Голый номер парка («2», авто-нумерация БД) в ленте уведомлений не говорит ничего.
+function vehicleTitle(
+  plate: string | null | undefined,
+  make?: string | null,
+  model?: string | null,
+): string {
+  const name = [make, model].filter(Boolean).join(" ");
+  if (!plate) return name;
+  return name ? `${plate} · ${name}` : plate;
+}
 const AUSWEIS_SOON_DAYS = 60;
 const DOC_SOON_DAYS = 60;
 const BIRTHDAY_WINDOW_DAYS = 7;
@@ -91,7 +103,9 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
   // 1. Service due (km until service <= threshold).
   const { data: vehicles } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, current_odometer, last_service_odometer, service_interval_km")
+    .select(
+      "id, fleet_number, plate_number, make, model, current_odometer, last_service_odometer, service_interval_km",
+    )
     .eq("organization_id", orgId)
     .eq("is_archived", false);
   for (const v of vehicles ?? []) {
@@ -100,7 +114,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
       out.push({
         key: `service-${v.id}`,
         category: "service",
-        title: v.fleet_number,
+        title: vehicleTitle(v.plate_number, v.make, v.model),
         detail: `${Math.max(kmUntil, 0)} km`,
         href: `/fleet/${v.id}`,
         severity: kmUntil <= SERVICE_URGENT ? "red" : "yellow",
@@ -181,7 +195,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
       out.push({
         key: `fuel-${f.vehicleId}`,
         category: "fuel",
-        title: f.fleetNumber,
+        title: vehicleTitle(f.plateNumber, f.make, f.model),
         detail: f.latest.lPer100 != null ? `${f.latest.lPer100.toFixed(1)} L/100km` : "",
         href: `/fuel/${f.vehicleId}`,
         severity: "yellow",
@@ -197,7 +211,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
     out.push({
       key: `task-${tk.id}`,
       category: "task",
-      title: tk.fleet_number || tk.title,
+      title: vehicleTitle(tk.plate_number, tk.make, tk.model) || tk.title,
       detail: tk.title,
       href: `/fleet/${tk.vehicle_id}`,
       severity: overdue ? "red" : "yellow",
@@ -213,12 +227,14 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
       .eq("organization_id", orgId),
     supabase
       .from("vehicles")
-      .select("id, fleet_number")
+      .select("id, fleet_number, plate_number, make, model")
       .eq("organization_id", orgId)
       .eq("is_archived", false),
   ]);
   const docSoonCutoff = addDays(today, DOC_SOON_DAYS);
-  const fleetById = new Map((activeVehicles ?? []).map((v) => [v.id, v.fleet_number]));
+  const fleetById = new Map(
+    (activeVehicles ?? []).map((v) => [v.id, vehicleTitle(v.plate_number, v.make, v.model)]),
+  );
   const hasRegistration = new Set<string>();
   for (const d of vDocs ?? []) {
     if (d.doc_type === "registration") hasRegistration.add(d.vehicle_id);
@@ -283,7 +299,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
     out.push({
       key: `inspection-${r.vehicleId}`,
       category: "inspection",
-      title: r.fleetNumber,
+      title: vehicleTitle(r.plateNumber, r.make, r.model),
       detail: r.nextDue ?? r.lastInspectedOn ?? "",
       href: `/inspection/${r.vehicleId}`,
       severity,

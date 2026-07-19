@@ -35,6 +35,9 @@ export type OpenTaskRow = {
   title: string;
   due_date: string | null;
   fleet_number: string;
+  plate_number: string;
+  make: string;
+  model: string;
 };
 
 export type DoneTaskRow = {
@@ -43,6 +46,7 @@ export type DoneTaskRow = {
   title: string;
   done_at: string | null;
   fleet_number: string;
+  plate_number: string;
 };
 
 /** Недавно завершённые задачи — для «Истории» уведомлений. */
@@ -50,7 +54,7 @@ export async function getDoneVehicleTasks(orgId: string, limit = 20): Promise<Do
   const supabase = await createClient();
   const { data } = await supabase
     .from("vehicle_tasks")
-    .select("id, vehicle_id, title, done_at, vehicle:vehicles(fleet_number)")
+    .select("id, vehicle_id, title, done_at, vehicle:vehicles(fleet_number, plate_number)")
     .eq("organization_id", orgId)
     .eq("status", "done")
     .order("done_at", { ascending: false })
@@ -60,13 +64,14 @@ export async function getDoneVehicleTasks(orgId: string, limit = 20): Promise<Do
     vehicle_id: string;
     title: string;
     done_at: string | null;
-    vehicle: { fleet_number: string } | null;
+    vehicle: { fleet_number: string; plate_number: string } | null;
   }[]) ?? []).map((r) => ({
     id: r.id,
     vehicle_id: r.vehicle_id,
     title: r.title,
     done_at: r.done_at,
     fleet_number: r.vehicle?.fleet_number ?? "",
+    plate_number: r.vehicle?.plate_number ?? "",
   }));
 }
 
@@ -75,7 +80,7 @@ export async function getOpenVehicleTasks(orgId: string): Promise<OpenTaskRow[]>
   const supabase = await createClient();
   const { data } = await supabase
     .from("vehicle_tasks")
-    .select("id, vehicle_id, title, due_date, vehicle:vehicles(fleet_number)")
+    .select("id, vehicle_id, title, due_date, vehicle:vehicles(fleet_number, plate_number, make, model)")
     .eq("organization_id", orgId)
     .eq("status", "open");
   return ((data as unknown as {
@@ -83,12 +88,15 @@ export async function getOpenVehicleTasks(orgId: string): Promise<OpenTaskRow[]>
     vehicle_id: string;
     title: string;
     due_date: string | null;
-    vehicle: { fleet_number: string } | null;
+    vehicle: { fleet_number: string; plate_number: string; make: string; model: string } | null;
   }[]) ?? []).map((r) => ({
     id: r.id,
     vehicle_id: r.vehicle_id,
     title: r.title,
     due_date: r.due_date,
     fleet_number: r.vehicle?.fleet_number ?? "",
+    plate_number: r.vehicle?.plate_number ?? "",
+    make: r.vehicle?.make ?? "",
+    model: r.vehicle?.model ?? "",
   }));
 }

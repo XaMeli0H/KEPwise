@@ -145,7 +145,7 @@ export default async function RemindersPage() {
                   className="flex items-center justify-between gap-2 text-sm text-muted-foreground hover:underline"
                 >
                   <span className="truncate">
-                    {tk.fleet_number} · {tk.title}
+                    {tk.plate_number || tk.fleet_number} · {tk.title}
                   </span>
                   <span className="shrink-0 text-xs">✓ {tk.done_at?.slice(0, 10) ?? ""}</span>
                 </Link>

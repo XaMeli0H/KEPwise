@@ -47,3 +47,6 @@ next-env.d.ts
 # Superpowers brainstorm mockups
 .superpowers/
 Тестовые файлы/
+
+# Auth state for scripts/screenshots.ts (session tokens)
+.screenshots/

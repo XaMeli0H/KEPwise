@@ -11,6 +11,12 @@ const nextConfig: NextConfig = {
     // 2mb — страховка для длинного текста и множества полей формы.
     serverActions: { bodySizeLimit: "2mb" },
   },
+  images: {
+    // Скриншоты лендинга носят версию пересъёмки в query (?v=…) — cache-buster
+    // против залипших кэшей. next/image требует явно разрешить локальные URL
+    // с query через localPatterns (search опущен = любой query допустим).
+    localPatterns: [{ pathname: "/screenshots/**" }],
+  },
   async headers() {
     return [
       {

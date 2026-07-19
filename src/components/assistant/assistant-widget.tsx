@@ -23,13 +23,15 @@ const STORE_KEY = "kepwise-assistant-v1";
 // одна дешёвая генерация Haiku в день; при любой ошибке остаются статичные.
 const SUGG_KEY = "kepwise-assist-sugg-v1";
 
-function readCachedSuggestions(userKey: string): string[] | null {
+function readCachedSuggestions(userKey: string, locale: string): string[] | null {
   try {
     const raw = localStorage.getItem(SUGG_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { d?: string; u?: string; s?: string[] };
+    const parsed = JSON.parse(raw) as { d?: string; u?: string; l?: string; s?: string[] };
     const today = new Date().toISOString().slice(0, 10);
-    if (parsed.d !== today || parsed.u !== userKey) return null;
+    // Локаль в ключе: после смены языка вчерашние подсказки на чужом языке
+    // не показываем — генерируем заново.
+    if (parsed.d !== today || parsed.u !== userKey || parsed.l !== locale) return null;
     return Array.isArray(parsed.s) && parsed.s.length === 3 ? parsed.s : null;
   } catch {
     return null;
@@ -62,7 +64,7 @@ export function AssistantWidget({ userKey = "" }: { userKey?: string }) {
   const kbInset = useKeyboardInset();
   // Персональные подсказки: из дневного кэша сразу, иначе фон-запрос при открытии.
   const [aiSuggestions, setAiSuggestions] = useState<string[] | null>(() =>
-    typeof window === "undefined" ? null : readCachedSuggestions(userKey),
+    typeof window === "undefined" ? null : readCachedSuggestions(userKey, locale),
   );
   const suggFetchedRef = useRef(false);
   useEffect(() => {
@@ -77,7 +79,7 @@ export function AssistantWidget({ userKey = "" }: { userKey?: string }) {
         try {
           localStorage.setItem(
             SUGG_KEY,
-            JSON.stringify({ d: new Date().toISOString().slice(0, 10), u: userKey, s }),
+            JSON.stringify({ d: new Date().toISOString().slice(0, 10), u: userKey, l: locale, s }),
           );
         } catch {
           /* приватный режим */
@@ -86,7 +88,7 @@ export function AssistantWidget({ userKey = "" }: { userKey?: string }) {
       .catch(() => {
         /* остаются статичные подсказки */
       });
-  }, [open, aiSuggestions, userKey]);
+  }, [open, aiSuggestions, userKey, locale]);
   // Переход по вкладкам/ссылкам — панель закрывается, чтобы не загораживать
   // контент. Разговор в sessionStorage, ничего не теряется.
   const [prevPathname, setPrevPathname] = useState(pathname);

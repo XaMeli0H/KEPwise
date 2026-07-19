@@ -64,6 +64,12 @@ body {
   font-family: var(--font-sans), system-ui, sans-serif;
 }
 
+/* Лендинг: нижней навигации приложения нет, поэтому cookie-баннер прижимаем
+   к низу экрана (в приложении он поднят над таб-баром). */
+body:has([data-landing]) .cookie-notice {
+  bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
 /* ─── Liquid glass styles ────────────────────────────────────────────────────
    Two variants share the same frosted treatment via the [data-style^="liquid"]
    prefix selector: "liquid" (over the navy/light theme) and "liquid_black"

@@ -2,6 +2,9 @@ import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 
 const PUBLIC_PATHS = [
+  // Лендинг: «/» публичный (точное совпадение — startsWith даёт лишь "//…").
+  // Залогиненных сам page.tsx уводит в /fleet.
+  "/",
   "/login",
   "/auth/callback",
   // Юридические страницы — доступны без входа (ссылки с формы логина).

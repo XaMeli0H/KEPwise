@@ -10,6 +10,17 @@ import type { Locale } from "@/lib/i18n/messages";
 // владельца (в отличие от chat/damage/complaint в platform_ai_models).
 const MODEL = "claude-haiku-4-5";
 
+// Явное имя языка для промпта: голый код ("ru") Haiku иногда игнорирует и
+// подмешивает немецкий из фактов (названия машин и туров в JSON — немецкие).
+const LANGUAGE_NAMES: Record<Locale, string> = {
+  de: "German",
+  ru: "Russian",
+  ro: "Romanian",
+  en: "English",
+  tr: "Turkish",
+  pl: "Polish",
+};
+
 const TOOL: Anthropic.Tool = {
   name: "report_suggestions",
   description: "Report exactly 3 short suggested questions for the assistant welcome screen.",
@@ -72,7 +83,8 @@ export async function generateSuggestions(
           "Propose exactly 3 short, concrete questions/commands this user would plausibly tap right now. " +
           "Prefer what the facts make urgent (service due, open complaints, vacations); only suggest topics " +
           "within the user's modules. No greetings, no numbering, each max ~45 characters. " +
-          `Write them in the user's language: "${locale}".`,
+          `LANGUAGE RULE: all 3 suggestions MUST be entirely in ${LANGUAGE_NAMES[locale]} — every word, ` +
+          "no mixing, even though the facts JSON contains German labels.",
       },
     ],
   });

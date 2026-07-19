@@ -41,7 +41,7 @@ export function CookieNotice({
   // перекрывал таб-бар и перехватывал тапы. pointer-events-none на обёртке +
   // auto на карточке — прозрачные поля обёртки не блокируют навигацию под ними.
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-50 p-3">
+    <div className="cookie-notice pointer-events-none fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-50 p-3">
       <div className="pointer-events-auto mx-auto flex max-w-lg flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-3 text-xs shadow-lg">
         <span className="min-w-0 flex-1">
           🍪 {text}{" "}
