@@ -6,7 +6,7 @@ import type { LandingCopy } from "@/lib/landing/copy";
 // ФОРМУЛА-ЗАГЛУШКА (прайсинг ещё обсуждается): базовая плата + за машину.
 // Менять здесь — калькулятор и подпись пересчитаются сами.
 const BASE_EUR = 29;
-const PER_VEHICLE_EUR = 5;
+const PER_VEHICLE_EUR = 20;
 // Сегмент «ab 5 Fahrzeugen» — как в hero и подзаголовке блока цены.
 const MIN_VEHICLES = 5;
 const MAX_SLIDER = 100;
