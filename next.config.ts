@@ -24,6 +24,12 @@ const nextConfig: NextConfig = {
         // 'self' here.
         source: "/:path*",
         headers: [
+          // На кастомном домене Vercel ставит только max-age; includeSubDomains
+          // и preload задаём сами (www тоже на Vercel — HTTPS гарантирован).
+          {
+            key: "Strict-Transport-Security",
+            value: "max-age=63072000; includeSubDomains; preload",
+          },
           { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
           { key: "X-Content-Type-Options", value: "nosniff" },

@@ -24,6 +24,11 @@ export const metadata: Metadata = {
   // Наследуется страницами без собственного canonical; страницы с дублями
   // от query-параметров (/login?next=…) задают свой в page-level metadata.
   alternates: { canonical: "/" },
+  // Search Console: токен задаётся в Vercel env (GOOGLE_SITE_VERIFICATION),
+  // без него тег просто не рендерится.
+  verification: process.env.GOOGLE_SITE_VERIFICATION
+    ? { google: process.env.GOOGLE_SITE_VERIFICATION }
+    : undefined,
   openGraph: {
     title: "KEPwise",
     description: "Smarte Logistik. Bessere Kontrolle.",

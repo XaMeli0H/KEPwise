@@ -9,8 +9,20 @@ import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Input, Label } from "@/components/ui/input";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
 
+// /login — единственная индексируемая «витрина» до появления лендинга, поэтому
+// позиционирование в title живёт здесь (в app-разделах остаётся короткий «KEPwise»).
 // Canonical схлопывает дубли от query-параметров (/login?next=…, /login?error=…).
-export const metadata = { alternates: { canonical: "/login" } };
+export const metadata = {
+  title: "KEPwise — Flottenmanagement für KEP-Dienstleister",
+  description:
+    "KEPwise: Fahrzeuge, Fahrer, Touren, Schäden und Werkstatt für KEP-Dienstleister — in einer App.",
+  openGraph: {
+    title: "KEPwise — Flottenmanagement für KEP-Dienstleister",
+    description:
+      "Fahrzeuge, Fahrer, Touren, Schäden und Werkstatt für KEP-Dienstleister — in einer App.",
+  },
+  alternates: { canonical: "/login" },
+};
 
 export default async function LoginPage({
   searchParams,
