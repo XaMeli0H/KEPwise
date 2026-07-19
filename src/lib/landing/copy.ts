@@ -267,7 +267,7 @@ const de: LandingCopy = {
   },
   finalCta: {
     title: "In 15 Minuten wissen Sie, ob KEPwise zu Ihnen passt.",
-    text: "Sie müssen nichts installieren und niemanden schulen. Schreiben Sie uns — wir zeigen Ihnen am Telefon, wie KEPwise für Ihren Betrieb aussieht. Auf Deutsch, Russisch oder Rumänisch.",
+    text: "Sie müssen nichts installieren und niemanden schulen. Schreiben Sie uns, wenn Sie weitere Fragen haben.",
     whatsapp: "Demo per WhatsApp anfragen",
     emailLabel: "oder per E-Mail:",
   },
@@ -460,7 +460,7 @@ const ru: LandingCopy = {
   },
   finalCta: {
     title: "За 15 минут вы поймёте, подходит ли вам KEPwise.",
-    text: "Не нужно ничего устанавливать и никого обучать. Напишите нам — покажем по телефону, как KEPwise будет выглядеть для вашей фирмы. На немецком, русском или румынском.",
+    text: "Не нужно ничего устанавливать и никого обучать. Напишите нам, если у вас возникнут дополнительные вопросы.",
     whatsapp: "Запросить демо в WhatsApp",
     emailLabel: "или по почте:",
   },
@@ -652,7 +652,7 @@ const ro: LandingCopy = {
   },
   finalCta: {
     title: "În 15 minute știți dacă KEPwise se potrivește firmei dvs.",
-    text: "Nu trebuie să instalați nimic, nici să instruiți pe nimeni. Scrieți-ne — vă arătăm la telefon cum arată KEPwise pentru firma dvs. În germană, rusă sau română.",
+    text: "Nu trebuie să instalați nimic, nici să instruiți pe nimeni. Scrieți-ne dacă mai aveți întrebări.",
     whatsapp: "Cereți un demo pe WhatsApp",
     emailLabel: "sau pe e-mail:",
   },
@@ -844,7 +844,7 @@ const en: LandingCopy = {
   },
   finalCta: {
     title: "In 15 minutes you'll know if KEPwise fits your business.",
-    text: "Nothing to install, nobody to train. Write to us — we'll show you on a call what KEPwise looks like for your operation. In German, Russian or Romanian.",
+    text: "Nothing to install, nobody to train. Write to us if you have any further questions.",
     whatsapp: "Request a demo on WhatsApp",
     emailLabel: "or by email:",
   },
@@ -1036,7 +1036,7 @@ const tr: LandingCopy = {
   },
   finalCta: {
     title: "KEPwise'ın size uyup uymadığını 15 dakikada görürsünüz.",
-    text: "Hiçbir şey kurmanız, kimseyi eğitmeniz gerekmez. Bize yazın — telefonda KEPwise'ın işletmeniz için nasıl göründüğünü gösterelim. Almanca, Rusça veya Rumence.",
+    text: "Hiçbir şey kurmanız, kimseyi eğitmeniz gerekmez. Başka sorularınız olursa bize yazın.",
     whatsapp: "WhatsApp'tan demo isteyin",
     emailLabel: "veya e-postayla:",
   },
@@ -1228,7 +1228,7 @@ const pl: LandingCopy = {
   },
   finalCta: {
     title: "W 15 minut wiesz, czy KEPwise pasuje do Twojej firmy.",
-    text: "Niczego nie musisz instalować ani nikogo szkolić. Napisz do nas — pokażemy Ci przez telefon, jak KEPwise będzie wyglądać w Twojej firmie. Po niemiecku, rosyjsku lub rumuńsku.",
+    text: "Niczego nie musisz instalować ani nikogo szkolić. Napisz do nas, jeśli masz dodatkowe pytania.",
     whatsapp: "Zamów demo przez WhatsApp",
     emailLabel: "albo e-mailem:",
   },
