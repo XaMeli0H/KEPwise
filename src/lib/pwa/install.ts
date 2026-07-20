@@ -9,6 +9,17 @@ export function isIos(ua: string, maxTouchPoints = 0): boolean {
   return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1);
 }
 
+// Какую инструкцию показывать, когда нативного диалога установки нет:
+// iOS — «Поделиться → На экран Домой», Android — меню браузера ⋮,
+// десктоп — значок установки в адресной строке.
+export type InstallHintKind = "ios" | "android" | "desktop";
+
+export function installHintKind(ua: string, maxTouchPoints = 0): InstallHintKind {
+  if (isIos(ua, maxTouchPoints)) return "ios";
+  if (/Android/.test(ua)) return "android";
+  return "desktop";
+}
+
 export function isStandalone(
   displayModeStandalone: boolean,
   navigatorStandalone?: boolean,

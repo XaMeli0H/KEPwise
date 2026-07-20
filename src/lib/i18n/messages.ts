@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    pwaInstallDesktopHint: "Klicke in der Adressleiste von Chrome/Edge auf das Installations-Symbol oder öffne das Browser-Menü ⋮ → „App installieren“. Ist die App bereits installiert, fehlt das Symbol — starte KEPwise über deine App-Liste.",
     gotIt: "Verstanden",
     pwaInstallMenuHint: "Öffne das Browser-Menü (⋮) und wähle „App installieren“ oder „Zum Startbildschirm hinzufügen“.",
     forgotPasswordNotFound: "Kein Konto mit dieser E-Mail-Adresse gefunden.",
@@ -870,6 +871,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    pwaInstallDesktopHint: "Нажмите значок установки в адресной строке Chrome/Edge или откройте меню браузера ⋮ → «Установить приложение». Если приложение уже установлено, значка не будет — откройте KEPwise из списка приложений.",
     gotIt: "Понятно",
     pwaInstallMenuHint: "Откройте меню браузера (⋮) и выберите «Установить приложение» или «Добавить на главный экран».",
     forgotPasswordNotFound: "Аккаунт с таким e-mail не найден.",
@@ -1691,6 +1693,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    pwaInstallDesktopHint: "Apasă pictograma de instalare din bara de adrese Chrome/Edge sau deschide meniul browserului ⋮ → „Instalează aplicația”. Dacă aplicația e deja instalată, pictograma lipsește — deschide KEPwise din lista de aplicații.",
     gotIt: "Am înțeles",
     pwaInstallMenuHint: "Deschide meniul browserului (⋮) și alege „Instalează aplicația” sau „Adaugă la ecranul principal”.",
     forgotPasswordNotFound: "Nu există niciun cont cu acest e-mail.",
@@ -2512,6 +2515,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    pwaInstallDesktopHint: "Click the install icon in the Chrome/Edge address bar, or open the browser menu ⋮ → “Install app”. If the app is already installed, the icon is hidden — open KEPwise from your apps list.",
     gotIt: "Got it",
     pwaInstallMenuHint: "Open the browser menu (⋮) and choose “Install app” or “Add to Home Screen”.",
     forgotPasswordNotFound: "No account found with this email address.",
@@ -3333,6 +3337,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    pwaInstallDesktopHint: "Chrome/Edge adres çubuğundaki yükleme simgesine tıklayın veya tarayıcı menüsü ⋮ → „Uygulamayı yükle”yi seçin. Uygulama zaten yüklüyse simge görünmez — KEPwise'ı uygulama listenizden açın.",
     gotIt: "Anladım",
     pwaInstallMenuHint: "Tarayıcı menüsünü (⋮) açın, „Uygulamayı yükle” veya „Ana ekrana ekle” seçeneğini seçin.",
     forgotPasswordNotFound: "Bu e-posta adresiyle bir hesap bulunamadı.",
@@ -4154,6 +4159,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    pwaInstallDesktopHint: "Kliknij ikonę instalacji w pasku adresu Chrome/Edge lub otwórz menu przeglądarki ⋮ → „Zainstaluj aplikację”. Jeśli aplikacja jest już zainstalowana, ikona się nie pojawi — otwórz KEPwise z listy aplikacji.",
     gotIt: "Rozumiem",
     pwaInstallMenuHint: "Otwórz menu przeglądarki (⋮) i wybierz „Zainstaluj aplikację” lub „Dodaj do ekranu głównego”.",
     forgotPasswordNotFound: "Nie znaleziono konta z tym adresem e-mail.",

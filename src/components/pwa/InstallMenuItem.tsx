@@ -5,16 +5,17 @@
 // устройстве не зафиксирована). Где есть нативный диалог (Android/Chrome,
 // десктопный Chrome) — вызывает его; иначе показывает инструкцию под платформу.
 
-import { useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { AppIcon } from "@/components/ui/app-icon";
-import { isIos, isStandalone } from "@/lib/pwa/install";
+import { installHintKind, isStandalone } from "@/lib/pwa/install";
 import {
   INSTALLED_KEY,
   consumeDeferredPrompt,
   getDeferredPrompt,
   subscribeInstallPrompt,
 } from "@/lib/pwa/install-prompt-store";
+import { useDelayedClose } from "@/lib/hooks/use-delayed-close";
 
 const emptySubscribe = () => () => {};
 
@@ -30,13 +31,15 @@ export function InstallMenuItem({ closeSheet }: { closeSheet: () => void }) {
       ) && localStorage.getItem(INSTALLED_KEY) !== "1",
     () => false,
   );
-  const ios = useSyncExternalStore(
+  const hint = useSyncExternalStore(
     emptySubscribe,
-    () => isIos(navigator.userAgent, navigator.maxTouchPoints),
-    () => false,
+    () => installHintKind(navigator.userAgent, navigator.maxTouchPoints),
+    () => "desktop" as const,
   );
   const deferred = useSyncExternalStore(subscribeInstallPrompt, getDeferredPrompt, () => null);
-  const [howOpen, setHowOpen] = useState(false);
+  // Модалка закрывается двухфазно (useDelayedClose) — под кнопкой «Понятно»
+  // в шите лежит «Выйти», ghost click iOS не должен до него добраться.
+  const { phase: modalPhase, open: openModal, close: closeModal } = useDelayedClose("closed");
 
   if (!inBrowser) return null;
 
@@ -52,8 +55,15 @@ export function InstallMenuItem({ closeSheet }: { closeSheet: () => void }) {
       consumeDeferredPrompt();
       return;
     }
-    setHowOpen(true);
+    openModal();
   };
+
+  const hintText =
+    hint === "ios"
+      ? t("pwaInstallIosHint")
+      : hint === "android"
+        ? t("pwaInstallMenuHint")
+        : t("pwaInstallDesktopHint");
 
   return (
     <>
@@ -65,26 +75,26 @@ export function InstallMenuItem({ closeSheet }: { closeSheet: () => void }) {
         <AppIcon name="install" className="size-5" />
         {t("pwaInstall")}
       </button>
-      {howOpen && (
+      {modalPhase !== "closed" && (
         <div
-          className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 p-3 sm:items-center"
+          className={`fixed inset-0 z-[70] flex items-end justify-center bg-black/40 p-3 transition-opacity duration-300 sm:items-center ${
+            modalPhase === "closing" ? "opacity-0" : ""
+          }`}
           role="dialog"
           aria-modal="true"
-          onClick={() => setHowOpen(false)}
+          onClick={closeModal}
         >
           <div
             className="w-full max-w-sm rounded-2xl border border-border bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg"
             onClick={(e) => e.stopPropagation()}
           >
             <p className="text-base font-semibold text-foreground">{t("pwaInstall")}</p>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {ios ? t("pwaInstallIosHint") : t("pwaInstallMenuHint")}
-            </p>
+            <p className="mt-2 text-sm text-muted-foreground">{hintText}</p>
             <div className="mt-4 flex justify-end">
               <button
                 type="button"
                 autoFocus
-                onClick={() => setHowOpen(false)}
+                onClick={closeModal}
                 className="min-h-9 rounded-lg bg-accent px-3 text-sm font-medium text-white hover:opacity-90"
               >
                 {t("gotIt")}
