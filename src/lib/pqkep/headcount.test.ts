@@ -78,6 +78,30 @@ describe("annualAverageHeadcount", () => {
     const r = annualAverageHeadcount([base], 2027, "2026-07-20");
     expect(r.full_time).toEqual({ total: 0, kep: 0 });
   });
+
+  it("високосный февраль: нанятый 29.02 активен Feb+Mar из 3 месяцев → 1", () => {
+    const r = annualAverageHeadcount(
+      [{ ...base, employed_since: "2024-02-29" }],
+      2024,
+      "2024-03-15",
+    );
+    // 2/3 → Math.round(0.667) = 1; ловит баг «февраль кончается 28-го».
+    expect(r.full_time).toEqual({ total: 1, kep: 1 });
+  });
+
+  it("границы месяца: найм в последний день и увольнение в первый день засчитывают месяц", () => {
+    const r = annualAverageHeadcount(
+      [
+        { ...base, employed_since: "2026-01-31" },
+        { ...base, employment_type: "part_time", employed_until: "2026-01-01" },
+      ],
+      2026,
+      "2026-01-20",
+    );
+    // Скоуп = 1 месяц (январь): оба активны хотя бы день января.
+    expect(r.full_time).toEqual({ total: 1, kep: 1 });
+    expect(r.part_time).toEqual({ total: 1, kep: 1 });
+  });
 });
 
 describe("applyHeadcountOverrides", () => {
@@ -90,5 +114,14 @@ describe("applyHeadcountOverrides", () => {
     ]);
     expect(out.full_time).toEqual({ total: 12, kep: 5 });
     expect(out.mini_job).toEqual({ total: 2, kep: 2 });
+  });
+
+  it("не мутирует исходный computed", () => {
+    const computed = emptyYearHeadcounts();
+    computed.full_time = { total: 5, kep: 5 };
+    applyHeadcountOverrides(computed, [
+      { category: "full_time", total_count: 12, kep_count: 12 },
+    ]);
+    expect(computed.full_time).toEqual({ total: 5, kep: 5 });
   });
 });

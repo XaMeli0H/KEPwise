@@ -8,21 +8,28 @@ export type HeadcountEmployee = {
   is_kep: boolean;
   employed_since: string | null; // YYYY-MM-DD; null = «давно», считается с начала времён
   employed_until: string | null; // YYYY-MM-DD; null = работает
-  archived_at: string | null; // fallback-дата ухода для записей без employed_until
+  // Fallback-дата ухода для записей без employed_until. После restore оба поля
+  // очищаются — история непрерывна («зарастает»); разрывы занятости за прошлые
+  // годы корректируются через pq_headcount_overrides.
+  archived_at: string | null;
 };
 
 export type YearHeadcounts = Record<EmploymentType, { total: number; kep: number }>;
 
-const CATEGORIES: EmploymentType[] = [
-  "full_time",
-  "part_time",
-  "mini_job",
-  "temporary",
-  "lent_out",
-  "borrowed",
-  "managing_director",
-  "unknown",
-];
+// Record<EmploymentType, true> — компилятор требует ровно все значения enum:
+// новое значение employment_type без строки здесь = ошибка компиляции, а не
+// TypeError на проде при первом сотруднике новой категории.
+const CATEGORY_SET: Record<EmploymentType, true> = {
+  full_time: true,
+  part_time: true,
+  mini_job: true,
+  temporary: true,
+  lent_out: true,
+  borrowed: true,
+  managing_director: true,
+  unknown: true,
+};
+const CATEGORIES = Object.keys(CATEGORY_SET) as EmploymentType[];
 
 export function emptyYearHeadcounts(): YearHeadcounts {
   return Object.fromEntries(
