@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    pqArchive: "Archivieren",
     pqDataLink: "Daten nach Jahren",
     pqProfileLink: "Unternehmensdaten",
     pqIsKep: "Im Bereich KEP tätig",
@@ -920,6 +921,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    pqArchive: "В архив",
     pqDataLink: "Данные по годам",
     pqProfileLink: "Данные фирмы",
     pqIsKep: "Занят в сфере KEP",
@@ -1791,6 +1793,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    pqArchive: "Arhivează",
     pqDataLink: "Date pe ani",
     pqProfileLink: "Datele firmei",
     pqIsKep: "Activ în domeniul KEP",
@@ -2662,6 +2665,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    pqArchive: "Archive",
     pqDataLink: "Data by year",
     pqProfileLink: "Company data",
     pqIsKep: "Works in KEP",
@@ -3533,6 +3537,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    pqArchive: "Arşivle",
     pqDataLink: "Yıllık veriler",
     pqProfileLink: "Firma bilgileri",
     pqIsKep: "KEP alanında çalışıyor",
@@ -4404,6 +4409,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    pqArchive: "Archiwizuj",
     pqDataLink: "Dane wg lat",
     pqProfileLink: "Dane firmy",
     pqIsKep: "Pracuje w KEP",

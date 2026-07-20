@@ -1779,7 +1779,7 @@ export default async function PqDataPage() {
               <form action={archiveSub}>
                 <input type="hidden" name="id" value={s.id} />
                 <button type="submit" className="text-xs text-muted-foreground hover:underline">
-                  {t(locale, "archive")}
+                  {t(locale, "pqArchive")}
                 </button>
               </form>
             </div>
