@@ -173,6 +173,108 @@ async function main() {
     console.log("Inserted", employees.length, "employees");
   }
 
+  // ——— PQ-KEP v2: категории занятости, профиль, обороты, Nachunternehmer ———
+  {
+    const { data: seededEmployees } = await supabase
+      .from("employees")
+      .select("id, full_name")
+      .eq("organization_id", orgId)
+      .order("full_name");
+    const list = seededEmployees ?? [];
+    // Разнообразие категорий: большинство — Vollzeit, пара Teilzeit, один Minijob,
+    // один GF ausführend; один не-KEP (офис).
+    for (let i = 0; i < list.length; i++) {
+      const employment_type =
+        i === 0 ? "managing_director" : i <= 2 ? "part_time" : i === 3 ? "mini_job" : "full_time";
+      await supabase
+        .from("employees")
+        .update({
+          employment_type,
+          is_kep: i !== 4,
+          employed_since: i % 2 === 0 ? "2024-03-01" : "2025-02-01",
+        })
+        .eq("id", list[i].id);
+    }
+
+    await supabase.from("pq_company_profiles").upsert(
+      {
+        organization_id: orgId,
+        legal_form: "GmbH",
+        hr_registered: true,
+        hr_number: "HRB 12345",
+        hr_court: "Amtsgericht Dortmund",
+        street: "Musterstraße 12",
+        postal_code: "44135",
+        city: "Dortmund",
+        homepage: "www.beispiel-kurier.de",
+        branches: [],
+        clients: ["GLS Germany", "DPD Deutschland"],
+        contact_name: "Mustermann, Max",
+        contact_function: "Geschäftsführer",
+        contact_phone: "+49 175 000 00 00",
+        contact_email: "info@beispiel-kurier.de",
+        pq_status: "in_progress",
+      },
+      { onConflict: "organization_id" },
+    );
+
+    const year = new Date().getFullYear();
+    await supabase.from("pq_revenues").upsert(
+      [
+        { organization_id: orgId, year: year - 2, total_cents: 89000000, kep_cents: 87500000 },
+        { organization_id: orgId, year: year - 1, total_cents: 112000000, kep_cents: 109800000 },
+        {
+          organization_id: orgId,
+          year,
+          total_cents: 59000000,
+          kep_cents: 58100000,
+          through_date: new Date().toISOString().slice(0, 10),
+        },
+      ],
+      { onConflict: "organization_id,year" },
+    );
+
+    // Переопределение года N-2 (до внедрения KEPwise).
+    await supabase.from("pq_headcount_overrides").upsert(
+      [
+        { organization_id: orgId, year: year - 2, category: "full_time", total_count: 12, kep_count: 12 },
+        { organization_id: orgId, year: year - 2, category: "mini_job", total_count: 2, kep_count: 2 },
+      ],
+      { onConflict: "organization_id,year,category" },
+    );
+
+    // Nachunternehmer: без onConflict на insert — проверяем по имени, чтобы
+    // повторный прогон seed не плодил дубликаты (по образцу organizations выше).
+    const { data: existingSub } = await supabase
+      .from("pq_subcontractors")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("name", "Flink Kurier UG")
+      .maybeSingle();
+
+    let subId: string | undefined = existingSub?.id;
+    if (!subId) {
+      const { data: newSub, error: subError } = await supabase
+        .from("pq_subcontractors")
+        .insert({ organization_id: orgId, name: "Flink Kurier UG", address: "Hansastr. 8, 44137 Dortmund" })
+        .select("id")
+        .single();
+      if (subError) throw subError;
+      subId = newSub?.id;
+    }
+
+    if (subId) {
+      await supabase.from("pq_subcontractor_revenues").upsert(
+        [
+          { organization_id: orgId, subcontractor_id: subId, year: year - 1, amount_cents: 8600000 },
+          { organization_id: orgId, subcontractor_id: subId, year, amount_cents: 4450000 },
+        ],
+        { onConflict: "subcontractor_id,year" },
+      );
+    }
+    console.log("Seeded PQ-KEP v2 data");
+  }
+
   // Personnel: Ausweis documents + partial onboarding + one sick leave.
   const { count: docCount } = await supabase
     .from("employee_documents")
@@ -206,11 +308,12 @@ async function main() {
       if (docError) throw docError;
 
       // First three drivers: partial onboarding (5 of 8 items done).
+      // employment_type для всех сотрудников уже задан блоком PQ-KEP v2 выше —
+      // здесь его не трогаем, чтобы не затирать разнообразие категорий.
       for (const e of allEmployees.slice(0, 3)) {
         const { error: updateError } = await supabase
           .from("employees")
           .update({
-            employment_type: "full_time",
             onboarding: {
               contract: plusDays(-20),
               id: plusDays(-20),
