@@ -10,7 +10,15 @@ export type VehicleType = "van" | "truck_small" | "truck_large" | "other";
 export type VehicleClass = "N1" | "N2" | "N3" | "M1" | "other";
 export type VehicleFuelType = "diesel" | "petrol" | "electric";
 
-export type EmploymentType = "full_time" | "part_time" | "mini_job" | "unknown";
+export type EmploymentType =
+  | "full_time"
+  | "part_time"
+  | "mini_job"
+  | "temporary" // vorübergehend Beschäftigte (PQ-KEP)
+  | "lent_out" // verliehene Beschäftigte (PQ-KEP)
+  | "borrowed" // überlassene / entliehene Beschäftigte (PQ-KEP)
+  | "managing_director" // Geschäftsführer ausführend tätig (PQ-KEP)
+  | "unknown";
 
 export type DocumentType = "contract" | "ausweis" | "drivers_license" | "other";
 
@@ -345,6 +353,10 @@ export interface Employee {
   address: string;
   birth_date: string | null;
   employed_since: string | null;
+  /** Уволен с (дата); null = работает. Питает среднегодовые PQ-KEP-счётчики. */
+  employed_until: string | null;
+  /** Разрез анкеты PQ-KEP «gesamt / im Bereich KEP». */
+  is_kep: boolean;
   notes: string;
   vacation_days_per_year: number | null;
   vacation_days_adjustment: number;
@@ -506,4 +518,123 @@ export interface SessionContext {
   supportMode: boolean;
   // Конец сессии поддержки (ISO) — для обратного отсчёта в баннере.
   supportExpiresAt: string | null;
+}
+
+// ===== PQ-KEP v2 (анкета Eigenerklärungen v15.1 + Grundlagen 4.1) =====
+
+export type PqDocumentType =
+  | "handelsregister"
+  | "gewerbeanmeldung"
+  | "bnetza"
+  | "ihk"
+  | "finanzamt"
+  | "krankenkasse"
+  | "bg_verkehr"
+  | "gzr"
+  | "eigenerklaerungen"
+  | "gueterkraft_lizenz";
+
+export const PQ_DOCUMENT_TYPES: PqDocumentType[] = [
+  "handelsregister",
+  "gewerbeanmeldung",
+  "bnetza",
+  "ihk",
+  "finanzamt",
+  "krankenkasse",
+  "bg_verkehr",
+  "gzr",
+  "eigenerklaerungen",
+  "gueterkraft_lizenz",
+];
+
+export type PqStatus = "none" | "in_progress" | "listed";
+
+export interface PqCompanyProfile {
+  id: string;
+  organization_id: string;
+  legal_form: string;
+  hr_registered: boolean;
+  hr_number: string;
+  hr_court: string;
+  street: string;
+  postal_code: string;
+  city: string;
+  homepage: string;
+  branches: { street: string; postal_code: string; city: string }[];
+  clients: string[];
+  contact_name: string;
+  contact_function: string;
+  contact_phone: string;
+  contact_email: string;
+  pq_status: PqStatus;
+  pq_number: string;
+  pq_listed_since: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PqHeadcountOverride {
+  id: string;
+  organization_id: string;
+  year: number;
+  category: EmploymentType;
+  total_count: number | null;
+  kep_count: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PqRevenue {
+  id: string;
+  organization_id: string;
+  year: number;
+  total_cents: number | null;
+  kep_cents: number | null;
+  through_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PqSubcontractor {
+  id: string;
+  organization_id: string;
+  name: string;
+  address: string;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PqSubcontractorRevenue {
+  id: string;
+  organization_id: string;
+  subcontractor_id: string;
+  year: number;
+  amount_cents: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PqDocument {
+  id: string;
+  organization_id: string;
+  doc_type: PqDocumentType;
+  label: string;
+  issued_on: string;
+  valid_until: string | null;
+  file_path: string | null;
+  note: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmployeeAusweisNotice {
+  id: string;
+  organization_id: string;
+  employee_id: string;
+  notified_on: string;
+  notified_by: string | null;
+  file_path: string | null;
+  created_at: string;
 }

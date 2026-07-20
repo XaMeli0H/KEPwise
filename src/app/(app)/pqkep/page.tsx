@@ -10,6 +10,10 @@ const TYPE_KEY: Record<EmploymentType, string> = {
   full_time: "pqFullTime",
   part_time: "pqPartTime",
   mini_job: "pqMiniJob",
+  temporary: "pqTemporary",
+  lent_out: "pqLentOut",
+  borrowed: "pqBorrowed",
+  managing_director: "pqManagingDir",
   unknown: "pqUnknown",
 };
 

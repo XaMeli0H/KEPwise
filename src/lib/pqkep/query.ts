@@ -27,6 +27,10 @@ const EMPTY_TYPES: Record<EmploymentType, number> = {
   full_time: 0,
   part_time: 0,
   mini_job: 0,
+  temporary: 0,
+  lent_out: 0,
+  borrowed: 0,
+  managing_director: 0,
   unknown: 0,
 };
 

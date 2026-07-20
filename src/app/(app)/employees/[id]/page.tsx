@@ -30,6 +30,10 @@ const EMPLOYMENT_KEY: Record<EmploymentType, string> = {
   full_time: "fullTime",
   part_time: "partTime",
   mini_job: "miniJob",
+  temporary: "temporaryType",
+  lent_out: "lentOutType",
+  borrowed: "borrowedType",
+  managing_director: "managingDirectorType",
   unknown: "unknownType",
 };
 
@@ -321,6 +325,10 @@ export default async function EmployeeDetailPage({
               <option value="full_time">{t(locale, "fullTime")}</option>
               <option value="part_time">{t(locale, "partTime")}</option>
               <option value="mini_job">{t(locale, "miniJob")}</option>
+              <option value="temporary">{t(locale, "temporaryType")}</option>
+              <option value="lent_out">{t(locale, "lentOutType")}</option>
+              <option value="borrowed">{t(locale, "borrowedType")}</option>
+              <option value="managing_director">{t(locale, "managingDirectorType")}</option>
               <option value="unknown">{t(locale, "unknownType")}</option>
             </Select>
           </div>
