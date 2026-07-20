@@ -41,7 +41,8 @@ export type AppIconName =
   | "gauge"
   | "archive"
   | "support"
-  | "eye";
+  | "eye"
+  | "install";
 
 const PATHS: Record<AppIconName, ReactNode> = {
   truck: (
@@ -297,6 +298,15 @@ const PATHS: Record<AppIconName, ReactNode> = {
     <>
       <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
       <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  // Смартфон со стрелкой загрузки — установка PWA (не путать с "import").
+  install: (
+    <>
+      <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+      <path d="M12 7.5v6" />
+      <path d="M9.5 11 12 13.5 14.5 11" />
+      <path d="M11 18.5h2" />
     </>
   ),
 };

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
+// Side-effect: ранний захват beforeinstallprompt до маунта остальных компонентов.
+import "@/lib/pwa/install-prompt-store";
 
 export function ServiceWorkerRegistrar() {
   useEffect(() => {

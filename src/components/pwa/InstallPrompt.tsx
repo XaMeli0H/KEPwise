@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useI18n } from "@/lib/i18n/context";
-import { isIosSafari, isStandalone, shouldShowPrompt } from "@/lib/pwa/install";
-
-const DISMISS_KEY = "kepwise-pwa-dismissed";
-
-type BeforeInstallPromptEvent = Event & {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-};
+import { isIos, isStandalone, isDismissed, shouldShowPrompt } from "@/lib/pwa/install";
+import {
+  DISMISS_KEY,
+  INSTALLED_KEY,
+  consumeDeferredPrompt,
+  getDeferredPrompt,
+  subscribeInstallPrompt,
+} from "@/lib/pwa/install-prompt-store";
 
 const emptySubscribe = () => () => {};
 
@@ -27,37 +27,26 @@ export function InstallPrompt() {
           window.matchMedia("(display-mode: standalone)").matches,
           (navigator as Navigator & { standalone?: boolean }).standalone,
         ),
-        dismissed: localStorage.getItem(DISMISS_KEY) === "1",
+        installed: localStorage.getItem(INSTALLED_KEY) === "1",
+        dismissed: isDismissed(localStorage.getItem(DISMISS_KEY), Date.now()),
       }),
     () => false,
   );
+  // Любой iOS-браузер: beforeinstallprompt на iOS не бывает — показываем подсказку.
   const ios = useSyncExternalStore(
     emptySubscribe,
-    () => isIosSafari(navigator.userAgent),
+    () => isIos(navigator.userAgent, navigator.maxTouchPoints),
     () => false,
   );
-
-  const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
+  const deferred = useSyncExternalStore(subscribeInstallPrompt, getDeferredPrompt, () => null);
   const [dismissed, setDismissed] = useState(false);
-
-  // Android/Chrome: capture the install prompt event (fires asynchronously).
-  // iOS Safari never fires it, so skip the listener there.
-  useEffect(() => {
-    if (!eligible || ios) return;
-    const onBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferred(e as BeforeInstallPromptEvent);
-    };
-    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-    return () =>
-      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-  }, [eligible, ios]);
 
   const visible = eligible && !dismissed && (ios || deferred !== null);
   if (!visible) return null;
 
   const dismiss = () => {
-    localStorage.setItem(DISMISS_KEY, "1");
+    // Не навсегда: через 14 дней баннер вернётся (isDismissed).
+    localStorage.setItem(DISMISS_KEY, String(Date.now()));
     setDismissed(true);
   };
 
@@ -68,6 +57,7 @@ export function InstallPrompt() {
     } catch {
       // prompt() can reject (already consumed / outside user gesture) — non-fatal
     }
+    consumeDeferredPrompt();
     setDismissed(true);
   };
 

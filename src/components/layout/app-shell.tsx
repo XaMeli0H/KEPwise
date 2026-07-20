@@ -8,6 +8,7 @@ import { signOut } from "@/lib/actions/auth";
 import { clearActiveOrg, startSupportSession, endSupportSession } from "@/lib/actions/platform";
 import { AccessReasonDialog } from "@/components/platform/access-reason-dialog";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
+import { InstallMenuItem } from "@/components/pwa/InstallMenuItem";
 
 const MAX_PRIMARY = 4;
 
@@ -363,6 +364,7 @@ export function AppShell({
                 <AppIcon name="settings" className="size-5" />
                 {t("settings")}
               </Link>
+              <InstallMenuItem closeSheet={closeMore} />
               <form action={signOut}>
                 <button
                   type="submit"

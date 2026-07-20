@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    gotIt: "Verstanden",
+    pwaInstallMenuHint: "Öffne das Browser-Menü (⋮) und wähle „App installieren“ oder „Zum Startbildschirm hinzufügen“.",
     forgotPasswordNotFound: "Kein Konto mit dieser E-Mail-Adresse gefunden.",
     resetRequestAgain: "Neuen Link anfordern",
     resetLinkInvalid: "Der Link ist ungültig oder abgelaufen. Fordern Sie einen neuen an.",
@@ -868,6 +870,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    gotIt: "Понятно",
+    pwaInstallMenuHint: "Откройте меню браузера (⋮) и выберите «Установить приложение» или «Добавить на главный экран».",
     forgotPasswordNotFound: "Аккаунт с таким e-mail не найден.",
     resetRequestAgain: "Запросить новую ссылку",
     resetLinkInvalid: "Ссылка недействительна или устарела. Запросите новую.",
@@ -1687,6 +1691,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    gotIt: "Am înțeles",
+    pwaInstallMenuHint: "Deschide meniul browserului (⋮) și alege „Instalează aplicația” sau „Adaugă la ecranul principal”.",
     forgotPasswordNotFound: "Nu există niciun cont cu acest e-mail.",
     resetRequestAgain: "Solicită un link nou",
     resetLinkInvalid: "Linkul este nevalid sau a expirat. Solicitați unul nou.",
@@ -2506,6 +2512,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    gotIt: "Got it",
+    pwaInstallMenuHint: "Open the browser menu (⋮) and choose “Install app” or “Add to Home Screen”.",
     forgotPasswordNotFound: "No account found with this email address.",
     resetRequestAgain: "Request a new link",
     resetLinkInvalid: "The link is invalid or has expired. Please request a new one.",
@@ -3325,6 +3333,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    gotIt: "Anladım",
+    pwaInstallMenuHint: "Tarayıcı menüsünü (⋮) açın, „Uygulamayı yükle” veya „Ana ekrana ekle” seçeneğini seçin.",
     forgotPasswordNotFound: "Bu e-posta adresiyle bir hesap bulunamadı.",
     resetRequestAgain: "Yeni bağlantı iste",
     resetLinkInvalid: "Bağlantı geçersiz veya süresi dolmuş. Lütfen yenisini isteyin.",
@@ -4144,6 +4154,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    gotIt: "Rozumiem",
+    pwaInstallMenuHint: "Otwórz menu przeglądarki (⋮) i wybierz „Zainstaluj aplikację” lub „Dodaj do ekranu głównego”.",
     forgotPasswordNotFound: "Nie znaleziono konta z tym adresem e-mail.",
     resetRequestAgain: "Poproś o nowy link",
     resetLinkInvalid: "Link jest nieprawidłowy lub wygasł. Poproś o nowy.",
