@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Input, Label } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { getPqYearData } from "@/lib/pqkep/query";
 import {
@@ -50,6 +50,8 @@ export default async function PqDataPage() {
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) redirect("/fleet");
   const locale = resolveLocale(session.profile?.locale);
+  // view-уровень видит данные, но не редактирует (сервер всё равно проверит).
+  const canEdit = isAdmin(session) || canEditModule(session, "compliance");
   const data = await getPqYearData(session.organization.id);
   const currentYear = data.years[2];
   const today = new Date().toISOString().slice(0, 10);
@@ -71,6 +73,8 @@ export default async function PqDataPage() {
         </p>
       )}
 
+      {/* min-w-0: сбрасывает дефолтный min-inline-size fieldset'а, иначе ломается mobile. */}
+      <fieldset disabled={!canEdit} className="min-w-0 space-y-4">
       {/* Матрица численности: своя форма на каждый год (переопределения — годы до KEPwise). */}
       <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
         <div>
@@ -139,9 +143,11 @@ export default async function PqDataPage() {
                   </tbody>
                 </table>
               </div>
-              <SubmitButton variant="secondary">
-                {t(locale, "save")} · {year}
-              </SubmitButton>
+              {canEdit && (
+                <SubmitButton variant="secondary">
+                  {t(locale, "save")} · {year}
+                </SubmitButton>
+              )}
             </form>
           );
         })}
@@ -192,7 +198,7 @@ export default async function PqDataPage() {
                   />
                 </div>
               </div>
-              <SubmitButton variant="secondary">{t(locale, "save")}</SubmitButton>
+              {canEdit && <SubmitButton variant="secondary">{t(locale, "save")}</SubmitButton>}
             </form>
           );
         })}
@@ -218,11 +224,13 @@ export default async function PqDataPage() {
                     <p className="truncate text-sm font-medium">{s.name}</p>
                     {s.address && <p className="truncate text-xs text-muted-foreground">{s.address}</p>}
                   </div>
-                  <form action={archiveSub} className="shrink-0">
-                    <button type="submit" className="text-xs text-muted-foreground hover:underline">
-                      {t(locale, "pqArchive")}
-                    </button>
-                  </form>
+                  {canEdit && (
+                    <form action={archiveSub} className="shrink-0">
+                      <button type="submit" className="text-xs text-muted-foreground hover:underline">
+                        {t(locale, "pqArchive")}
+                      </button>
+                    </form>
+                  )}
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   {[data.years[1], data.years[2]].map((year) => {
@@ -246,7 +254,7 @@ export default async function PqDataPage() {
                             inputMode="decimal"
                             defaultValue={euro(s.revenues[year])}
                           />
-                          <SubmitButton variant="secondary">✓</SubmitButton>
+                          {canEdit && <SubmitButton variant="secondary">✓</SubmitButton>}
                         </div>
                       </form>
                     );
@@ -256,20 +264,23 @@ export default async function PqDataPage() {
             );
           })}
         </div>
-        <form action={addSub} className="grid grid-cols-2 gap-2 border-t border-border pt-3">
-          <div>
-            <Label htmlFor="sub_name">{t(locale, "pqSubName")}</Label>
-            <Input id="sub_name" name="name" required />
-          </div>
-          <div>
-            <Label htmlFor="sub_address">{t(locale, "pqSubAddress")}</Label>
-            <Input id="sub_address" name="address" />
-          </div>
-          <SubmitButton variant="secondary" className="col-span-2">
-            {t(locale, "pqAddSubcontractor")}
-          </SubmitButton>
-        </form>
+        {canEdit && (
+          <form action={addSub} className="grid grid-cols-2 gap-2 border-t border-border pt-3">
+            <div>
+              <Label htmlFor="sub_name">{t(locale, "pqSubName")}</Label>
+              <Input id="sub_name" name="name" required />
+            </div>
+            <div>
+              <Label htmlFor="sub_address">{t(locale, "pqSubAddress")}</Label>
+              <Input id="sub_address" name="address" />
+            </div>
+            <SubmitButton variant="secondary" className="col-span-2">
+              {t(locale, "pqAddSubcontractor")}
+            </SubmitButton>
+          </form>
+        )}
       </section>
+      </fieldset>
     </div>
   );
 }

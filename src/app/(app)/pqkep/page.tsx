@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -40,6 +41,15 @@ export default async function PqKepPage() {
         </a>
       </div>
 
+      <div className="grid grid-cols-2 gap-2">
+        <Link href="/pqkep/profile" className="rounded-2xl bg-card p-3 text-sm font-medium shadow-sm hover:bg-muted">
+          {t(locale, "pqProfileLink")} →
+        </Link>
+        <Link href="/pqkep/data" className="rounded-2xl bg-card p-3 text-sm font-medium shadow-sm hover:bg-muted">
+          {t(locale, "pqDataLink")} →
+        </Link>
+      </div>
+
       <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
         <p className="text-sm font-medium">{t(locale, "fleet")} · {s.vehicles.total}</p>
         <div className="grid grid-cols-3 gap-2">
@@ -54,9 +64,9 @@ export default async function PqKepPage() {
           {t(locale, "employees")} · {s.employees.total}
         </summary>
         <div className="mt-3 grid grid-cols-4 gap-2">
-          {(Object.keys(TYPE_KEY) as EmploymentType[]).map((k) =>
-            stat(t(locale, TYPE_KEY[k]), s.employees.byType[k]),
-          )}
+          {(Object.keys(TYPE_KEY) as EmploymentType[]).map((k) => (
+            <Fragment key={k}>{stat(t(locale, TYPE_KEY[k]), s.employees.byType[k])}</Fragment>
+          ))}
         </div>
         <ul className="mt-3 divide-y divide-border">
           {s.employees.list.map((e) => (

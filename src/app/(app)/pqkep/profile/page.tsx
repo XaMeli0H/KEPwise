@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getPqProfile } from "@/lib/pqkep/query";
 import { savePqProfile } from "@/lib/actions/pqkep";
@@ -14,6 +14,8 @@ export default async function PqProfilePage() {
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) redirect("/fleet");
   const locale = resolveLocale(session.profile?.locale);
+  // view-уровень видит данные, но не редактирует (сервер всё равно проверит).
+  const canEdit = isAdmin(session) || canEditModule(session, "compliance");
   const profile = await getPqProfile(session.organization.id);
 
   async function save(formData: FormData) {
@@ -63,7 +65,8 @@ export default async function PqProfilePage() {
           ✕ {t(locale, "cancel")}
         </Link>
       </div>
-      <form action={save} className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+      <form action={save} className="rounded-2xl bg-card p-4 shadow-sm">
+      <fieldset disabled={!canEdit} className="space-y-3">
         <div>
           <Label htmlFor="legal_form">{t(locale, "pqLegalForm")}</Label>
           <Input id="legal_form" name="legal_form" defaultValue={profile?.legal_form ?? ""} placeholder="GmbH" />
@@ -148,9 +151,12 @@ export default async function PqProfilePage() {
             <Input id="pq_listed_since" name="pq_listed_since" type="date" defaultValue={profile?.pq_listed_since ?? ""} />
           </div>
         </div>
-        <SubmitButton variant="secondary" className="w-full">
-          {t(locale, "save")}
-        </SubmitButton>
+        {canEdit && (
+          <SubmitButton variant="secondary" className="w-full">
+            {t(locale, "save")}
+          </SubmitButton>
+        )}
+      </fieldset>
       </form>
     </div>
   );
