@@ -74,9 +74,14 @@ body:has([data-landing]) .cookie-notice {
    в тёмной теме приложения она почти чёрная, за белым футером выглядит как
    «чёрный экран». Канву красим белым под футер, а над верхним краем страницы
    рисуем тёмный экран-«запас» ::before, чтобы оверскролл над тёмным hero
-   не мигал белым. */
+   не мигал белым.
+   PERF: селектор body — именно `html:has(...) body` (0,1,2), чтобы перебить
+   `[data-style="liquid*"] body` (0,1,1) ниже: их фон с background-attachment:
+   fixed на лендинге не виден (перекрыт непрозрачным контентом), но переводит
+   скролл страницы на main thread (Chromium: kBackgroundAttachmentFixedObject)
+   → рывки колеса/тачпада вместо композиторного скролла. */
 html:has([data-landing]),
-body:has([data-landing]) {
+html:has([data-landing]) body {
   background: #ffffff;
 }
 body:has([data-landing]) {
