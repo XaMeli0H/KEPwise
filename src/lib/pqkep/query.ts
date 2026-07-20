@@ -2,6 +2,14 @@
 import { createClient } from "@/lib/supabase/server";
 import type { VehicleClass, EmploymentType } from "@/types/database";
 import { ausweisValid } from "./calc";
+import { annualAverageHeadcount, applyHeadcountOverrides } from "./headcount";
+import type { YearHeadcounts } from "./headcount";
+import type {
+  PqCompanyProfile,
+  PqRevenue,
+  PqSubcontractor,
+  PqSubcontractorRevenue,
+} from "@/types/database";
 
 export type PqKepSummary = {
   vehicles: {
@@ -100,5 +108,110 @@ export async function getPqKepSummary(orgId: string): Promise<PqKepSummary> {
     vehicles: { total: vehicles?.length ?? 0, underThreshold, over, byClass },
     employees: { total: employees?.length ?? 0, byType, list: employeeList },
     drivers: { total: drivers.length, withAusweis, missing },
+  };
+}
+
+// ——— PQ-KEP v2: профиль и данные по годам (анкета: N-2, N-1, aktuell N) ———
+
+export async function getPqProfile(orgId: string): Promise<PqCompanyProfile | null> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("pq_company_profiles")
+    .select("*")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  return (data as PqCompanyProfile | null) ?? null;
+}
+
+export type PqYearData = {
+  years: [number, number, number]; // [N-2, N-1, N]
+  headcounts: Record<number, YearHeadcounts>; // после overrides
+  computed: Record<number, YearHeadcounts>; // до overrides (placeholder в UI)
+  overrides: Record<
+    number,
+    { category: EmploymentType; total_count: number | null; kep_count: number | null }[]
+  >;
+  revenues: Record<number, PqRevenue | null>;
+  subcontractors: (PqSubcontractor & { revenues: Record<number, number | null> })[];
+  unknownCount: number; // активные сотрудники без категории — задача владельцу
+};
+
+export async function getPqYearData(orgId: string): Promise<PqYearData> {
+  const supabase = await createClient();
+  const today = new Date().toISOString().slice(0, 10);
+  const currentYear = Number(today.slice(0, 4));
+  const years: [number, number, number] = [currentYear - 2, currentYear - 1, currentYear];
+
+  const [
+    { data: employees },
+    { data: overrides },
+    { data: revenues },
+    { data: subs },
+    { data: subRevenues },
+  ] = await Promise.all([
+    // ВАЖНО: без фильтра archived_at — история нужна для прошлых лет.
+    supabase
+      .from("employees")
+      .select("employment_type, is_kep, employed_since, employed_until, archived_at")
+      .eq("organization_id", orgId),
+    supabase.from("pq_headcount_overrides").select("*").eq("organization_id", orgId).in("year", years),
+    supabase.from("pq_revenues").select("*").eq("organization_id", orgId).in("year", years),
+    supabase
+      .from("pq_subcontractors")
+      .select("*")
+      .eq("organization_id", orgId)
+      .is("archived_at", null)
+      .order("name"),
+    supabase.from("pq_subcontractor_revenues").select("*").eq("organization_id", orgId).in("year", years),
+  ]);
+
+  const headcounts: PqYearData["headcounts"] = {};
+  const computed: PqYearData["computed"] = {};
+  const overridesByYear: PqYearData["overrides"] = {};
+  for (const y of years) {
+    const yearOverrides = (overrides ?? []).filter((o) => o.year === y);
+    const base = annualAverageHeadcount(
+      (employees ?? []) as Parameters<typeof annualAverageHeadcount>[0],
+      y,
+      today,
+    );
+    computed[y] = base;
+    overridesByYear[y] = yearOverrides.map((o) => ({
+      category: o.category as EmploymentType,
+      total_count: o.total_count,
+      kep_count: o.kep_count,
+    }));
+    headcounts[y] = applyHeadcountOverrides(base, overridesByYear[y]);
+  }
+
+  const revenuesByYear: PqYearData["revenues"] = {};
+  for (const y of years) {
+    revenuesByYear[y] =
+      ((revenues ?? []).find((r) => r.year === y) as PqRevenue | undefined) ?? null;
+  }
+
+  const subcontractors = ((subs ?? []) as PqSubcontractor[]).map((s) => {
+    const byYear: Record<number, number | null> = {};
+    for (const y of years) {
+      const row = (subRevenues ?? []).find(
+        (r) => r.subcontractor_id === s.id && r.year === y,
+      ) as PqSubcontractorRevenue | undefined;
+      byYear[y] = row?.amount_cents ?? null;
+    }
+    return { ...s, revenues: byYear };
+  });
+
+  const unknownCount = (employees ?? []).filter(
+    (e) => e.archived_at === null && e.employment_type === "unknown",
+  ).length;
+
+  return {
+    years,
+    headcounts,
+    computed,
+    overrides: overridesByYear,
+    revenues: revenuesByYear,
+    subcontractors,
+    unknownCount,
   };
 }
