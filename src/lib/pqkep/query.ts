@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { VehicleClass, EmploymentType } from "@/types/database";
 import { ausweisValid } from "./calc";
 import { annualAverageHeadcount, applyHeadcountOverrides } from "./headcount";
-import type { YearHeadcounts } from "./headcount";
+import type { HeadcountEmployee, YearHeadcounts } from "./headcount";
 import type {
   PqCompanyProfile,
   PqRevenue,
@@ -46,7 +46,7 @@ export async function getPqKepSummary(orgId: string): Promise<PqKepSummary> {
   const supabase = await createClient();
   const today = new Date().toISOString().slice(0, 10);
 
-  const [{ data: vehicles }, { data: employees }, { data: docs }] = await Promise.all([
+  const summaryResults = await Promise.all([
     supabase
       .from("vehicles")
       .select("id, vehicle_class")
@@ -64,6 +64,10 @@ export async function getPqKepSummary(orgId: string): Promise<PqKepSummary> {
       .eq("organization_id", orgId)
       .eq("doc_type", "ausweis"),
   ]);
+  for (const r of summaryResults) {
+    if (r.error) throw new Error(r.error.message);
+  }
+  const [{ data: vehicles }, { data: employees }, { data: docs }] = summaryResults;
 
   // Vehicles by class.
   const byClass = { ...EMPTY_CLASSES };
@@ -115,11 +119,12 @@ export async function getPqKepSummary(orgId: string): Promise<PqKepSummary> {
 
 export async function getPqProfile(orgId: string): Promise<PqCompanyProfile | null> {
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("pq_company_profiles")
     .select("*")
     .eq("organization_id", orgId)
     .maybeSingle();
+  if (error) throw new Error(error.message);
   return (data as PqCompanyProfile | null) ?? null;
 }
 
@@ -142,13 +147,7 @@ export async function getPqYearData(orgId: string): Promise<PqYearData> {
   const currentYear = Number(today.slice(0, 4));
   const years: [number, number, number] = [currentYear - 2, currentYear - 1, currentYear];
 
-  const [
-    { data: employees },
-    { data: overrides },
-    { data: revenues },
-    { data: subs },
-    { data: subRevenues },
-  ] = await Promise.all([
+  const results = await Promise.all([
     // ВАЖНО: без фильтра archived_at — история нужна для прошлых лет.
     supabase
       .from("employees")
@@ -164,17 +163,30 @@ export async function getPqYearData(orgId: string): Promise<PqYearData> {
       .order("name"),
     supabase.from("pq_subcontractor_revenues").select("*").eq("organization_id", orgId).in("year", years),
   ]);
+  // Ошибку не глотаем: тихий сбой чтения превратился бы в «правдоподобные нули»
+  // в официальной анкете — хуже честного падения страницы.
+  for (const r of results) {
+    if (r.error) throw new Error(r.error.message);
+  }
+  const [{ data: employees }, { data: overrides }, { data: revenues }, { data: subs }, { data: subRevenues }] =
+    results;
+
+  // Явный маппинг вместо каста: связь select-строки и HeadcountEmployee
+  // проверяется здесь, а не держится на ручной синхронизации.
+  const headcountEmployees: HeadcountEmployee[] = (employees ?? []).map((e) => ({
+    employment_type: e.employment_type as EmploymentType,
+    is_kep: Boolean(e.is_kep),
+    employed_since: (e.employed_since as string | null) ?? null,
+    employed_until: (e.employed_until as string | null) ?? null,
+    archived_at: (e.archived_at as string | null) ?? null,
+  }));
 
   const headcounts: PqYearData["headcounts"] = {};
   const computed: PqYearData["computed"] = {};
   const overridesByYear: PqYearData["overrides"] = {};
   for (const y of years) {
     const yearOverrides = (overrides ?? []).filter((o) => o.year === y);
-    const base = annualAverageHeadcount(
-      (employees ?? []) as Parameters<typeof annualAverageHeadcount>[0],
-      y,
-      today,
-    );
+    const base = annualAverageHeadcount(headcountEmployees, y, today);
     computed[y] = base;
     overridesByYear[y] = yearOverrides.map((o) => ({
       category: o.category as EmploymentType,

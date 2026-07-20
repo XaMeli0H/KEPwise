@@ -239,3 +239,22 @@ create policy "ausweis notices insert" on public.employee_ausweis_notices for in
   with check (public.current_user_is_active_member(organization_id)
     and (public.current_user_can_edit_module(organization_id, 'compliance')
       or public.current_user_can_edit_module(organization_id, 'hr')));
+
+-- 10) Модуль compliance ЧИТАЕТ исходные данные анкеты: сотрудников (численность,
+-- Ausweis), парк (вес-классы ≤/>3,5т) и документы сотрудников. Без этих политик
+-- пользователь с одним лишь compliance-доступом получает от RLS пустые списки
+-- без ошибки — страница PQ-KEP рисует правдоподобные нули. Запись не даём.
+create policy "employees select for compliance"
+  on public.employees for select to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_has_module(organization_id, 'compliance'));
+
+create policy "vehicles select for compliance"
+  on public.vehicles for select to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_has_module(organization_id, 'compliance'));
+
+create policy "employee documents select for compliance"
+  on public.employee_documents for select to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_has_module(organization_id, 'compliance'));

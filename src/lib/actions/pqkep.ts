@@ -39,9 +39,11 @@ export async function savePqProfile(input: {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
+  // organization_id ПОСЛЕ спреда: аргументы server action приходят с клиента,
+  // подсунутый input.organization_id не должен перекрыть пин организации.
   const { error } = await supabase
     .from("pq_company_profiles")
-    .upsert({ organization_id: orgId, ...input }, { onConflict: "organization_id" });
+    .upsert({ ...input, organization_id: orgId }, { onConflict: "organization_id" });
   if (error) throw new Error(error.message);
 
   await recordAuditEvent({
@@ -90,6 +92,21 @@ export async function saveHeadcountOverrides(input: {
     );
     if (error) throw new Error(error.message);
   }
+
+  // Переопределения попадают в официальный отчёт — фиксируем след (ср. аудит
+  // employment_type_changed в personnel.ts).
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "pq_headcount_override",
+    entityId: orgId,
+    action: "saved",
+    payload: {
+      year: input.year,
+      set: toUpsert,
+      cleared: toDelete.map((r) => r.category),
+    },
+  });
   revalidatePath("/pqkep/data");
   revalidatePath("/pqkep");
 }
@@ -105,10 +122,19 @@ export async function savePqRevenue(input: {
   const orgId = session.organization!.id;
 
   const { error } = await supabase.from("pq_revenues").upsert(
-    { organization_id: orgId, ...input },
+    { ...input, organization_id: orgId },
     { onConflict: "organization_id,year" },
   );
   if (error) throw new Error(error.message);
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "pq_revenue",
+    entityId: orgId,
+    action: "saved",
+    payload: { year: input.year, total_cents: input.total_cents, kep_cents: input.kep_cents },
+  });
   revalidatePath("/pqkep/data");
   revalidatePath("/pqkep");
 }
@@ -152,7 +178,7 @@ export async function savePqSubcontractorRevenue(input: {
   const orgId = session.organization!.id;
 
   const { error } = await supabase.from("pq_subcontractor_revenues").upsert(
-    { organization_id: orgId, ...input },
+    { ...input, organization_id: orgId },
     { onConflict: "subcontractor_id,year" },
   );
   if (error) throw new Error(error.message);
