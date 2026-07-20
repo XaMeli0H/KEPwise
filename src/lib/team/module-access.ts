@@ -4,7 +4,7 @@
 // только client reference, а не сам объект).
 
 // Функциональные модули с реальным UI (порядок как в ответственных).
-export const MODULES = ["fleet", "inspection", "maintenance", "claims", "hr", "scheduling", "fuel"] as const;
+export const MODULES = ["fleet", "inspection", "maintenance", "claims", "hr", "scheduling", "fuel", "compliance"] as const;
 
 // Ярлык модуля: ключ "inspection" в i18n = «Повреждения», а модуль — обход (walkaround).
 export const MODULE_LABEL: Record<string, string> = { inspection: "walkaround" };
