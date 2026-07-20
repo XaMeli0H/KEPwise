@@ -79,7 +79,12 @@ export default async function LoginPage({
             <Input id="email" name="email" type="email" required autoComplete="email" />
           </div>
           <div>
-            <Label htmlFor="password">{t(locale, "password")}</Label>
+            <div className="flex items-baseline justify-between">
+              <Label htmlFor="password">{t(locale, "password")}</Label>
+              <a href="/login/forgot" className="text-xs text-muted-foreground underline">
+                {t(locale, "forgotPasswordLink")}
+              </a>
+            </div>
             <Input
               id="password"
               name="password"

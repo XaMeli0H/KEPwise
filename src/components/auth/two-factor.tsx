@@ -206,10 +206,13 @@ export function TwoFactorManage({ factorId }: { factorId: string }) {
 export function TwoFactorChallenge({
   factorId,
   redirectTo,
+  onSuccess,
 }: {
   factorId: string;
   /** Куда уйти после успешного кода (логин-челлендж); без — refresh страницы. */
   redirectTo?: string;
+  /** Колбэк вместо навигации (сброс пароля: дальше шаг формы, не редирект). */
+  onSuccess?: () => void;
 }) {
   const { t } = useI18n();
   const router = useRouter();
@@ -235,7 +238,8 @@ export function TwoFactorChallenge({
         setError(t("twoFaInvalidCode"));
         return;
       }
-      if (redirectTo) router.push(redirectTo);
+      if (onSuccess) onSuccess();
+      else if (redirectTo) router.push(redirectTo);
       else router.refresh();
     });
   }

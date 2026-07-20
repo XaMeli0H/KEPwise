@@ -6,6 +6,7 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { safeNextPath } from "@/lib/auth/safe-next";
+import { siteUrl } from "@/lib/site";
 
 export async function signIn(formData: FormData) {
   const email = String(formData.get("email") ?? "");
@@ -102,6 +103,65 @@ export async function signOut() {
   const supabase = await createClient();
   await supabase.auth.signOut();
   redirect("/login");
+}
+
+// «Забыл пароль»: письмо со ссылкой на /auth/reset. По решению владельца
+// отвечаем честно («аккаунт не найден»), а не нейтрально: сотрудники часто не
+// знают, на какой email их завёл админ. Перебор адресов сдерживают Turnstile
+// (капча на каждый запрос) и rate limit Supabase.
+export async function requestPasswordReset(formData: FormData) {
+  const email = String(formData.get("email") ?? "").trim();
+  const captchaToken = String(formData.get("cf-turnstile-response") ?? "") || undefined;
+  if (!email) redirect("/login/forgot");
+
+  // Существование аккаунта: admin-список GoTrue с ?filter= (в SDK его нет).
+  // generateLink НЕ годится: он ставит recovery_sent_at, и настоящий /recover
+  // упирается в кулдаун max_frequency. «Не найден» — только при пустом ответе;
+  // любая ошибка проверки = fail-open (просто пытаемся отправить письмо).
+  // redirect() бросает NEXT_REDIRECT — держим его ВНЕ try, чтобы catch не съел.
+  let notFound = false;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (serviceKey) {
+    try {
+      const res = await fetch(
+        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/admin/users?filter=${encodeURIComponent(email)}`,
+        { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }, cache: "no-store" },
+      );
+      if (res.ok) {
+        const body = (await res.json()) as { users?: { email?: string }[] };
+        notFound = Array.isArray(body.users) && body.users.length === 0;
+      }
+    } catch {
+      // Сеть/парсинг — не блокируем восстановление из-за сломанной проверки.
+    }
+  }
+  if (notFound) redirect("/login/forgot?error=notfound");
+
+  // redirectTo — текущий origin (локально 127.0.0.1, на проде kepwise.de);
+  // Supabase сверит его со списком Redirect URLs и иначе подставит Site URL.
+  const origin = (await headers()).get("origin") ?? siteUrl;
+
+  // Именно implicit-клиент: PKCE-ссылка открывается только в браузере, где её
+  // запросили (verifier в куке), а письмо часто читают с другого устройства.
+  // Implicit даёт в ссылке hash-токены — их ставит /auth/reset где угодно.
+  const supabase = createSupabaseClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    { auth: { flowType: "implicit", persistSession: false } },
+  );
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${origin}/auth/reset`,
+    captchaToken,
+  });
+
+  if (error) {
+    if (/captcha/i.test(error.message)) redirect("/login/forgot?error=captcha");
+    // «Не найден» отсюда тоже маппим честно (если probe был пропущен без ключа).
+    if (/not.?found/i.test(error.message)) redirect("/login/forgot?error=notfound");
+    // Остальное (rate limit, SMTP) — общий текст.
+    redirect("/login/forgot?error=generic");
+  }
+  redirect("/login/forgot?sent=1");
 }
 
 // Установить сессию из ссылки-приглашения СЕРВЕРНО (куки те же, что при логине — без мигания).
