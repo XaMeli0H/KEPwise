@@ -40,7 +40,6 @@ create table public.pq_company_profiles (
   updated_at timestamptz not null default now()
 );
 
-create index pq_company_profiles_org_idx on public.pq_company_profiles (organization_id);
 create trigger pq_company_profiles_set_updated_at
   before update on public.pq_company_profiles
   for each row execute function public.set_updated_at();
@@ -58,7 +57,6 @@ create table public.pq_headcount_overrides (
   unique (organization_id, year, category)
 );
 
-create index pq_headcount_overrides_org_idx on public.pq_headcount_overrides (organization_id);
 create trigger pq_headcount_overrides_set_updated_at
   before update on public.pq_headcount_overrides
   for each row execute function public.set_updated_at();
@@ -76,7 +74,6 @@ create table public.pq_revenues (
   unique (organization_id, year)
 );
 
-create index pq_revenues_org_idx on public.pq_revenues (organization_id);
 create trigger pq_revenues_set_updated_at
   before update on public.pq_revenues
   for each row execute function public.set_updated_at();
@@ -89,7 +86,8 @@ create table public.pq_subcontractors (
   address text not null default '',
   archived_at timestamptz,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  unique (id, organization_id)   -- нужен для составного FK из pq_subcontractor_revenues
 );
 
 create index pq_subcontractors_org_idx on public.pq_subcontractors (organization_id);
@@ -100,12 +98,16 @@ create trigger pq_subcontractors_set_updated_at
 create table public.pq_subcontractor_revenues (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations (id) on delete cascade,
-  subcontractor_id uuid not null references public.pq_subcontractors (id) on delete cascade,
+  subcontractor_id uuid not null,
   year int not null check (year between 2000 and 2100),
   amount_cents bigint check (amount_cents >= 0),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (subcontractor_id, year)
+  unique (subcontractor_id, year),
+  -- составной FK на (id, organization_id) — не даёт привязать чужого Nachunternehmer
+  -- и не даёт unique(subcontractor_id, year) тихо «занять» год у чужой организации.
+  foreign key (subcontractor_id, organization_id)
+    references public.pq_subcontractors (id, organization_id) on delete cascade
 );
 
 create index pq_subcontractor_revenues_org_idx on public.pq_subcontractor_revenues (organization_id);
@@ -163,7 +165,8 @@ create table public.employee_ausweis_notices (
 create index employee_ausweis_notices_org_idx on public.employee_ausweis_notices (organization_id);
 create index employee_ausweis_notices_employee_idx on public.employee_ausweis_notices (employee_id);
 
--- 9) RLS: модуль 'compliance' (+ admin bypass через current_user_is_org_admin).
+-- 9) RLS: модуль 'compliance' (read = has_module, write = can_edit_module;
+-- владелец/admin-область уже вшиты в хелперы 032, явный admin-OR не нужен).
 alter table public.pq_company_profiles enable row level security;
 alter table public.pq_headcount_overrides enable row level security;
 alter table public.pq_revenues enable row level security;
@@ -172,188 +175,67 @@ alter table public.pq_subcontractor_revenues enable row level security;
 alter table public.pq_documents enable row level security;
 alter table public.employee_ausweis_notices enable row level security;
 
-create policy "compliance can read pq profiles"
-  on public.pq_company_profiles for select to authenticated
-  using (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  );
+create policy "pq profiles select" on public.pq_company_profiles for select to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_has_module(organization_id, 'compliance'));
+create policy "pq profiles write" on public.pq_company_profiles for all to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_can_edit_module(organization_id, 'compliance'))
+  with check (public.current_user_is_active_member(organization_id)
+    and public.current_user_can_edit_module(organization_id, 'compliance'));
 
-create policy "compliance can manage pq profiles"
-  on public.pq_company_profiles for all to authenticated
-  using (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  )
-  with check (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  );
+create policy "pq headcount overrides select" on public.pq_headcount_overrides for select to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_has_module(organization_id, 'compliance'));
+create policy "pq headcount overrides write" on public.pq_headcount_overrides for all to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_can_edit_module(organization_id, 'compliance'))
+  with check (public.current_user_is_active_member(organization_id)
+    and public.current_user_can_edit_module(organization_id, 'compliance'));
 
-create policy "compliance can read pq headcount overrides"
-  on public.pq_headcount_overrides for select to authenticated
-  using (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  );
+create policy "pq revenues select" on public.pq_revenues for select to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_has_module(organization_id, 'compliance'));
+create policy "pq revenues write" on public.pq_revenues for all to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_can_edit_module(organization_id, 'compliance'))
+  with check (public.current_user_is_active_member(organization_id)
+    and public.current_user_can_edit_module(organization_id, 'compliance'));
 
-create policy "compliance can manage pq headcount overrides"
-  on public.pq_headcount_overrides for all to authenticated
-  using (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  )
-  with check (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  );
+create policy "pq subcontractors select" on public.pq_subcontractors for select to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_has_module(organization_id, 'compliance'));
+create policy "pq subcontractors write" on public.pq_subcontractors for all to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_can_edit_module(organization_id, 'compliance'))
+  with check (public.current_user_is_active_member(organization_id)
+    and public.current_user_can_edit_module(organization_id, 'compliance'));
 
-create policy "compliance can read pq revenues"
-  on public.pq_revenues for select to authenticated
-  using (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  );
+create policy "pq subcontractor revenues select" on public.pq_subcontractor_revenues for select to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_has_module(organization_id, 'compliance'));
+create policy "pq subcontractor revenues write" on public.pq_subcontractor_revenues for all to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_can_edit_module(organization_id, 'compliance'))
+  with check (public.current_user_is_active_member(organization_id)
+    and public.current_user_can_edit_module(organization_id, 'compliance'));
 
-create policy "compliance can manage pq revenues"
-  on public.pq_revenues for all to authenticated
-  using (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  )
-  with check (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  );
+create policy "pq documents select" on public.pq_documents for select to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_has_module(organization_id, 'compliance'));
+create policy "pq documents write" on public.pq_documents for all to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_can_edit_module(organization_id, 'compliance'))
+  with check (public.current_user_is_active_member(organization_id)
+    and public.current_user_can_edit_module(organization_id, 'compliance'));
 
-create policy "compliance can read pq subcontractors"
-  on public.pq_subcontractors for select to authenticated
-  using (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  );
-
-create policy "compliance can manage pq subcontractors"
-  on public.pq_subcontractors for all to authenticated
-  using (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  )
-  with check (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  );
-
-create policy "compliance can read pq subcontractor revenues"
-  on public.pq_subcontractor_revenues for select to authenticated
-  using (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  );
-
-create policy "compliance can manage pq subcontractor revenues"
-  on public.pq_subcontractor_revenues for all to authenticated
-  using (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  )
-  with check (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  );
-
-create policy "compliance can read pq documents"
-  on public.pq_documents for select to authenticated
-  using (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  );
-
-create policy "compliance can manage pq documents"
-  on public.pq_documents for all to authenticated
-  using (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  )
-  with check (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-    )
-  );
-
--- Уведомления § 2a: читают/пишут admin | compliance | hr (генерация из карточки
+-- Уведомления § 2a: читают/пишут compliance | hr (генерация из карточки
 -- сотрудника — HR-флоу). Append-only: политик UPDATE/DELETE нет намеренно.
-create policy "compliance and hr can read ausweis notices"
-  on public.employee_ausweis_notices for select to authenticated
-  using (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-      or public.current_user_has_module(organization_id, 'hr')
-    )
-  );
-
-create policy "compliance and hr can insert ausweis notices"
-  on public.employee_ausweis_notices for insert to authenticated
-  with check (
-    public.current_user_is_active_member(organization_id)
-    and (
-      public.current_user_is_org_admin(organization_id)
-      or public.current_user_has_module(organization_id, 'compliance')
-      or public.current_user_has_module(organization_id, 'hr')
-    )
-  );
+create policy "ausweis notices select" on public.employee_ausweis_notices for select to authenticated
+  using (public.current_user_is_active_member(organization_id)
+    and (public.current_user_has_module(organization_id, 'compliance')
+      or public.current_user_has_module(organization_id, 'hr')));
+create policy "ausweis notices insert" on public.employee_ausweis_notices for insert to authenticated
+  with check (public.current_user_is_active_member(organization_id)
+    and (public.current_user_can_edit_module(organization_id, 'compliance')
+      or public.current_user_can_edit_module(organization_id, 'hr')));
