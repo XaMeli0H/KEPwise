@@ -256,12 +256,14 @@ export async function archiveEmployee(input: {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  const { data: current } = await supabase
+  // Ошибку чтения не глотаем: fallback на «сегодня» затёр бы вручную заданную дату.
+  const { data: current, error: readError } = await supabase
     .from("employees")
     .select("employed_until")
     .eq("id", input.id)
     .eq("organization_id", orgId)
     .single();
+  if (readError) throw new Error(readError.message);
 
   const { error } = await supabase
     .from("employees")
