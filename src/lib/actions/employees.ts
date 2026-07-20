@@ -90,6 +90,9 @@ export async function setEmployeeDetails(input: {
   address?: string;
   birth_date?: string | null;
   employed_since?: string | null;
+  employed_until?: string | null;
+  /** Разрез PQ-KEP «gesamt / KEP» — по умолчанию сотрудник в KEP. */
+  is_kep?: boolean;
   notes?: string;
   /** FLEX-водитель («универсальный»): ездит по разным турам со своей машиной. */
   is_flex?: boolean;
@@ -112,6 +115,8 @@ export async function setEmployeeDetails(input: {
   if (input.address !== undefined) patch.address = input.address;
   if (input.birth_date !== undefined) patch.birth_date = input.birth_date || null;
   if (input.employed_since !== undefined) patch.employed_since = input.employed_since || null;
+  if (input.employed_until !== undefined) patch.employed_until = input.employed_until || null;
+  if (input.is_kep !== undefined) patch.is_kep = input.is_kep;
   if (input.notes !== undefined) patch.notes = input.notes;
   if (input.is_flex !== undefined) patch.is_flex = input.is_flex;
   if (input.vacation_days_per_year !== undefined)

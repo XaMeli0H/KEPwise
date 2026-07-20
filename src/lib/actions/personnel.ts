@@ -249,10 +249,19 @@ export async function endSickLeave(input: {
 export async function archiveEmployee(input: {
   id: string;
   reason?: string;
+  /** Дата увольнения; по умолчанию — сегодняшняя дата архивации. */
+  employed_until?: string;
 }) {
   const session = await requirePersonnelAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
+
+  const { data: current } = await supabase
+    .from("employees")
+    .select("employed_until")
+    .eq("id", input.id)
+    .eq("organization_id", orgId)
+    .single();
 
   const { error } = await supabase
     .from("employees")
@@ -260,6 +269,12 @@ export async function archiveEmployee(input: {
       archived_at: new Date().toISOString(),
       archived_by: session.userId,
       archive_reason: input.reason ?? null,
+      // Дата увольнения питает расчёт среднегодовой численности PQ-KEP — фиксируем
+      // при архивации, но не затираем уже заполненную вручную дату.
+      employed_until:
+        input.employed_until ??
+        current?.employed_until ??
+        new Date().toISOString().slice(0, 10),
     })
     .eq("id", input.id)
     .eq("organization_id", orgId);
@@ -282,9 +297,12 @@ export async function restoreEmployee(input: { id: string }) {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
+  // Восстановление = сотрудник снова в штате: очищаем дату увольнения. История
+  // сложных случаев (пересечения архивации в отчётном периоде) корректируется
+  // вручную через pq_headcount_overrides, а не хранением старой employed_until.
   const { error } = await supabase
     .from("employees")
-    .update({ archived_at: null, archived_by: null, archive_reason: null })
+    .update({ archived_at: null, archived_by: null, archive_reason: null, employed_until: null })
     .eq("id", input.id)
     .eq("organization_id", orgId);
   if (error) throw new Error(error.message);

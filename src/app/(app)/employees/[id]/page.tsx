@@ -113,6 +113,8 @@ export default async function EmployeeDetailPage({
       address: String(formData.get("address") ?? "").trim(),
       birth_date: String(formData.get("birth_date") ?? "").trim() || null,
       employed_since: String(formData.get("employed_since") ?? "").trim() || null,
+      employed_until: String(formData.get("employed_until") ?? "").trim() || null,
+      is_kep: formData.get("is_kep") === "on",
       notes: String(formData.get("notes") ?? "").trim(),
       is_flex: formData.get("is_flex") === "on",
       vacation_days_per_year: vacationRaw ? Number(vacationRaw) : null,
@@ -343,6 +345,7 @@ export default async function EmployeeDetailPage({
             </div>
           </div>
           <Checkbox name="is_flex" label={t(locale, "flexDriver")} defaultChecked={e.is_flex} />
+          <Checkbox name="is_kep" label={t(locale, "pqIsKep")} defaultChecked={e.is_kep} />
           <div>
             <Label htmlFor="phone">{t(locale, "phone")}</Label>
             <Input id="phone" name="phone" type="tel" inputMode="tel" defaultValue={e.phone} />
@@ -359,6 +362,10 @@ export default async function EmployeeDetailPage({
             <div>
               <Label htmlFor="employed_since">{t(locale, "employedSince")}</Label>
               <Input id="employed_since" name="employed_since" type="date" defaultValue={e.employed_since ?? ""} />
+            </div>
+            <div>
+              <Label htmlFor="employed_until">{t(locale, "employedUntil")}</Label>
+              <Input id="employed_until" name="employed_until" type="date" defaultValue={e.employed_until ?? ""} />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
