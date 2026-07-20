@@ -18,6 +18,10 @@ import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { Reveal } from "@/components/landing/reveal";
 import { LangSwitcher } from "@/components/landing/lang-switcher";
 
+// Тарифы временно скрыты с лендинга (решение 2026-07-20): цена обсуждается
+// в личном контакте. Вернуть блок = поставить true; CTA тогда снова на "#start".
+const SHOW_PRICING = false;
+
 // Детект встроенных браузеров (Telegram, Instagram, Facebook): там нативная
 // сворачивающаяся панель двигает layout viewport и sticky-шапка «прилипает»
 // к середине экрана — CSS по атрибуту делает её обычной (globals.css).
@@ -89,7 +93,7 @@ export default async function HomePage() {
               {t.header.login}
             </Link>
             <a
-              href="#start"
+              href={SHOW_PRICING ? "#start" : "#demo"}
               className="hidden rounded-full bg-[#2563eb] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1d4ed8] sm:inline-block"
             >
               {t.header.cta}
@@ -121,7 +125,7 @@ export default async function HomePage() {
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <a
-                href="#start"
+                href={SHOW_PRICING ? "#start" : "#demo"}
                 className="inline-block rounded-full bg-[#2563eb] px-7 py-3.5 text-base font-semibold text-white shadow-lg shadow-blue-900/40 hover:bg-[#1d4ed8]"
               >
                 {t.hero.cta}
@@ -437,20 +441,22 @@ export default async function HomePage() {
           </Reveal>
         </section>
 
-        {/* Тарифы / калькулятор */}
-        <section id="start" className="mx-auto max-w-6xl scroll-mt-20 px-4 pb-20 sm:px-6">
-          <Reveal>
-            <h2 className="text-center text-3xl font-extrabold tracking-tight [text-wrap:balance] sm:text-4xl">
-              {t.pricing.title}
-            </h2>
-            <p className="mx-auto mt-3 max-w-[52ch] text-center text-slate-500">
-              {t.pricing.subtitle}
-            </p>
-            <div className="mt-10">
-              <PriceCalculator t={t.pricing} contactEmail={LANDING_CONTACT_EMAIL} />
-            </div>
-          </Reveal>
-        </section>
+        {/* Тарифы / калькулятор (временно скрыты, см. SHOW_PRICING) */}
+        {SHOW_PRICING && (
+          <section id="start" className="mx-auto max-w-6xl scroll-mt-20 px-4 pb-20 sm:px-6">
+            <Reveal>
+              <h2 className="text-center text-3xl font-extrabold tracking-tight [text-wrap:balance] sm:text-4xl">
+                {t.pricing.title}
+              </h2>
+              <p className="mx-auto mt-3 max-w-[52ch] text-center text-slate-500">
+                {t.pricing.subtitle}
+              </p>
+              <div className="mt-10">
+                <PriceCalculator t={t.pricing} contactEmail={LANDING_CONTACT_EMAIL} />
+              </div>
+            </Reveal>
+          </section>
+        )}
 
         {/* Финальный оффер: закрывающий блок с низким порогом входа */}
         <section id="demo" className="mx-auto max-w-6xl px-4 pb-20 sm:px-6">
