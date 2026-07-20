@@ -153,7 +153,7 @@ const de: LandingCopy = {
         ],
       },
       {
-        title: "Onboarding in Stunden statt Tagen",
+        title: "Onboarding in Minuten statt Stunden",
         bullets: [
           "Checkliste von Vertrag bis Tour — nichts fehlt",
           "Dokumente mit Ablauf-Erinnerung",
@@ -346,7 +346,7 @@ const ru: LandingCopy = {
         ],
       },
       {
-        title: "Онбординг за часы, а не дни",
+        title: "Онбординг за минуты, а не часы",
         bullets: [
           "Чек-лист от договора до тура — ничего не забыто",
           "Документы с напоминанием о сроке",
@@ -539,7 +539,7 @@ const ro: LandingCopy = {
         ],
       },
       {
-        title: "Onboarding în ore, nu în zile",
+        title: "Onboarding în minute, nu în ore",
         bullets: [
           "Checklist de la contract la tur — nimic nu lipsește",
           "Documente cu memento de expirare",
@@ -731,7 +731,7 @@ const en: LandingCopy = {
         ],
       },
       {
-        title: "Onboarding in hours, not days",
+        title: "Onboarding in minutes, not hours",
         bullets: [
           "Checklist from contract to tour — nothing missing",
           "Documents with expiry reminders",
@@ -923,7 +923,7 @@ const tr: LandingCopy = {
         ],
       },
       {
-        title: "İşe alım günler değil, saatler",
+        title: "İşe alım saatler değil, dakikalar",
         bullets: [
           "Sözleşmeden tura kontrol listesi — hiçbir şey eksik kalmaz",
           "Süre hatırlatmalı belgeler",
@@ -1115,7 +1115,7 @@ const pl: LandingCopy = {
         ],
       },
       {
-        title: "Onboarding w godziny, nie dni",
+        title: "Onboarding w minuty, nie godziny",
         bullets: [
           "Checklista od umowy po trasę — niczego nie brakuje",
           "Dokumenty z przypomnieniem o terminie",
