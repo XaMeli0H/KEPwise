@@ -145,12 +145,25 @@ export async function addPqSubcontractor(input: { name: string; address: string 
   const orgId = session.organization!.id;
   if (!input.name.trim()) throw new Error("name_required");
 
-  const { error } = await supabase.from("pq_subcontractors").insert({
-    organization_id: orgId,
-    name: input.name.trim(),
-    address: input.address.trim(),
-  });
+  const { data, error } = await supabase
+    .from("pq_subcontractors")
+    .insert({
+      organization_id: orgId,
+      name: input.name.trim(),
+      address: input.address.trim(),
+    })
+    .select("id")
+    .single();
   if (error) throw new Error(error.message);
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "pq_subcontractor",
+    entityId: data.id,
+    action: "created",
+    payload: { name: input.name.trim() },
+  });
   revalidatePath("/pqkep/data");
 }
 
@@ -165,6 +178,15 @@ export async function archivePqSubcontractor(input: { id: string }) {
     .eq("id", input.id)
     .eq("organization_id", orgId);
   if (error) throw new Error(error.message);
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "pq_subcontractor",
+    entityId: input.id,
+    action: "archived",
+    payload: {},
+  });
   revalidatePath("/pqkep/data");
 }
 
@@ -182,5 +204,14 @@ export async function savePqSubcontractorRevenue(input: {
     { onConflict: "subcontractor_id,year" },
   );
   if (error) throw new Error(error.message);
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "pq_subcontractor_revenue",
+    entityId: input.subcontractor_id,
+    action: "saved",
+    payload: { year: input.year, amount_cents: input.amount_cents },
+  });
   revalidatePath("/pqkep/data");
 }

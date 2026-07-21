@@ -28,13 +28,19 @@ const CATEGORIES: { key: EmploymentType; label: string }[] = [
 ];
 
 const euro = (cents: number | null) => (cents === null ? "" : String(Math.round(cents / 100)));
+// Нечисловой мусор (крафтовый запрос в обход type="number") = null, а не NaN:
+// NaN сериализовался бы в null уже в Postgres и маскировал бы ошибку ввода.
 const toCents = (v: FormDataEntryValue | null) => {
   const s = String(v ?? "").trim();
-  return s === "" ? null : Math.round(Number(s) * 100);
+  if (s === "") return null;
+  const n = Number(s);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;
 };
 const toCountOrNull = (v: FormDataEntryValue | null) => {
   const s = String(v ?? "").trim();
-  return s === "" ? null : Math.max(0, Math.round(Number(s)));
+  if (s === "") return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? Math.max(0, Math.round(n)) : null;
 };
 
 async function addSub(formData: FormData) {

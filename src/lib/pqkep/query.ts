@@ -149,10 +149,13 @@ export async function getPqYearData(orgId: string): Promise<PqYearData> {
 
   const results = await Promise.all([
     // ВАЖНО: без фильтра archived_at — история нужна для прошлых лет.
+    // Явный limit: дефолтный кап supabase (1000) молча занизил бы численность;
+    // 2000 с запасом покрывает KEP-субподрядчика любого реального размера.
     supabase
       .from("employees")
       .select("employment_type, is_kep, employed_since, employed_until, archived_at")
-      .eq("organization_id", orgId),
+      .eq("organization_id", orgId)
+      .limit(2000),
     supabase.from("pq_headcount_overrides").select("*").eq("organization_id", orgId).in("year", years),
     supabase.from("pq_revenues").select("*").eq("organization_id", orgId).in("year", years),
     supabase
