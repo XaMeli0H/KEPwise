@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
+import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { renderAusweisNoticeHtml } from "@/lib/report/ausweis-notice-html";
 import { assertOwned } from "./ownership";
 import type { DocumentType, EmploymentType } from "@/types/database";
 
@@ -319,4 +321,76 @@ export async function restoreEmployee(input: { id: string }) {
   });
   revalidatePath("/employees");
   revalidatePath(`/employees/${input.id}`);
+}
+
+// Журнал вручений § 2a SchwarzArbG: append-only (см. миграцию 070 — политики
+// insert/select без update/delete). Каждый вызов создаёт НОВУЮ запись — повторная
+// фиксация того же сотрудника добавляет вторую строку, старую не трогает.
+export async function recordAusweisNotice(input: { employee_id: string }) {
+  const session = await requirePersonnelAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
+
+  const { data: employee, error: employeeError } = await supabase
+    .from("employees")
+    .select("full_name")
+    .eq("id", input.employee_id)
+    .eq("organization_id", orgId)
+    .single();
+  if (employeeError) throw new Error(employeeError.message);
+
+  const { data: profile } = await supabase
+    .from("pq_company_profiles")
+    .select("street, postal_code, city")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  const plzCity = [profile?.postal_code, profile?.city].filter((s) => s && s.trim()).join(" ");
+  const orgAddress = [profile?.street, plzCity].filter((s) => s && s.trim()).join(", ");
+  const today = new Date().toISOString().slice(0, 10);
+
+  const html = renderAusweisNoticeHtml({
+    orgName: session.organization!.name,
+    orgAddress,
+    employeeName: employee.full_name,
+    date: today,
+  });
+
+  // Снапшот — доказательство того, ЧТО именно было вручено (текст на момент
+  // вручения). Запись журнала без файла не создаём: ошибка загрузки — throw,
+  // не молчаливое падение назад к "уведомлён без документа". Supabase Storage
+  // намеренно отдаёт объекты с content-type "text/html" как "text/plain"
+  // (защита от XSS через хранилище — та же защита и в облаке); карточка поэтому
+  // запрашивает signed URL с download:true (см. employees/[id]/page.tsx),
+  // сам заголовок content-type при аплоаде здесь роли не играет.
+  const path = `${orgId}/pq-notices/${input.employee_id}/${Date.now()}-hinweis.html`;
+  const blob = new Blob([html], { type: "text/html" });
+  const { error: uploadError } = await supabase.storage
+    .from(STORAGE_BUCKETS.documents)
+    .upload(path, blob, { upsert: false });
+  if (uploadError) throw new Error(uploadError.message);
+
+  const { data: row, error } = await supabase
+    .from("employee_ausweis_notices")
+    .insert({
+      organization_id: orgId,
+      employee_id: input.employee_id,
+      notified_on: today,
+      notified_by: session.userId,
+      file_path: path,
+    })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "employee_ausweis_notice",
+    entityId: row.id,
+    action: "created",
+    payload: { employee_id: input.employee_id, notified_on: today },
+  });
+  revalidatePath(`/employees/${input.employee_id}`);
+  revalidatePath("/pqkep");
 }

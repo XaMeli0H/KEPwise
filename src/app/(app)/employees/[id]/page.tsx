@@ -8,10 +8,11 @@ import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/li
 import { archiveEmployee, restoreEmployee } from "@/lib/actions/personnel";
 import { setEmployeeDetails } from "@/lib/actions/employees";
 import { EmployeePhotoForm } from "@/components/personnel/employee-photo-form";
-import { getSignedUrl } from "@/lib/storage/client";
+import { getSignedUrl, getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OnboardingChecklist } from "@/components/personnel/onboarding-checklist";
 import { DocumentsSection } from "@/components/personnel/documents-section";
+import { AusweisNoticeSection } from "@/components/personnel/ausweis-notice-section";
 import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
 import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
@@ -24,7 +25,7 @@ import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
 import { MODULE_LABEL } from "@/lib/team/module-access";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
-import type { Employee, EmployeeDocument, EmploymentType, SickLeave } from "@/types/database";
+import type { Employee, EmployeeAusweisNotice, EmployeeDocument, EmploymentType, SickLeave } from "@/types/database";
 
 const EMPLOYMENT_KEY: Record<EmploymentType, string> = {
   full_time: "fullTime",
@@ -90,6 +91,35 @@ export default async function EmployeeDetailPage({
   const photoUrl = e.photo_path
     ? await getSignedUrl(STORAGE_BUCKETS.documents, e.photo_path).catch(() => null)
     : null;
+
+  // § 2a SchwarzArbG — журнал вручений только для водителей (Ausweispflicht).
+  let ausweisNotices: EmployeeAusweisNotice[] = [];
+  if (e.is_driver) {
+    const { data } = await supabase
+      .from("employee_ausweis_notices")
+      .select("*")
+      .eq("employee_id", id)
+      .eq("organization_id", orgId)
+      .order("notified_on", { ascending: false });
+    ausweisNotices = (data as EmployeeAusweisNotice[]) ?? [];
+  }
+  const noticeFilePaths = ausweisNotices.map((n) => n.file_path).filter((p): p is string => !!p);
+  const noticeUrls = await getSignedUrls(STORAGE_BUCKETS.documents, noticeFilePaths);
+  // Supabase Storage отдаёт объекты с content-type "text/html" как "text/plain"
+  // (защита от XSS через хранилище — сработает и в облаке): инлайн-открытие
+  // показало бы сырой HTML-текст. Форсируем download=<имя файла>.html — сам
+  // query-параметр не входит в подпись (token), добавлять его после подписи
+  // безопасно; браузер сохранит файл и откроет его по расширению .html.
+  const noticeRows = ausweisNotices.map((n) => {
+    let url = n.file_path ? (noticeUrls.get(n.file_path) ?? null) : null;
+    if (url && n.file_path) {
+      const filename = n.file_path.split("/").pop() ?? "ausweis-hinweis.html";
+      const withDownload = new URL(url);
+      withDownload.searchParams.set("download", filename);
+      url = withDownload.toString();
+    }
+    return { id: n.id, notified_on: n.notified_on, url };
+  });
   const locale = resolveLocale(session.profile?.locale);
   const today = new Date().toISOString().slice(0, 10);
   const year = Number(today.slice(0, 4));
@@ -497,6 +527,17 @@ export default async function EmployeeDetailPage({
         showAdd={false}
         canEdit={canEdit}
       />
+
+      {e.is_driver && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <AusweisNoticeSection
+            employeeId={id}
+            notices={noticeRows}
+            locale={locale}
+            canEdit={canEdit}
+          />
+        </section>
+      )}
 
       <SickLeaveSection
         employeeId={id}
