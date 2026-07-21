@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    pqCycleLabel: "Zyklus",
+    pqChecksPassed: "Erfüllte Prüfpunkte",
     pqReportPdf: "Bericht (PDF)",
     pqVehiclesSummary: "{under} bis 3,5 t · {over} ab 3,5 t",
     pqNachweiseCount: "{ok} von {total} aktuell",
@@ -968,6 +970,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    pqCycleLabel: "Цикл",
+    pqChecksPassed: "Выполнено проверок",
     pqReportPdf: "Отчёт (PDF)",
     pqVehiclesSummary: "{under} до 3,5 т · {over} от 3,5 т",
     pqNachweiseCount: "{ok} из {total} актуальны",
@@ -1887,6 +1891,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    pqCycleLabel: "Ciclu",
+    pqChecksPassed: "Puncte îndeplinite",
     pqReportPdf: "Raport (PDF)",
     pqVehiclesSummary: "{under} până la 3,5 t · {over} peste 3,5 t",
     pqNachweiseCount: "{ok} din {total} valabile",
@@ -2806,6 +2812,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    pqCycleLabel: "Cycle",
+    pqChecksPassed: "Checks passed",
     pqReportPdf: "Report (PDF)",
     pqVehiclesSummary: "{under} up to 3.5 t · {over} above 3.5 t",
     pqNachweiseCount: "{ok} of {total} current",
@@ -3725,6 +3733,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    pqCycleLabel: "Döngü",
+    pqChecksPassed: "Tamamlanan kontroller",
     pqReportPdf: "Rapor (PDF)",
     pqVehiclesSummary: "{under} 3,5 t altı · {over} 3,5 t üstü",
     pqNachweiseCount: "{ok}/{total} güncel",
@@ -4644,6 +4654,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    pqCycleLabel: "Cykl",
+    pqChecksPassed: "Spełnione punkty",
     pqReportPdf: "Raport (PDF)",
     pqVehiclesSummary: "{under} do 3,5 t · {over} od 3,5 t",
     pqNachweiseCount: "{ok} z {total} aktualnych",

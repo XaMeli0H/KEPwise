@@ -3,20 +3,16 @@ import ExcelJS from "exceljs";
 
 export type Cell = string | number | null | undefined;
 
-export async function buildWorkbook(opts: {
-  sheetName: string;
-  headers: string[];
-  rows: Cell[][];
-}): Promise<ExcelJS.Buffer> {
-  const wb = new ExcelJS.Workbook();
-  wb.creator = "KEPwise";
-  const ws = wb.addWorksheet(opts.sheetName.slice(0, 31)); // Excel sheet-name limit
+export type SheetSpec = { sheetName: string; headers: string[]; rows: Cell[][] };
 
-  const head = ws.addRow(opts.headers);
+function addSheet(wb: ExcelJS.Workbook, spec: SheetSpec): void {
+  const ws = wb.addWorksheet(spec.sheetName.slice(0, 31)); // Excel sheet-name limit
+
+  const head = ws.addRow(spec.headers);
   head.font = { bold: true };
   head.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE5E7EB" } };
 
-  for (const r of opts.rows) ws.addRow(r.map((v) => v ?? ""));
+  for (const r of spec.rows) ws.addRow(r.map((v) => v ?? ""));
 
   // Auto-size columns to their longest cell (capped).
   ws.columns.forEach((col) => {
@@ -28,7 +24,20 @@ export async function buildWorkbook(opts: {
     col.width = Math.min(max + 2, 60);
   });
   ws.views = [{ state: "frozen", ySplit: 1 }];
+}
 
+/**
+ * Single-sheet call (original shape, used by fuel/complaints/scheduling/maintenance
+ * exports) or multi-sheet call via `sheets: SheetSpec[]` (PQ-KEP export по секциям
+ * анкеты). Both shapes share the same per-sheet rendering (addSheet above).
+ */
+export async function buildWorkbook(
+  opts: SheetSpec | { sheets: SheetSpec[] },
+): Promise<ExcelJS.Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "KEPwise";
+  const sheets = "sheets" in opts ? opts.sheets : [opts];
+  for (const sheet of sheets) addSheet(wb, sheet);
   return wb.xlsx.writeBuffer();
 }
 
