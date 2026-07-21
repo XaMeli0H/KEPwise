@@ -53,9 +53,14 @@ export default async function PqKepPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">PQ-KEP</h1>
-        <a href="/api/pqkep/export" className="rounded-full border border-border bg-card px-3 py-2 text-sm">
-          {t(locale, "exportExcel")}
-        </a>
+        <div className="flex items-center gap-2">
+          <a href="/pqkep/report" className="rounded-full border border-border bg-card px-3 py-2 text-sm">
+            {t(locale, "pqReportPdf")}
+          </a>
+          <a href="/api/pqkep/export" className="rounded-full border border-border bg-card px-3 py-2 text-sm">
+            {t(locale, "exportExcel")}
+          </a>
+        </div>
       </div>
 
       {/* Готовность: кольцо слева + текст справа. */}

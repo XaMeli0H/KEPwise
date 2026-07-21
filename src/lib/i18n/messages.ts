@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    pqReportPdf: "Bericht (PDF)",
     pqVehiclesSummary: "{under} bis 3,5 t · {over} ab 3,5 t",
     pqNachweiseCount: "{ok} von {total} aktuell",
     pqBurning: "Sofort handeln",
@@ -967,6 +968,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    pqReportPdf: "Отчёт (PDF)",
     pqVehiclesSummary: "{under} до 3,5 т · {over} от 3,5 т",
     pqNachweiseCount: "{ok} из {total} актуальны",
     pqBurning: "Требует действий",
@@ -1885,6 +1887,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    pqReportPdf: "Raport (PDF)",
     pqVehiclesSummary: "{under} până la 3,5 t · {over} peste 3,5 t",
     pqNachweiseCount: "{ok} din {total} valabile",
     pqBurning: "Acțiune imediată",
@@ -2803,6 +2806,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    pqReportPdf: "Report (PDF)",
     pqVehiclesSummary: "{under} up to 3.5 t · {over} above 3.5 t",
     pqNachweiseCount: "{ok} of {total} current",
     pqBurning: "Act now",
@@ -3721,6 +3725,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    pqReportPdf: "Rapor (PDF)",
     pqVehiclesSummary: "{under} 3,5 t altı · {over} 3,5 t üstü",
     pqNachweiseCount: "{ok}/{total} güncel",
     pqBurning: "Hemen harekete geç",
@@ -4639,6 +4644,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    pqReportPdf: "Raport (PDF)",
     pqVehiclesSummary: "{under} do 3,5 t · {over} od 3,5 t",
     pqNachweiseCount: "{ok} z {total} aktualnych",
     pqBurning: "Wymaga działania",
