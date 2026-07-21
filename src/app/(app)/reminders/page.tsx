@@ -27,6 +27,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "walkaround");
     case "security":
       return t(l, "securityTitle");
+    case "compliance":
+      return t(l, "compliance");
   }
 }
 

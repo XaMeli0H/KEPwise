@@ -85,7 +85,8 @@ export type ResponsibilityCategory =
   | "claims"
   | "hr"
   | "scheduling"
-  | "fuel";
+  | "fuel"
+  | "compliance";
 
 export const RESPONSIBILITY_CATEGORIES: ResponsibilityCategory[] = [
   "fleet",
@@ -95,6 +96,7 @@ export const RESPONSIBILITY_CATEGORIES: ResponsibilityCategory[] = [
   "hr",
   "scheduling",
   "fuel",
+  "compliance",
 ];
 
 export const MODULE_KEYS: ModuleKey[] = [

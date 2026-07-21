@@ -6,11 +6,25 @@ import { createClient } from "@/lib/supabase/server";
 import { getComplaints } from "@/lib/complaints/query";
 import { getFuelOverview } from "@/lib/fuel/query";
 import { ausweisValid } from "@/lib/pqkep/calc";
+import {
+  NACHWEIS_RULES,
+  isGueterkraftRequired,
+  nachweisStatus,
+  nachweisValidUntil,
+  type NachweisCycle,
+} from "@/lib/pqkep/nachweise";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
 import { isBirthdaySoon } from "@/lib/reminders/birthday";
 import { resolveResponsible } from "@/lib/responsibilities/resolve";
-import type { OrgResponsibility, ResponsibilityCategory } from "@/types/database";
+import { t, tFormat } from "@/lib/i18n/messages";
+import {
+  PQ_DOCUMENT_TYPES,
+  type OrgResponsibility,
+  type PqDocumentType,
+  type ResponsibilityCategory,
+  type VehicleClass,
+} from "@/types/database";
 
 export type ReminderSeverity = "red" | "yellow";
 export type ReminderCategory =
@@ -22,7 +36,8 @@ export type ReminderCategory =
   | "document"
   | "birthday"
   | "inspection"
-  | "security";
+  | "security"
+  | "compliance";
 export type Reminder = {
   key: string;
   category: ReminderCategory;
@@ -71,7 +86,43 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   document: "fleet",
   birthday: "hr",
   inspection: "inspection",
+  compliance: "compliance",
 };
+
+// PQ-KEP: имя справки → i18n-ключ pqDoc<Type> (см. Task 2, messages.ts).
+const PQ_DOC_NAME_KEY: Record<PqDocumentType, string> = {
+  handelsregister: "pqDocHandelsregister",
+  gewerbeanmeldung: "pqDocGewerbeanmeldung",
+  bnetza: "pqDocBnetza",
+  ihk: "pqDocIhk",
+  finanzamt: "pqDocFinanzamt",
+  krankenkasse: "pqDocKrankenkasse",
+  bg_verkehr: "pqDocBgVerkehr",
+  gzr: "pqDocGzr",
+  eigenerklaerungen: "pqDocEigenerklaerungen",
+  gueterkraft_lizenz: "pqDocGueterkraft",
+};
+
+// Цикл обновления → i18n-ключ pqCycle<...>.
+const PQ_CYCLE_KEY: Record<NachweisCycle, string> = {
+  quarterly: "pqCycleQuarterly",
+  yearly: "pqCycleYearly",
+  on_change: "pqCycleOnChange",
+  until_expiry: "pqCycleUntilExpiry",
+};
+
+// Как и блоки 2 (Ausweis)/6 (Zulassung) выше, getReminders(orgId) не знает locale
+// зрителя (роутинг по ответственным происходит до рендера) — строки строятся
+// фиксированной локалью "de" через те же t()/tFormat(), что и остальной i18n.
+function pqDocName(docType: PqDocumentType, label: string | null): string {
+  const base = t("de", PQ_DOC_NAME_KEY[docType]);
+  return label ? `${base} · ${label}` : base;
+}
+
+function pqCycleDetail(docType: PqDocumentType, label: string | null): string {
+  const cycle = t("de", PQ_CYCLE_KEY[NACHWEIS_RULES[docType].cycle]);
+  return label ? `${cycle} · ${label}` : cycle;
+}
 
 /**
  * Оставить уведомления, адресованные конкретному человеку: ответственный за категорию
@@ -306,6 +357,80 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
       actionRequired: overdue || (r.daysUntil != null && r.daysUntil <= 1),
       daysUntil: r.due ? (r.daysUntil ?? null) : r.daysUntil,
     });
+  }
+
+  // 9. PQ-KEP: справки фирмы (Nachweise). «Отсутствует» — только если фирма
+  // вообще в процессе/в реестре PQ (иначе 10 красных у новой организации).
+  {
+    const [{ data: pqDocs }, { data: pqProfile }, { data: pqActiveVehicles }] = await Promise.all([
+      supabase
+        .from("pq_documents")
+        .select("doc_type, label, issued_on, valid_until")
+        .eq("organization_id", orgId)
+        .order("issued_on", { ascending: false }),
+      supabase
+        .from("pq_company_profiles")
+        .select("pq_status")
+        .eq("organization_id", orgId)
+        .maybeSingle(),
+      supabase
+        .from("vehicles")
+        .select("vehicle_class")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false),
+    ]);
+    const pqActive = (pqProfile?.pq_status ?? "none") !== "none";
+    const gueterkraftNeeded = isGueterkraftRequired(
+      (pqActiveVehicles ?? []).map((v) => v.vehicle_class as VehicleClass),
+    );
+    // Свежайшая запись на (тип, label) — krankenkasse может быть несколько касс.
+    const latestByKey = new Map<
+      string,
+      { doc_type: PqDocumentType; label: string; issued_on: string; valid_until: string | null }
+    >();
+    for (const d of pqDocs ?? []) {
+      const key = `${d.doc_type}:${d.label ?? ""}`;
+      if (!latestByKey.has(key)) latestByKey.set(key, d as never);
+    }
+    for (const docType of PQ_DOCUMENT_TYPES) {
+      const required = docType === "gueterkraft_lizenz" ? gueterkraftNeeded : true;
+      const entries = [...latestByKey.values()].filter((d) => d.doc_type === docType);
+      if (entries.length === 0) {
+        const status = nachweisStatus(null, today, required);
+        if (status === "missing" && pqActive) {
+          out.push({
+            key: `pq-doc-${docType}`,
+            category: "compliance",
+            title: tFormat("de", "pqRemMissing", { name: pqDocName(docType, null) }),
+            detail: pqCycleDetail(docType, null),
+            href: "/pqkep/documents",
+            severity: "red",
+            actionRequired: true,
+          });
+        }
+        continue;
+      }
+      for (const entry of entries) {
+        const status = nachweisStatus(entry, today, required);
+        if (status === "ok" || status === "not_required") continue;
+        const until = nachweisValidUntil(entry);
+        const days = until ? Math.round((Date.parse(until) - Date.parse(today)) / 86_400_000) : null;
+        const label = entry.label || null;
+        out.push({
+          key: `pq-doc-${docType}-${entry.label ?? ""}`,
+          category: "compliance",
+          title:
+            status === "expired"
+              ? tFormat("de", "pqRemExpired", { name: pqDocName(docType, label) })
+              : tFormat("de", "pqRemExpiring", { name: pqDocName(docType, label), days: days ?? 0 }),
+          detail: pqCycleDetail(docType, label),
+          href: "/pqkep/documents",
+          severity: status === "expired" ? "red" : "yellow",
+          actionRequired: true,
+          daysUntil: days,
+        });
+      }
+    }
   }
 
   // Red first.
