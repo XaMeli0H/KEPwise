@@ -211,7 +211,9 @@ export function NachweisCard({
             {showValidUntil && (
               <div>
                 <Label htmlFor={`valid-${docType}`}>{t(locale, "pqDocValidUntilLabel")}</Label>
-                <Input id={`valid-${docType}`} name="valid_until" type="date" />
+                {/* Для until_expiry-типов дата обязательна: без неё цикл
+                    истечения молча отключается (status ok навсегда). */}
+                <Input id={`valid-${docType}`} name="valid_until" type="date" required />
               </div>
             )}
           </div>

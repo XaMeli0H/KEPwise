@@ -367,7 +367,10 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         .from("pq_documents")
         .select("doc_type, label, issued_on, valid_until")
         .eq("organization_id", orgId)
-        .order("issued_on", { ascending: false }),
+        // Tie-break по created_at — как в getPqNachweise: при двух записях
+        // одного дня «свежайшая» должна совпадать со страницей /pqkep/documents.
+        .order("issued_on", { ascending: false })
+        .order("created_at", { ascending: false }),
       supabase
         .from("pq_company_profiles")
         .select("pq_status")
@@ -390,7 +393,14 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
     >();
     for (const d of pqDocs ?? []) {
       const key = `${d.doc_type}:${d.label ?? ""}`;
-      if (!latestByKey.has(key)) latestByKey.set(key, d as never);
+      if (!latestByKey.has(key)) {
+        latestByKey.set(key, {
+          doc_type: d.doc_type as PqDocumentType,
+          label: (d.label as string | null) ?? "",
+          issued_on: d.issued_on as string,
+          valid_until: (d.valid_until as string | null) ?? null,
+        });
+      }
     }
     for (const docType of PQ_DOCUMENT_TYPES) {
       const required = docType === "gueterkraft_lizenz" ? gueterkraftNeeded : true;
