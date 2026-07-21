@@ -8,7 +8,8 @@
 // самодостаточный документ с инлайн-CSS, экранные кнопки в .noprint, @media print
 // прячет их и убирает фон/тени; страницы .paper = A4 (210mm × min 277mm,
 // page-break-after: always), на экране ужимаются через max-width: 100%.
-// § 2a (Ausweismitführungspflicht) здесь НЕ рендерится — появится этапом 5.
+// § 2a (Ausweismitführungspflicht): заметка о покрытии письменных уведомлений
+// на стр. 2 после «Sofort handeln» (см. noticesNote) — этап 5.
 import { NACHWEIS_RULES, worstNachweisStatus } from "@/lib/pqkep/nachweise";
 import type { NachweisCycle, NachweisStatus } from "@/lib/pqkep/nachweise";
 import type { EmploymentType, PqDocumentType } from "@/types/database";
@@ -262,6 +263,11 @@ function actionRows(data: PqReportData): string {
           `<tr><td><span class="ampel" style="background:${dot}"></span><b>Umsätze</b> — Angaben unvollständig</td><td>unter /pqkep/data ergänzen</td></tr>`,
         );
         break;
+      case "ausweis-notices":
+        rows.push(
+          `<tr><td><span class="ampel" style="background:${dot}"></span><b>Fahrer</b> — ${task.count ?? 0} ohne § 2a-Hinweis</td><td>Hinweis aushändigen</td></tr>`,
+        );
+        break;
       case "profile":
         rows.push(
           `<tr><td><span class="ampel" style="background:${dot}"></span><b>Unternehmensdaten</b> — unvollständig</td><td>PQ-Profil vervollständigen</td></tr>`,
@@ -275,6 +281,15 @@ function actionRows(data: PqReportData): string {
     );
   }
   return rows.join("");
+}
+
+/** § 2a SchwarzArbG: заметка о покрытии письменных Mitarbeiter-Hinweise, сразу
+ * после «Sofort handeln». drivers === 0 → блок скрываем целиком (вопрос
+ * неприменим, «0 von 0» только бы запутал); поле опционально в PqReportData. */
+function noticesNote(data: PqReportData): string {
+  const nc = data.noticesCoverage;
+  if (!nc || nc.drivers === 0) return "";
+  return `<div class="c-note" style="margin-top:8px">§ 2a SchwarzArbG (Ausweismitführungspflicht): schriftliche Mitarbeiter-Hinweise dokumentiert für ${nc.notified} von ${nc.drivers} Fahrern.</div>`;
 }
 
 function statusPage(data: PqReportData, docOk: number, docTotal: number): string {
@@ -292,6 +307,7 @@ function statusPage(data: PqReportData, docOk: number, docTotal: number): string
   <table class="c-doc">${data.nachweise.map((n) => nachweisRow(data, n)).join("")}</table>
   ${sect("Sofort handeln")}
   <table class="c-doc">${actionRows(data)}</table>
+  ${noticesNote(data)}
   ${pfoot(2, stichtag, false)}
 </div>`;
 }

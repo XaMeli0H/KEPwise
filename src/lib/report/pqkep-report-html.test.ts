@@ -43,7 +43,7 @@ const fixture: PqReportData = {
   readiness: {
     percent: 82,
     passed: 11,
-    total: 14,
+    total: 15,
     tasks: [
       { key: "doc-gzr", severity: "red", labelKey: "pqTaskDocMissing", docType: "gzr", href: "/pqkep/documents" },
       { key: "ausweis", severity: "red", labelKey: "pqTaskAusweis", count: 2, href: "/pqkep" },
@@ -54,6 +54,7 @@ const fixture: PqReportData = {
         docType: "krankenkasse",
         href: "/pqkep/documents",
       },
+      { key: "ausweis-notices", severity: "yellow", labelKey: "pqTaskNotices", count: 2, href: "/employees" },
     ],
   },
   nachweise: [
@@ -161,6 +162,7 @@ const fixture: PqReportData = {
     ],
     unknownCount: 0,
   },
+  noticesCoverage: { notified: 12, drivers: 14 },
 };
 
 describe("renderPqKepReportHtml", () => {
@@ -233,8 +235,24 @@ describe("renderPqKepReportHtml", () => {
     expect(html).toContain("82%");
   });
 
-  it("§ 2a не упоминается (появится этапом 5)", () => {
-    expect(html).not.toContain("§ 2a");
+  it("§ 2a: заметка о покрытии с числами из фикстуры, после Sofort handeln", () => {
+    expect(html).toContain(
+      "§ 2a SchwarzArbG (Ausweismitführungspflicht): schriftliche Mitarbeiter-Hinweise dokumentiert für 12 von 14 Fahrern.",
+    );
+  });
+
+  it("§ 2a: задача «ohne § 2a-Hinweis» в Sofort handeln", () => {
+    expect(html).toContain("ohne § 2a-Hinweis");
+  });
+
+  it("§ 2a: drivers === 0 — заметка полностью скрыта", () => {
+    const html0 = renderPqKepReportHtml({ ...fixture, noticesCoverage: { notified: 0, drivers: 0 } });
+    expect(html0).not.toContain("§ 2a SchwarzArbG");
+  });
+
+  it("§ 2a: поле отсутствует (undefined) — заметка тоже скрыта", () => {
+    const htmlNoField = renderPqKepReportHtml({ ...fixture, noticesCoverage: undefined });
+    expect(htmlNoField).not.toContain("§ 2a SchwarzArbG");
   });
 
   it("водители без Ausweis — пофамильно в «Sofort handeln»", () => {

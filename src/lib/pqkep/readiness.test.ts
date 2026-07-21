@@ -19,6 +19,7 @@ const baseInput: ReadinessInput = {
   unknownEmployees: 0,
   revenueYearsFilled: { previous: true, current: true },
   profileComplete: true,
+  noticesCoverage: { notified: 3, drivers: 3 },
 };
 
 describe("computeReadiness", () => {
@@ -30,9 +31,9 @@ describe("computeReadiness", () => {
 
   it("not_required считается пройденным, а не проваленным", () => {
     const r = computeReadiness(baseInput);
-    // 10 справок + ausweis + unknown + revenue + profile = 14 чек-пунктов
-    expect(r.total).toBe(14);
-    expect(r.passed).toBe(14);
+    // 10 справок + ausweis + notices + unknown + revenue + profile = 15 чек-пунктов
+    expect(r.total).toBe(15);
+    expect(r.passed).toBe(15);
   });
 
   it("missing-справка → red-задача, expiring → yellow", () => {
@@ -40,7 +41,7 @@ describe("computeReadiness", () => {
       ...baseInput,
       nachweise: { ...baseInput.nachweise, gzr: "missing", krankenkasse: "expiring" },
     });
-    expect(r.percent).toBe(Math.round((12 / 14) * 100)); // 86
+    expect(r.percent).toBe(Math.round((13 / 15) * 100)); // 87
     const gzr = r.tasks.find((t) => t.key === "doc-gzr");
     const kk = r.tasks.find((t) => t.key === "doc-krankenkasse");
     expect(gzr?.severity).toBe("red");
@@ -96,8 +97,22 @@ describe("computeReadiness", () => {
       unknownEmployees: 15,
       revenueYearsFilled: { previous: false, current: false },
       profileComplete: false,
+      noticesCoverage: { notified: 0, drivers: 5 },
     });
     expect(r.percent).toBe(0);
     expect(Number.isFinite(r.percent)).toBe(true);
+  });
+
+  it("§ 2a-уведомления: drivers === 0 считается покрытым (вопрос неприменим)", () => {
+    const r = computeReadiness({ ...baseInput, noticesCoverage: { notified: 0, drivers: 0 } });
+    expect(r.tasks.find((t) => t.key === "ausweis-notices")).toBeUndefined();
+    expect(r.passed).toBe(r.total);
+  });
+
+  it("§ 2a-уведомления: notified < drivers → yellow-задача с count и href /employees", () => {
+    const r = computeReadiness({ ...baseInput, noticesCoverage: { notified: 1, drivers: 15 } });
+    expect(r.tasks).toMatchObject([
+      { key: "ausweis-notices", severity: "yellow", labelKey: "pqTaskNotices", count: 14, href: "/employees" },
+    ]);
   });
 });

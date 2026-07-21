@@ -177,7 +177,7 @@ export async function GET() {
     rows: nachweiseRows,
   };
 
-  // ——— 7. Fahrer: Ausweis total/ok/missing + пофамильно ———
+  // ——— 7. Fahrer: Ausweis total/ok/missing + пофамильно + покрытие § 2a-Hinweis ———
   const driversRows: Cell[][] = [
     [tt("exportTotal"), data.summary.drivers.total],
     [tt("pqAusweisOk"), data.summary.drivers.withAusweis],
@@ -185,6 +185,12 @@ export async function GET() {
   ];
   for (const d of data.summary.drivers.missing) {
     driversRows.push([d.name.replace(/[\r\n]+/g, " "), d.reason]);
+  }
+  if (data.noticesCoverage) {
+    driversRows.push([
+      tt("pqNoticesSection"),
+      tFormat(loc, "pqNoticesCount", { done: data.noticesCoverage.notified, total: data.noticesCoverage.drivers }),
+    ]);
   }
   const driversSheet: SheetSpec = {
     sheetName: tt("pqDrivers"),

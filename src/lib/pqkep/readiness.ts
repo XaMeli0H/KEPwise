@@ -1,5 +1,4 @@
 // src/lib/pqkep/readiness.ts — индекс готовности к преквалификации. No I/O.
-// § 2a-покрытие добавится этапом 5 (уведомления) отдельным чек-пунктом.
 import { PQ_DOCUMENT_TYPES } from "@/types/database";
 import type { PqDocumentType } from "@/types/database";
 import { latestByTypeAndLabel, nachweisStatus, worstNachweisStatus } from "./nachweise";
@@ -14,6 +13,9 @@ export type ReadinessInput = {
   revenueYearsFilled: { previous: boolean; current: boolean };
   /** Rechtsform + адрес (street, plz, ort) + Ansprechpartner + ≥1 Auftraggeber. */
   profileComplete: boolean;
+  /** Письменные уведомления § 2a SchwarzArbG: сколько активных водителей уже
+   * получили уведомление (≥1 запись в employee_ausweis_notices) из скольких всего. */
+  noticesCoverage: { notified: number; drivers: number };
 };
 
 export type ReadinessTask = {
@@ -60,8 +62,13 @@ export type ReadinessSourceData = {
 };
 
 /** Единая сборка входа computeReadiness — страница /pqkep и печатный отчёт
- * обязаны считать одинаково, поэтому логика живёт здесь, а не в page.tsx. */
-export function buildReadinessInput(src: ReadinessSourceData): ReadinessInput {
+ * обязаны считать одинаково, поэтому логика живёт здесь, а не в page.tsx.
+ * noticesCoverage — отдельным аргументом: считается своим запросом
+ * (getAusweisNoticeCoverage, query.ts), не входит в ReadinessSourceData. */
+export function buildReadinessInput(
+  src: ReadinessSourceData,
+  noticesCoverage: { notified: number; drivers: number },
+): ReadinessInput {
   const { yearData, nachweiseData, profile, today } = src;
 
   // Один статус на doc_type — худший из (label-)записей этого типа (см. nachweis-card.tsx).
@@ -99,6 +106,7 @@ export function buildReadinessInput(src: ReadinessSourceData): ReadinessInput {
       current: Boolean(revCurrent && revCurrent.total_cents !== null && revCurrent.kep_cents !== null),
     },
     profileComplete,
+    noticesCoverage,
   };
 }
 
@@ -134,6 +142,20 @@ export function computeReadiness(input: ReadinessInput): Readiness {
       count: input.driversMissingAusweis,
       href: "/pqkep",
     });
+
+  // Письменное уведомление § 2a SchwarzArbG: без водителей вопрос неприменим (pass).
+  total++;
+  if (input.noticesCoverage.drivers === 0 || input.noticesCoverage.notified >= input.noticesCoverage.drivers) {
+    passed++;
+  } else {
+    tasks.push({
+      key: "ausweis-notices",
+      severity: "yellow",
+      labelKey: "pqTaskNotices",
+      count: input.noticesCoverage.drivers - input.noticesCoverage.notified,
+      href: "/employees",
+    });
+  }
 
   // Некатегоризированные сотрудники портят матрицу анкеты.
   total++;
