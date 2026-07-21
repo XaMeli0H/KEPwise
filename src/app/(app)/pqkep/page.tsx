@@ -48,6 +48,9 @@ export default async function PqKepPage() {
         <Link href="/pqkep/data" className="rounded-2xl bg-card p-3 text-sm font-medium shadow-sm hover:bg-muted">
           {t(locale, "pqDataLink")} →
         </Link>
+        <Link href="/pqkep/documents" className="rounded-2xl bg-card p-3 text-sm font-medium shadow-sm hover:bg-muted">
+          {t(locale, "pqDocumentsLink")} →
+        </Link>
       </div>
 
       <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
