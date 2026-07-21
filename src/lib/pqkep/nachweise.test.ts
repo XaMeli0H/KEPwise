@@ -3,6 +3,7 @@ import {
   NACHWEIS_RULES,
   addMonthsClamped,
   isGueterkraftRequired,
+  latestByTypeAndLabel,
   nachweisStatus,
   nachweisValidUntil,
 } from "./nachweise";
@@ -76,6 +77,32 @@ describe("isGueterkraftRequired", () => {
   it("false для парка ≤3,5т", () => {
     expect(isGueterkraftRequired(["N1", "M1", "other"])).toBe(false);
     expect(isGueterkraftRequired([])).toBe(false);
+  });
+});
+
+describe("latestByTypeAndLabel", () => {
+  it("берёт первое вхождение на (doc_type, label) — вход уже отсортирован свежими первыми", () => {
+    const docs = [
+      { doc_type: "krankenkasse" as PqDocumentType, label: "AOK", issued_on: "2026-06-01" },
+      { doc_type: "krankenkasse" as PqDocumentType, label: "AOK", issued_on: "2026-01-01" },
+      { doc_type: "krankenkasse" as PqDocumentType, label: "TK", issued_on: "2026-05-01" },
+      { doc_type: "ihk" as PqDocumentType, label: "", issued_on: "2026-03-01" },
+    ];
+    const latest = latestByTypeAndLabel(docs);
+    expect(latest.size).toBe(3);
+    expect(latest.get("krankenkasse:AOK")?.issued_on).toBe("2026-06-01");
+    expect(latest.get("krankenkasse:TK")?.issued_on).toBe("2026-05-01");
+    expect(latest.get("ihk:")?.issued_on).toBe("2026-03-01");
+  });
+
+  it("null и '' как label — один и тот же ключ", () => {
+    const docs = [
+      { doc_type: "finanzamt" as PqDocumentType, label: null, issued_on: "2026-07-01" },
+      { doc_type: "finanzamt" as PqDocumentType, label: "", issued_on: "2025-01-01" },
+    ];
+    const latest = latestByTypeAndLabel(docs);
+    expect(latest.size).toBe(1);
+    expect(latest.get("finanzamt:")?.issued_on).toBe("2026-07-01");
   });
 });
 

@@ -69,3 +69,54 @@ export function nachweisStatus(
 export function isGueterkraftRequired(activeClasses: VehicleClass[]): boolean {
   return activeClasses.some((c) => c === "N2" || c === "N3");
 }
+
+/** Имя справки → i18n-ключ pqDoc<Type>. Единый источник для reminders/query.ts,
+ * nachweis-card.tsx и readiness-страницы (было продублировано в первых двух). */
+export const PQ_DOC_NAME_KEY: Record<PqDocumentType, string> = {
+  handelsregister: "pqDocHandelsregister",
+  gewerbeanmeldung: "pqDocGewerbeanmeldung",
+  bnetza: "pqDocBnetza",
+  ihk: "pqDocIhk",
+  finanzamt: "pqDocFinanzamt",
+  krankenkasse: "pqDocKrankenkasse",
+  bg_verkehr: "pqDocBgVerkehr",
+  gzr: "pqDocGzr",
+  eigenerklaerungen: "pqDocEigenerklaerungen",
+  gueterkraft_lizenz: "pqDocGueterkraft",
+};
+
+/**
+ * Свежайшая запись на пару (doc_type, label) — Krankenkasse может иметь
+ * несколько касс одновременно, остальные типы имеют один label ("" / null).
+ * Вход должен быть уже отсортирован issued_on desc, created_at desc
+ * (см. getPqNachweise/reminders блок 9) — функция берёт первое вхождение на ключ.
+ */
+export function latestByTypeAndLabel<T extends { doc_type: PqDocumentType; label: string | null }>(
+  docs: T[],
+): Map<string, T> {
+  const latest = new Map<string, T>();
+  for (const d of docs) {
+    const key = `${d.doc_type}:${d.label ?? ""}`;
+    if (!latest.has(key)) latest.set(key, d);
+  }
+  return latest;
+}
+
+// Приоритет для сведения статусов нескольких (label-)записей одного типа
+// (Krankenkasse — несколько касс) в один общий статус: худший побеждает.
+const STATUS_PRIORITY: Record<NachweisStatus, number> = {
+  expired: 4,
+  missing: 3,
+  expiring: 2,
+  ok: 1,
+  not_required: 0,
+};
+
+/** Худший статус из списка (см. STATUS_PRIORITY) — общий для карточки Nachweis
+ * (несколько записей одного типа) и для readiness-кольца (один статус на тип). */
+export function worstNachweisStatus(list: NachweisStatus[]): NachweisStatus {
+  return list.reduce<NachweisStatus>(
+    (worst, s) => (STATUS_PRIORITY[s] > STATUS_PRIORITY[worst] ? s : worst),
+    "not_required",
+  );
+}

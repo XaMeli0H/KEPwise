@@ -8,7 +8,9 @@ import { getFuelOverview } from "@/lib/fuel/query";
 import { ausweisValid } from "@/lib/pqkep/calc";
 import {
   NACHWEIS_RULES,
+  PQ_DOC_NAME_KEY,
   isGueterkraftRequired,
+  latestByTypeAndLabel,
   nachweisStatus,
   nachweisValidUntil,
   type NachweisCycle,
@@ -87,20 +89,6 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   birthday: "hr",
   inspection: "inspection",
   compliance: "compliance",
-};
-
-// PQ-KEP: имя справки → i18n-ключ pqDoc<Type> (см. Task 2, messages.ts).
-const PQ_DOC_NAME_KEY: Record<PqDocumentType, string> = {
-  handelsregister: "pqDocHandelsregister",
-  gewerbeanmeldung: "pqDocGewerbeanmeldung",
-  bnetza: "pqDocBnetza",
-  ihk: "pqDocIhk",
-  finanzamt: "pqDocFinanzamt",
-  krankenkasse: "pqDocKrankenkasse",
-  bg_verkehr: "pqDocBgVerkehr",
-  gzr: "pqDocGzr",
-  eigenerklaerungen: "pqDocEigenerklaerungen",
-  gueterkraft_lizenz: "pqDocGueterkraft",
 };
 
 // Цикл обновления → i18n-ключ pqCycle<...>.
@@ -387,21 +375,14 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
       (pqActiveVehicles ?? []).map((v) => v.vehicle_class as VehicleClass),
     );
     // Свежайшая запись на (тип, label) — krankenkasse может быть несколько касс.
-    const latestByKey = new Map<
-      string,
-      { doc_type: PqDocumentType; label: string; issued_on: string; valid_until: string | null }
-    >();
-    for (const d of pqDocs ?? []) {
-      const key = `${d.doc_type}:${d.label ?? ""}`;
-      if (!latestByKey.has(key)) {
-        latestByKey.set(key, {
-          doc_type: d.doc_type as PqDocumentType,
-          label: (d.label as string | null) ?? "",
-          issued_on: d.issued_on as string,
-          valid_until: (d.valid_until as string | null) ?? null,
-        });
-      }
-    }
+    // pqDocs уже отсортирован issued_on desc, created_at desc (см. select выше).
+    const typedPqDocs = (pqDocs ?? []).map((d) => ({
+      doc_type: d.doc_type as PqDocumentType,
+      label: (d.label as string | null) ?? null,
+      issued_on: d.issued_on as string,
+      valid_until: (d.valid_until as string | null) ?? null,
+    }));
+    const latestByKey = latestByTypeAndLabel(typedPqDocs);
     for (const docType of PQ_DOCUMENT_TYPES) {
       const required = docType === "gueterkraft_lizenz" ? gueterkraftNeeded : true;
       const entries = [...latestByKey.values()].filter((d) => d.doc_type === docType);
