@@ -303,6 +303,35 @@ async function main() {
       console.log("Seeded PQ documents");
     }
 
+    // § 2a SchwarzArbG: журнал уведомлений — демо-покрытие ~80% водителей
+    // (все, кроме последних трёх по алфавиту из `list`), чтобы /pqkep и отчёт
+    // показывали частичное покрытие, а не 0/15 или 15/15. file_path остаётся
+    // null (без реального HTML-снапшота в бакете documents в сиде) — карточка
+    // сотрудника это переживает: ссылка на файл просто не рендерится
+    // (см. ausweis-notice-section.tsx, `{n.url && (...)}`).
+    // Проверка по наличию любой записи организации — повторный прогон seed
+    // не плодит дубликаты (по образцу pq_documents/subId выше).
+    const { data: existingNotices } = await supabase
+      .from("employee_ausweis_notices")
+      .select("id")
+      .eq("organization_id", orgId)
+      .limit(1);
+    if (!existingNotices?.length) {
+      const notifiedCount = Math.max(0, list.length - 3);
+      const notices = list.slice(0, notifiedCount).map((emp) => ({
+        organization_id: orgId,
+        employee_id: emp.id,
+        notified_on: iso(daysAgo(30)),
+        notified_by: null,
+        file_path: null,
+      }));
+      if (notices.length) {
+        const { error: noticesError } = await supabase.from("employee_ausweis_notices").insert(notices);
+        if (noticesError) throw noticesError;
+        console.log("Seeded", notices.length, "ausweis notices");
+      }
+    }
+
     console.log("Seeded PQ-KEP v2 data");
   }
 
