@@ -7,10 +7,10 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { ReadinessRing } from "@/components/pqkep/readiness-ring";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { PQ_DOC_NAME_KEY, latestByTypeAndLabel, nachweisStatus, worstNachweisStatus } from "@/lib/pqkep/nachweise";
+import { PQ_DOC_NAME_KEY } from "@/lib/pqkep/nachweise";
 import { getPqKepSummary, getPqNachweise, getPqProfile, getPqYearData } from "@/lib/pqkep/query";
-import { computeReadiness } from "@/lib/pqkep/readiness";
-import type { ReadinessInput, ReadinessTask } from "@/lib/pqkep/readiness";
+import { buildReadinessInput, computeReadiness } from "@/lib/pqkep/readiness";
+import type { ReadinessTask } from "@/lib/pqkep/readiness";
 import { PQ_DOCUMENT_TYPES } from "@/types/database";
 
 export default async function PqKepPage() {
@@ -28,41 +28,12 @@ export default async function PqKepPage() {
     getPqProfile(orgId),
   ]);
 
-  // Один статус на doc_type — худший из (label-)записей этого типа (см. nachweis-card.tsx).
-  const latestDocs = latestByTypeAndLabel(nachweiseData.documents);
-  const nachweise = {} as ReadinessInput["nachweise"];
-  for (const docType of PQ_DOCUMENT_TYPES) {
-    const required = docType === "gueterkraft_lizenz" ? nachweiseData.gueterkraftRequired : true;
-    const entries = [...latestDocs.values()].filter((d) => d.doc_type === docType);
-    nachweise[docType] =
-      entries.length === 0
-        ? nachweisStatus(null, today, required)
-        : worstNachweisStatus(entries.map((d) => nachweisStatus(d, today, required)));
-  }
-
-  // Обороты: N-2/N-1/N — «прошлый» = N-1 (индекс 1), «текущий» = N (индекс 2).
-  const revPrev = yearData.revenues[yearData.years[1]];
-  const revCurrent = yearData.revenues[yearData.years[2]];
-  const revenuePrevFilled = Boolean(revPrev && revPrev.total_cents !== null && revPrev.kep_cents !== null);
-  const revenueCurrentFilled = Boolean(revCurrent && revCurrent.total_cents !== null && revCurrent.kep_cents !== null);
-
-  const profileComplete = Boolean(
-    profile &&
-      profile.legal_form &&
-      profile.street &&
-      profile.postal_code &&
-      profile.city &&
-      profile.contact_name &&
-      profile.clients.length > 0,
-  );
-
-  const readiness = computeReadiness({
-    nachweise,
-    driversMissingAusweis: summary.drivers.missing.length,
-    unknownEmployees: yearData.unknownCount,
-    revenueYearsFilled: { previous: revenuePrevFilled, current: revenueCurrentFilled },
-    profileComplete,
-  });
+  // Сборка входа готовности — общий хелпер buildReadinessInput (readiness.ts):
+  // печатный отчёт /pqkep/report обязан считать ровно так же, как эта страница.
+  const readinessInput = buildReadinessInput({ summary, yearData, nachweiseData, profile, today });
+  const { nachweise, profileComplete } = readinessInput;
+  const { previous: revenuePrevFilled, current: revenueCurrentFilled } = readinessInput.revenueYearsFilled;
+  const readiness = computeReadiness(readinessInput);
 
   const requiredDocCount = PQ_DOCUMENT_TYPES.filter(
     (dt) => dt !== "gueterkraft_lizenz" || nachweiseData.gueterkraftRequired,
