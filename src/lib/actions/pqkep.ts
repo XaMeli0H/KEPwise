@@ -236,6 +236,12 @@ export async function addPqDocument(formData: FormData) {
   const label = String(formData.get("label") ?? "").trim();
   const note = String(formData.get("note") ?? "").trim();
 
+  // Файл валидируем ДО insert: отказ по размеру не должен оставлять
+  // осиротевшую запись без file_path (ретрай наплодил бы дубли в реестре).
+  const file = formData.get("file");
+  const hasFile = file instanceof File && file.size > 0;
+  if (hasFile && file.size > PQ_DOC_MAX_BYTES) throw new Error("file_too_large");
+
   const { data: row, error } = await supabase
     .from("pq_documents")
     .insert({
@@ -253,9 +259,7 @@ export async function addPqDocument(formData: FormData) {
 
   // Файл опционален; путь: <org>/pq/<doc_id>-<имя> — orgId ОБЯЗАН быть первым
   // сегментом (RLS storage.objects авторизует по нему, см. storage/paths.ts).
-  const file = formData.get("file");
-  if (file instanceof File && file.size > 0) {
-    if (file.size > PQ_DOC_MAX_BYTES) throw new Error("file_too_large");
+  if (hasFile) {
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
     const path = `${orgId}/pq/${row.id}-${safeName}`;
     const { error: uploadError } = await supabase.storage
@@ -299,14 +303,24 @@ export async function deletePqDocument(input: { id: string }) {
   if (readError) throw new Error(readError.message);
 
   if (row.file_path) {
-    await supabase.storage.from(STORAGE_BUCKETS.documents).remove([row.file_path]);
+    // remove при RLS-отказе молча отдаёт пустой data (грабли «0 строк без ошибки»)
+    // — проверяем и error, и что файл реально ушёл.
+    const { data: removed, error: removeError } = await supabase.storage
+      .from(STORAGE_BUCKETS.documents)
+      .remove([row.file_path]);
+    if (removeError) throw new Error(removeError.message);
+    if (!removed?.length) throw new Error("file_delete_denied");
   }
-  const { error } = await supabase
+  // .select("id") подтверждает, что строка действительно удалена (RLS-промах
+  // даёт 0 строк без ошибки) — иначе audit-событие лгало бы.
+  const { data: deleted, error } = await supabase
     .from("pq_documents")
     .delete()
     .eq("id", input.id)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("id");
   if (error) throw new Error(error.message);
+  if (!deleted?.length) throw new Error("delete_denied");
 
   await recordAuditEvent({
     organizationId: orgId,
