@@ -3,9 +3,11 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, canEditModule, isAdmin } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
-import type { EmploymentType, PqStatus } from "@/types/database";
+import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { PQ_DOCUMENT_TYPES } from "@/types/database";
+import type { EmploymentType, PqDocumentType, PqStatus } from "@/types/database";
 
 async function requireComplianceAccess() {
   const session = await getSessionContext();
@@ -214,4 +216,107 @@ export async function savePqSubcontractorRevenue(input: {
     payload: { year: input.year, amount_cents: input.amount_cents },
   });
   revalidatePath("/pqkep/data");
+}
+
+// ——— PQ-KEP v2: реестр Nachweise (справки фирмы) ———
+
+// Максимум 15 МБ — как у фото-загрузчиков; PDF/изображения.
+const PQ_DOC_MAX_BYTES = 15 * 1024 * 1024;
+
+export async function addPqDocument(formData: FormData) {
+  const session = await requireComplianceAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const docType = String(formData.get("doc_type") ?? "") as PqDocumentType;
+  if (!PQ_DOCUMENT_TYPES.includes(docType)) throw new Error("invalid_doc_type");
+  const issuedOn = String(formData.get("issued_on") ?? "").trim();
+  if (!issuedOn) throw new Error("issued_on_required");
+  const validUntil = String(formData.get("valid_until") ?? "").trim() || null;
+  const label = String(formData.get("label") ?? "").trim();
+  const note = String(formData.get("note") ?? "").trim();
+
+  const { data: row, error } = await supabase
+    .from("pq_documents")
+    .insert({
+      organization_id: orgId,
+      doc_type: docType,
+      label,
+      issued_on: issuedOn,
+      valid_until: validUntil,
+      note,
+      created_by: session.userId,
+    })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+
+  // Файл опционален; путь: <org>/pq/<doc_id>-<имя> — orgId ОБЯЗАН быть первым
+  // сегментом (RLS storage.objects авторизует по нему, см. storage/paths.ts).
+  const file = formData.get("file");
+  if (file instanceof File && file.size > 0) {
+    if (file.size > PQ_DOC_MAX_BYTES) throw new Error("file_too_large");
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const path = `${orgId}/pq/${row.id}-${safeName}`;
+    const { error: uploadError } = await supabase.storage
+      .from(STORAGE_BUCKETS.documents)
+      .upload(path, file, { upsert: false });
+    if (uploadError) throw new Error(uploadError.message);
+    const { error: linkError } = await supabase
+      .from("pq_documents")
+      .update({ file_path: path })
+      .eq("id", row.id)
+      .eq("organization_id", orgId);
+    if (linkError) throw new Error(linkError.message);
+  }
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "pq_document",
+    entityId: row.id,
+    action: "created",
+    payload: { doc_type: docType, issued_on: issuedOn },
+  });
+  revalidatePath("/pqkep/documents");
+  revalidatePath("/pqkep");
+  revalidatePath("/reminders");
+}
+
+// Удаление — только admin (ошибочная запись); история по умолчанию не удаляется.
+export async function deletePqDocument(input: { id: string }) {
+  const session = await requireComplianceAccess();
+  if (!isAdmin(session)) throw new Error("Forbidden");
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { data: row, error: readError } = await supabase
+    .from("pq_documents")
+    .select("file_path, doc_type")
+    .eq("id", input.id)
+    .eq("organization_id", orgId)
+    .single();
+  if (readError) throw new Error(readError.message);
+
+  if (row.file_path) {
+    await supabase.storage.from(STORAGE_BUCKETS.documents).remove([row.file_path]);
+  }
+  const { error } = await supabase
+    .from("pq_documents")
+    .delete()
+    .eq("id", input.id)
+    .eq("organization_id", orgId);
+  if (error) throw new Error(error.message);
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "pq_document",
+    entityId: input.id,
+    action: "deleted",
+    payload: { doc_type: row.doc_type },
+  });
+  revalidatePath("/pqkep/documents");
+  revalidatePath("/pqkep");
+  revalidatePath("/reminders");
 }

@@ -4,9 +4,12 @@ import type { VehicleClass, EmploymentType } from "@/types/database";
 import { ausweisValid } from "./calc";
 import { annualAverageHeadcount, applyHeadcountOverrides } from "./headcount";
 import type { HeadcountEmployee, YearHeadcounts } from "./headcount";
+import { isGueterkraftRequired } from "./nachweise";
 import type {
   PqCompanyProfile,
+  PqDocument,
   PqRevenue,
+  PqStatus,
   PqSubcontractor,
   PqSubcontractorRevenue,
 } from "@/types/database";
@@ -228,5 +231,39 @@ export async function getPqYearData(orgId: string): Promise<PqYearData> {
     revenues: revenuesByYear,
     subcontractors,
     unknownCount,
+  };
+}
+
+// ——— PQ-KEP v2: реестр Nachweise (справки фирмы) ———
+
+export type PqNachweiseData = {
+  /** Все записи организации, свежие первыми (issued_on desc, created_at desc). */
+  documents: PqDocument[];
+  gueterkraftRequired: boolean;
+  pqStatus: PqStatus;
+};
+
+export async function getPqNachweise(orgId: string): Promise<PqNachweiseData> {
+  const supabase = await createClient();
+  const results = await Promise.all([
+    supabase
+      .from("pq_documents")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("issued_on", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase.from("vehicles").select("vehicle_class").eq("organization_id", orgId).eq("is_archived", false),
+    supabase.from("pq_company_profiles").select("pq_status").eq("organization_id", orgId).maybeSingle(),
+  ] as const);
+  for (const r of results) {
+    if (r.error) throw new Error(r.error.message);
+  }
+  const [{ data: documents }, { data: vehicles }, { data: profile }] = results;
+  return {
+    documents: (documents ?? []) as PqDocument[],
+    gueterkraftRequired: isGueterkraftRequired(
+      ((vehicles ?? []) as { vehicle_class: VehicleClass }[]).map((v) => v.vehicle_class),
+    ),
+    pqStatus: ((profile?.pq_status as PqStatus | undefined) ?? "none"),
   };
 }
