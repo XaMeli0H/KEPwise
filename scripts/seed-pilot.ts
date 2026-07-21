@@ -272,6 +272,37 @@ async function main() {
         { onConflict: "subcontractor_id,year" },
       );
     }
+
+    // Nachweise (справки): проверка по наличию любой записи организации —
+    // повторный прогон seed не плодит дубликаты (по образцу subId выше).
+    const today = new Date();
+    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    const daysAgo = (n: number) => new Date(today.getTime() - n * 86_400_000);
+    const { data: existingPqDocs } = await supabase
+      .from("pq_documents")
+      .select("id")
+      .eq("organization_id", orgId)
+      .limit(1);
+    if (!existingPqDocs?.length) {
+      // label указан явно у каждой строки (не только у krankenkasse) — PostgREST
+      // строит колонки инсерта по объединению ключей всей пачки: если бы label
+      // отсутствовал у части строк, туда ушёл бы явный NULL (а не DB-default ''),
+      // что валит весь batch-insert из-за not null constraint.
+      const { error: pqDocsError } = await supabase.from("pq_documents").insert([
+        // свежая, ok
+        { organization_id: orgId, doc_type: "handelsregister", label: "", issued_on: iso(daysAgo(30)) },
+        // квартальный цикл, истекает через ~10 дней → expiring (warn 14)
+        { organization_id: orgId, doc_type: "krankenkasse", label: "AOK NordWest", issued_on: iso(daysAgo(80)) },
+        // until_expiry с датой в будущем → ok (строка напрямую — new Date(y, 11, 31)
+        // конструирует локальную полночь, и .toISOString() в CET/CEST сдвигает на 30.12).
+        { organization_id: orgId, doc_type: "bg_verkehr", label: "", issued_on: iso(daysAgo(100)), valid_until: `${today.getFullYear()}-12-31` },
+        // просроченная yearly → expired
+        { organization_id: orgId, doc_type: "finanzamt", label: "", issued_on: iso(daysAgo(400)) },
+      ]);
+      if (pqDocsError) throw pqDocsError;
+      console.log("Seeded PQ documents");
+    }
+
     console.log("Seeded PQ-KEP v2 data");
   }
 
