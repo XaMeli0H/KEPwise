@@ -1,0 +1,297 @@
+<title>PQ-KEP: финальный макет отчёта</title>
+<style>
+  :root {
+    --bg: #f4f6fa; --ink: #1e293b; --ink-2: #5b6b83; --card: #ffffff; --line: #dde4ee;
+    --accent: #2563eb; --navy: #0f1b35;
+    --ok: #059669; --warn: #b45309; --bad: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) { :root {
+    --bg: #0f1b35; --ink: #e6ecf6; --ink-2: #93a3bc; --card: #16264a; --line: #26406e;
+    --warn: #f59e0b; --bad: #f87171; --ok: #34d399;
+  } }
+  :root[data-theme="dark"] {
+    --bg: #0f1b35; --ink: #e6ecf6; --ink-2: #93a3bc; --card: #16264a; --line: #26406e;
+    --warn: #f59e0b; --bad: #f87171; --ok: #34d399;
+  }
+  :root[data-theme="light"] {
+    --bg: #f4f6fa; --ink: #1e293b; --ink-2: #5b6b83; --card: #ffffff; --line: #dde4ee;
+    --ok: #059669; --warn: #b45309; --bad: #dc2626;
+  }
+  body { background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1 { font-size: 1.65rem; line-height: 1.2; margin: 0 0 6px; text-wrap: balance; }
+  .sub { color: var(--ink-2); margin: 0 0 30px; max-width: 64ch; }
+  .plabel { display: flex; align-items: center; gap: 10px; margin: 42px 0 12px; font-weight: 700; }
+  .plabel .num { background: var(--accent); color: #fff; border-radius: 6px; font-size: .78rem; padding: 3px 10px; letter-spacing: .04em; }
+  .plabel small { color: var(--ink-2); font-weight: 400; }
+
+  /* ==== A4 paper — стало белым в обеих темах, это «бумага» ==== */
+  .paper { background: #fff; color: #17202b; width: 100%; max-width: 740px; aspect-ratio: 210/297;
+    box-shadow: 0 2px 14px rgba(10,20,40,.18); border-radius: 3px;
+    padding: 44px 50px; box-sizing: border-box; overflow: hidden; position: relative;
+    font-family: "Helvetica Neue", Arial, sans-serif; font-size: 11.5px; line-height: 1.45; }
+  .paper table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  .paper td, .paper th { border: 1px solid #c7d0dd; padding: 4.5px 7px; text-align: left; }
+  .paper th { font-weight: 700; background: #f1f4f8; }
+  .paper td.n, .paper th.n { text-align: right; }
+  .pfoot { position: absolute; left: 50px; right: 50px; bottom: 26px; display: flex; justify-content: space-between; gap: 16px;
+    font-size: 8.5px; color: #6b7789; border-top: 1px solid #d6dde8; padding-top: 7px; }
+  .auto { color: #2563eb; }
+  .manual { color: #17202b; background: #fdf6dd; padding: 0 3px; border-radius: 2px; }
+  .srcnote { font-size: 9px; color: #6b7789; margin-top: 12px; }
+  .srcnote .auto::before { content: "● "; font-size: 7px; vertical-align: 1px; }
+  .kwmark { font-weight: 800; font-size: 13px; color: #0f1b35; letter-spacing: .02em; }
+  .kwmark i { font-style: normal; color: #2563eb; }
+
+  .c-head { border-bottom: 3px solid #0f1b35; padding-bottom: 10px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-end; }
+  .c-head h4 { margin: 0; font-size: 17px; letter-spacing: -.01em; }
+  .c-head .meta { text-align: right; font-size: 9.5px; color: #6b7789; }
+  .sect { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 12px; margin: 20px 0 8px; color: #0f1b35; }
+  .sect::after { content: ""; flex: 1; height: 1px; background: #e3e9f2; }
+
+  /* обложка */
+  .cover { background: linear-gradient(160deg, #0f1b35 55%, #16264a); color: #e6ecf6; }
+  .cover .pfoot { border-top-color: #2a3f6b; color: #7f90ad; }
+  .cover-top { display: flex; justify-content: space-between; align-items: center; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; padding: 5px 12px; font-size: 10.5px; font-weight: 600; }
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .cover h3 { font-size: 30px; line-height: 1.15; margin: 120px 0 8px; font-weight: 800; letter-spacing: -.01em; max-width: 14ch; }
+  .cover .org { font-size: 13.5px; color: #b9c6dc; }
+  .ringrow { display: flex; align-items: center; gap: 26px; margin-top: 52px; }
+  .ring { width: 132px; height: 132px; border-radius: 50%; flex: none;
+    background: conic-gradient(#34d399 0 82%, #2a3f6b 82% 100%); display: grid; place-items: center; }
+  .ring > div { width: 100px; height: 100px; border-radius: 50%; background: #0f1b35; display: grid; place-items: center; text-align: center; }
+  .ring b { font-size: 26px; display: block; }
+  .ring small { font-size: 9px; color: #93a3bc; letter-spacing: .06em; text-transform: uppercase; }
+  .cover-stats { display: flex; flex-direction: column; gap: 9px; }
+
+  /* сводка */
+  .c-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0 6px; }
+  .c-tile { border: 1px solid #dde4ee; border-radius: 6px; padding: 10px 12px; }
+  .c-tile b { font-size: 19px; display: block; font-variant-numeric: tabular-nums; }
+  .c-tile span { font-size: 9px; color: #6b7789; text-transform: uppercase; letter-spacing: .05em; }
+  .c-tile.warn { border-color: #f2d491; background: #fffbeb; }
+  .c-tile.bad { border-color: #f3b4b4; background: #fef2f2; }
+  .ampel { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 7px; vertical-align: -1px; }
+  .c-doc td { border: none; border-bottom: 1px solid #e8edf4; padding: 5px 6px; }
+  .c-doc td:last-child { text-align: right; white-space: nowrap; }
+  .c-doc .cyc { color: #6b7789; font-size: 9px; }
+  .c-note { background: #f1f4f8; border-left: 3px solid #0f1b35; padding: 8px 12px; font-size: 10px; margin-top: 14px; }
+
+  /* datenblatt-поля */
+  .fieldrow { display: flex; align-items: baseline; gap: 14px; margin: 10px 0; }
+  .fieldrow label { width: 195px; flex: none; color: #3d4c61; }
+  .fieldrow .val { flex: 1; border-bottom: 1px solid #9aa8ba; padding: 0 2px 1px; min-height: 15px; }
+
+  /* телефоны */
+  .phones { display: flex; gap: 26px; flex-wrap: wrap; margin-top: 8px; }
+  .phone { width: 320px; background: #0f1b35; border-radius: 26px; padding: 12px 10px; box-shadow: 0 4px 18px rgba(10,20,40,.28); flex: none; }
+  .screen { background: #101d3c; border-radius: 17px; overflow: hidden; color: #e6ecf6; font-size: 12.5px; min-height: 560px; }
+  .s-head { padding: 14px 16px 10px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1f335e; }
+  .s-head b { font-size: 14.5px; }
+  .s-body { padding: 12px 12px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .s-card { background: #16264a; border: 1px solid #24396a; border-radius: 12px; padding: 11px 13px; }
+  .s-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid #1f335e; }
+  .s-row:last-child { border-bottom: none; }
+  .s-row small { color: #93a3bc; display: block; font-size: 10.5px; }
+  .s-row .chev { color: #4c618f; font-weight: 700; }
+  .badge { border-radius: 999px; font-size: 9.5px; font-weight: 700; padding: 2px 8px; white-space: nowrap; }
+  .badge.ok { background: rgba(16,185,129,.15); color: #34d399; }
+  .badge.warn { background: rgba(245,158,11,.15); color: #fbbf24; }
+  .badge.bad { background: rgba(239,68,68,.16); color: #f87171; }
+  .badge.mut { background: #1c2f54; color: #93a3bc; }
+  .cta { background: #2563eb; color: #fff; text-align: center; border-radius: 10px; padding: 11px; font-weight: 700; }
+  .cta.ghost { background: #16264a; border: 1px solid #2b4374; }
+  .sring { width: 84px; height: 84px; border-radius: 50%; background: conic-gradient(#34d399 0 82%, #1c2f54 82% 100%); display: grid; place-items: center; flex: none; }
+  .sring > div { width: 62px; height: 62px; border-radius: 50%; background: #16264a; display: grid; place-items: center; font-weight: 800; font-size: 17px; }
+  .phone-label { text-align: center; color: var(--ink-2); font-size: .85rem; margin-top: 10px; }
+  @media (max-width: 640px) { .paper { padding: 26px 22px; font-size: 9px; } .pfoot { left: 22px; right: 22px; } .c-summary { grid-template-columns: 1fr 1fr; } }
+</style>
+
+<div class="wrap">
+  <h1>PQ-KEP Bereitschaftsbericht — финальный макет</h1>
+  <p class="sub">Утверждённая композиция: обложка KEPwise → Ampel-сводка → Datenblatt-страницы по структуре анкеты (3.1.2_111_v15.1). <span style="color:var(--accent); font-weight:600">Синее</span> — заполняет KEPwise, <span style="background:#fdf6dd; color:#17202b; padding:0 4px; border-radius:3px">жёлтое</span> — ручной ввод. Правки называй по номеру страницы.</p>
+
+  <div class="plabel"><span class="num">Стр. 1</span> Обложка <small>· тёмный бренд KEPwise, кольцо готовности</small></div>
+  <div class="paper cover">
+    <div class="cover-top">
+      <div class="kwmark" style="color:#fff; font-size:16px">KEP<i>wise</i></div>
+      <span class="chip" style="background:#1c2f54; color:#b9c6dc">Stichtag 20.07.2026</span>
+    </div>
+    <h3>PQ-KEP Bereitschafts&shy;bericht</h3>
+    <div class="org">Beispiel Kurierdienst GmbH · Dortmund<br>Auftraggeber: GLS Germany, DPD Deutschland</div>
+    <div class="ringrow">
+      <div class="ring"><div><div><b>82%</b><small>bereit</small></div></div></div>
+      <div class="cover-stats">
+        <span class="chip" style="background:rgba(16,185,129,.13); color:#34d399"><span class="dot" style="background:#34d399"></span>Fuhrpark: 18 + 2 Fahrzeuge erfasst</span>
+        <span class="chip" style="background:rgba(16,185,129,.13); color:#34d399"><span class="dot" style="background:#34d399"></span>Personal: 23 Beschäftigte kategorisiert</span>
+        <span class="chip" style="background:rgba(245,158,11,.14); color:#fbbf24"><span class="dot" style="background:#fbbf24"></span>Nachweise: 8 von 10 aktuell</span>
+        <span class="chip" style="background:rgba(239,68,68,.15); color:#f87171"><span class="dot" style="background:#f87171"></span>2 Fahrer ohne gültigen Ausweis</span>
+      </div>
+    </div>
+    <div class="pfoot"><span>Erstellt mit KEPwise am 20.07.2026</span><span>Die Einreichung bei pq-kep.de erfolgt durch das Unternehmen</span><span>Seite 1/5</span></div>
+  </div>
+
+  <div class="plabel"><span class="num">Стр. 2</span> Ampel-сводка <small>· статус справок, «Sofort handeln»</small></div>
+  <div class="paper">
+    <div class="c-head">
+      <h4>Statusübersicht</h4>
+      <div class="meta">Beispiel Kurierdienst GmbH<br>Stichtag 20.07.2026 · erstellt mit KEPwise</div>
+    </div>
+    <div class="c-summary">
+      <div class="c-tile"><b>82%</b><span>PQ-Bereitschaft</span></div>
+      <div class="c-tile warn"><b>2/10</b><span>Nachweise offen</span></div>
+      <div class="c-tile bad"><b>2</b><span>Fahrer ohne Ausweis</span></div>
+    </div>
+    <div class="sect">Nachweise (Aktualisierungszyklus laut Grundlagen 4.1)</div>
+    <table class="c-doc">
+      <tr><td><span class="ampel" style="background:#059669"></span>Handelsregisterauszug <span class="cyc">· jährlich</span></td><td>12.05.2026 ✓</td></tr>
+      <tr><td><span class="ampel" style="background:#059669"></span>Gewerbeanmeldung <span class="cyc">· bei Änderung</span></td><td>aktuell ✓</td></tr>
+      <tr><td><span class="ampel" style="background:#059669"></span>Anbieterverzeichnis Bundesnetzagentur (§ 4 PostModG) <span class="cyc">· bei Änderung</span></td><td>aktuell ✓</td></tr>
+      <tr><td><span class="ampel" style="background:#059669"></span>IHK-Mitgliedsbescheinigung <span class="cyc">· jährlich</span></td><td>03.02.2026 ✓</td></tr>
+      <tr><td><span class="ampel" style="background:#059669"></span>Bescheinigung in Steuersachen (Finanzamt) <span class="cyc">· jährlich</span></td><td>28.06.2026 ✓</td></tr>
+      <tr><td style="font-weight:700"><span class="ampel" style="background:#d97706"></span>UB Krankenkasse (AOK NordWest) <span class="cyc">· alle 3 Monate!</span></td><td style="color:#b45309; font-weight:700">fällig in 16 Tagen</td></tr>
+      <tr><td><span class="ampel" style="background:#059669"></span>Qualifizierte UB der BG Verkehr <span class="cyc">· bis Gültigkeitsende</span></td><td>gültig bis 31.12.2026 ✓</td></tr>
+      <tr><td style="font-weight:700"><span class="ampel" style="background:#dc2626"></span>Auszug Gewerbezentralregister <span class="cyc">· jährlich</span></td><td style="color:#dc2626; font-weight:700">fehlt — beantragen</td></tr>
+      <tr><td><span class="ampel" style="background:#059669"></span>Eigenerklärungen (unterzeichnet) <span class="cyc">· jährlich</span></td><td>15.01.2026 ✓</td></tr>
+      <tr><td><span class="ampel" style="background:#059669"></span>Güterkraftverkehrslizenz <span class="cyc">· bis Gültigkeitsende · nötig: 2 Fzg. ab 3,5 t</span></td><td>gültig bis 31.03.2027 ✓</td></tr>
+    </table>
+    <div class="sect">Sofort handeln</div>
+    <table class="c-doc">
+      <tr><td><span class="ampel" style="background:#dc2626"></span><b>D. Melnik</b> — KEP-Ausweis abgelaufen 30.06.2026</td><td>vor Prüfung erneuern</td></tr>
+      <tr><td><span class="ampel" style="background:#dc2626"></span><b>S. Popescu</b> — KEP-Ausweis fehlt</td><td>beim Auftraggeber beantragen</td></tr>
+      <tr><td><span class="ampel" style="background:#d97706"></span><b>UB Krankenkasse</b> — Folgebescheinigung anfordern</td><td>bis 05.08.2026</td></tr>
+    </table>
+    <div class="c-note">§ 2a SchwarzArbG (Ausweismitführungspflicht): schriftliche Mitarbeiter-Hinweise dokumentiert für <b>14 von 16 Fahrern</b>. Bußgeldrisiko bei Zoll-Kontrolle (FKS), wenn Hinweis fehlt.</div>
+    <div class="pfoot"><span>Erstellt mit KEPwise am 20.07.2026</span><span>Die Einreichung bei pq-kep.de erfolgt durch das Unternehmen</span><span>Seite 2/5</span></div>
+  </div>
+
+  <div class="plabel"><span class="num">Стр. 3</span> Datenblatt · Unternehmen <small>· порядок полей как на портале</small></div>
+  <div class="paper">
+    <div class="c-head">
+      <h4>Datenblatt — Informationen zum Unternehmen</h4>
+      <div class="meta">Struktur: Eigenerklärungen 3.1.2_111_v15.1<br>zum Übertragen in das Portal pq-kep.de</div>
+    </div>
+    <div class="sect">Informationen zum Unternehmen</div>
+    <div class="fieldrow"><label>Name des Unternehmens</label><div class="val auto">Beispiel Kurierdienst GmbH</div></div>
+    <div class="fieldrow"><label>Rechtsform</label><div class="val auto">GmbH</div></div>
+    <div class="fieldrow"><label>Im Handelsregister eingetragen</label><div class="val auto">ja ☒ &nbsp;·&nbsp; HRB 12345, Amtsgericht Dortmund</div></div>
+    <div class="fieldrow"><label>Straße / Nr.</label><div class="val auto">Musterstraße 12</div></div>
+    <div class="fieldrow"><label>PLZ / Ort</label><div class="val auto">44135 Dortmund</div></div>
+    <div class="fieldrow"><label>Homepage</label><div class="val auto">www.beispiel-kurier.de</div></div>
+    <div class="fieldrow"><label>Niederlassungen</label><div class="val auto">keine</div></div>
+    <div class="sect">Kontaktdaten Ansprechpartner</div>
+    <div class="fieldrow"><label>Name, Vorname</label><div class="val auto">Mustermann, Max</div></div>
+    <div class="fieldrow"><label>Funktion</label><div class="val auto">Geschäftsführer</div></div>
+    <div class="fieldrow"><label>Telefonnummer</label><div class="val auto">+49 175 000 00 00</div></div>
+    <div class="fieldrow"><label>E-Mail-Adresse</label><div class="val auto">info@beispiel-kurier.de</div></div>
+    <div class="sect">Name des Auftraggebers</div>
+    <div class="fieldrow"><label>&nbsp;</label><div class="val auto">GLS Germany, DPD Deutschland</div></div>
+    <div class="srcnote"><span class="auto">автоматически из PQ-профиля организации (/pqkep/profile)</span></div>
+    <div class="pfoot"><span>Erstellt mit KEPwise am 20.07.2026</span><span>Die Einreichung bei pq-kep.de erfolgt durch das Unternehmen</span><span>Seite 3/5</span></div>
+  </div>
+
+  <div class="plabel"><span class="num">Стр. 4</span> Datenblatt · Personal + Fahrzeuge <small>· матрица 7 категорий × 3 года × gesamt/KEP</small></div>
+  <div class="paper">
+    <div class="c-head">
+      <h4>Datenblatt — Beschäftigte und Fahrzeuge</h4>
+      <div class="meta">Struktur: Eigenerklärungen 3.1.2_111_v15.1<br>Stichtag 20.07.2026</div>
+    </div>
+    <div class="sect">Anzahl der jahresdurchschnittlich beschäftigten Personen (gesamt / im Bereich KEP)</div>
+    <table>
+      <tr><th rowspan="2" style="width:34%">Nachweispflichtige Beschäftigte</th><th colspan="2" style="text-align:center">2024</th><th colspan="2" style="text-align:center">2025</th><th colspan="2" style="text-align:center">aktuell 2026</th></tr>
+      <tr><th class="n">gesamt</th><th class="n">KEP</th><th class="n">gesamt</th><th class="n">KEP</th><th class="n">gesamt</th><th class="n">KEP</th></tr>
+      <tr><td>Vollzeitkräfte</td><td class="n manual">12</td><td class="n manual">12</td><td class="n auto">13</td><td class="n auto">13</td><td class="n auto">14</td><td class="n auto">14</td></tr>
+      <tr><td>Teilzeitkräfte</td><td class="n manual">3</td><td class="n manual">3</td><td class="n auto">4</td><td class="n auto">4</td><td class="n auto">4</td><td class="n auto">4</td></tr>
+      <tr><td>vorübergehend Beschäftigte</td><td class="n manual">0</td><td class="n manual">0</td><td class="n auto">1</td><td class="n auto">1</td><td class="n auto">1</td><td class="n auto">1</td></tr>
+      <tr><td>verliehene Beschäftigte</td><td class="n manual">0</td><td class="n manual">0</td><td class="n auto">0</td><td class="n auto">0</td><td class="n auto">0</td><td class="n auto">0</td></tr>
+      <tr><td>nicht sozialversicherungspflichtige Beschäftigte (Minijobber)</td><td class="n manual">2</td><td class="n manual">2</td><td class="n auto">3</td><td class="n auto">3</td><td class="n auto">3</td><td class="n auto">3</td></tr>
+      <tr><th colspan="7">Andere Beschäftigte</th></tr>
+      <tr><td>überlassene / entliehene Beschäftigte</td><td class="n manual">0</td><td class="n manual">0</td><td class="n auto">0</td><td class="n auto">0</td><td class="n auto">0</td><td class="n auto">0</td></tr>
+      <tr><td>Geschäftsführer ausführend tätig</td><td class="n manual">1</td><td class="n manual">1</td><td class="n auto">1</td><td class="n auto">1</td><td class="n auto">1</td><td class="n auto">1</td></tr>
+    </table>
+    <div class="sect">Anzahl der zum Einsatz kommenden Fahrzeuge</div>
+    <table style="max-width:420px">
+      <tr><th>Art der Fahrzeuge</th><th class="n" style="width:90px">Anzahl</th></tr>
+      <tr><td>bis 3,5 Tonnen</td><td class="n auto">18</td></tr>
+      <tr><td>ab 3,5 Tonnen</td><td class="n auto">2</td></tr>
+    </table>
+    <div class="srcnote"><span class="auto">2025/2026 — рассчитано из «Сотрудников» (среднегодовое) и «Автопарка»</span> &nbsp;·&nbsp; <span class="manual">2024 — введено вручную (до KEPwise)</span></div>
+    <div class="pfoot"><span>Erstellt mit KEPwise am 20.07.2026</span><span>Die Einreichung bei pq-kep.de erfolgt durch das Unternehmen</span><span>Seite 4/5</span></div>
+  </div>
+
+  <div class="plabel"><span class="num">Стр. 5</span> Datenblatt · Nachunternehmer + Umsatz</div>
+  <div class="paper">
+    <div class="c-head">
+      <h4>Datenblatt — Nachunternehmer und Umsätze</h4>
+      <div class="meta">Struktur: 3.1.2_111_v15.1 + 3.1.2_112<br>Stichtag 20.07.2026</div>
+    </div>
+    <div class="sect">Angaben zu Unterauftragnehmern / Nachunternehmern</div>
+    <table>
+      <tr><th>Name</th><th>Anschrift</th><th class="n" style="width:16%">Umsatz 2025</th><th class="n" style="width:16%">Umsatz 2026</th></tr>
+      <tr><td class="manual">Flink Kurier UG</td><td class="manual">Hansastr. 8, 44137 Dortmund</td><td class="n manual">86.000 €</td><td class="n manual">44.500 €</td></tr>
+    </table>
+    <div class="c-note" style="margin-top:8px">Neue Nachunternehmer sind der PQ-Stelle unaufgefordert zu melden; sie müssen selbst präqualifiziert sein oder alle Nachweise vorlegen.</div>
+    <div class="sect">Angaben zum Gesamtumsatz (netto)</div>
+    <table>
+      <tr><th></th><th class="n">2024</th><th class="n">2025</th><th class="n">01.01.2026 – 20.07.2026</th></tr>
+      <tr><td>Gesamtumsatz des Unternehmens</td><td class="n manual">890.000 €</td><td class="n manual">1.120.000 €</td><td class="n manual">590.000 €</td></tr>
+      <tr><td>Davon mit KEP-Diensten</td><td class="n manual">875.000 €</td><td class="n manual">1.098.000 €</td><td class="n manual">581.000 €</td></tr>
+    </table>
+    <div class="sect">Legende</div>
+    <div class="srcnote" style="font-size:10px"><span class="auto">Wert automatisch aus KEPwise (Personal / Fuhrpark / Profil)</span><br><span class="manual">Wert manuell erfasst (/pqkep/data), wird pro Jahr gespeichert</span><br>Reihenfolge aller Felder entspricht dem Portal pq-kep.de — zum direkten Übertragen.</div>
+    <div class="pfoot"><span>Erstellt mit KEPwise am 20.07.2026</span><span>Die Einreichung bei pq-kep.de erfolgt durch das Unternehmen</span><span>Seite 5/5</span></div>
+  </div>
+
+  <div class="plabel"><span class="num">Экран</span> /pqkep «Центр готовности» + подстраница «Справки»</div>
+  <div class="phones">
+    <div>
+      <div class="phone"><div class="screen">
+        <div class="s-head"><b>PQ-KEP</b><span class="badge mut">Stichtag 20.07</span></div>
+        <div class="s-body">
+          <div class="s-card" style="display:flex; gap:14px; align-items:center">
+            <div class="sring"><div>82%</div></div>
+            <div style="font-size:11.5px; line-height:1.5">Готовность к преквалификации<br><span style="color:#f87171; font-weight:700">3 задачи</span> до полной готовности</div>
+          </div>
+          <div class="s-card">
+            <div class="s-row"><div><b style="color:#fbbf24">UB Krankenkasse устареет через 16 дн.</b><small>цикл 3 месяца · заказать у AOK</small></div><span class="badge warn">срочно</span></div>
+            <div class="s-row"><div><b style="color:#f87171">2 водителя без Ausweis</b><small>Melnik (истёк), Popescu (нет)</small></div><span class="badge bad">штраф-риск</span></div>
+            <div class="s-row"><div><b style="color:#f87171">Gewerbezentralregister отсутствует</b><small>заказать на fuehrungszeugnis.bund.de</small></div><span class="badge bad">нет</span></div>
+          </div>
+          <div class="s-card">
+            <div class="s-row"><div>Данные фирмы<small>Stammdaten, Auftraggeber</small></div><div><span class="badge ok">✓</span> <span class="chev">›</span></div></div>
+            <div class="s-row"><div>Данные по годам<small>персонал · обороты · Nachunternehmer</small></div><div><span class="badge warn">2026 не полон</span> <span class="chev">›</span></div></div>
+            <div class="s-row"><div>Справки (Nachweise)<small>8 из 10 актуальны</small></div><div><span class="badge warn">8/10</span> <span class="chev">›</span></div></div>
+            <div class="s-row"><div>Транспорт<small>18 до 3,5 т · 2 от 3,5 т</small></div><div><span class="badge ok">✓</span> <span class="chev">›</span></div></div>
+            <div class="s-row"><div>Уведомления § 2a<small>14 из 16 водителей</small></div><div><span class="badge warn">14/16</span> <span class="chev">›</span></div></div>
+          </div>
+          <div class="cta">Отчёт PDF</div>
+          <div class="cta ghost">Excel для портала</div>
+        </div>
+      </div></div>
+      <div class="phone-label">Главная /pqkep</div>
+    </div>
+    <div>
+      <div class="phone"><div class="screen">
+        <div class="s-head"><b>‹ Справки</b><span class="badge warn">8/10</span></div>
+        <div class="s-body">
+          <div class="s-card">
+            <div class="s-row"><div>UB Krankenkasse · AOK<small>каждые 3 мес · истекает 05.08.2026</small></div><span class="badge warn">16 дн.</span></div>
+            <div class="s-row"><div>Gewerbezentralregister<small>ежегодно · не загружен</small></div><span class="badge bad">нет</span></div>
+            <div class="s-row"><div>Handelsregisterauszug<small>ежегодно · от 12.05.2026</small></div><span class="badge ok">✓</span></div>
+            <div class="s-row"><div>Bescheinigung Finanzamt<small>ежегодно · от 28.06.2026</small></div><span class="badge ok">✓</span></div>
+            <div class="s-row"><div>UB BG Verkehr<small>до конца действия · 31.12.2026</small></div><span class="badge ok">✓</span></div>
+            <div class="s-row"><div>IHK-Bescheinigung<small>ежегодно · от 03.02.2026</small></div><span class="badge ok">✓</span></div>
+            <div class="s-row"><div>Güterkraftverkehrslizenz<small>нужна: 2 авто от 3,5 т · до 31.03.2027</small></div><span class="badge ok">✓</span></div>
+            <div class="s-row"><div>Bundesnetzagentur<small>при изменениях · актуально</small></div><span class="badge ok">✓</span></div>
+            <div class="s-row"><div>Gewerbeanmeldung<small>при изменениях · актуально</small></div><span class="badge ok">✓</span></div>
+            <div class="s-row"><div>Eigenerklärungen<small>подписаны 15.01.2026</small></div><span class="badge ok">✓</span></div>
+          </div>
+          <div class="cta ghost">+ Загрузить справку</div>
+          <div class="s-card" style="font-size:11px; color:#93a3bc">Напоминания: за 30 дней до срока, Krankenkasse — за 14. Старые версии сохраняются в истории.</div>
+        </div>
+      </div></div>
+      <div class="phone-label">Подстраница /pqkep/documents</div>
+    </div>
+  </div>
+</div>
