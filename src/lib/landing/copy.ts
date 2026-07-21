@@ -37,6 +37,20 @@ export interface LandingCopy {
     expand: string;
     collapse: string;
   };
+  /** Слайд модуля PQ-KEP: функции, два скриншота, свёрнутый пример отчёта. */
+  pqkep: {
+    badge: string;
+    title: string;
+    text: string;
+    bullets: string[];
+    /** Подписи под телефонами: центр готовности и реестр Nachweise. */
+    shotReadiness: string;
+    shotDocuments: string;
+    expand: string;
+    collapse: string;
+    /** Сам отчёт всегда немецкий (документ для pq-kep.de) — поясняем зрителю. */
+    reportNote: string;
+  };
   security: {
     badge: string;
     title: string;
@@ -193,6 +207,24 @@ const de: LandingCopy = {
     signers: ["Fahrer", "Prüfer", "Zeuge"],
     expand: "Vollständigen Bericht ansehen",
     collapse: "Bericht einklappen",
+  },
+  pqkep: {
+    badge: "Gesetzliche Anforderung",
+    title: "PQ KEP im Griff — bereit für die Präqualifikation.",
+    text: "GLS, DPD & Co. verlangen die PQ KEP-Qualifizierung. KEPwise hält alle Angaben und Nachweise laufend aktuell — Sie übertragen sie nur noch nach pq-kep.de.",
+    bullets: [
+      "Bereitschafts-Center: ein Index zeigt, wie weit Sie sind — und welche Aufgaben offen bleiben",
+      "Der komplette Fragebogen der Eigenerklärungen: Personal nach Jahren (gesamt / KEP), Umsätze, Nachunternehmer, Fahrzeuge bis und ab 3,5 t",
+      "Register der 10 Nachweise mit Zyklen: UB der Krankenkasse alle 3 Monate — KEPwise erinnert rechtzeitig",
+      "KEP-Ausweise aller Fahrer im Blick — abgelaufene fallen sofort auf",
+      "§ 2a-Hinweise an die Fahrer — ausgehändigt und protokolliert",
+      "Bericht zum Übertragen nach pq-kep.de in 2 Minuten — als PDF und Excel",
+    ],
+    shotReadiness: "Bereitschafts-Center",
+    shotDocuments: "Nachweis-Register",
+    expand: "Beispielbericht ansehen",
+    collapse: "Bericht einklappen",
+    reportNote: "Der Bericht ist immer auf Deutsch — fertig für die Übertragung nach pq-kep.de.",
   },
   security: {
     badge: "DSGVO",
@@ -387,6 +419,24 @@ const ru: LandingCopy = {
     expand: "Показать отчёт полностью",
     collapse: "Свернуть отчёт",
   },
+  pqkep: {
+    badge: "Требование закона",
+    title: "PQ KEP под контролем — готовы к преквалификации.",
+    text: "GLS, DPD и другие требуют квалификацию PQ KEP. KEPwise держит все данные и справки в актуальном виде — вам остаётся перенести их на pq-kep.de.",
+    bullets: [
+      "Центр готовности: индекс показывает, насколько вы готовы и какие задачи ещё открыты",
+      "Полная анкета Eigenerklärungen: персонал по годам (всего / KEP), обороты, субподрядчики, машины до и от 3,5 т",
+      "Реестр 10 справок (Nachweise) с циклами: UB больничной кассы — каждые 3 месяца, KEPwise напомнит заранее",
+      "KEP-Ausweis всех водителей под контролем — просроченные видны сразу",
+      "Уведомления § 2a водителям — выданы и запротоколированы",
+      "Отчёт для переноса на pq-kep.de за 2 минуты — PDF и Excel",
+    ],
+    shotReadiness: "Центр готовности",
+    shotDocuments: "Реестр справок",
+    expand: "Показать пример отчёта",
+    collapse: "Свернуть отчёт",
+    reportNote: "Отчёт всегда на немецком — готов для переноса на pq-kep.de.",
+  },
   security: {
     badge: "DSGVO",
     title: "Ваши данные. Ваши правила.",
@@ -580,6 +630,24 @@ const ro: LandingCopy = {
     expand: "Vezi raportul complet",
     collapse: "Restrânge raportul",
   },
+  pqkep: {
+    badge: "Cerință legală",
+    title: "PQ KEP sub control — pregătit pentru precalificare.",
+    text: "GLS, DPD și alții cer calificarea PQ KEP. KEPwise ține toate datele și dovezile mereu la zi — dvs. doar le transferați pe pq-kep.de.",
+    bullets: [
+      "Centrul de pregătire: un indice arată cât de pregătit sunteți și ce sarcini rămân deschise",
+      "Chestionarul complet Eigenerklärungen: personal pe ani (total / KEP), cifre de afaceri, subcontractori, vehicule până la și peste 3,5 t",
+      "Registrul celor 10 dovezi (Nachweise) cu cicluri: adeverința casei de sănătate la fiecare 3 luni — KEPwise vă amintește din timp",
+      "Legitimațiile KEP ale tuturor șoferilor sub control — cele expirate se văd imediat",
+      "Notificările § 2a către șoferi — înmânate și consemnate",
+      "Raport pentru transfer pe pq-kep.de în 2 minute — PDF și Excel",
+    ],
+    shotReadiness: "Centrul de pregătire",
+    shotDocuments: "Registrul dovezilor",
+    expand: "Vezi un raport exemplu",
+    collapse: "Restrânge raportul",
+    reportNote: "Raportul este mereu în germană — gata de transfer pe pq-kep.de.",
+  },
   security: {
     badge: "GDPR",
     title: "Datele dvs. Regulile dvs.",
@@ -771,6 +839,24 @@ const en: LandingCopy = {
     signers: ["Driver", "Inspector", "Witness"],
     expand: "View the full report",
     collapse: "Collapse report",
+  },
+  pqkep: {
+    badge: "Legal requirement",
+    title: "PQ KEP under control — ready for prequalification.",
+    text: "GLS, DPD and others require the PQ KEP qualification. KEPwise keeps every figure and proof up to date — you just transfer them to pq-kep.de.",
+    bullets: [
+      "Readiness centre: one index shows how far along you are — and which tasks are still open",
+      "The complete Eigenerklärungen questionnaire: staff by year (total / KEP), revenues, subcontractors, vehicles up to and above 3.5 t",
+      "Register of the 10 proofs (Nachweise) with cycles: health-insurance certificate every 3 months — KEPwise reminds you in time",
+      "KEP IDs of all drivers in view — expired ones stand out immediately",
+      "§ 2a notices to drivers — handed out and logged",
+      "Report for pq-kep.de in 2 minutes — as PDF and Excel",
+    ],
+    shotReadiness: "Readiness centre",
+    shotDocuments: "Proof register",
+    expand: "View a sample report",
+    collapse: "Collapse report",
+    reportNote: "The report is always in German — ready to transfer to pq-kep.de.",
   },
   security: {
     badge: "GDPR",
@@ -964,6 +1050,24 @@ const tr: LandingCopy = {
     expand: "Raporun tamamını gör",
     collapse: "Raporu daralt",
   },
+  pqkep: {
+    badge: "Yasal gereklilik",
+    title: "PQ KEP kontrol altında — ön yeterliliğe hazır.",
+    text: "GLS, DPD ve diğerleri PQ KEP yeterliliğini şart koşuyor. KEPwise tüm verileri ve belgeleri güncel tutar — size yalnızca pq-kep.de'ye aktarmak kalır.",
+    bullets: [
+      "Hazırlık merkezi: bir endeks ne kadar hazır olduğunuzu ve hangi görevlerin açık kaldığını gösterir",
+      "Eksiksiz Eigenerklärungen anketi: yıllara göre personel (toplam / KEP), cirolar, alt yükleniciler, 3,5 t altı ve üstü araçlar",
+      "10 belgenin (Nachweise) döngülü kaydı: hastalık kasası belgesi her 3 ayda bir — KEPwise zamanında hatırlatır",
+      "Tüm sürücülerin KEP kimlikleri kontrol altında — süresi geçenler hemen görünür",
+      "Sürücülere § 2a bildirimleri — teslim edildi ve kayda geçirildi",
+      "pq-kep.de'ye aktarım için rapor 2 dakikada — PDF ve Excel olarak",
+    ],
+    shotReadiness: "Hazırlık merkezi",
+    shotDocuments: "Belge kaydı",
+    expand: "Örnek raporu gör",
+    collapse: "Raporu daralt",
+    reportNote: "Rapor her zaman Almancadır — pq-kep.de'ye aktarıma hazır.",
+  },
   security: {
     badge: "KVKK/GDPR",
     title: "Verileriniz. Kurallarınız.",
@@ -1155,6 +1259,24 @@ const pl: LandingCopy = {
     signers: ["Kierowca", "Kontroler", "Świadek"],
     expand: "Zobacz pełny raport",
     collapse: "Zwiń raport",
+  },
+  pqkep: {
+    badge: "Wymóg prawny",
+    title: "PQ KEP pod kontrolą — gotowi do prekwalifikacji.",
+    text: "GLS, DPD i inni wymagają kwalifikacji PQ KEP. KEPwise trzyma wszystkie dane i zaświadczenia w aktualnym stanie — Ty tylko przenosisz je na pq-kep.de.",
+    bullets: [
+      "Centrum gotowości: indeks pokazuje, jak daleko jesteś i jakie zadania zostały otwarte",
+      "Pełny kwestionariusz Eigenerklärungen: personel według lat (ogółem / KEP), obroty, podwykonawcy, pojazdy do i od 3,5 t",
+      "Rejestr 10 zaświadczeń (Nachweise) z cyklami: zaświadczenie kasy chorych co 3 miesiące — KEPwise przypomni zawczasu",
+      "Legitymacje KEP wszystkich kierowców pod kontrolą — przeterminowane widać od razu",
+      "Powiadomienia § 2a dla kierowców — wręczone i odnotowane",
+      "Raport do przeniesienia na pq-kep.de w 2 minuty — PDF i Excel",
+    ],
+    shotReadiness: "Centrum gotowości",
+    shotDocuments: "Rejestr zaświadczeń",
+    expand: "Zobacz przykładowy raport",
+    collapse: "Zwiń raport",
+    reportNote: "Raport jest zawsze po niemiecku — gotowy do przeniesienia na pq-kep.de.",
   },
   security: {
     badge: "RODO",

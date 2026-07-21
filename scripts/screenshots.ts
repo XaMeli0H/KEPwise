@@ -166,8 +166,10 @@ async function resolveShots(): Promise<Shot[]> {
     { route: `/fleet/${repairVan.id}?tab=repairs`, filename: "repairs.png" },
     { route: `/fleet/${damageVan.id}/damage`, filename: "damage-sketch.png" },
     { route: "/complaints", filename: "complaints.png" },
-    // PQ-KEP — секция решений лендинга (законное требование pq-kep.de).
+    // PQ-KEP — секция решений + слайд PQ-KEP лендинга (законное требование
+    // pq-kep.de): центр готовности и реестр Nachweise.
     { route: "/pqkep", filename: "pqkep.png" },
+    { route: "/pqkep/documents", filename: "pqkep-documents.png" },
     // Полный отчёт о повреждениях (схема, виновник, оценка, 3 подписи) —
     // витрина для лендинга. Самостоятельный HTML, вне app-shell.
     {

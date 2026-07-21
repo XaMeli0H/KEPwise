@@ -13,6 +13,7 @@ import {
 import { SHOTS_VERSION } from "@/lib/landing/shots-version";
 import { PhoneFrame } from "@/components/landing/phone-frame";
 import { ReportPreview } from "@/components/landing/report-preview";
+import { PqkepReportPreview } from "@/components/landing/pqkep-report-preview";
 import { PriceCalculator } from "@/components/landing/price-calculator";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { Reveal } from "@/components/landing/reveal";
@@ -318,6 +319,66 @@ export default async function HomePage() {
                   ))}
                 </ul>
               </div>
+            </div>
+          </Reveal>
+        </section>
+
+        {/* PQ-KEP — слайд модуля: функции, два скриншота, свёрнутый пример
+            отчёта (механизм — как у отчёта о повреждениях). Тёмная секция:
+            держит ритм light/dark (решения → повреждения → ИИ → PQ-KEP). */}
+        <section id="pqkep" className="bg-[#0f1b35] py-16 text-white sm:py-20">
+          <Reveal className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-16">
+              <div className="max-w-xl">
+                <span className="mb-3 inline-block rounded-full bg-amber-400/15 px-3 py-1 text-xs font-bold uppercase tracking-wide text-amber-300">
+                  ⚖ {t.pqkep.badge} · pq-kep.de
+                </span>
+                <h2 className="text-3xl font-extrabold tracking-tight [text-wrap:balance] sm:text-4xl">
+                  {t.pqkep.title}
+                </h2>
+                <p className="mt-3 text-slate-400">{t.pqkep.text}</p>
+                <ul className="mt-6 space-y-2.5">
+                  {t.pqkep.bullets.map((b) => (
+                    <li key={b} className="flex items-start gap-3 text-slate-300">
+                      <span
+                        aria-hidden
+                        className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-400"
+                      />
+                      {b}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              {/* Два экрана модуля рядом; на узких — та же сетка, меньшая ширина. */}
+              <div className="grid w-full max-w-md shrink-0 grid-cols-2 gap-4 sm:gap-6 lg:w-[460px]">
+                <figure>
+                  <PhoneFrame
+                    src={shot("pqkep.png")}
+                    alt={t.pqkep.shotReadiness}
+                    sizes="(min-width: 1024px) 218px, 45vw"
+                  />
+                  <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-400">
+                    {t.pqkep.shotReadiness}
+                  </figcaption>
+                </figure>
+                <figure>
+                  <PhoneFrame
+                    src={shot("pqkep-documents.png")}
+                    alt={t.pqkep.shotDocuments}
+                    sizes="(min-width: 1024px) 218px, 45vw"
+                  />
+                  <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-400">
+                    {t.pqkep.shotDocuments}
+                  </figcaption>
+                </figure>
+              </div>
+            </div>
+            <div className="mx-auto mt-12 w-full max-w-md">
+              <PqkepReportPreview
+                expandLabel={t.pqkep.expand}
+                collapseLabel={t.pqkep.collapse}
+              />
+              <p className="mt-3 text-center text-xs text-slate-500">{t.pqkep.reportNote}</p>
             </div>
           </Reveal>
         </section>
