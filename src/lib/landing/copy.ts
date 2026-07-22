@@ -182,15 +182,6 @@ const de: LandingCopy = {
           "Klarheit für Depot und Büro",
         ],
       },
-      {
-        title: "PQ KEP ohne Suchen",
-        bullets: [
-          "Fahrzeuge, Fahrer und Nachweise sind schon im System",
-          "Daten für die Qualifizierung auf Knopfdruck",
-          "Bereit für pq-kep.de",
-        ],
-        badge: "Gesetzliche Anforderung",
-      },
     ],
   },
   damage: {
@@ -392,15 +383,6 @@ const ru: LandingCopy = {
           "Замена в два клика",
           "Ясность для депо и офиса",
         ],
-      },
-      {
-        title: "PQ KEP без поисков",
-        bullets: [
-          "Машины, водители и документы уже в системе",
-          "Данные для квалификации — одной кнопкой",
-          "Готово для pq-kep.de",
-        ],
-        badge: "Требование закона",
       },
     ],
   },
@@ -604,15 +586,6 @@ const ro: LandingCopy = {
           "Claritate pentru depou și birou",
         ],
       },
-      {
-        title: "PQ KEP fără căutări",
-        bullets: [
-          "Vehiculele, șoferii și dovezile sunt deja în sistem",
-          "Datele pentru calificare — la un clic",
-          "Pregătit pentru pq-kep.de",
-        ],
-        badge: "Cerință legală",
-      },
     ],
   },
   damage: {
@@ -813,15 +786,6 @@ const en: LandingCopy = {
           "Cover a shift in two taps",
           "Clarity for depot and office",
         ],
-      },
-      {
-        title: "PQ KEP without the scramble",
-        bullets: [
-          "Vehicles, drivers and proofs are already in the system",
-          "Qualification data at the push of a button",
-          "Ready for pq-kep.de",
-        ],
-        badge: "Legal requirement",
       },
     ],
   },
@@ -1024,15 +988,6 @@ const tr: LandingCopy = {
           "Depo ve ofis için netlik",
         ],
       },
-      {
-        title: "Aramadan PQ KEP",
-        bullets: [
-          "Araçlar, sürücüler ve belgeler zaten sistemde",
-          "Yeterlilik verileri tek tuşla",
-          "pq-kep.de için hazır",
-        ],
-        badge: "Yasal gereklilik",
-      },
     ],
   },
   damage: {
@@ -1234,15 +1189,6 @@ const pl: LandingCopy = {
           "Jasność dla bazy i biura",
         ],
       },
-      {
-        title: "PQ KEP bez szukania",
-        bullets: [
-          "Pojazdy, kierowcy i dokumenty są już w systemie",
-          "Dane do kwalifikacji jednym przyciskiem",
-          "Gotowe dla pq-kep.de",
-        ],
-        badge: "Wymóg prawny",
-      },
     ],
   },
   damage: {
@@ -1369,7 +1315,6 @@ export const SOLUTION_SHOTS = [
   "vacation-calendar.png",
   "onboarding-checklist.png",
   "team.png",
-  "pqkep.png",
 ] as const;
 
 // Контакт «для особых случаев» (кнопка-пустышка ведёт сюда, пока нет оплаты).
