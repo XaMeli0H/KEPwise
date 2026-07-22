@@ -8,9 +8,19 @@ import { complaintsBreakdown, fuelTrend } from "./aggregates";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
 import { getReminders } from "@/lib/reminders/query";
-import { getPqKepSummary } from "@/lib/pqkep/query";
+import {
+  getAusweisNoticeCoverage,
+  getPqKepSummary,
+  getPqNachweise,
+  getPqProfile,
+  getPqYearData,
+} from "@/lib/pqkep/query";
+import { buildReadinessInput, computeReadiness } from "@/lib/pqkep/readiness";
+import { latestByTypeAndLabel, nachweisValidUntil } from "@/lib/pqkep/nachweise";
+import { PQKEP_REFERENCE } from "./pqkep-reference";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { t, type Locale } from "@/lib/i18n/messages";
+import { PQ_DOCUMENT_TYPES } from "@/types/database";
 import type { AssistantProposal } from "./chat-types";
 
 const MAX_ROWS = 40; // защита контекста: длинные списки режем
@@ -477,7 +487,34 @@ export async function executeReadTool(
         };
       }
       case "pqkep_summary": {
-        const s = await getPqKepSummary(orgId);
+        const today = new Date().toISOString().slice(0, 10);
+        const [s, yearData, nachweiseData, profile, noticesCoverage] = await Promise.all([
+          getPqKepSummary(orgId),
+          getPqYearData(orgId),
+          getPqNachweise(orgId),
+          getPqProfile(orgId),
+          getAusweisNoticeCoverage(orgId),
+        ]);
+        // Один и тот же вход, что и /pqkep (readiness.ts) — иначе цифры разойдутся.
+        const readinessInput = buildReadinessInput(
+          { summary: s, yearData, nachweiseData, profile, today },
+          noticesCoverage,
+        );
+        const readiness = computeReadiness(readinessInput);
+        const latestDocs = latestByTypeAndLabel(nachweiseData.documents);
+        const nachweise = PQ_DOCUMENT_TYPES.map((docType) => {
+          const entries = [...latestDocs.values()].filter((d) => d.doc_type === docType);
+          // Ближайший срок из (label-)записей этого типа — самое срочное для пользователя.
+          const validUntils = entries
+            .map((d) => nachweisValidUntil(d))
+            .filter((d): d is string => d !== null)
+            .sort();
+          return {
+            type: docType,
+            status: readinessInput.nachweise[docType],
+            validUntil: validUntils[0] ?? null,
+          };
+        });
         return {
           ok: true,
           json: {
@@ -488,8 +525,14 @@ export async function executeReadTool(
               withAusweis: s.drivers.withAusweis,
               missing: s.drivers.missing.map((m) => ({ name: m.name, reason: m.reason })),
             },
+            nachweise,
+            readiness: { percent: readiness.percent, passed: readiness.passed, total: readiness.total },
+            ausweisNotices: noticesCoverage,
           },
         };
+      }
+      case "pqkep_reference": {
+        return { ok: true, json: { text: PQKEP_REFERENCE } };
       }
       default:
         return { ok: false, error: `unknown_tool ${name}` };

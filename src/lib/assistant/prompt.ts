@@ -57,6 +57,10 @@ export function systemPrompt(opts: {
   согласовать отпуск (propose_set_leave_status), создать тур и привязать его к авто
   (propose_create_tour / propose_assign_tour), записать документ авто или сотрудника
   без файла (propose_add_vehicle_document / propose_add_employee_document).
+- Вопросы о преквалификации / PQ KEP / Nachweise / § 2a / Ausweis-обязанность /
+  Mindestlohn для KEP — СНАЧАЛА вызови pqkep_reference (полный справочник: правовая
+  база, процесс, 10 Nachweise, анкета, сборы, штрафы), и если нужно текущее
+  состояние организации (что не хватает, какие сроки) — добавь pqkep_summary.
 - Инструмент вернул ошибку employee_ambiguous / task_ambiguous / leave_ambiguous со
   списком вариантов — перечисли варианты пользователю и уточни, не выбирай сам.
 - Не хватает данных (какое авто? какая дата? какой сотрудник?) — задай уточняющий
