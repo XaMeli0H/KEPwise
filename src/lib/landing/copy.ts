@@ -202,7 +202,7 @@ const de: LandingCopy = {
   pqkep: {
     badge: "Gesetzliche Anforderung",
     title: "PQ KEP im Griff — bereit für die Präqualifikation.",
-    text: "GLS, DPD & Co. verlangen die PQ KEP-Qualifizierung. KEPwise hält alle Angaben und Nachweise laufend aktuell — Sie übertragen sie nur noch nach pq-kep.de.",
+    text: "GLS, DPD, Hermes & Co. verlangen die PQ KEP-Qualifizierung — KEPwise arbeitet mit Subunternehmern aller deutschen Paketdienste. Alle Angaben und Nachweise bleiben laufend aktuell — Sie übertragen sie nur noch nach pq-kep.de.",
     bullets: [
       "Bereitschafts-Center: ein Index zeigt, wie weit Sie sind — und welche Aufgaben offen bleiben",
       "Der komplette Fragebogen der Eigenerklärungen: Personal nach Jahren (gesamt / KEP), Umsätze, Nachunternehmer, Fahrzeuge bis und ab 3,5 t",
@@ -215,7 +215,7 @@ const de: LandingCopy = {
     shotDocuments: "Nachweis-Register",
     expand: "Beispielbericht ansehen",
     collapse: "Bericht einklappen",
-    reportNote: "Der Bericht ist immer auf Deutsch — fertig für die Übertragung nach pq-kep.de.",
+    reportNote: "Sauberes, offizielles Dokumentenformat — geeignet für Prüfungen und Auftraggeber. Immer auf Deutsch, alle Zahlen sammelt KEPwise automatisch — Sie übertragen sie nur noch nach pq-kep.de.",
   },
   security: {
     badge: "DSGVO",
@@ -404,7 +404,7 @@ const ru: LandingCopy = {
   pqkep: {
     badge: "Требование закона",
     title: "PQ KEP под контролем — готовы к преквалификации.",
-    text: "GLS, DPD и другие требуют квалификацию PQ KEP. KEPwise держит все данные и справки в актуальном виде — вам остаётся перенести их на pq-kep.de.",
+    text: "GLS, DPD, Hermes и другие требуют квалификацию PQ KEP — KEPwise работает с субподрядчиками всех немецких служб доставки. Все данные и справки всегда актуальны — вам остаётся перенести их на pq-kep.de.",
     bullets: [
       "Центр готовности: индекс показывает, насколько вы готовы и какие задачи ещё открыты",
       "Полная анкета Eigenerklärungen: персонал по годам (всего / KEP), обороты, субподрядчики, машины до и от 3,5 т",
@@ -417,7 +417,7 @@ const ru: LandingCopy = {
     shotDocuments: "Реестр справок",
     expand: "Показать пример отчёта",
     collapse: "Свернуть отчёт",
-    reportNote: "Отчёт всегда на немецком — готов для переноса на pq-kep.de.",
+    reportNote: "Строгий официальный формат — такой документ не стыдно показать проверяющему или заказчику. Всегда на немецком, все цифры KEPwise собирает сам — вам остаётся перенести их на pq-kep.de.",
   },
   security: {
     badge: "DSGVO",
@@ -606,7 +606,7 @@ const ro: LandingCopy = {
   pqkep: {
     badge: "Cerință legală",
     title: "PQ KEP sub control — pregătit pentru precalificare.",
-    text: "GLS, DPD și alții cer calificarea PQ KEP. KEPwise ține toate datele și dovezile mereu la zi — dvs. doar le transferați pe pq-kep.de.",
+    text: "GLS, DPD, Hermes și alții cer calificarea PQ KEP — KEPwise lucrează cu subcontractori ai tuturor serviciilor germane de colete. Toate datele și dovezile rămân mereu la zi — dvs. doar le transferați pe pq-kep.de.",
     bullets: [
       "Centrul de pregătire: un indice arată cât de pregătit sunteți și ce sarcini rămân deschise",
       "Chestionarul complet Eigenerklärungen: personal pe ani (total / KEP), cifre de afaceri, subcontractori, vehicule până la și peste 3,5 t",
@@ -619,7 +619,7 @@ const ro: LandingCopy = {
     shotDocuments: "Registrul dovezilor",
     expand: "Vezi un raport exemplu",
     collapse: "Restrânge raportul",
-    reportNote: "Raportul este mereu în germană — gata de transfer pe pq-kep.de.",
+    reportNote: "Format oficial, curat — potrivit pentru controale și beneficiari. Mereu în germană, toate cifrele le adună KEPwise automat — dvs. doar le transferați pe pq-kep.de.",
   },
   security: {
     badge: "GDPR",
@@ -807,7 +807,7 @@ const en: LandingCopy = {
   pqkep: {
     badge: "Legal requirement",
     title: "PQ KEP under control — ready for prequalification.",
-    text: "GLS, DPD and others require the PQ KEP qualification. KEPwise keeps every figure and proof up to date — you just transfer them to pq-kep.de.",
+    text: "GLS, DPD, Hermes & Co. require the PQ KEP qualification — KEPwise works with subcontractors of all German parcel services. Every figure and proof stays up to date — you just transfer them to pq-kep.de.",
     bullets: [
       "Readiness centre: one index shows how far along you are — and which tasks are still open",
       "The complete Eigenerklärungen questionnaire: staff by year (total / KEP), revenues, subcontractors, vehicles up to and above 3.5 t",
@@ -820,7 +820,7 @@ const en: LandingCopy = {
     shotDocuments: "Proof register",
     expand: "View a sample report",
     collapse: "Collapse report",
-    reportNote: "The report is always in German — ready to transfer to pq-kep.de.",
+    reportNote: "A clean, official document format — fit for inspections and clients. Always in German, every figure collected automatically by KEPwise — you just transfer them to pq-kep.de.",
   },
   security: {
     badge: "GDPR",
@@ -1008,7 +1008,7 @@ const tr: LandingCopy = {
   pqkep: {
     badge: "Yasal gereklilik",
     title: "PQ KEP kontrol altında — ön yeterliliğe hazır.",
-    text: "GLS, DPD ve diğerleri PQ KEP yeterliliğini şart koşuyor. KEPwise tüm verileri ve belgeleri güncel tutar — size yalnızca pq-kep.de'ye aktarmak kalır.",
+    text: "GLS, DPD, Hermes ve diğerleri PQ KEP yeterliliğini şart koşuyor — KEPwise, tüm Alman kargo servislerinin alt yüklenicileriyle çalışır. Tüm veriler ve belgeler güncel kalır — size yalnızca pq-kep.de'ye aktarmak kalır.",
     bullets: [
       "Hazırlık merkezi: bir endeks ne kadar hazır olduğunuzu ve hangi görevlerin açık kaldığını gösterir",
       "Eksiksiz Eigenerklärungen anketi: yıllara göre personel (toplam / KEP), cirolar, alt yükleniciler, 3,5 t altı ve üstü araçlar",
@@ -1021,7 +1021,7 @@ const tr: LandingCopy = {
     shotDocuments: "Belge kaydı",
     expand: "Örnek raporu gör",
     collapse: "Raporu daralt",
-    reportNote: "Rapor her zaman Almancadır — pq-kep.de'ye aktarıma hazır.",
+    reportNote: "Temiz, resmî bir belge formatı — denetimlere ve iş verenlere uygun. Her zaman Almanca; tüm rakamları KEPwise otomatik toplar — size sadece pq-kep.de'ye aktarmak kalır.",
   },
   security: {
     badge: "KVKK/GDPR",
@@ -1209,7 +1209,7 @@ const pl: LandingCopy = {
   pqkep: {
     badge: "Wymóg prawny",
     title: "PQ KEP pod kontrolą — gotowi do prekwalifikacji.",
-    text: "GLS, DPD i inni wymagają kwalifikacji PQ KEP. KEPwise trzyma wszystkie dane i zaświadczenia w aktualnym stanie — Ty tylko przenosisz je na pq-kep.de.",
+    text: "GLS, DPD, Hermes i inni wymagają kwalifikacji PQ KEP — KEPwise współpracuje z podwykonawcami wszystkich niemieckich firm kurierskich. Wszystkie dane i zaświadczenia są zawsze aktualne — Ty tylko przenosisz je na pq-kep.de.",
     bullets: [
       "Centrum gotowości: indeks pokazuje, jak daleko jesteś i jakie zadania zostały otwarte",
       "Pełny kwestionariusz Eigenerklärungen: personel według lat (ogółem / KEP), obroty, podwykonawcy, pojazdy do i od 3,5 t",
@@ -1222,7 +1222,7 @@ const pl: LandingCopy = {
     shotDocuments: "Rejestr zaświadczeń",
     expand: "Zobacz przykładowy raport",
     collapse: "Zwiń raport",
-    reportNote: "Raport jest zawsze po niemiecku — gotowy do przeniesienia na pq-kep.de.",
+    reportNote: "Czysty, oficjalny format dokumentu — odpowiedni na kontrole i dla zleceniodawców. Zawsze po niemiecku, wszystkie liczby KEPwise zbiera automatycznie — Ty tylko przenosisz je na pq-kep.de.",
   },
   security: {
     badge: "RODO",

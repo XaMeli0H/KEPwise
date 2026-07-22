@@ -53,7 +53,7 @@ function ReportDoc() {
           <ul className="min-w-0 space-y-1 text-[10px] font-semibold">
             <li className="text-emerald-300">● Fuhrpark: 35 Fahrzeuge erfasst</li>
             <li className="text-emerald-300">● Personal: 15 Beschäftigte kategorisiert</li>
-            <li className="text-amber-300">● Nachweise: 8 von 9 aktuell</li>
+            <li className="text-amber-300">● Nachweise: 9 von 10 aktuell</li>
             <li className="text-emerald-300">● Alle Fahrer-Ausweise gültig</li>
           </ul>
         </div>
