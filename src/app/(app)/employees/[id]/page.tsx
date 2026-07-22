@@ -56,6 +56,11 @@ export default async function EmployeeDetailPage({
     hasModuleAccess(session, "fleet");
   if (!canAccess) redirect("/fleet");
   const canEdit = canEditModule(session, "hr") || canEditModule(session, "fleet");
+  // § 2a — HR/compliance-артефакт: fleet-редактор без hr журнал не видит (RLS)
+  // и фиксировать вручение не может — секцию ему не показываем вовсе.
+  const canSeeNotices =
+    isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "compliance");
+  const canEditNotices = canEditModule(session, "hr") || canEditModule(session, "compliance");
   const showEdit = canEdit && sp.edit === "1";
   const showAddDoc = canEdit && sp.add === "doc";
   const showAddSick = canEdit && sp.add === "sick";
@@ -528,13 +533,13 @@ export default async function EmployeeDetailPage({
         canEdit={canEdit}
       />
 
-      {e.is_driver && (
+      {e.is_driver && canSeeNotices && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <AusweisNoticeSection
             employeeId={id}
             notices={noticeRows}
             locale={locale}
-            canEdit={canEdit}
+            canEdit={canEditNotices}
           />
         </section>
       )}

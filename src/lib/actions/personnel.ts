@@ -326,8 +326,15 @@ export async function restoreEmployee(input: { id: string }) {
 // Журнал вручений § 2a SchwarzArbG: append-only (см. миграцию 070 — политики
 // insert/select без update/delete). Каждый вызов создаёт НОВУЮ запись — повторная
 // фиксация того же сотрудника добавляет вторую строку, старую не трогает.
+// Гард УЖЕ, чем requirePersonnelAccess: § 2a — HR/compliance-артефакт, и RLS
+// insert-политика (070) требует именно can_edit hr|compliance; fleet-редактор
+// уперся бы в неё с 500 и файлом-сиротой в бакете.
 export async function recordAusweisNotice(input: { employee_id: string }) {
-  const session = await requirePersonnelAccess();
+  const session = await getSessionContext();
+  if (!session?.membership || !session.organization) throw new Error("Unauthorized");
+  if (!canEditModule(session, "hr") && !canEditModule(session, "compliance")) {
+    throw new Error("Forbidden");
+  }
   const supabase = await createClient();
   const orgId = session.organization!.id;
   await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
@@ -381,7 +388,11 @@ export async function recordAusweisNotice(input: { employee_id: string }) {
     })
     .select("id")
     .single();
-  if (error) throw new Error(error.message);
+  if (error) {
+    // Best-effort уборка: снапшот без записи журнала — сирота в бакете.
+    await supabase.storage.from(STORAGE_BUCKETS.documents).remove([path]).catch(() => {});
+    throw new Error(error.message);
+  }
 
   await recordAuditEvent({
     organizationId: orgId,

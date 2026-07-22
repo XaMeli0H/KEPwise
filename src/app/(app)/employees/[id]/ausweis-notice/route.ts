@@ -52,14 +52,17 @@ export async function GET(
 
   const url = new URL(request.url);
   const download = url.searchParams.get("download") === "1";
-  const safeName = (employee.full_name as string).trim().split(/\s+/).pop() || "hinweis";
+  // Кириллица/умляуты схлопнулись бы в "____" — тогда фолбэк на "hinweis".
+  const lastName = (employee.full_name as string).trim().split(/\s+/).pop() ?? "";
+  const sanitized = lastName.replace(/[^a-zA-Z0-9._-]/g, "");
+  const safeName = sanitized || "hinweis";
 
   return new NextResponse(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       ...(download
         ? {
-            "Content-Disposition": `attachment; filename="ausweis-hinweis-${safeName.replace(/[^a-zA-Z0-9._-]/g, "_")}-${date}.html"`,
+            "Content-Disposition": `attachment; filename="ausweis-hinweis-${safeName}-${date}.html"`,
           }
         : {}),
     },
