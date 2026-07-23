@@ -104,7 +104,9 @@ async function main() {
     .select("id")
     .eq("name", "Demo Nord")
     .maybeSingle();
+  let nordId: string;
   if (existingNord) {
+    nordId = existingNord.id;
     console.log("Organization exists:", existingNord.id, "(Demo Nord)");
   } else {
     const { data: nord, error: nordError } = await supabase
@@ -115,7 +117,35 @@ async function main() {
       .select("id")
       .single();
     if (nordError) throw nordError;
+    nordId = nord.id;
     console.log("Created organization:", nord.id, "(Demo Nord)");
+  }
+
+  // Подписки (миграция 072): GLS Pilot — активная, Demo Nord — триал (проверить оба
+  // баннера). Insert терпимый: до применения миграции просто пропускаем (без падения seed).
+  {
+    const now = new Date();
+    const plus = (days: number) => new Date(now.getTime() + days * 86_400_000).toISOString();
+    // Отдельные upsert'ы, не батч: батч с разными наборами ключей шлёт явные NULL
+    // в опущенные колонки и обходит дефолты (ловушка supabase-js).
+    const { error: e1 } = await supabase.from("subscriptions").upsert(
+      {
+        organization_id: orgId,
+        status: "active",
+        billing_cycle: "monthly",
+        billable_vehicle_count: 60,
+        current_period_start: now.toISOString(),
+        current_period_end: plus(30),
+      },
+      { onConflict: "organization_id" },
+    );
+    const { error: e2 } = await supabase.from("subscriptions").upsert(
+      { organization_id: nordId, status: "trialing", trial_ends_at: plus(14) },
+      { onConflict: "organization_id" },
+    );
+    const subErr = e1 ?? e2;
+    if (subErr) console.log("subscriptions skipped (migration 072 not applied?):", subErr.message);
+    else console.log("Seeded subscriptions: GLS Pilot=active, Demo Nord=trialing");
   }
 
   // Демо-расход ИИ за текущий месяц — чтобы AI-панель в /platform и виджет

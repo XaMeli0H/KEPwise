@@ -5,15 +5,12 @@ import { useState, useTransition } from "react";
 import {
   setActiveOrg,
   requestSupportAccess,
-  setOrgLimit,
-  setOrgCarrier,
-  setOrgAiLimit,
-  setOrgAiTokenLimit,
   setOrgSecret,
   deleteOrgSecret,
   deleteOrganization,
   setOwnerEmail,
   resetOwnerPassword,
+  saveOrgSettings,
 } from "@/lib/actions/platform";
 import { CARRIER_PRESETS } from "@/lib/org/carriers";
 import { useI18n } from "@/lib/i18n/context";
@@ -22,12 +19,21 @@ import { usagePercent, usageStatus } from "@/lib/ai/usage";
 import { supportEntryState } from "@/lib/platform/support-request";
 import { CredentialField } from "@/components/settings/credential-field";
 import { AccessReasonDialog } from "@/components/platform/access-reason-dialog";
+import {
+  SubscriptionRow,
+  initialSubForm,
+  fromDateInput,
+  type SubForm,
+} from "@/components/platform/subscription-row";
+import type { Subscription } from "@/types/database";
 
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
   return String(n);
 }
+
+const inputCls = "min-h-9 rounded-lg border border-border bg-card px-2 text-sm";
 
 export function OrgRow({
   org,
@@ -40,6 +46,8 @@ export function OrgRow({
   ownerEmail,
   isActive,
   isOwnOrg,
+  subscription,
+  locale,
 }: {
   org: {
     id: string;
@@ -62,19 +70,32 @@ export function OrgRow({
   isActive: boolean;
   /** Админ сам состоит в этой организации — вход без причины/журнала. */
   isOwnOrg: boolean;
+  /** Подписка орг (миграция 072); null — строки нет (grandfathered). */
+  subscription: Subscription | null;
+  locale: string;
 }) {
   const { t } = useI18n();
   const [pending, start] = useTransition();
   const { confirm, dialog: confirmDialog } = useConfirm();
+
+  // Единое состояние всех полей-настроек — сохраняются одной кнопкой снизу.
   const [limit, setLimit] = useState(String(org.vehicle_limit));
   const [carrier, setCarrier] = useState(org.carrier ?? "GLS");
   const [aiLimit, setAiLimit] = useState(String(org.ai_monthly_limit));
   const [aiTokenLimit, setAiTokenLimit] = useState(String(org.ai_token_limit));
+  const [subForm, setSubForm] = useState<SubForm>(() => initialSubForm(subscription));
+  const [subDirty, setSubDirty] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const updateSub = (patch: Partial<SubForm>) => {
+    setSubForm((f) => ({ ...f, ...patch }));
+    setSubDirty(true);
+    setSaved(false);
+  };
+
+  // Отдельные действия (не поля): секрет-ключ, диалоги входа/поддержки.
   const [orgKey, setOrgKey] = useState("");
   const [newPassword, setNewPassword] = useState<string | null>(null);
-  // Диалог причины общий для входа и запроса на наблюдение — режим задаёт действие.
   const [dialog, setDialog] = useState<null | "enter" | "request">(null);
-  // Оптимистичный чип «запрос отправлен» сразу после отправки (до revalidate).
   const [requested, setRequested] = useState(false);
   const entry = supportEntryState({
     isOwnOrg,
@@ -89,6 +110,34 @@ export function OrgRow({
   const tokenStatus = usageStatus(tokensUsed, org.ai_token_limit);
   const tokenBarColor =
     tokenStatus === "blocked" ? "bg-danger" : tokenStatus === "warning" ? "bg-warning" : "bg-success";
+
+  function saveAll() {
+    start(async () => {
+      const r = await saveOrgSettings(org.id, {
+        vehicleLimit: Number(limit) || 1,
+        carrier,
+        aiMonthlyLimit: Number(aiLimit) || 0,
+        aiTokenLimit: Number(aiTokenLimit) || 0,
+        subscription: subDirty
+          ? {
+              status: subForm.status,
+              billingCycle: subForm.cycle,
+              billableVehicles: Number(subForm.vehicles) || 0,
+              trialEndsAt: fromDateInput(subForm.trialEnds),
+              graceEndsAt: fromDateInput(subForm.graceEnds),
+              manualDiscountKind: subForm.discKind || null,
+              manualDiscountValue: subForm.discKind ? Number(subForm.discValue) || 0 : null,
+            }
+          : null,
+      });
+      if (!r.ok) {
+        alert(t(r.error ?? "error"));
+        return;
+      }
+      setSubDirty(false);
+      setSaved(true);
+    });
+  }
 
   return (
     <div className={`rounded-2xl bg-card p-4 shadow-sm ${isActive ? "ring-1 ring-amber-500/50" : ""}`}>
@@ -121,7 +170,6 @@ export function OrgRow({
             type="button"
             disabled={pending || isActive}
             onClick={() => {
-              // Своя фирма: вход без диалога причины — согласие/журнал только для чужих данных.
               if (entry === "own") {
                 start(async () => {
                   const r = await setActiveOrg(org.id, "");
@@ -129,7 +177,7 @@ export function OrgRow({
                 });
                 return;
               }
-              setDialog(entry); // "enter" | "request" — причина обязательна в обоих
+              setDialog(entry);
             }}
             className={`shrink-0 rounded-full px-3 py-2 text-xs font-medium disabled:opacity-50 ${
               entry === "request"
@@ -154,31 +202,26 @@ export function OrgRow({
                 return;
               }
               const r = await setActiveOrg(org.id, reason);
-              // Клиент отозвал согласие между рендером и кликом — сразу
-              // предлагаем отправить запрос вместо тупикового alert.
               if (!r.ok && r.error === "supportDisabledMsg") setDialog("request");
               else if (!r.ok) alert(t(r.error ?? "error"));
             });
           }}
         />
       </div>
+
+      {/* Поля-настройки (сохраняются одной кнопкой снизу) */}
       <div className="mt-2 flex items-center gap-2">
         <label className="text-xs text-muted-foreground">{t("vehicleLimit")}</label>
         <input
           type="number"
           min={1}
           value={limit}
-          onChange={(e) => setLimit(e.target.value)}
-          className="min-h-9 w-20 rounded-lg border border-border bg-card px-2 text-sm"
+          onChange={(e) => {
+            setLimit(e.target.value);
+            setSaved(false);
+          }}
+          className={`${inputCls} w-20`}
         />
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => start(() => setOrgLimit(org.id, Number(limit) || 1))}
-          className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
-        >
-          {t("save")}
-        </button>
         <button
           type="button"
           disabled={pending}
@@ -200,25 +243,20 @@ export function OrgRow({
         <input
           list="carrier-presets-platform"
           value={carrier}
-          onChange={(e) => setCarrier(e.target.value)}
+          onChange={(e) => {
+            setCarrier(e.target.value);
+            setSaved(false);
+          }}
           maxLength={40}
           placeholder="GLS"
           title={t("carrierHint")}
-          className="min-h-9 w-28 rounded-lg border border-border bg-card px-2 text-sm"
+          className={`${inputCls} w-28`}
         />
         <datalist id="carrier-presets-platform">
           {CARRIER_PRESETS.map((c) => (
             <option key={c} value={c} />
           ))}
         </datalist>
-        <button
-          type="button"
-          disabled={pending || !carrier.trim()}
-          onClick={() => start(() => setOrgCarrier(org.id, carrier))}
-          className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
-        >
-          {t("save")}
-        </button>
       </div>
 
       <div className="mt-2 flex items-center gap-2">
@@ -236,17 +274,12 @@ export function OrgRow({
           type="number"
           min={0}
           value={aiLimit}
-          onChange={(e) => setAiLimit(e.target.value)}
-          className="min-h-9 w-20 rounded-lg border border-border bg-card px-2 text-sm"
+          onChange={(e) => {
+            setAiLimit(e.target.value);
+            setSaved(false);
+          }}
+          className={`${inputCls} w-20`}
         />
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => start(() => setOrgAiLimit(org.id, Number(aiLimit) || 0))}
-          className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
-        >
-          {t("save")}
-        </button>
       </div>
 
       <div className="mt-2 flex items-center gap-2">
@@ -268,22 +301,38 @@ export function OrgRow({
           min={0}
           step={100000}
           value={aiTokenLimit}
-          onChange={(e) => setAiTokenLimit(e.target.value)}
-          className="min-h-9 w-28 rounded-lg border border-border bg-card px-2 text-sm"
+          onChange={(e) => {
+            setAiTokenLimit(e.target.value);
+            setSaved(false);
+          }}
+          className={`${inputCls} w-28`}
         />
+      </div>
+
+      {/* Блок подписки — контролируемый, без своих кнопок сохранения */}
+      <SubscriptionRow
+        orgId={org.id}
+        subscription={subscription}
+        locale={locale}
+        form={subForm}
+        onChange={updateSub}
+      />
+
+      {/* Одна общая кнопка сохранения всех полей */}
+      <div className="mt-3 flex items-center gap-3 border-t border-border pt-3">
         <button
           type="button"
           disabled={pending}
-          onClick={() => start(() => setOrgAiTokenLimit(org.id, Number(aiTokenLimit) || 0))}
-          className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
+          onClick={saveAll}
+          className="min-h-10 flex-1 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
         >
-          {t("save")}
+          {t("orgSaveAll")}
         </button>
+        {saved && <span className="shrink-0 text-xs text-success"><AppIcon name="ok" className="inline size-3.5 -translate-y-px" /> {t("save")}</span>}
       </div>
 
-      {/* <form> вокруг password-поля — иначе Chrome шумит «Password field is not
-          contained in a form»; сохраняем по кнопке, onSubmit гасим. */}
-      <form className="mt-2 flex items-center gap-2" onSubmit={(e) => e.preventDefault()}>
+      {/* Отдельные ДЕЙСТВИЯ (не поля): ключ Anthropic, владелец */}
+      <form className="mt-3 flex items-center gap-2 border-t border-border pt-3" onSubmit={(e) => e.preventDefault()}>
         <label className="shrink-0 text-xs text-muted-foreground"><AppIcon name="key" className="inline size-3 -translate-y-px" /> {t("orgAiKey")}</label>
         {anthropicKeyMask ? (
           <>

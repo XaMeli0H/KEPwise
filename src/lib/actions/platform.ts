@@ -20,6 +20,8 @@ import {
   invalidateFeatureModelCache,
   type AiFeature,
 } from "@/lib/ai/feature-models";
+import { setSubscriptionState, type SubscriptionPatch } from "@/lib/billing/mutate-server";
+import type { BillingCycle, DiscountKind, SubscriptionStatus } from "@/types/database";
 
 async function requirePlatform() {
   const session = await getSessionContext();
@@ -672,4 +674,219 @@ export async function setOrgAiLimit(orgId: string, limit: number) {
     action: "set_ai_limit",
   });
   revalidatePath("/platform");
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Подписки · скидки (миграция 072). Все действия: requirePlatform() (+aal2) →
+// setSubscriptionState (service role: пишет subscriptions + append-only
+// subscription_events) → platform_access_log → revalidate. Купоны — через RLS-клиент
+// (политика coupons пускает is_platform_admin()); погашение — атомарный RPC redeem_coupon.
+// ─────────────────────────────────────────────────────────────────────────────
+async function logPlatformAction(userId: string, orgId: string | null, action: string) {
+  const supabase = await createClient();
+  await supabase.from("platform_access_log").insert({
+    admin_user_id: userId,
+    organization_id: orgId,
+    action,
+  });
+}
+
+export async function setOrgSubscriptionStatus(orgId: string, status: SubscriptionStatus) {
+  const session = await requirePlatform();
+  const patch: SubscriptionPatch = { status };
+  // Фиксируем момент входа в read-only; при активации сбрасываем метку.
+  if (status === "read_only") patch.read_only_since = new Date().toISOString();
+  if (status === "active") patch.read_only_since = null;
+  await setSubscriptionState(orgId, patch, {
+    source: "platform",
+    actorUserId: session.userId,
+    eventType: "status_changed",
+  });
+  await logPlatformAction(session.userId, orgId, "set_subscription");
+  revalidatePath("/platform");
+}
+
+export async function setOrgBillingCycle(orgId: string, cycle: BillingCycle) {
+  const session = await requirePlatform();
+  await setSubscriptionState(orgId, { billing_cycle: cycle }, {
+    source: "platform",
+    actorUserId: session.userId,
+  });
+  await logPlatformAction(session.userId, orgId, "set_subscription");
+  revalidatePath("/platform");
+}
+
+export async function setOrgBillableVehicles(orgId: string, count: number) {
+  const session = await requirePlatform();
+  await setSubscriptionState(orgId, { billable_vehicle_count: Math.max(0, Math.round(count)) }, {
+    source: "platform",
+    actorUserId: session.userId,
+    eventType: "vehicle_count_changed",
+  });
+  await logPlatformAction(session.userId, orgId, "set_subscription");
+  revalidatePath("/platform");
+}
+
+export async function setOrgTrialDates(
+  orgId: string,
+  trialEndsAt: string | null,
+  graceEndsAt: string | null,
+) {
+  const session = await requirePlatform();
+  await setSubscriptionState(orgId, {
+    trial_ends_at: trialEndsAt || null,
+    grace_ends_at: graceEndsAt || null,
+  }, { source: "platform", actorUserId: session.userId });
+  await logPlatformAction(session.userId, orgId, "set_subscription");
+  revalidatePath("/platform");
+}
+
+export async function setOrgManualDiscount(
+  orgId: string,
+  kind: DiscountKind | null,
+  value: number | null,
+  note: string | null,
+) {
+  const session = await requirePlatform();
+  await setSubscriptionState(orgId, {
+    manual_discount_kind: kind,
+    manual_discount_value: kind ? Math.max(0, Math.round(value ?? 0)) : null,
+    manual_discount_note: note?.trim() || null,
+  }, { source: "platform", actorUserId: session.userId, eventType: "discount_applied" });
+  await logPlatformAction(session.userId, orgId, "set_discount");
+  revalidatePath("/platform");
+}
+
+export async function createCoupon(input: {
+  code: string;
+  kind: DiscountKind;
+  value: number;
+  appliesTo: "monthly" | "annual" | "both";
+  maxRedemptions: number | null;
+  validUntil: string | null;
+}): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  const code = input.code.trim().toUpperCase();
+  if (!code) return { ok: false, error: "invalid" };
+  const supabase = await createClient();
+  const { error } = await supabase.from("coupons").insert({
+    code,
+    kind: input.kind,
+    value: Math.max(0, Math.round(input.value)),
+    applies_to: input.appliesTo,
+    max_redemptions:
+      input.maxRedemptions != null ? Math.max(0, Math.round(input.maxRedemptions)) : null,
+    valid_until: input.validUntil || null,
+    created_by: session.userId,
+  });
+  if (error) {
+    return { ok: false, error: /duplicate|unique/i.test(error.message) ? "couponDuplicate" : error.message };
+  }
+  await logPlatformAction(session.userId, null, "create_coupon");
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
+export async function expireCoupon(couponId: string) {
+  const session = await requirePlatform();
+  const supabase = await createClient();
+  const { error } = await supabase.from("coupons").update({ active: false }).eq("id", couponId);
+  if (error) throw new Error(error.message);
+  await logPlatformAction(session.userId, null, "create_coupon");
+  revalidatePath("/platform");
+}
+
+export async function applyCouponToOrg(
+  orgId: string,
+  code: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  const admin = createAdminClient();
+  const normalized = code.trim().toUpperCase();
+  const { data: coupon } = await admin
+    .from("coupons")
+    .select("id")
+    .eq("code", normalized)
+    .maybeSingle();
+  if (!coupon) return { ok: false, error: "couponInvalid" };
+  // Атомарное погашение (защита max_redemptions / повторного погашения орг).
+  const { data: redeemed, error: rpcErr } = await admin.rpc("redeem_coupon", {
+    p_coupon_id: coupon.id,
+    p_org_id: orgId,
+    p_user_id: session.userId,
+  });
+  if (rpcErr) return { ok: false, error: rpcErr.message };
+  if (!redeemed) return { ok: false, error: "couponInvalid" };
+  await setSubscriptionState(orgId, { coupon_id: coupon.id as string }, {
+    source: "platform",
+    actorUserId: session.userId,
+    eventType: "coupon_redeemed",
+    metadata: { code: normalized },
+  });
+  await logPlatformAction(session.userId, orgId, "set_discount");
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
+// Единое сохранение всех полей-настроек карточки компании одной кнопкой:
+// поля организации (лимит авто, перевозчик, лимиты ИИ/токенов) + блок подписки.
+// Подписку трогаем ТОЛЬКО если передана (UI шлёт её лишь при реальном изменении —
+// иначе grandfathered-орг случайно не создаст строку подписки).
+export async function saveOrgSettings(
+  orgId: string,
+  input: {
+    vehicleLimit: number;
+    carrier: string;
+    aiMonthlyLimit: number;
+    aiTokenLimit: number;
+    subscription?: {
+      status: SubscriptionStatus;
+      billingCycle: BillingCycle;
+      billableVehicles: number;
+      trialEndsAt: string | null;
+      graceEndsAt: string | null;
+      manualDiscountKind: DiscountKind | null;
+      manualDiscountValue: number | null;
+    } | null;
+  },
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("organizations")
+    .update({
+      vehicle_limit: Math.max(1, Math.round(input.vehicleLimit)),
+      carrier: input.carrier.trim() || null,
+      ai_monthly_limit: Math.max(0, Math.round(input.aiMonthlyLimit)),
+      ai_token_limit: Math.max(0, Math.round(input.aiTokenLimit)),
+    })
+    .eq("id", orgId);
+  if (error) return { ok: false, error: error.message };
+
+  if (input.subscription) {
+    const s = input.subscription;
+    const patch: SubscriptionPatch = {
+      status: s.status,
+      billing_cycle: s.billingCycle,
+      billable_vehicle_count: Math.max(0, Math.round(s.billableVehicles)),
+      trial_ends_at: s.trialEndsAt,
+      grace_ends_at: s.graceEndsAt,
+      manual_discount_kind: s.manualDiscountKind,
+      manual_discount_value: s.manualDiscountKind
+        ? Math.max(0, Math.round(s.manualDiscountValue ?? 0))
+        : null,
+    };
+    if (s.status === "read_only") patch.read_only_since = new Date().toISOString();
+    if (s.status === "active") patch.read_only_since = null;
+    await setSubscriptionState(orgId, patch, {
+      source: "platform",
+      actorUserId: session.userId,
+      eventType: "status_changed",
+    });
+  }
+
+  await logPlatformAction(session.userId, orgId, "set_org_settings");
+  revalidatePath("/platform");
+  return { ok: true };
 }

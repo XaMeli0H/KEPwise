@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getSessionContext, isAdmin, isOwner } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, isOwner, assertCanWrite } from "@/lib/auth/session";
 import { generatePassword } from "@/lib/auth/password";
 import { type ModuleAccess } from "@/types/database";
 
@@ -31,6 +31,8 @@ async function requireAdmin() {
       throw new Error("Forbidden");
     }
   }
+  // Гейт биллинга: в read-only орг управление аккаунтами/правами закрыто (запись).
+  assertCanWrite(session);
   return session;
 }
 

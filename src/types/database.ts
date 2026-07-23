@@ -506,6 +506,103 @@ export interface PlatformAccessRequest {
   created_at: string;
 }
 
+// ===== Подписки · гейт доступа · скидки (миграция 072) =====
+
+export type SubscriptionStatus =
+  | "trialing"
+  | "active"
+  | "past_due"
+  | "read_only"
+  | "suspended"
+  | "canceled";
+export type BillingCycle = "monthly" | "annual";
+export type DiscountKind = "percent" | "fixed";
+// Уровень доступа орг, выведенный из подписки (гейт «read-only при неоплате»).
+export type AccessLevel = "full" | "read_only" | "blocked";
+
+export interface Subscription {
+  id: string;
+  organization_id: string;
+  status: SubscriptionStatus;
+  billing_cycle: BillingCycle;
+  billable_vehicle_count: number;
+  // Снимок цены: null ⇒ берём из config (src/lib/billing/pricing.ts).
+  base_price_cents: number | null;
+  per_vehicle_price_cents: number | null;
+  currency: string;
+  trial_ends_at: string | null;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  grace_ends_at: string | null;
+  read_only_since: string | null;
+  cancel_at_period_end: boolean;
+  canceled_at: string | null;
+  intro_price_cents: number | null;
+  intro_ends_at: string | null;
+  manual_discount_kind: DiscountKind | null;
+  manual_discount_value: number | null;
+  manual_discount_note: string | null;
+  coupon_id: string | null;
+  provider: "paddle" | "stripe" | null;
+  provider_subscription_id: string | null;
+  provider_customer_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Coupon {
+  id: string;
+  code: string;
+  kind: DiscountKind;
+  value: number; // percent 1..100 | fixed центы
+  currency: string;
+  applies_to: BillingCycle | "both";
+  max_redemptions: number | null;
+  redeemed_count: number;
+  valid_from: string | null;
+  valid_until: string | null;
+  active: boolean;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CouponRedemption {
+  id: string;
+  coupon_id: string;
+  organization_id: string;
+  redeemed_at: string;
+  redeemed_by: string | null;
+}
+
+export interface SubscriptionEvent {
+  id: string;
+  organization_id: string;
+  subscription_id: string | null;
+  event_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  actor_user_id: string | null;
+  source: "platform" | "cron" | "webhook" | "system";
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+// Выведенный биллинг-контекст (чистая логика src/lib/billing/access.ts).
+export interface BillingContext {
+  status: SubscriptionStatus | "none";
+  accessLevel: AccessLevel;
+  inTrial: boolean;
+  inGrace: boolean;
+  needsPayment: boolean;
+  daysLeft: number | null; // до ближайшей границы (конец триала/грейса)
+  trialEndsAt: string | null;
+  graceEndsAt: string | null;
+  readOnlySince: string | null;
+  grandfathered: boolean; // true = строки подписки нет ⇒ полный доступ
+}
+
 export interface SessionContext {
   userId: string;
   email: string;
@@ -520,6 +617,8 @@ export interface SessionContext {
   supportMode: boolean;
   // Конец сессии поддержки (ISO) — для обратного отсчёта в баннере.
   supportExpiresAt: string | null;
+  // Биллинг-контекст активной орг (гейт доступа). null для платформенного кабинета без активной орг.
+  billing: BillingContext | null;
 }
 
 // ===== PQ-KEP v2 (анкета Eigenerklärungen v15.1 + Grundlagen 4.1) =====

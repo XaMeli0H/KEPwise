@@ -12,6 +12,7 @@ import { CreateOrgForm } from "@/components/platform/create-org-form";
 import { IntegrationsSection } from "@/components/platform/integrations-section";
 import { AiModelsSection } from "@/components/platform/ai-models-section";
 import { ReportsSection } from "@/components/platform/reports-section";
+import { CouponsSection } from "@/components/platform/coupons-section";
 import { getFeatureModelSettings } from "@/lib/ai/feature-models";
 import { TwoFactorEnroll, TwoFactorChallenge } from "@/components/auth/two-factor";
 import { markFeedbackHandled } from "@/lib/actions/platform";
@@ -32,8 +33,12 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   set_org_secret: "accessSetOrgSecret",
   delete_org_secret: "accessDeleteOrgSecret",
   request_access: "accessRequestAccess",
+  set_subscription: "accessSetSubscription",
+  set_discount: "accessSetDiscount",
+  create_coupon: "accessCreateCoupon",
+  set_org_settings: "accessSetOrgSettings",
 };
-import type { Organization, FeedbackMessage } from "@/types/database";
+import type { Organization, FeedbackMessage, Subscription, Coupon } from "@/types/database";
 
 export default async function PlatformPage() {
   const session = await getSessionContext();
@@ -68,7 +73,7 @@ export default async function PlatformPage() {
   }
 
   const periodMonth = `${new Date().toISOString().slice(0, 7)}-01`; // текущий UTC-месяц
-  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }] = await Promise.all([
+  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }] = await Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     supabase.from("vehicles").select("organization_id").eq("is_archived", false),
     supabase.from("organization_members").select("organization_id").eq("is_active", true),
@@ -86,7 +91,13 @@ export default async function PlatformPage() {
       .eq("is_active", true),
     // Висящие запросы на наблюдение (fail-soft: до миграции 062 придёт ошибка → null).
     supabase.from("platform_access_requests").select("organization_id").eq("status", "pending"),
+    // Подписки и купоны (fail-soft: до миграции 072 придёт ошибка → null).
+    supabase.from("subscriptions").select("*"),
+    supabase.from("coupons").select("*").order("created_at", { ascending: false }),
   ]);
+  const subByOrg = new Map(
+    ((subs as Subscription[] | null) ?? []).map((s) => [s.organization_id, s]),
+  );
   // Еженедельные отчёты (fail-soft: до миграции 068 придёт ошибка → null).
   const { data: reports } = await supabase
     .from("platform_reports")
@@ -172,6 +183,8 @@ export default async function PlatformPage() {
 
       <AiModelsSection settings={aiModelSettings} />
 
+      <CouponsSection coupons={(coupons as Coupon[] | null) ?? []} locale={locale} />
+
       <ReportsSection reports={reports ?? []} />
 
       <div>
@@ -193,6 +206,8 @@ export default async function PlatformPage() {
               ownerEmail={ownerEmailByOrg.get(o.id) ?? ""}
               isActive={o.id === session.organization?.id}
               isOwnOrg={ownOrgIds.has(o.id)}
+              subscription={subByOrg.get(o.id) ?? null}
+              locale={locale}
             />
           ))}
         </div>

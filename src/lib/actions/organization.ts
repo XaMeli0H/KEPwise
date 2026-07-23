@@ -3,8 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, assertCanWrite } from "@/lib/auth/session";
 import { EUROPE_TIMEZONES } from "@/lib/i18n/datetime";
+
+// Примечание: AVV-принятие и тумблеры доступа поддержки НЕ гейтятся биллингом —
+// это правовое согласие / сервисные действия, они должны оставаться доступны даже
+// в read-only (иначе можно запереть онбординг/поддержку). Гейтим только правку настроек.
 
 // Доступ провайдера «по согласию»: клиент включает/выключает поддержку. Только админ-область.
 export async function setSupportAccess(enabled: boolean) {
@@ -104,6 +108,7 @@ export async function acceptAvv() {
 export async function setOrgTimezone(timezone: string) {
   const session = await getSessionContext();
   if (!session || !isAdmin(session) || !session.organization) throw new Error("Forbidden");
+  assertCanWrite(session);
   if (!EUROPE_TIMEZONES.some((z) => z.value === timezone)) throw new Error("Invalid timezone");
 
   const supabase = await createClient();
@@ -119,6 +124,7 @@ export async function setOrgTimezone(timezone: string) {
 export async function setInspectionInterval(months: number) {
   const session = await getSessionContext();
   if (!session || !isAdmin(session) || !session.organization) throw new Error("Forbidden");
+  assertCanWrite(session);
   const value = Math.max(1, Math.round(months));
 
   const supabase = await createClient();

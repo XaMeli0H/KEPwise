@@ -2,7 +2,9 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { resolveRequestLocale } from "@/lib/i18n/messages";
-import type { SessionContext } from "@/types/database";
+import { deriveBillingContext, grandfatheredContext } from "@/lib/billing/access";
+import { notifyBillingReadError } from "@/lib/billing/alert-server";
+import type { BillingContext, SessionContext, Subscription } from "@/types/database";
 
 // Wrapped in React cache(): deduped per request, so the (app) layout and the
 // page it renders share ONE session lookup instead of querying Supabase twice.
@@ -83,6 +85,25 @@ export const getSessionContext = cache(
       acceptLanguage,
     });
 
+    // Биллинг активной орг (гейт доступа). Fail-OPEN: ошибка чтения НЕ блокирует
+    // платящего — возвращаем grandfathered(full) и тихо алертим (cron — авторитетный
+    // продвигатель статуса). Отсутствие строки подписки ⇒ полный доступ.
+    let billing: BillingContext | null = null;
+    if (organization) {
+      try {
+        const { data: subRow, error } = await supabase
+          .from("subscriptions")
+          .select("*")
+          .eq("organization_id", organization.id)
+          .maybeSingle();
+        if (error) throw error;
+        billing = deriveBillingContext((subRow as Subscription | null) ?? null, new Date());
+      } catch (e) {
+        billing = grandfatheredContext();
+        void notifyBillingReadError(organization.id, e instanceof Error ? e.message : String(e));
+      }
+    }
+
     return {
       userId: user.id,
       email: user.email ?? "",
@@ -93,6 +114,7 @@ export const getSessionContext = cache(
       observerMode,
       supportMode,
       supportExpiresAt,
+      billing,
     };
   },
 );
@@ -144,13 +166,41 @@ export function canSeeAiUsage(session: SessionContext): boolean {
   return m.module_access?.ai_usage === "view";
 }
 
-// Редактирование модуля: владелец / админ-область / уровень edit.
+// Гейт биллинга: может ли активная орг ВООБЩЕ писать (создавать/редактировать).
+// Персонал платформы (и режим поддержки) никогда не гейтится биллингом. Полный доступ
+// только при accessLevel 'full' (trial/active/grace). read_only/blocked ⇒ запись закрыта.
+// Нет billing-контекста (кабинет платформы без активной орг) — не блокируем.
+export function canWrite(session: SessionContext): boolean {
+  if (session.isPlatformAdmin) return true;
+  if (!session.billing) return true;
+  return session.billing.accessLevel === "full";
+}
+
+// Типизированная ошибка «орг в режиме только-чтение по подписке» (для телеметрии/UI).
+export class SubscriptionReadOnlyError extends Error {
+  constructor() {
+    super("subscription_read_only");
+    this.name = "SubscriptionReadOnlyError";
+  }
+}
+
+// Гард записи для АДМИН-действий, которые НЕ проходят через canEditModule
+// (team/organization/responsibilities и точечные isAdmin-проверки). Кидает при read-only/blocked.
+export function assertCanWrite(session: SessionContext): void {
+  if (!canWrite(session)) throw new SubscriptionReadOnlyError();
+}
+
+// Редактирование модуля: владелец / админ-область / уровень edit — И орг может писать (биллинг).
 // Платформенный админ-наблюдатель (чужая орг) — запись только в режиме поддержки.
+// Владелец тоже гейтится биллингом (его ветка НИЖЕ байпаса платформы).
 export function canEditModule(session: SessionContext, module: string): boolean {
   if (session.isPlatformAdmin && session.observerMode) return session.supportMode;
   if (session.isPlatformAdmin) return true;
   const m = session.membership;
   if (!m) return false;
-  if (m.is_owner || m.module_access?.admin === "edit") return true;
-  return m.module_access?.[module as keyof typeof m.module_access] === "edit";
+  const perm =
+    m.is_owner ||
+    m.module_access?.admin === "edit" ||
+    m.module_access?.[module as keyof typeof m.module_access] === "edit";
+  return perm && canWrite(session);
 }

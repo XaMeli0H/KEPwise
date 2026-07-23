@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { canAdmin, canEditModule, hasModuleAccess } from "@/lib/auth/session";
-import type { SessionContext } from "@/types/database";
+import { canAdmin, canEditModule, canWrite, hasModuleAccess } from "@/lib/auth/session";
+import type { AccessLevel, BillingContext, SessionContext } from "@/types/database";
 
 const base: SessionContext = {
   userId: "u1",
@@ -12,6 +12,7 @@ const base: SessionContext = {
   observerMode: false,
   supportMode: false,
   supportExpiresAt: null,
+  billing: null,
 };
 
 const member = (module_access: Record<string, string>, is_owner = false) =>
@@ -57,5 +58,53 @@ describe("обычные пользователи не затронуты", () =
     const none = member({});
     expect(hasModuleAccess(none, "fleet")).toBe(false);
     expect(canEditModule(none, "fleet")).toBe(false);
+  });
+});
+
+describe("гейт биллинга (read-only при неоплате)", () => {
+  const billing = (accessLevel: AccessLevel): BillingContext => ({
+    status: accessLevel === "full" ? "active" : "read_only",
+    accessLevel,
+    inTrial: false,
+    inGrace: false,
+    needsPayment: accessLevel !== "full",
+    daysLeft: null,
+    trialEndsAt: null,
+    graceEndsAt: null,
+    readOnlySince: null,
+    grandfathered: false,
+  });
+  const withBilling = (s: SessionContext, level: AccessLevel): SessionContext => ({
+    ...s,
+    billing: billing(level),
+  });
+
+  it("full: редактор пишет, canWrite=true", () => {
+    const s = withBilling(member({ fleet: "edit" }), "full");
+    expect(canWrite(s)).toBe(true);
+    expect(canEditModule(s, "fleet")).toBe(true);
+    expect(hasModuleAccess(s, "fleet")).toBe(true); // просмотр остаётся
+  });
+
+  it("read_only: редактор НЕ пишет, но видит и экспортирует", () => {
+    const s = withBilling(member({ fleet: "edit" }), "read_only");
+    expect(canWrite(s)).toBe(false);
+    expect(canEditModule(s, "fleet")).toBe(false);
+    expect(hasModuleAccess(s, "fleet")).toBe(true); // чтение НЕ гейтится
+  });
+
+  it("read_only: владелец тоже гейтится", () => {
+    const s = withBilling(member({}, true), "read_only");
+    expect(canEditModule(s, "fleet")).toBe(false);
+  });
+
+  it("read_only: платформенный персонал НЕ гейтится биллингом", () => {
+    const s = { ...withBilling(member({}, true), "read_only"), isPlatformAdmin: true };
+    expect(canWrite(s)).toBe(true);
+    expect(canEditModule(s, "fleet")).toBe(true);
+  });
+
+  it("нет billing-контекста ⇒ не гейтим (grandfathered/кабинет)", () => {
+    expect(canWrite(member({ fleet: "edit" }))).toBe(true);
   });
 });

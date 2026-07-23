@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 
 /**
@@ -55,6 +55,7 @@ export async function deleteEmployeeData(
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await getSessionContext();
   if (!session || !isAdmin(session) || !session.organization) return { ok: false, error: "forbidden" };
+  if (!canWrite(session)) return { ok: false, error: "subscription_read_only" };
 
   const orgId = session.organization.id;
   const supabase = await createClient();

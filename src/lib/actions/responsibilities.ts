@@ -3,7 +3,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, assertCanWrite } from "@/lib/auth/session";
 import type { ResponsibilityCategory } from "@/types/database";
 
 async function requireAdmin() {
@@ -11,6 +11,7 @@ async function requireAdmin() {
   if (!session || !isAdmin(session) || !session.organization) {
     throw new Error("Forbidden");
   }
+  assertCanWrite(session); // read-only орг не меняет назначения ответственных
   return session;
 }
 

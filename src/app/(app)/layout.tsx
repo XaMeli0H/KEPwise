@@ -8,6 +8,8 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { resolveLocale, messagesFor } from "@/lib/i18n/messages";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { AvvGate } from "@/components/legal/avv-gate";
+import { PayScreen } from "@/components/billing/pay-screen";
+import { BillingBanner } from "@/components/layout/billing-banner";
 import { SupportRequestBanner } from "@/components/layout/support-request-banner";
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
 import { orgSecretConfigured } from "@/lib/platform/secrets";
@@ -129,6 +131,16 @@ export default async function AppLayout({
     );
   }
 
+  // Приостановленная подписка (accessLevel === 'blocked'): блокирующий экран оплаты.
+  // Платформенного админа не блокируем. Данные орг сохранены (read-only архив в БД).
+  if (session.billing?.accessLevel === "blocked" && !session.isPlatformAdmin) {
+    return (
+      <I18nProvider locale={locale} messages={messagesFor(locale)}>
+        <PayScreen />
+      </I18nProvider>
+    );
+  }
+
   return (
     <I18nProvider locale={locale} messages={messagesFor(locale)}>
       <CanEditProvider value={editMap}>
@@ -156,6 +168,7 @@ export default async function AppLayout({
             createdAt={supportRequest.created_at}
           />
         )}
+        {session.billing && !session.isPlatformAdmin && <BillingBanner billing={session.billing} />}
         {children}
       </AppShell>
       <InstallPrompt />
