@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AppIcon } from "@/components/ui/app-icon";
 import { signOut } from "@/lib/actions/auth";
 import { useI18n } from "@/lib/i18n/context";
+import { CONTACT_HREF } from "@/lib/landing/copy";
 
 // Блокирующий экран для приостановленной подписки (accessLevel === 'blocked').
 // Заменяет всё приложение для владельца/админа. Оплата — на сайте (не в приложении).
@@ -25,6 +26,17 @@ export function PayScreen() {
         >
           {t("billingPayCta")}
         </Link>
+
+        {/* Прямой контакт с поддержкой — та же ссылка, что и на лендинге (WhatsApp). */}
+        <a
+          href={CONTACT_HREF}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-3 flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-border px-3 py-3 text-center text-sm font-medium text-foreground"
+        >
+          <AppIcon name="support" className="size-4 -translate-y-px" />
+          {t("contactSupport")}
+        </a>
 
         <form action={signOut} className="mt-3 text-center">
           <button type="submit" className="text-xs text-muted-foreground underline">

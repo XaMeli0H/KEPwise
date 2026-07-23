@@ -9,6 +9,7 @@ import {
   SOLUTION_SHOTS,
   LANDING_CONTACT_EMAIL,
   LANDING_WHATSAPP,
+  CONTACT_HREF,
 } from "@/lib/landing/copy";
 import { SHOTS_VERSION } from "@/lib/landing/shots-version";
 import { PhoneFrame } from "@/components/landing/phone-frame";
@@ -55,10 +56,8 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-// Единый контакт «запросить демо»: WhatsApp, пока номер задан, иначе e-mail.
-const DEMO_HREF = LANDING_WHATSAPP
-  ? `https://wa.me/${LANDING_WHATSAPP}`
-  : `mailto:${LANDING_CONTACT_EMAIL}`;
+// Единый контакт «запросить демо» — общий с экранами биллинга (copy.ts).
+const DEMO_HREF = CONTACT_HREF;
 
 // Лендинг живёт на фиксированной палитре (navy-hero → светлое тело) и НЕ
 // зависит от темы приложения (cookie kepwise-theme): маркетинговая страница

@@ -6,6 +6,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { applyCouponToOrg } from "@/lib/actions/platform";
 import { computePrice } from "@/lib/billing/pricing";
 import { ChargesList } from "@/components/platform/charges-list";
+import { Category } from "@/components/platform/category";
 import type {
   BillingCycle,
   DiscountKind,
@@ -102,20 +103,19 @@ export function SubscriptionRow({
   const fmtDate = (yyyyMmDd: string) => new Date(`${yyyyMmDd}T00:00:00.000Z`).toLocaleDateString(locale);
 
   return (
-    <details className="mt-3 border-t border-border pt-3" open>
-      <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
-        <AppIcon name="key" className="inline size-3 -translate-y-px" /> {t("subSection")} ·{" "}
-        {t(STATUS_KEY[subscription?.status ?? "trialing"])}
-        {!subscription && ` (${t("subNone")})`} · {euro(price.netCents)}
-        {price.discountCents > 0 && (
-          <span className="text-success"> −{euro(price.discountCents)}</span>
-        )}
-        {form.periodEnd && (
-          <span className="text-muted-foreground"> · {t("subValidUntil").replace("{date}", fmtDate(form.periodEnd))}</span>
-        )}
-      </summary>
-
-      <div className="mt-2 space-y-2">
+    <Category
+      icon="package"
+      label={t("subSection")}
+      summary={
+        <span className="tabular-nums">
+          {t(STATUS_KEY[form.status])}
+          {!subscription && ` (${t("subNone")})`} · {euro(price.netCents)}
+          {price.discountCents > 0 && <span className="text-success"> −{euro(price.discountCents)}</span>}
+          {form.periodEnd && <> · {t("subValidUntil").replace("{date}", fmtDate(form.periodEnd))}</>}
+        </span>
+      }
+    >
+      <div className="space-y-2">
         {/* Статус + цикл */}
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-xs text-muted-foreground">{t("subStatus")}</label>
@@ -195,6 +195,6 @@ export function SubscriptionRow({
         {/* История списаний */}
         <ChargesList orgId={orgId} charges={charges} locale={locale} />
       </div>
-    </details>
+    </Category>
   );
 }

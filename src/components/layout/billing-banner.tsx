@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
+import { CONTACT_HREF } from "@/lib/landing/copy";
 import type { BillingContext } from "@/types/database";
 
 // Порог «скоро истекает»: с этого числа оставшихся дней баннер желтеет.
@@ -27,6 +28,8 @@ export function BillingBanner({ billing }: { billing: BillingContext }) {
   let severity: Severity | null = null;
   let text = "";
   let showPay = false;
+  // Когда доступ уже только на чтение (подписка окончена) — даём прямой контакт.
+  const showSupport = billing.accessLevel === "read_only";
 
   if (billing.accessLevel === "read_only") {
     severity = "danger";
@@ -57,6 +60,17 @@ export function BillingBanner({ billing }: { billing: BillingContext }) {
         <Link href="/" className="font-medium underline underline-offset-2">
           {t("billingPayCta")}
         </Link>
+      )}
+      {showSupport && (
+        <a
+          href={CONTACT_HREF}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 font-medium underline underline-offset-2"
+        >
+          <AppIcon name="support" className="inline size-3.5 -translate-y-px" />
+          {t("contactSupport")}
+        </a>
       )}
     </div>
   );

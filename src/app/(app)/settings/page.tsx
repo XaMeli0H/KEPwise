@@ -21,14 +21,15 @@ import { getUsageStatus, type OrgAiUsage } from "@/lib/ai/usage-server";
 import { usagePercent } from "@/lib/ai/usage";
 import type { Theme, UiStyle } from "@/lib/actions/theme";
 
-// Коды действий журнала доступа → человекочитаемые ключи.
+// Журнал «Доступ провайдера к вашим данным» показывает клиенту ТОЛЬКО реальный
+// доступ к его данным: вход в организацию, сессия поддержки, запрос доступа.
+// Административные действия провайдера (лимиты, подписка, промокоды, ключи,
+// настройки орг) к данным клиента не относятся и сюда НЕ попадают.
+const DATA_ACCESS_ACTIONS = ["enter_org", "support_start", "support_end", "request_access"];
 const ACCESS_ACTION_KEY: Record<string, string> = {
   enter_org: "accessEnterOrg",
-  create_org: "accessCreateOrg",
-  delete_org: "accessDeleteOrg",
-  set_limit: "accessSetLimit",
-  set_carrier: "accessSetCarrier",
-  set_ai_limit: "accessSetAiLimit",
+  support_start: "accessSupportStart",
+  support_end: "accessSupportEnd",
   request_access: "accessRequestAccess",
 };
 
@@ -116,8 +117,9 @@ export default async function SettingsPage() {
         .from("platform_access_log")
         .select("action, reason, created_at")
         .eq("organization_id", session.organization.id)
+        .in("action", DATA_ACCESS_ACTIONS)
         .order("created_at", { ascending: false })
-        .limit(20)
+        .limit(30)
     : { data: null };
 
   return (
@@ -243,8 +245,8 @@ export default async function SettingsPage() {
           <p className="mb-1 text-sm font-medium"><AppIcon name="shield" className="inline size-4 -translate-y-px" /> {t(locale, "providerAccessTitle")}</p>
           <p className="mb-3 text-xs text-muted-foreground">{t(locale, "providerAccessHint")}</p>
           {accessLog && accessLog.length > 0 ? (
-            <ul className="space-y-1 text-xs text-muted-foreground">
-              {accessLog.map((e, i) => (
+            (() => {
+              const rows = accessLog.map((e, i) => (
                 <li key={i} className="flex justify-between gap-2">
                   <span className="min-w-0 truncate">
                     {t(locale, ACCESS_ACTION_KEY[e.action] ?? e.action)}
@@ -254,8 +256,22 @@ export default async function SettingsPage() {
                     {formatDateTime(e.created_at, session.organization!.timezone, locale)}
                   </span>
                 </li>
-              ))}
-            </ul>
+              ));
+              return (
+                <>
+                  {/* Последние 5 — сразу, остальное свёрнуто. */}
+                  <ul className="space-y-1 text-xs text-muted-foreground">{rows.slice(0, 5)}</ul>
+                  {rows.length > 5 && (
+                    <details className="mt-1.5">
+                      <summary className="cursor-pointer text-xs font-medium text-accent">
+                        {t(locale, "showMore")} ({rows.length - 5})
+                      </summary>
+                      <ul className="mt-1.5 space-y-1 text-xs text-muted-foreground">{rows.slice(5)}</ul>
+                    </details>
+                  )}
+                </>
+              );
+            })()
           ) : (
             <p className="text-xs text-muted-foreground">{t(locale, "providerAccessNone")}</p>
           )}

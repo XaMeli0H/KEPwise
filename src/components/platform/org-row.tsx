@@ -16,6 +16,9 @@ import { CARRIER_PRESETS } from "@/lib/org/carriers";
 import { useI18n } from "@/lib/i18n/context";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { usagePercent, usageStatus } from "@/lib/ai/usage";
+import { tokenCostEur, totalTokenCostEur } from "@/lib/ai/cost";
+import { computePrice } from "@/lib/billing/pricing";
+import { Category } from "@/components/platform/category";
 import { supportEntryState } from "@/lib/platform/support-request";
 import { CredentialField } from "@/components/settings/credential-field";
 import { AccessReasonDialog } from "@/components/platform/access-reason-dialog";
@@ -25,7 +28,7 @@ import {
   fromDateInput,
   type SubForm,
 } from "@/components/platform/subscription-row";
-import type { Subscription, SubscriptionCharge } from "@/types/database";
+import type { Subscription, SubscriptionCharge, SubscriptionStatus } from "@/types/database";
 
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -34,6 +37,24 @@ function fmtTokens(n: number): string {
 }
 
 const inputCls = "min-h-9 rounded-lg border border-border bg-card px-2 text-sm";
+
+// Статус подписки → ключ i18n + тон бейджа в компактной сводке карточки.
+const SUB_STATUS_KEY: Record<SubscriptionStatus, string> = {
+  trialing: "billingStatusTrialing",
+  active: "billingStatusActive",
+  past_due: "billingStatusPastDue",
+  read_only: "billingStatusReadOnly",
+  suspended: "billingStatusSuspended",
+  canceled: "billingStatusCanceled",
+};
+const SUB_STATUS_TONE: Record<SubscriptionStatus, string> = {
+  active: "text-success bg-success/15",
+  trialing: "text-warning bg-warning/15",
+  past_due: "text-warning bg-warning/15",
+  read_only: "text-danger bg-danger/15",
+  suspended: "text-danger bg-danger/15",
+  canceled: "text-muted-foreground bg-muted",
+};
 
 export function OrgRow({
   org,
@@ -114,6 +135,50 @@ export function OrgRow({
   const tokenBarColor =
     tokenStatus === "blocked" ? "bg-danger" : tokenStatus === "warning" ? "bg-warning" : "bg-success";
 
+  // Оценка стоимости токенов (для владельца — прикинуть расход в €).
+  const eur = (n: number) =>
+    n.toLocaleString(locale, {
+      style: "currency",
+      currency: "EUR",
+      maximumFractionDigits: n < 10 ? 2 : 0,
+    });
+  // Лимит оцениваем по фактической доле выхода орг, если расход уже есть.
+  const outputShare = tokensUsed > 0 ? aiTokens.output / tokensUsed : undefined;
+  const limitCostEur = totalTokenCostEur(Number(aiTokenLimit) || 0, undefined, outputShare);
+  const usedCostEur = tokenCostEur(aiTokens.input, aiTokens.output);
+
+  // Цена/статус подписки для компактной сводки (те же данные, что в блоке подписки).
+  const subPrice = computePrice({
+    vehicleCount: Number(subForm.vehicles) || 0,
+    cycle: subForm.cycle,
+    manualDiscount:
+      subForm.discKind && subForm.discValue
+        ? { kind: subForm.discKind, value: Number(subForm.discValue) || 0 }
+        : undefined,
+    intro: subscription?.intro_price_cents ? { priceCents: subscription.intro_price_cents } : undefined,
+  });
+  const subEuro = (cents: number) =>
+    (cents / 100).toLocaleString(locale, { style: "currency", currency: subscription?.currency ?? "EUR" });
+  const fmtDate = (yyyyMmDd: string) => new Date(`${yyyyMmDd}T00:00:00.000Z`).toLocaleDateString(locale);
+
+  // Полоска доступа: тон + подпись по состоянию входа в организацию.
+  const accessTone =
+    entry === "request"
+      ? "border-danger/25 bg-danger/[.07]"
+      : entry === "pending"
+        ? "border-warning/30 bg-warning/[.07]"
+        : "border-success/25 bg-success/[.07]";
+  const accessDot =
+    entry === "request" ? "bg-danger" : entry === "pending" ? "bg-warning" : "bg-success";
+  const accessLabel =
+    entry === "own"
+      ? t("ownOrgBadge")
+      : entry === "request"
+        ? t("accessClosed")
+        : entry === "pending"
+          ? t("supportRequestPendingBadge")
+          : t("accessOpen");
+
   function saveAll() {
     start(async () => {
       const r = await saveOrgSettings(org.id, {
@@ -143,284 +208,323 @@ export function OrgRow({
     });
   }
 
+  const carrierListId = `carrier-presets-${org.id}`;
+
   return (
-    <div className={`rounded-2xl bg-card p-4 shadow-sm ${isActive ? "ring-1 ring-amber-500/50" : ""}`}>
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate font-semibold">
-            {isActive && <span className="text-amber-500">● </span>}
-            {org.name}
+    <details
+      className={`group/card rounded-2xl bg-card shadow-sm ${isActive ? "ring-1 ring-amber-500/50" : ""}`}
+      {...(isActive ? { open: true } : {})}
+    >
+      {/* ── Компактная сводка: статус подписки + инфо о компании ── */}
+      <summary className="flex cursor-pointer list-none items-center gap-3 p-4 [&::-webkit-details-marker]:hidden">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <p className="flex flex-wrap items-center gap-1.5 font-semibold">
+            {isActive && <span className="text-amber-500">●</span>}
+            <span className="truncate">{org.name}</span>
             {org.carrier && (
-              <span className="ml-1.5 rounded-full bg-muted px-2 py-0.5 align-middle text-[10px] font-medium text-muted-foreground">
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
                 {org.carrier}
               </span>
             )}
             {isOwnOrg && (
-              <span className="ml-1.5 rounded-full bg-accent/15 px-2 py-0.5 align-middle text-[10px] font-medium text-accent">
+              <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-medium text-accent">
                 {t("ownOrgBadge")}
               </span>
             )}
           </p>
-          <p className="text-xs text-muted-foreground">
-            <AppIcon name="truck" className="inline size-3.5 -translate-y-px" /> {vehicles}/{org.vehicle_limit} · <AppIcon name="users" className="inline size-3.5 -translate-y-px" /> {members}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${SUB_STATUS_TONE[subForm.status]}`}>
+              {t(SUB_STATUS_KEY[subForm.status])}
+            </span>
+            <span className="tabular-nums text-muted-foreground">
+              {subForm.periodEnd && `${t("subValidUntil").replace("{date}", fmtDate(subForm.periodEnd))} · `}
+              {subEuro(subPrice.netCents)}
+            </span>
+          </div>
+          <p className="flex items-center gap-3 text-xs tabular-nums text-muted-foreground">
+            <span><AppIcon name="truck" className="inline size-3.5 -translate-y-px" /> {vehicles}/{org.vehicle_limit}</span>
+            <span><AppIcon name="users" className="inline size-3.5 -translate-y-px" /> {members}</span>
           </p>
         </div>
-        {entry === "pending" ? (
-          <span className="shrink-0 rounded-full bg-muted px-3 py-2 text-xs font-medium text-muted-foreground">
-            <AppIcon name="clock" className="inline size-3.5 -translate-y-px" /> {t("supportRequestPendingBadge")}
-          </span>
-        ) : (
-          <button
-            type="button"
-            disabled={pending || isActive}
-            onClick={() => {
-              if (entry === "own") {
-                start(async () => {
-                  const r = await setActiveOrg(org.id, "");
-                  if (!r.ok) alert(t(r.error ?? "error"));
-                });
-                return;
-              }
-              setDialog(entry);
-            }}
-            className={`shrink-0 rounded-full px-3 py-2 text-xs font-medium disabled:opacity-50 ${
-              entry === "request"
-                ? "border border-border text-foreground"
-                : "bg-accent text-accent-foreground"
-            }`}
-          >
-            {entry === "request" ? t("requestSupportAccessBtn") : t("enterAsOrg")}
-          </button>
-        )}
-        <AccessReasonDialog
-          open={dialog !== null}
-          onClose={() => setDialog(null)}
-          onConfirm={(reason) => {
-            const mode = dialog;
-            setDialog(null);
-            start(async () => {
-              if (mode === "request") {
-                const r = await requestSupportAccess(org.id, reason);
-                if (!r.ok) alert(t(r.error ?? "error"));
-                else if (!r.alreadyEnabled) setRequested(true);
-                return;
-              }
-              const r = await setActiveOrg(org.id, reason);
-              if (!r.ok && r.error === "supportDisabledMsg") setDialog("request");
-              else if (!r.ok) alert(t(r.error ?? "error"));
-            });
-          }}
-        />
-      </div>
+        <span className="shrink-0 text-[10px] text-muted-foreground transition group-open/card:rotate-180">▾</span>
+      </summary>
 
-      {/* Поля-настройки (сохраняются одной кнопкой снизу) */}
-      <div className="mt-2 flex items-center gap-2">
-        <label className="text-xs text-muted-foreground">{t("vehicleLimit")}</label>
-        <input
-          type="number"
-          min={1}
-          value={limit}
-          onChange={(e) => {
-            setLimit(e.target.value);
-            setSaved(false);
-          }}
-          className={`${inputCls} w-20`}
-        />
-        <button
-          type="button"
-          disabled={pending}
-          onClick={async () => {
-            if (!(await confirm(t("deleteOrgConfirm")))) return;
-            start(async () => {
-              await deleteOrganization(org.id);
-            });
-          }}
-          className="ml-auto min-h-9 rounded-lg px-2 text-xs text-danger hover:underline disabled:opacity-50"
-        >
-          {t("deleteOrg")}
-        </button>
-        {confirmDialog}
-      </div>
-
-      <div className="mt-2 flex items-center gap-2">
-        <label className="shrink-0 text-xs text-muted-foreground"><AppIcon name="truck" className="inline size-3.5 -translate-y-px" /> {t("carrier")}</label>
-        <input
-          list="carrier-presets-platform"
-          value={carrier}
-          onChange={(e) => {
-            setCarrier(e.target.value);
-            setSaved(false);
-          }}
-          maxLength={40}
-          placeholder="GLS"
-          title={t("carrierHint")}
-          className={`${inputCls} w-28`}
-        />
-        <datalist id="carrier-presets-platform">
-          {CARRIER_PRESETS.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
-      </div>
-
-      <div className="mt-2 flex items-center gap-2">
-        <label className="text-xs text-muted-foreground"><AppIcon name="sparkles" className="inline size-3.5 -translate-y-px" /> {t("aiMonthlyLimit")}</label>
-        <span className="text-xs tabular-nums text-muted-foreground">
-          {aiUsed}/{org.ai_monthly_limit}
-        </span>
-        <span className="h-1 w-20 overflow-hidden rounded-full bg-border">
-          <span
-            className={`block h-full ${aiBarColor}`}
-            style={{ width: `${usagePercent(aiUsed, org.ai_monthly_limit)}%` }}
-          />
-        </span>
-        <input
-          type="number"
-          min={0}
-          value={aiLimit}
-          onChange={(e) => {
-            setAiLimit(e.target.value);
-            setSaved(false);
-          }}
-          className={`${inputCls} w-20`}
-        />
-      </div>
-
-      <div className="mt-2 flex items-center gap-2">
-        <label className="text-xs text-muted-foreground"><AppIcon name="chart" className="inline size-3.5 -translate-y-px" /> {t("aiTokensMonth")}</label>
-        <span className="text-xs tabular-nums text-muted-foreground">
-          {fmtTokens(tokensUsed)}/{fmtTokens(org.ai_token_limit)}
-          {tokensUsed > 0 && (
-            <> (↓{fmtTokens(aiTokens.input)} ↑{fmtTokens(aiTokens.output)})</>
-          )}
-        </span>
-        <span className="h-1 w-20 overflow-hidden rounded-full bg-border">
-          <span
-            className={`block h-full ${tokenBarColor}`}
-            style={{ width: `${usagePercent(tokensUsed, org.ai_token_limit)}%` }}
-          />
-        </span>
-        <input
-          type="number"
-          min={0}
-          step={100000}
-          value={aiTokenLimit}
-          onChange={(e) => {
-            setAiTokenLimit(e.target.value);
-            setSaved(false);
-          }}
-          className={`${inputCls} w-28`}
-        />
-      </div>
-
-      {/* Блок подписки — контролируемый, без своих кнопок сохранения */}
-      <SubscriptionRow
-        orgId={org.id}
-        subscription={subscription}
-        charges={charges}
-        locale={locale}
-        form={subForm}
-        onChange={updateSub}
-      />
-
-      {/* Одна общая кнопка сохранения всех полей */}
-      <div className="mt-3 flex items-center gap-3 border-t border-border pt-3">
-        <button
-          type="button"
-          disabled={pending}
-          onClick={saveAll}
-          className="min-h-10 flex-1 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
-        >
-          {t("orgSaveAll")}
-        </button>
-        {saved && <span className="shrink-0 text-xs text-success"><AppIcon name="ok" className="inline size-3.5 -translate-y-px" /> {t("save")}</span>}
-      </div>
-
-      {/* Отдельные ДЕЙСТВИЯ (не поля): ключ Anthropic, владелец */}
-      <form className="mt-3 flex items-center gap-2 border-t border-border pt-3" onSubmit={(e) => e.preventDefault()}>
-        <label className="shrink-0 text-xs text-muted-foreground"><AppIcon name="key" className="inline size-3 -translate-y-px" /> {t("orgAiKey")}</label>
-        {anthropicKeyMask ? (
-          <>
-            <span className="text-xs tabular-nums text-success">{anthropicKeyMask}</span>
+      {/* ── Тело: доступ + категории + сохранить ── */}
+      <div className="space-y-2.5 border-t border-border p-4">
+        {/* Доступ к данным */}
+        <div className={`flex flex-wrap items-center gap-2.5 rounded-xl border p-2.5 ${accessTone}`}>
+          <span className={`size-2 shrink-0 rounded-full ${accessDot}`} />
+          <span className="text-sm font-medium">{accessLabel}</span>
+          <span className="grow" />
+          {entry !== "pending" && (
             <button
               type="button"
-              disabled={pending}
-              onClick={() => start(async () => {
-                const r = await deleteOrgSecret(org.id, "ANTHROPIC_API_KEY");
-                if (!r.ok) alert(t(r.error ?? "error"));
-              })}
-              className="min-h-9 rounded-lg px-2 text-xs text-danger hover:underline disabled:opacity-50"
+              disabled={pending || isActive}
+              onClick={() => {
+                if (entry === "own") {
+                  start(async () => {
+                    const r = await setActiveOrg(org.id, "");
+                    if (!r.ok) alert(t(r.error ?? "error"));
+                  });
+                  return;
+                }
+                setDialog(entry);
+              }}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium disabled:opacity-50 ${
+                entry === "request"
+                  ? "border border-warning/40 text-foreground"
+                  : "bg-accent text-accent-foreground"
+              }`}
             >
-              {t("secretRemove")}
+              {entry === "request" ? t("requestSupportAccessBtn") : t("enterAsOrg")}
             </button>
-          </>
-        ) : (
-          <span className="text-xs text-muted-foreground">{t("orgAiKeyShared")}</span>
-        )}
-        <input
-          type="password"
-          value={orgKey}
-          onChange={(e) => setOrgKey(e.target.value)}
-          placeholder={t("secretPlaceholder")}
-          autoComplete="off"
-          className="min-h-9 min-w-0 flex-1 rounded-lg border border-border bg-card px-2 text-sm"
-        />
-        <button
-          type="button"
-          disabled={pending || !orgKey.trim()}
-          onClick={() => start(async () => {
-            const r = await setOrgSecret(org.id, "ANTHROPIC_API_KEY", orgKey);
-            if (!r.ok) alert(t(r.error ?? "error"));
-            else setOrgKey("");
-          })}
-          className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
-        >
-          {t("save")}
-        </button>
-      </form>
+          )}
+        </div>
 
-      {ownerEmail && (
-        <div className="mt-3 space-y-2 border-t border-border pt-3">
-          <p className="text-xs font-medium text-muted-foreground"><AppIcon name="user" className="inline size-3 -translate-y-px" /> {t("owner")}</p>
-          <CredentialField
-            label={t("accountEmail")}
-            type="email"
-            initial={ownerEmail}
-            action={(v) => setOwnerEmail(org.id, v)}
-          />
+        {/* Подписка */}
+        <SubscriptionRow
+          orgId={org.id}
+          subscription={subscription}
+          charges={charges}
+          locale={locale}
+          form={subForm}
+          onChange={updateSub}
+        />
+
+        {/* Лимиты и ИИ */}
+        <Category
+          icon="sparkles"
+          label={t("catLimitsAi")}
+          summary={
+            <span className="tabular-nums">
+              <AppIcon name="truck" className="inline size-3 -translate-y-px" /> {org.vehicle_limit} · ≈{eur(limitCostEur)}
+            </span>
+          }
+        >
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-muted-foreground">{t("vehicleLimit")}</label>
+              <input
+                type="number"
+                min={1}
+                value={limit}
+                onChange={(e) => { setLimit(e.target.value); setSaved(false); }}
+                className={`${inputCls} w-20`}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="text-xs text-muted-foreground"><AppIcon name="sparkles" className="inline size-3.5 -translate-y-px" /> {t("aiMonthlyLimit")}</label>
+              <span className="text-xs tabular-nums text-muted-foreground">{aiUsed}/{org.ai_monthly_limit}</span>
+              <span className="h-1 w-20 overflow-hidden rounded-full bg-border">
+                <span className={`block h-full ${aiBarColor}`} style={{ width: `${usagePercent(aiUsed, org.ai_monthly_limit)}%` }} />
+              </span>
+              <input
+                type="number"
+                min={0}
+                value={aiLimit}
+                onChange={(e) => { setAiLimit(e.target.value); setSaved(false); }}
+                className={`${inputCls} w-20`}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="text-xs text-muted-foreground"><AppIcon name="chart" className="inline size-3.5 -translate-y-px" /> {t("aiTokensMonth")}</label>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {fmtTokens(tokensUsed)}/{fmtTokens(org.ai_token_limit)}
+                {tokensUsed > 0 && (
+                  <> (↓{fmtTokens(aiTokens.input)} ↑{fmtTokens(aiTokens.output)} · ≈{eur(usedCostEur)})</>
+                )}
+              </span>
+              <span className="h-1 w-20 overflow-hidden rounded-full bg-border">
+                <span className={`block h-full ${tokenBarColor}`} style={{ width: `${usagePercent(tokensUsed, org.ai_token_limit)}%` }} />
+              </span>
+              <input
+                type="number"
+                min={0}
+                step={100000}
+                value={aiTokenLimit}
+                onChange={(e) => { setAiTokenLimit(e.target.value); setSaved(false); }}
+                className={`${inputCls} w-28`}
+              />
+              <span className="text-xs tabular-nums text-muted-foreground" title={t("aiCostEstimateHint")}>
+                (≈{eur(limitCostEur)})
+              </span>
+            </div>
+          </div>
+        </Category>
+
+        {/* Компания и владелец */}
+        <Category
+          icon="settings"
+          label={t("catCompanyOwner")}
+          summary={`${carrier || "—"}${ownerEmail ? ` · ${ownerEmail}` : ""}`}
+        >
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <label className="shrink-0 text-xs text-muted-foreground"><AppIcon name="truck" className="inline size-3.5 -translate-y-px" /> {t("carrier")}</label>
+              <input
+                list={carrierListId}
+                value={carrier}
+                onChange={(e) => { setCarrier(e.target.value); setSaved(false); }}
+                maxLength={40}
+                placeholder="GLS"
+                title={t("carrierHint")}
+                className={`${inputCls} w-28`}
+              />
+              <datalist id={carrierListId}>
+                {CARRIER_PRESETS.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            </div>
+            {ownerEmail && (
+              <div className="space-y-2 border-t border-border pt-3">
+                <p className="text-xs font-medium text-muted-foreground"><AppIcon name="user" className="inline size-3 -translate-y-px" /> {t("owner")}</p>
+                <CredentialField
+                  label={t("accountEmail")}
+                  type="email"
+                  initial={ownerEmail}
+                  action={(v) => setOwnerEmail(org.id, v)}
+                />
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() =>
+                    start(async () => {
+                      const r = await resetOwnerPassword(org.id);
+                      if (r.ok && r.password) setNewPassword(r.password);
+                    })
+                  }
+                  className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
+                >
+                  <AppIcon name="key" className="inline size-3.5 -translate-y-px" /> {t("resetPassword")}
+                </button>
+                {newPassword && (
+                  <div className="flex items-center gap-2">
+                    <span className="w-16 shrink-0 text-xs text-muted-foreground">{t("accountPassword")}</span>
+                    <input
+                      readOnly
+                      value={newPassword}
+                      onFocus={(e) => e.target.select()}
+                      className="min-h-9 flex-1 rounded-lg border border-border bg-card px-2 text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => navigator.clipboard?.writeText(newPassword).catch(() => {})}
+                      className="min-h-9 shrink-0 rounded-lg bg-accent px-3 text-xs font-medium text-accent-foreground"
+                    >
+                      {t("copyLink")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </Category>
+
+        {/* Ключ ИИ (Anthropic) */}
+        <Category icon="key" label={t("orgAiKey")} summary={anthropicKeyMask ?? t("orgAiKeyShared")}>
+          <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => e.preventDefault()}>
+            {anthropicKeyMask ? (
+              <>
+                <span className="text-xs tabular-nums text-success">{anthropicKeyMask}</span>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => start(async () => {
+                    const r = await deleteOrgSecret(org.id, "ANTHROPIC_API_KEY");
+                    if (!r.ok) alert(t(r.error ?? "error"));
+                  })}
+                  className="min-h-9 rounded-lg px-2 text-xs text-danger hover:underline disabled:opacity-50"
+                >
+                  {t("secretRemove")}
+                </button>
+              </>
+            ) : (
+              <span className="text-xs text-muted-foreground">{t("orgAiKeyShared")}</span>
+            )}
+            <input
+              type="password"
+              value={orgKey}
+              onChange={(e) => setOrgKey(e.target.value)}
+              placeholder={t("secretPlaceholder")}
+              autoComplete="off"
+              className="min-h-9 min-w-0 flex-1 rounded-lg border border-border bg-card px-2 text-sm"
+            />
+            <button
+              type="button"
+              disabled={pending || !orgKey.trim()}
+              onClick={() => start(async () => {
+                const r = await setOrgSecret(org.id, "ANTHROPIC_API_KEY", orgKey);
+                if (!r.ok) alert(t(r.error ?? "error"));
+                else setOrgKey("");
+              })}
+              className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
+            >
+              {t("save")}
+            </button>
+          </form>
+        </Category>
+
+        {/* Опасная зона */}
+        <Category icon="trash" label={t("catDangerZone")} danger>
           <button
             type="button"
             disabled={pending}
-            onClick={() =>
+            onClick={async () => {
+              if (!(await confirm(t("deleteOrgConfirm")))) return;
               start(async () => {
-                const r = await resetOwnerPassword(org.id);
-                if (r.ok && r.password) setNewPassword(r.password);
-              })
-            }
-            className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
+                await deleteOrganization(org.id);
+              });
+            }}
+            className="min-h-9 rounded-lg border border-danger/40 px-3 text-xs text-danger hover:bg-danger/10 disabled:opacity-50"
           >
-            <AppIcon name="key" className="inline size-3.5 -translate-y-px" /> {t("resetPassword")}
+            <AppIcon name="trash" className="inline size-3.5 -translate-y-px" /> {t("deleteOrg")}
           </button>
-          {newPassword && (
-            <div className="flex items-center gap-2">
-              <span className="w-16 shrink-0 text-xs text-muted-foreground">{t("accountPassword")}</span>
-              <input
-                readOnly
-                value={newPassword}
-                onFocus={(e) => e.target.select()}
-                className="min-h-9 flex-1 rounded-lg border border-border bg-card px-2 text-xs font-mono"
-              />
-              <button
-                type="button"
-                onClick={() => navigator.clipboard?.writeText(newPassword).catch(() => {})}
-                className="min-h-9 shrink-0 rounded-lg bg-accent px-3 text-xs font-medium text-accent-foreground"
-              >
-                {t("copyLink")}
-              </button>
-            </div>
-          )}
+        </Category>
+
+        {/* Одна общая кнопка сохранения всех полей */}
+        <div className="flex items-center gap-3 pt-1">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={saveAll}
+            className="min-h-10 flex-1 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
+          >
+            {t("orgSaveAll")}
+          </button>
+          {saved && <span className="shrink-0 text-xs text-success"><AppIcon name="ok" className="inline size-3.5 -translate-y-px" /> {t("save")}</span>}
         </div>
-      )}
-    </div>
+      </div>
+
+      {/* Диалоги (вне summary, чтобы клик по ним не сворачивал карточку) */}
+      <AccessReasonDialog
+        open={dialog !== null}
+        onClose={() => setDialog(null)}
+        onConfirm={(reason) => {
+          const mode = dialog;
+          setDialog(null);
+          start(async () => {
+            if (mode === "request") {
+              const r = await requestSupportAccess(org.id, reason);
+              if (!r.ok) {
+                alert(t(r.error ?? "error"));
+              } else if (r.alreadyEnabled) {
+                // Доступ уже включён клиентом — это не запрос, а сразу вход
+                // (с той же причиной), а не «молчаливый» клик.
+                const e = await setActiveOrg(org.id, reason);
+                if (!e.ok) alert(t(e.error ?? "error"));
+              } else {
+                setRequested(true);
+              }
+              return;
+            }
+            const r = await setActiveOrg(org.id, reason);
+            if (!r.ok && r.error === "supportDisabledMsg") setDialog("request");
+            else if (!r.ok) alert(t(r.error ?? "error"));
+          });
+        }}
+      />
+      {confirmDialog}
+    </details>
   );
 }
