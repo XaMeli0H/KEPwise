@@ -146,6 +146,14 @@ async function main() {
     const subErr = e1 ?? e2;
     if (subErr) console.log("subscriptions skipped (migration 072 not applied?):", subErr.message);
     else console.log("Seeded subscriptions: GLS Pilot=active, Demo Nord=trialing");
+
+    // Демо-история списаний для GLS Pilot (миграция 073).
+    const { error: chErr } = await supabase.from("subscription_charges").insert([
+      { organization_id: orgId, amount_cents: 122900, status: "paid", method: "manual", charged_at: plus(-60), note: "Mai" },
+      { organization_id: orgId, amount_cents: 122900, status: "paid", method: "manual", charged_at: plus(-30), note: "Juni" },
+    ]);
+    if (chErr) console.log("charges skipped (migration 073 not applied?):", chErr.message);
+    else console.log("Seeded 2 charges for GLS Pilot");
   }
 
   // Демо-расход ИИ за текущий месяц — чтобы AI-панель в /platform и виджет

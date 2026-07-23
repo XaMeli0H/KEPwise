@@ -25,7 +25,7 @@ import {
   fromDateInput,
   type SubForm,
 } from "@/components/platform/subscription-row";
-import type { Subscription } from "@/types/database";
+import type { Subscription, SubscriptionCharge } from "@/types/database";
 
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -47,6 +47,7 @@ export function OrgRow({
   isActive,
   isOwnOrg,
   subscription,
+  charges,
   locale,
 }: {
   org: {
@@ -72,6 +73,8 @@ export function OrgRow({
   isOwnOrg: boolean;
   /** Подписка орг (миграция 072); null — строки нет (grandfathered). */
   subscription: Subscription | null;
+  /** История списаний орг (миграция 073). */
+  charges: SubscriptionCharge[];
   locale: string;
 }) {
   const { t } = useI18n();
@@ -125,6 +128,7 @@ export function OrgRow({
               billableVehicles: Number(subForm.vehicles) || 0,
               trialEndsAt: fromDateInput(subForm.trialEnds),
               graceEndsAt: fromDateInput(subForm.graceEnds),
+              currentPeriodEnd: fromDateInput(subForm.periodEnd),
               manualDiscountKind: subForm.discKind || null,
               manualDiscountValue: subForm.discKind ? Number(subForm.discValue) || 0 : null,
             }
@@ -313,6 +317,7 @@ export function OrgRow({
       <SubscriptionRow
         orgId={org.id}
         subscription={subscription}
+        charges={charges}
         locale={locale}
         form={subForm}
         onChange={updateSub}

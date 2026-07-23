@@ -5,7 +5,14 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
 import { applyCouponToOrg } from "@/lib/actions/platform";
 import { computePrice } from "@/lib/billing/pricing";
-import type { BillingCycle, DiscountKind, Subscription, SubscriptionStatus } from "@/types/database";
+import { ChargesList } from "@/components/platform/charges-list";
+import type {
+  BillingCycle,
+  DiscountKind,
+  Subscription,
+  SubscriptionCharge,
+  SubscriptionStatus,
+} from "@/types/database";
 
 // Контролируемый блок подписки: своё состояние держит родитель (OrgRow), одна общая
 // кнопка «Сохранить» — снизу карточки. Здесь только поля + превью цены. Отдельным
@@ -17,6 +24,7 @@ export interface SubForm {
   vehicles: string;
   trialEnds: string; // yyyy-mm-dd
   graceEnds: string;
+  periodEnd: string; // «Действует до» (current_period_end)
   discKind: "" | DiscountKind;
   discValue: string;
 }
@@ -52,6 +60,7 @@ export function initialSubForm(sub: Subscription | null): SubForm {
     vehicles: String(sub?.billable_vehicle_count ?? 5),
     trialEnds: toDateInput(sub?.trial_ends_at),
     graceEnds: toDateInput(sub?.grace_ends_at),
+    periodEnd: toDateInput(sub?.current_period_end),
     discKind: sub?.manual_discount_kind ?? "",
     discValue: sub?.manual_discount_value != null ? String(sub.manual_discount_value) : "",
   };
@@ -60,12 +69,14 @@ export function initialSubForm(sub: Subscription | null): SubForm {
 export function SubscriptionRow({
   orgId,
   subscription,
+  charges,
   locale,
   form,
   onChange,
 }: {
   orgId: string;
   subscription: Subscription | null;
+  charges: SubscriptionCharge[];
   locale: string;
   form: SubForm;
   onChange: (patch: Partial<SubForm>) => void;
@@ -88,6 +99,7 @@ export function SubscriptionRow({
       style: "currency",
       currency: subscription?.currency ?? "EUR",
     });
+  const fmtDate = (yyyyMmDd: string) => new Date(`${yyyyMmDd}T00:00:00.000Z`).toLocaleDateString(locale);
 
   return (
     <details className="mt-3 border-t border-border pt-3" open>
@@ -97,6 +109,9 @@ export function SubscriptionRow({
         {!subscription && ` (${t("subNone")})`} · {euro(price.netCents)}
         {price.discountCents > 0 && (
           <span className="text-success"> −{euro(price.discountCents)}</span>
+        )}
+        {form.periodEnd && (
+          <span className="text-muted-foreground"> · {t("subValidUntil").replace("{date}", fmtDate(form.periodEnd))}</span>
         )}
       </summary>
 
@@ -122,6 +137,12 @@ export function SubscriptionRow({
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-xs text-muted-foreground"><AppIcon name="truck" className="inline size-3.5 -translate-y-px" /> {t("subBillableVehicles")}</label>
           <input type="number" min={0} value={form.vehicles} onChange={(e) => onChange({ vehicles: e.target.value })} className={`${inputCls} w-20`} />
+        </div>
+
+        {/* Действует до (оплаченный период) */}
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-xs font-medium text-muted-foreground"><AppIcon name="clock" className="inline size-3.5 -translate-y-px" /> {t("subPeriodEnd")}</label>
+          <input type="date" value={form.periodEnd} onChange={(e) => onChange({ periodEnd: e.target.value })} className={inputCls} />
         </div>
 
         {/* Даты: пробный / отсрочка */}
@@ -170,6 +191,9 @@ export function SubscriptionRow({
             {t("subApplyCoupon")}
           </button>
         </div>
+
+        {/* История списаний */}
+        <ChargesList orgId={orgId} charges={charges} locale={locale} />
       </div>
     </details>
   );

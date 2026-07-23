@@ -4,6 +4,7 @@
 // и этот роут через общий setSubscriptionState продвинет статус подписки.
 import { getBillingProvider, eventToStatus } from "@/lib/billing/provider";
 import { setSubscriptionState } from "@/lib/billing/mutate-server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function POST(req: Request) {
   const rawBody = await req.text();
@@ -22,6 +23,19 @@ export async function POST(req: Request) {
 
   const status = eventToStatus(event.type);
   if (!status) return Response.json({ ok: true, ignored: true });
+
+  // Успешный платёж → запись в историю списаний (provider_charge_id для дедупа).
+  if (event.type === "payment_succeeded") {
+    const amount = Number((event.metadata as { amountCents?: number } | undefined)?.amountCents ?? 0);
+    const admin = createAdminClient();
+    await admin.from("subscription_charges").insert({
+      organization_id: event.organizationId,
+      amount_cents: Math.max(0, Math.round(amount)),
+      status: "paid",
+      method: provider.name === "stub" ? null : provider.name,
+      provider_charge_id: event.eventId ?? null,
+    });
+  }
 
   // TODO: идемпотентность — дедуп по event.eventId (таблица processed_webhook_events).
   await setSubscriptionState(

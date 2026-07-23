@@ -845,6 +845,7 @@ export async function saveOrgSettings(
       billableVehicles: number;
       trialEndsAt: string | null;
       graceEndsAt: string | null;
+      currentPeriodEnd: string | null;
       manualDiscountKind: DiscountKind | null;
       manualDiscountValue: number | null;
     } | null;
@@ -872,6 +873,7 @@ export async function saveOrgSettings(
       billable_vehicle_count: Math.max(0, Math.round(s.billableVehicles)),
       trial_ends_at: s.trialEndsAt,
       grace_ends_at: s.graceEndsAt,
+      current_period_end: s.currentPeriodEnd,
       manual_discount_kind: s.manualDiscountKind,
       manual_discount_value: s.manualDiscountKind
         ? Math.max(0, Math.round(s.manualDiscountValue ?? 0))
@@ -887,6 +889,65 @@ export async function saveOrgSettings(
   }
 
   await logPlatformAction(session.userId, orgId, "set_org_settings");
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
+// История списаний: платформенный админ вносит платёж вручную (service role).
+// amountCents уже в центах. Пишем и аудит-событие в subscription_events.
+export async function addSubscriptionCharge(
+  orgId: string,
+  input: { amountCents: number; chargedAt: string | null; status: string; note: string | null },
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  const admin = createAdminClient();
+
+  const { data: sub } = await admin
+    .from("subscriptions")
+    .select("id, currency")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+
+  const { error } = await admin.from("subscription_charges").insert({
+    organization_id: orgId,
+    subscription_id: sub?.id ?? null,
+    amount_cents: Math.max(0, Math.round(input.amountCents)),
+    currency: sub?.currency ?? "EUR",
+    status: ["paid", "pending", "refunded", "failed"].includes(input.status) ? input.status : "paid",
+    method: "manual",
+    charged_at: input.chargedAt || new Date().toISOString(),
+    note: input.note?.trim() || null,
+    created_by: session.userId,
+  });
+  if (error) return { ok: false, error: error.message };
+
+  await admin.from("subscription_events").insert({
+    organization_id: orgId,
+    subscription_id: sub?.id ?? null,
+    event_type: "charge_added",
+    source: "platform",
+    actor_user_id: session.userId,
+    metadata: { amount_cents: Math.round(input.amountCents), status: input.status },
+  });
+  await logPlatformAction(session.userId, orgId, "add_charge");
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
+// Удаление ошибочной записи списания (service role).
+export async function deleteSubscriptionCharge(
+  chargeId: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  const admin = createAdminClient();
+  const { data: row } = await admin
+    .from("subscription_charges")
+    .select("organization_id")
+    .eq("id", chargeId)
+    .maybeSingle();
+  const { error } = await admin.from("subscription_charges").delete().eq("id", chargeId);
+  if (error) return { ok: false, error: error.message };
+  if (row?.organization_id) await logPlatformAction(session.userId, row.organization_id, "add_charge");
   revalidatePath("/platform");
   return { ok: true };
 }

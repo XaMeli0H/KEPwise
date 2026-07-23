@@ -37,8 +37,9 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   set_discount: "accessSetDiscount",
   create_coupon: "accessCreateCoupon",
   set_org_settings: "accessSetOrgSettings",
+  add_charge: "accessAddCharge",
 };
-import type { Organization, FeedbackMessage, Subscription, Coupon } from "@/types/database";
+import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionCharge } from "@/types/database";
 
 export default async function PlatformPage() {
   const session = await getSessionContext();
@@ -73,7 +74,7 @@ export default async function PlatformPage() {
   }
 
   const periodMonth = `${new Date().toISOString().slice(0, 7)}-01`; // текущий UTC-месяц
-  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }] = await Promise.all([
+  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }] = await Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     supabase.from("vehicles").select("organization_id").eq("is_archived", false),
     supabase.from("organization_members").select("organization_id").eq("is_active", true),
@@ -94,10 +95,18 @@ export default async function PlatformPage() {
     // Подписки и купоны (fail-soft: до миграции 072 придёт ошибка → null).
     supabase.from("subscriptions").select("*"),
     supabase.from("coupons").select("*").order("created_at", { ascending: false }),
+    // История списаний (fail-soft: до миграции 073 придёт ошибка → null).
+    supabase.from("subscription_charges").select("*").order("charged_at", { ascending: false }),
   ]);
   const subByOrg = new Map(
     ((subs as Subscription[] | null) ?? []).map((s) => [s.organization_id, s]),
   );
+  const chargesByOrg = new Map<string, SubscriptionCharge[]>();
+  for (const c of (charges as SubscriptionCharge[] | null) ?? []) {
+    const list = chargesByOrg.get(c.organization_id) ?? [];
+    list.push(c);
+    chargesByOrg.set(c.organization_id, list);
+  }
   // Еженедельные отчёты (fail-soft: до миграции 068 придёт ошибка → null).
   const { data: reports } = await supabase
     .from("platform_reports")
@@ -207,6 +216,7 @@ export default async function PlatformPage() {
               isActive={o.id === session.organization?.id}
               isOwnOrg={ownOrgIds.has(o.id)}
               subscription={subByOrg.get(o.id) ?? null}
+              charges={chargesByOrg.get(o.id) ?? []}
               locale={locale}
             />
           ))}

@@ -589,6 +589,25 @@ export interface SubscriptionEvent {
   created_at: string;
 }
 
+// История списаний (леджер платежей, миграция 073).
+export type ChargeStatus = "paid" | "pending" | "refunded" | "failed";
+export interface SubscriptionCharge {
+  id: string;
+  organization_id: string;
+  subscription_id: string | null;
+  amount_cents: number;
+  currency: string;
+  status: ChargeStatus;
+  method: "manual" | "paddle" | "stripe" | null;
+  period_start: string | null;
+  period_end: string | null;
+  note: string | null;
+  charged_at: string;
+  provider_charge_id: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
 // Выведенный биллинг-контекст (чистая логика src/lib/billing/access.ts).
 export interface BillingContext {
   status: SubscriptionStatus | "none";
