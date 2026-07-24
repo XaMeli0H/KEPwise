@@ -21,6 +21,7 @@ import {
   type AiFeature,
 } from "@/lib/ai/feature-models";
 import { setSubscriptionState, type SubscriptionPatch } from "@/lib/billing/mutate-server";
+import { extendedPeriodEnd } from "@/lib/billing/access";
 import type { BillingCycle, DiscountKind, SubscriptionStatus } from "@/types/database";
 
 async function requirePlatform() {
@@ -325,6 +326,21 @@ export async function createOrganization(input: {
       module_access: {},
       is_active: true,
     });
+  }
+
+  // Автотриал 30 дней от даты создания — новая орга сразу с подпиской (trialing).
+  try {
+    await setSubscriptionState(
+      data.id,
+      {
+        status: "trialing",
+        trial_ends_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        billable_vehicle_count: Math.max(1, Math.round(input.vehicleLimit)),
+      },
+      { source: "system", eventType: "trial_started" },
+    );
+  } catch (e) {
+    console.error("[platform/createOrganization] trial init failed:", data.id, e);
   }
 
   await supabase.from("platform_access_log").insert({
@@ -706,6 +722,40 @@ export async function setOrgSubscriptionStatus(orgId: string, status: Subscripti
   revalidatePath("/platform");
 }
 
+// Продлить/выдать доступ: ставит active и наращивает current_period_end на `days` дней
+// (от max(текущий конец, сейчас)), сбрасывает read_only_since. Кнопки «+30/+90/+365».
+export async function extendAccess(
+  orgId: string,
+  days: number,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  const safeDays = Math.max(1, Math.round(days));
+  try {
+    const admin = createAdminClient();
+    const { data: sub } = await admin
+      .from("subscriptions")
+      .select("current_period_end")
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    const nextEnd = extendedPeriodEnd(sub?.current_period_end ?? null, new Date(), safeDays);
+    await setSubscriptionState(
+      orgId,
+      { status: "active", current_period_end: nextEnd, read_only_since: null },
+      {
+        source: "platform",
+        actorUserId: session.userId,
+        eventType: "reactivated",
+        metadata: { extended_days: safeDays },
+      },
+    );
+    await logPlatformAction(session.userId, orgId, "set_subscription");
+    revalidatePath("/platform");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "error" };
+  }
+}
+
 export async function setOrgBillingCycle(orgId: string, cycle: BillingCycle) {
   const session = await requirePlatform();
   await setSubscriptionState(orgId, { billing_cycle: cycle }, {
@@ -881,11 +931,15 @@ export async function saveOrgSettings(
     };
     if (s.status === "read_only") patch.read_only_since = new Date().toISOString();
     if (s.status === "active") patch.read_only_since = null;
-    await setSubscriptionState(orgId, patch, {
-      source: "platform",
-      actorUserId: session.userId,
-      eventType: "status_changed",
-    });
+    try {
+      await setSubscriptionState(orgId, patch, {
+        source: "platform",
+        actorUserId: session.userId,
+        eventType: "status_changed",
+      });
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "error" };
+    }
   }
 
   await logPlatformAction(session.userId, orgId, "set_org_settings");

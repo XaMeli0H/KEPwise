@@ -1,5 +1,5 @@
 // Vercel Cron (ежедневно 03:00 UTC): продвигает подписки по датам
-// (trial→past_due→read_only). Защита: CRON_SECRET (Vercel подставляет в Authorization).
+// (trialing/active с истёкшей датой → read_only). Защита: CRON_SECRET.
 import { sweepSubscriptions } from "@/lib/billing/sweep-server";
 
 export const maxDuration = 300;

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Subscription, SubscriptionStatus } from "@/types/database";
-import { deriveBillingContext, grandfatheredContext } from "./access";
+import { deriveBillingContext, grandfatheredContext, extendedPeriodEnd, TRIAL_DAYS } from "./access";
 
-const NOW = new Date("2026-07-22T12:00:00.000Z");
+const NOW = new Date("2026-07-24T12:00:00.000Z");
 const nowMs = NOW.getTime();
 const DAY = 86_400_000;
 const iso = (offsetDays: number) => new Date(nowMs + offsetDays * DAY).toISOString();
@@ -38,7 +38,11 @@ function sub(partial: Partial<Subscription> & { status: SubscriptionStatus }): S
   };
 }
 
-describe("deriveBillingContext — отсутствие подписки (grandfathered)", () => {
+describe("TRIAL_DAYS", () => {
+  it("= 30", () => expect(TRIAL_DAYS).toBe(30));
+});
+
+describe("deriveBillingContext — нет подписки (grandfathered)", () => {
   it("нет строки ⇒ полный доступ", () => {
     expect(deriveBillingContext(null, NOW)).toEqual(grandfatheredContext());
     expect(deriveBillingContext(undefined, NOW).accessLevel).toBe("full");
@@ -58,74 +62,53 @@ describe("deriveBillingContext — trialing", () => {
     const c = deriveBillingContext(sub({ status: "trialing", trial_ends_at: iso(1.5) }), NOW);
     expect(c.daysLeft).toBe(2);
   });
-  it("истёкший триал ⇒ full + needsPayment (до прогона cron)", () => {
+  it("истёкший триал ⇒ read_only (защитно, до прогона cron)", () => {
     const c = deriveBillingContext(sub({ status: "trialing", trial_ends_at: iso(-1) }), NOW);
-    expect(c.accessLevel).toBe("full");
+    expect(c.accessLevel).toBe("read_only");
     expect(c.inTrial).toBe(false);
     expect(c.needsPayment).toBe(true);
-    expect(c.daysLeft).toBe(0);
   });
-  it("граница: trial_ends_at == now ⇒ считается истёкшим", () => {
+  it("граница: trial_ends_at == now ⇒ read_only", () => {
     const c = deriveBillingContext(sub({ status: "trialing", trial_ends_at: iso(0) }), NOW);
-    expect(c.inTrial).toBe(false);
-    expect(c.needsPayment).toBe(true);
+    expect(c.accessLevel).toBe("read_only");
   });
 });
 
 describe("deriveBillingContext — active", () => {
-  it("⇒ full", () => {
-    const c = deriveBillingContext(sub({ status: "active" }), NOW);
+  it("без даты окончания ⇒ full, бессрочно (daysLeft null)", () => {
+    const c = deriveBillingContext(sub({ status: "active", current_period_end: null }), NOW);
     expect(c.accessLevel).toBe("full");
     expect(c.needsPayment).toBe(false);
+    expect(c.daysLeft).toBeNull();
   });
-});
-
-describe("deriveBillingContext — past_due (грейс → read-only)", () => {
-  it("в грейсе ⇒ full + inGrace + needsPayment + daysLeft", () => {
-    const c = deriveBillingContext(sub({ status: "past_due", grace_ends_at: iso(3) }), NOW);
-    expect(c.accessLevel).toBe("full");
-    expect(c.inGrace).toBe(true);
-    expect(c.needsPayment).toBe(true);
-    expect(c.daysLeft).toBe(3);
-  });
-  it("после грейса ⇒ read_only", () => {
-    const c = deriveBillingContext(sub({ status: "past_due", grace_ends_at: iso(-1) }), NOW);
-    expect(c.accessLevel).toBe("read_only");
-    expect(c.inGrace).toBe(false);
-    expect(c.needsPayment).toBe(true);
-  });
-  it("без grace_ends_at ⇒ защитно read_only", () => {
-    const c = deriveBillingContext(sub({ status: "past_due", grace_ends_at: null }), NOW);
-    expect(c.accessLevel).toBe("read_only");
-  });
-});
-
-describe("deriveBillingContext — read_only / suspended", () => {
-  it("read_only ⇒ read_only", () => {
-    expect(deriveBillingContext(sub({ status: "read_only", read_only_since: iso(-2) }), NOW).accessLevel).toBe(
-      "read_only",
-    );
-  });
-  it("suspended ⇒ blocked", () => {
-    expect(deriveBillingContext(sub({ status: "suspended" }), NOW).accessLevel).toBe("blocked");
-  });
-});
-
-describe("deriveBillingContext — canceled", () => {
-  it("оплачено до конца периода ⇒ full", () => {
-    const c = deriveBillingContext(
-      sub({ status: "canceled", current_period_end: iso(10) }),
-      NOW,
-    );
+  it("оплачено до будущей даты ⇒ full + daysLeft", () => {
+    const c = deriveBillingContext(sub({ status: "active", current_period_end: iso(10) }), NOW);
     expect(c.accessLevel).toBe("full");
     expect(c.daysLeft).toBe(10);
   });
-  it("после конца периода ⇒ read_only", () => {
-    const c = deriveBillingContext(
-      sub({ status: "canceled", current_period_end: iso(-1) }),
-      NOW,
-    );
+  it("оплаченный период истёк ⇒ read_only (защитно)", () => {
+    const c = deriveBillingContext(sub({ status: "active", current_period_end: iso(-1) }), NOW);
     expect(c.accessLevel).toBe("read_only");
     expect(c.needsPayment).toBe(true);
+  });
+});
+
+describe("deriveBillingContext — read_only", () => {
+  it("⇒ read_only", () => {
+    const c = deriveBillingContext(sub({ status: "read_only", read_only_since: iso(-2) }), NOW);
+    expect(c.accessLevel).toBe("read_only");
+    expect(c.needsPayment).toBe(true);
+  });
+});
+
+describe("extendedPeriodEnd", () => {
+  it("от now, если конца нет", () => {
+    expect(extendedPeriodEnd(null, NOW, 30)).toBe(iso(30));
+  });
+  it("от now, если конец в прошлом", () => {
+    expect(extendedPeriodEnd(iso(-5), NOW, 30)).toBe(iso(30));
+  });
+  it("от текущего конца, если он в будущем (наращивание)", () => {
+    expect(extendedPeriodEnd(iso(10), NOW, 30)).toBe(iso(40));
   });
 });

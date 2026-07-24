@@ -35,10 +35,6 @@ export function BillingBanner({ billing }: { billing: BillingContext }) {
     severity = "danger";
     text = t("billingReadOnlyBanner");
     showPay = true;
-  } else if (billing.inGrace) {
-    severity = "warning";
-    text = t("billingGraceWarning").replace("{days}", String(billing.daysLeft ?? 0));
-    showPay = true;
   } else if (billing.inTrial) {
     const urgent = billing.daysLeft != null && billing.daysLeft <= URGENT_DAYS;
     severity = urgent ? "warning" : "info";

@@ -1325,7 +1325,7 @@ export const LANDING_CONTACT_EMAIL = "info@kepwise.de";
 export const LANDING_WHATSAPP = "491754291008";
 
 // Единый контакт (WhatsApp, пока номер задан, иначе e-mail). Один источник
-// истины для лендинга И экранов биллинга (PayScreen/баннер), чтобы ссылка «связаться»
+// истины для лендинга И баннера биллинга, чтобы ссылка «связаться»
 // везде вела в одно место.
 export const CONTACT_HREF = LANDING_WHATSAPP
   ? `https://wa.me/${LANDING_WHATSAPP}`

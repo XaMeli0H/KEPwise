@@ -42,18 +42,12 @@ const inputCls = "min-h-9 rounded-lg border border-border bg-card px-2 text-sm";
 const SUB_STATUS_KEY: Record<SubscriptionStatus, string> = {
   trialing: "billingStatusTrialing",
   active: "billingStatusActive",
-  past_due: "billingStatusPastDue",
   read_only: "billingStatusReadOnly",
-  suspended: "billingStatusSuspended",
-  canceled: "billingStatusCanceled",
 };
 const SUB_STATUS_TONE: Record<SubscriptionStatus, string> = {
-  active: "text-success bg-success/15",
   trialing: "text-warning bg-warning/15",
-  past_due: "text-warning bg-warning/15",
+  active: "text-success bg-success/15",
   read_only: "text-danger bg-danger/15",
-  suspended: "text-danger bg-danger/15",
-  canceled: "text-muted-foreground bg-muted",
 };
 
 export function OrgRow({
@@ -205,6 +199,7 @@ export function OrgRow({
       }
       setSubDirty(false);
       setSaved(true);
+      setSubForm(initialSubForm(subscription));
     });
   }
 
@@ -233,9 +228,19 @@ export function OrgRow({
             )}
           </p>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${SUB_STATUS_TONE[subForm.status]}`}>
-              {t(SUB_STATUS_KEY[subForm.status])}
-            </span>
+            {(() => {
+              const shown = subscription?.status ?? subForm.status;
+              return (
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${SUB_STATUS_TONE[shown]}`}>
+                  {t(SUB_STATUS_KEY[shown])}
+                  {subDirty && (
+                    <span className="ml-1 opacity-70" title={t("unsavedChanges")}>
+                      • {t("changed")}
+                    </span>
+                  )}
+                </span>
+              );
+            })()}
             <span className="tabular-nums text-muted-foreground">
               {subForm.periodEnd && `${t("subValidUntil").replace("{date}", fmtDate(subForm.periodEnd))} · `}
               {subEuro(subPrice.netCents)}

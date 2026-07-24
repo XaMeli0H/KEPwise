@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
-import { applyCouponToOrg } from "@/lib/actions/platform";
+import { applyCouponToOrg, extendAccess } from "@/lib/actions/platform";
 import { computePrice } from "@/lib/billing/pricing";
 import { ChargesList } from "@/components/platform/charges-list";
 import { Category } from "@/components/platform/category";
@@ -30,21 +30,11 @@ export interface SubForm {
   discValue: string;
 }
 
-const STATUSES: SubscriptionStatus[] = [
-  "trialing",
-  "active",
-  "past_due",
-  "read_only",
-  "suspended",
-  "canceled",
-];
+const STATUSES: SubscriptionStatus[] = ["trialing", "active", "read_only"];
 const STATUS_KEY: Record<SubscriptionStatus, string> = {
   trialing: "billingStatusTrialing",
   active: "billingStatusActive",
-  past_due: "billingStatusPastDue",
   read_only: "billingStatusReadOnly",
-  suspended: "billingStatusSuspended",
-  canceled: "billingStatusCanceled",
 };
 const inputCls = "min-h-9 rounded-lg border border-border bg-card px-2 text-sm";
 
@@ -190,6 +180,27 @@ export function SubscriptionRow({
           >
             {t("subApplyCoupon")}
           </button>
+        </div>
+
+        {/* Продлить/выдать доступ — быстрые пресеты (ставят active + наращивают срок) */}
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
+          <label className="text-xs text-muted-foreground">{t("subExtendAccess")}</label>
+          {[30, 90, 365].map((d) => (
+            <button
+              key={d}
+              type="button"
+              disabled={pending}
+              onClick={() =>
+                start(async () => {
+                  const r = await extendAccess(orgId, d);
+                  if (!r.ok) alert(t(r.error ?? "error"));
+                })
+              }
+              className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
+            >
+              +{d}
+            </button>
+          ))}
         </div>
 
         {/* История списаний */}

@@ -38,16 +38,16 @@ export function getBillingProvider(): BillingProvider {
   return StubProvider;
 }
 
-/** Маппинг нормализованного события → целевой статус подписки. */
+/** Маппинг нормализованного события провайдера → целевой статус подписки (3 статуса).
+ *  Неоплата/отмена ⇒ read_only (только чтение), оплата ⇒ active. */
 export function eventToStatus(type: NormalizedEventType): SubscriptionStatus | null {
   switch (type) {
     case "activated":
     case "payment_succeeded":
       return "active";
     case "past_due":
-      return "past_due";
     case "canceled":
-      return "canceled";
+      return "read_only";
     default:
       return null;
   }

@@ -140,7 +140,7 @@ async function main() {
       { onConflict: "organization_id" },
     );
     const { error: e2 } = await supabase.from("subscriptions").upsert(
-      { organization_id: nordId, status: "trialing", trial_ends_at: plus(14) },
+      { organization_id: nordId, status: "trialing", trial_ends_at: plus(30) },
       { onConflict: "organization_id" },
     );
     const subErr = e1 ?? e2;

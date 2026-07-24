@@ -508,17 +508,11 @@ export interface PlatformAccessRequest {
 
 // ===== Подписки · гейт доступа · скидки (миграция 072) =====
 
-export type SubscriptionStatus =
-  | "trialing"
-  | "active"
-  | "past_due"
-  | "read_only"
-  | "suspended"
-  | "canceled";
+export type SubscriptionStatus = "trialing" | "active" | "read_only";
 export type BillingCycle = "monthly" | "annual";
 export type DiscountKind = "percent" | "fixed";
-// Уровень доступа орг, выведенный из подписки (гейт «read-only при неоплате»).
-export type AccessLevel = "full" | "read_only" | "blocked";
+// Уровень доступа орг: full (триал/оплачено) или read_only (истекло — только просмотр).
+export type AccessLevel = "full" | "read_only";
 
 export interface Subscription {
   id: string;
