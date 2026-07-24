@@ -29,7 +29,7 @@ import {
   fromDateInput,
   type SubForm,
 } from "@/components/platform/subscription-row";
-import type { Subscription, SubscriptionCharge, SubscriptionStatus } from "@/types/database";
+import type { PqCompanyProfile, Subscription, SubscriptionCharge, SubscriptionStatus } from "@/types/database";
 
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -63,6 +63,7 @@ export function OrgRow({
   isActive,
   isOwnOrg,
   subscription,
+  pqProfile,
   charges,
   locale,
 }: {
@@ -90,6 +91,8 @@ export function OrgRow({
   isOwnOrg: boolean;
   /** Подписка орг (миграция 072); null — строки нет (grandfathered). */
   subscription: Subscription | null;
+  /** Профиль компании из анкеты PQ-KEP (контакты/адрес); null — не заполнена. */
+  pqProfile: PqCompanyProfile | null;
   /** История списаний орг (миграция 073). */
   charges: SubscriptionCharge[];
   locale: string;
@@ -451,6 +454,108 @@ export function OrgRow({
               </div>
             )}
           </div>
+        </Category>
+
+        {/* Информация о компании (из анкеты PQ-KEP) — только чтение, чтобы связаться */}
+        <Category
+          icon="user"
+          label={t("catCompanyInfo")}
+          summary={pqProfile?.contact_name || pqProfile?.city || "—"}
+        >
+          {(() => {
+            const p = pqProfile;
+            const has =
+              p &&
+              (p.contact_name || p.contact_phone || p.contact_email || p.street ||
+                p.legal_form || p.homepage || p.hr_number || p.clients.length > 0);
+            if (!has) {
+              return <p className="text-xs text-muted-foreground">{t("companyInfoEmpty")}</p>;
+            }
+            const tel = p.contact_phone.replace(/[^\d+]/g, "");
+            const site = /^https?:\/\//.test(p.homepage) ? p.homepage : `https://${p.homepage}`;
+            const address = [p.street, [p.postal_code, p.city].filter(Boolean).join(" ")]
+              .filter(Boolean)
+              .join(", ");
+            const pqStatusKey =
+              p.pq_status === "listed"
+                ? "pqStatusListed"
+                : p.pq_status === "in_progress"
+                  ? "pqStatusInProgress"
+                  : "pqStatusNone";
+            return (
+              <div className="space-y-3 text-sm">
+                {(p.contact_name || p.contact_phone || p.contact_email) && (
+                  <div className="space-y-1">
+                    {p.contact_name && (
+                      <p className="font-medium">
+                        <AppIcon name="user" className="inline size-3.5 -translate-y-px" /> {p.contact_name}
+                        {p.contact_function && (
+                          <span className="text-muted-foreground"> · {p.contact_function}</span>
+                        )}
+                      </p>
+                    )}
+                    {p.contact_phone && (
+                      <a href={`tel:${tel}`} className="block font-medium text-accent hover:underline">
+                        {p.contact_phone}
+                      </a>
+                    )}
+                    {p.contact_email && (
+                      <a
+                        href={`mailto:${p.contact_email}`}
+                        className="block break-all text-accent hover:underline"
+                      >
+                        {p.contact_email}
+                      </a>
+                    )}
+                  </div>
+                )}
+                {address && <p className="text-xs text-muted-foreground">{address}</p>}
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                  {p.legal_form && (
+                    <>
+                      <dt className="text-muted-foreground">{t("pqLegalForm")}</dt>
+                      <dd>{p.legal_form}</dd>
+                    </>
+                  )}
+                  {p.hr_number && (
+                    <>
+                      <dt className="text-muted-foreground">Handelsregister</dt>
+                      <dd>
+                        {p.hr_number}
+                        {p.hr_court && ` · ${p.hr_court}`}
+                      </dd>
+                    </>
+                  )}
+                  {p.homepage && (
+                    <>
+                      <dt className="text-muted-foreground">{t("pqHomepage")}</dt>
+                      <dd>
+                        <a
+                          href={site}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="break-all text-accent hover:underline"
+                        >
+                          {p.homepage}
+                        </a>
+                      </dd>
+                    </>
+                  )}
+                  {p.clients.length > 0 && (
+                    <>
+                      <dt className="text-muted-foreground">{t("pqClients")}</dt>
+                      <dd>{p.clients.join(", ")}</dd>
+                    </>
+                  )}
+                  <dt className="text-muted-foreground">{t("pqStatusLabel")}</dt>
+                  <dd>
+                    {t(pqStatusKey)}
+                    {p.pq_number && ` · ${p.pq_number}`}
+                  </dd>
+                </dl>
+              </div>
+            );
+          })()}
         </Category>
 
         {/* Ключ ИИ (Anthropic) */}

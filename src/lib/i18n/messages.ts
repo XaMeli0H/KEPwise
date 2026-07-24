@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    companyInfoEmpty: "PQ-KEP-Fragebogen nicht ausgefüllt",
+    catCompanyInfo: "Firmeninfo",
     unsavedChanges: "Nicht gespeicherte Änderungen",
     changed: "geändert",
     subExtendAccess: "Zugang verlängern",
@@ -1044,6 +1046,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    companyInfoEmpty: "Анкета PQ-KEP не заполнена",
+    catCompanyInfo: "Информация о компании",
     unsavedChanges: "Несохранённые изменения",
     changed: "изменено",
     subExtendAccess: "Продлить доступ",
@@ -2039,6 +2043,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    companyInfoEmpty: "Chestionarul PQ-KEP necompletat",
+    catCompanyInfo: "Informații companie",
     unsavedChanges: "Modificări nesalvate",
     changed: "modificat",
     subExtendAccess: "Prelungește accesul",
@@ -3034,6 +3040,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    companyInfoEmpty: "PQ-KEP questionnaire not filled in",
+    catCompanyInfo: "Company info",
     unsavedChanges: "Unsaved changes",
     changed: "changed",
     subExtendAccess: "Extend access",
@@ -4029,6 +4037,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    companyInfoEmpty: "PQ-KEP formu doldurulmadı",
+    catCompanyInfo: "Şirket bilgileri",
     unsavedChanges: "Kaydedilmemiş değişiklikler",
     changed: "değiştirildi",
     subExtendAccess: "Erişimi uzat",
@@ -5024,6 +5034,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    companyInfoEmpty: "Ankieta PQ-KEP niewypełniona",
+    catCompanyInfo: "Informacje o firmie",
     unsavedChanges: "Niezapisane zmiany",
     changed: "zmieniono",
     subExtendAccess: "Przedłuż dostęp",
