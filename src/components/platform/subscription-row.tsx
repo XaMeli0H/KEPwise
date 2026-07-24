@@ -101,7 +101,11 @@ export function SubscriptionRow({
           {t(STATUS_KEY[form.status])}
           {!subscription && ` (${t("subNone")})`} · {euro(price.netCents)}
           {price.discountCents > 0 && <span className="text-success"> −{euro(price.discountCents)}</span>}
-          {form.periodEnd && <> · {t("subValidUntil").replace("{date}", fmtDate(form.periodEnd))}</>}
+          {(() => {
+            const endDate =
+              form.status === "trialing" ? form.trialEnds : form.status === "active" ? form.periodEnd : "";
+            return endDate ? <> · {t("subValidUntil").replace("{date}", fmtDate(endDate))}</> : null;
+          })()}
         </span>
       }
     >

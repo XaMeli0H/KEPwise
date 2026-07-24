@@ -18,6 +18,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { usagePercent, usageStatus } from "@/lib/ai/usage";
 import { tokenCostEur, totalTokenCostEur } from "@/lib/ai/cost";
 import { computePrice } from "@/lib/billing/pricing";
+import { TRIAL_DAYS } from "@/lib/billing/access";
 import { Category } from "@/components/platform/category";
 import { supportEntryState } from "@/lib/platform/support-request";
 import { CredentialField } from "@/components/settings/credential-field";
@@ -73,6 +74,7 @@ export function OrgRow({
     ai_monthly_limit: number;
     ai_token_limit: number;
     support_access_enabled: boolean;
+    created_at: string;
   };
   /** Висит pending-запрос на наблюдение для этой организации. */
   requestPending: boolean;
@@ -105,7 +107,20 @@ export function OrgRow({
   const [subDirty, setSubDirty] = useState(false);
   const [saved, setSaved] = useState(false);
   const updateSub = (patch: Partial<SubForm>) => {
-    setSubForm((f) => ({ ...f, ...patch }));
+    setSubForm((f) => {
+      const next = { ...f, ...patch };
+      // «Пробный» подтягивает конец триала со дня СОЗДАНИЯ орги (created_at + 30д),
+      // если дата не задана вручную, и убирает дату оплаченного периода (у триала её нет).
+      if (patch.status === "trialing") {
+        if (!next.trialEnds) {
+          next.trialEnds = new Date(new Date(org.created_at).getTime() + TRIAL_DAYS * 86_400_000)
+            .toISOString()
+            .slice(0, 10);
+        }
+        next.periodEnd = "";
+      }
+      return next;
+    });
     setSubDirty(true);
     setSaved(false);
   };
@@ -155,6 +170,17 @@ export function OrgRow({
     (cents / 100).toLocaleString(locale, { style: "currency", currency: subscription?.currency ?? "EUR" });
   const fmtDate = (yyyyMmDd: string) => new Date(`${yyyyMmDd}T00:00:00.000Z`).toLocaleDateString(locale);
 
+  // Дата на бейдже — из СЕРВЕРНОЙ правды и по статусу: триал → конец триала,
+  // активна → «действует до». read_only — без даты.
+  const badgeStatus = subscription?.status ?? subForm.status;
+  const badgeEndIso =
+    badgeStatus === "trialing"
+      ? subscription?.trial_ends_at
+      : badgeStatus === "active"
+        ? subscription?.current_period_end
+        : null;
+  const badgeEndDate = badgeEndIso ? badgeEndIso.slice(0, 10) : "";
+
   // Полоска доступа: тон + подпись по состоянию входа в организацию.
   const accessTone =
     entry === "request"
@@ -197,9 +223,10 @@ export function OrgRow({
         alert(t(r.error ?? "error"));
         return;
       }
+      // subForm уже = сохранённым значениям; НЕ ресинкаем из устаревшего пропа
+      // (revalidatePath обновит subscription → бейдж покажет серверную правду).
       setSubDirty(false);
       setSaved(true);
-      setSubForm(initialSubForm(subscription));
     });
   }
 
@@ -242,7 +269,7 @@ export function OrgRow({
               );
             })()}
             <span className="tabular-nums text-muted-foreground">
-              {subForm.periodEnd && `${t("subValidUntil").replace("{date}", fmtDate(subForm.periodEnd))} · `}
+              {badgeEndDate && `${t("subValidUntil").replace("{date}", fmtDate(badgeEndDate))} · `}
               {subEuro(subPrice.netCents)}
             </span>
           </div>

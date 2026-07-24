@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Subscription, SubscriptionStatus } from "@/types/database";
-import { deriveBillingContext, grandfatheredContext, extendedPeriodEnd, TRIAL_DAYS } from "./access";
+import {
+  deriveBillingContext,
+  grandfatheredContext,
+  extendedPeriodEnd,
+  trialEndsAtFrom,
+  TRIAL_DAYS,
+} from "./access";
 
 const NOW = new Date("2026-07-24T12:00:00.000Z");
 const nowMs = NOW.getTime();
@@ -98,6 +104,12 @@ describe("deriveBillingContext — read_only", () => {
     const c = deriveBillingContext(sub({ status: "read_only", read_only_since: iso(-2) }), NOW);
     expect(c.accessLevel).toBe("read_only");
     expect(c.needsPayment).toBe(true);
+  });
+});
+
+describe("trialEndsAtFrom", () => {
+  it("created_at + 30 дней", () => {
+    expect(trialEndsAtFrom("2026-07-01T00:00:00.000Z")).toBe("2026-07-31T00:00:00.000Z");
   });
 });
 

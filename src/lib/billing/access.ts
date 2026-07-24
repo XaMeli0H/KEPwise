@@ -107,3 +107,10 @@ export function extendedPeriodEnd(
   const base = Math.max(ms(currentEndIso) ?? now.getTime(), now.getTime());
   return new Date(base + days * DAY_MS).toISOString();
 }
+
+/** Конец триала от даты создания орг: created_at + TRIAL_DAYS дней (ISO).
+ *  «Пробный» всегда отсчитывается со дня создания, а не наследует старую дату оплаты. */
+export function trialEndsAtFrom(createdIso: string | null | undefined): string {
+  const base = ms(createdIso) ?? Date.now();
+  return new Date(base + TRIAL_DAYS * DAY_MS).toISOString();
+}

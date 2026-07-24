@@ -21,7 +21,7 @@ import {
   type AiFeature,
 } from "@/lib/ai/feature-models";
 import { setSubscriptionState, type SubscriptionPatch } from "@/lib/billing/mutate-server";
-import { extendedPeriodEnd } from "@/lib/billing/access";
+import { extendedPeriodEnd, trialEndsAtFrom } from "@/lib/billing/access";
 import type { BillingCycle, DiscountKind, SubscriptionStatus } from "@/types/database";
 
 async function requirePlatform() {
@@ -931,6 +931,20 @@ export async function saveOrgSettings(
     };
     if (s.status === "read_only") patch.read_only_since = new Date().toISOString();
     if (s.status === "active") patch.read_only_since = null;
+    // «Пробный»: конец триала со дня создания (created_at + 30д), если не задан вручную;
+    // оплаченный период очищаем (у триала его нет). Бэкстоп, если клиент не подставил.
+    if (s.status === "trialing") {
+      patch.read_only_since = null;
+      patch.current_period_end = null;
+      if (!patch.trial_ends_at) {
+        const { data: orgRow } = await supabase
+          .from("organizations")
+          .select("created_at")
+          .eq("id", orgId)
+          .maybeSingle();
+        patch.trial_ends_at = trialEndsAtFrom((orgRow?.created_at as string | null) ?? null);
+      }
+    }
     try {
       await setSubscriptionState(orgId, patch, {
         source: "platform",
