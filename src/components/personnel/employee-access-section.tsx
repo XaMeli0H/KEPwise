@@ -10,7 +10,6 @@ import {
 } from "@/lib/actions/team";
 import { type ModuleAccess } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
-import { CredentialsBox } from "@/components/team/credentials-box";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 
 // Известные i18n-ключи ошибок экшенов; всё остальное — generic "error".
@@ -37,9 +36,7 @@ export function EmployeeAccessSection({
   const [access, setAccess] = useState<ModuleAccess>({});
   const [selectedMember, setSelectedMember] = useState("");
   const [error, setError] = useState("");
-  // Креды показываются один раз и живут в клиентском state — переживают
-  // ререндер серверных пропсов после revalidatePath.
-  const [creds, setCreds] = useState<{ email: string; password: string } | null>(null);
+  const [sentTo, setSentTo] = useState("");
 
   function showError(key?: string) {
     // Неизвестную ошибку маскируем generic-текстом, но не теряем — в консоль.
@@ -64,7 +61,6 @@ export function EmployeeAccessSection({
 
   function runUnlink() {
     setError("");
-    setCreds(null);
     start(async () => {
       const res = await unlinkEmployeeAccess(employeeId);
       if (!res.ok) showError(res.error);
@@ -82,8 +78,8 @@ export function EmployeeAccessSection({
         email,
         moduleAccess: access,
       });
-      // Аккаунт мог создаться даже при ошибке связи — креды показываем в любом случае.
-      if (res.email && res.password) setCreds({ email: res.email, password: res.password });
+      // Приглашение могло уйти даже при неудачной привязке — не врём, что ничего не было.
+      if (res.invited) setSentTo(email.trim());
       if (!res.ok) {
         showError(res.error);
         return;
@@ -248,10 +244,10 @@ export function EmployeeAccessSection({
         </div>
       )}
 
-      {creds && (
-        <div className="mt-3">
-          <CredentialsBox email={creds.email} password={creds.password} />
-        </div>
+      {sentTo && (
+        <p className="mt-3 rounded-xl bg-accent/10 px-3 py-2 text-xs text-foreground">
+          {t("inviteSent").replace("{email}", sentTo)}
+        </p>
       )}
       {error && (
         <p role="alert" className="mt-2 text-xs text-danger">

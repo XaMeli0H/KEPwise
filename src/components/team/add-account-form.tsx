@@ -6,7 +6,6 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { inviteAccount } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
-import { CredentialsBox } from "@/components/team/credentials-box";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 
 export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
@@ -17,7 +16,7 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
   const [email, setEmail] = useState("");
   const [access, setAccess] = useState<ModuleAccess>({});
   const [error, setError] = useState("");
-  const [creds, setCreds] = useState<{ email: string; password: string } | null>(null);
+  const [sentTo, setSentTo] = useState("");
 
   function setLevel(key: string, value: "" | ModuleLevel) {
     const next: ModuleAccess = { ...access };
@@ -36,11 +35,12 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
         setError(t(res.error ?? "error"));
         return;
       }
+      const invitedEmail = email.trim();
       setOpen(false);
       setName("");
       setEmail("");
       setAccess({});
-      setCreds(res.email && res.password ? { email: res.email, password: res.password } : null);
+      setSentTo(invitedEmail);
     });
   }
 
@@ -51,13 +51,17 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
           type="button"
           onClick={() => {
             setOpen(true);
-            setCreds(null);
+            setSentTo("");
           }}
           className="w-full rounded-full bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
         >
           ＋ {t("addAccount")}
         </button>
-        {creds && <CredentialsBox email={creds.email} password={creds.password} />}
+        {sentTo && (
+          <p className="rounded-xl bg-accent/10 px-3 py-2 text-xs text-foreground">
+            {t("inviteSent").replace("{email}", sentTo)}
+          </p>
+        )}
       </div>
     );
   }
@@ -68,7 +72,7 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
     <form onSubmit={submit} className="space-y-3 rounded-2xl border border-border bg-card p-4">
       <input className={field} placeholder={t("accountName")} value={name} onChange={(e) => setName(e.target.value)} required />
       <input className={field} type="email" placeholder={t("accountEmail")} value={email} onChange={(e) => setEmail(e.target.value)} required />
-      <p className="text-xs text-muted-foreground">{t("inviteHint")}</p>
+      <p className="text-xs text-muted-foreground">{t("inviteHintEmail")}</p>
 
       <div className="space-y-2 border-t border-border pt-3">
         <ModuleAccessPicker value={access} onChange={setAccess} />

@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    inviteHintEmail: "Die Person erhält eine E-Mail mit einem Link und legt ihr Passwort selbst fest",
     inviteSent: "Einladung gesendet an {email}",
     emailSendFailed: "E-Mail konnte nicht gesendet werden — SMTP prüfen",
     inviteRateLimited: "Zu viele Anfragen — bitte in einer Minute erneut versuchen",
@@ -1052,6 +1053,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    inviteHintEmail: "Человек получит письмо со ссылкой и задаст пароль сам",
     inviteSent: "Приглашение отправлено на {email}",
     emailSendFailed: "Письмо не отправлено — проверьте SMTP",
     inviteRateLimited: "Слишком часто — попробуйте через минуту",
@@ -2055,6 +2057,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    inviteHintEmail: "Persoana va primi un e-mail cu un link și își va seta singură parola",
     inviteSent: "Invitație trimisă la {email}",
     emailSendFailed: "E-mailul nu a putut fi trimis — verificați SMTP",
     inviteRateLimited: "Prea multe cereri — încercați peste un minut",
@@ -3058,6 +3061,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    inviteHintEmail: "The person gets an email with a link and sets their own password",
     inviteSent: "Invite sent to {email}",
     emailSendFailed: "Email could not be sent — check SMTP",
     inviteRateLimited: "Too many requests — try again in a minute",
@@ -4061,6 +4065,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    inviteHintEmail: "Kişi bağlantı içeren bir e-posta alır ve şifresini kendisi belirler",
     inviteSent: "Davet {email} adresine gönderildi",
     emailSendFailed: "E-posta gönderilemedi — SMTP ayarlarını kontrol edin",
     inviteRateLimited: "Çok fazla istek — bir dakika sonra tekrar deneyin",
@@ -5064,6 +5069,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    inviteHintEmail: "Osoba otrzyma e-mail z linkiem i sama ustawi hasło",
     inviteSent: "Zaproszenie wysłane na {email}",
     emailSendFailed: "Nie udało się wysłać e-maila — sprawdź SMTP",
     inviteRateLimited: "Zbyt wiele żądań — spróbuj za minutę",
