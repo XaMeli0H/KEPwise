@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, isAdmin, isOwner, assertCanWrite } from "@/lib/auth/session";
-import { generatePassword } from "@/lib/auth/password";
+import { authErrorKey } from "@/lib/auth/auth-errors";
 import { type ModuleAccess } from "@/types/database";
 
 // Базовый URL приложения (для ссылок в письмах-приглашениях).
@@ -69,14 +69,16 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
   revalidatePath("/settings/team");
 }
 
-// Создать аккаунт с готовым логином и СЛУЧАЙНЫМ паролем: человек заходит сразу (email+пароль),
-// без ссылок/установки пароля. Логин+пароль возвращаем — админ передаёт сотруднику.
-// Только админ-область; право «Администрирование» в наборе доступа может выдать только владелец.
+// Пригласить в организацию: GoTrue сам создаёт пользователя БЕЗ пароля и шлёт
+// письмо со ссылкой на /auth/callback, где человек задаёт пароль сам. Пароля не
+// видит никто, включая админа. inviteUserByEmail — admin-эндпоинт, капча к нему
+// не применяется (в отличие от публичного /recover).
+// Право «Администрирование» в наборе доступа может выдать только владелец.
 export async function inviteAccount(input: {
   fullName: string;
   email: string;
   moduleAccess: ModuleAccess;
-}): Promise<{ ok: boolean; error?: string; email?: string; password?: string; userId?: string }> {
+}): Promise<{ ok: boolean; error?: string; userId?: string }> {
   const session = await requireAdmin();
   const orgId = session.organization!.id;
 
@@ -91,20 +93,15 @@ export async function inviteAccount(input: {
   if (!isOwner(session) && !session.isPlatformAdmin) delete access.admin;
 
   const email = input.email.trim();
-  const password = generatePassword();
-  const { data, error } = await admin.auth.admin.createUser({
-    email,
-    password,
-    email_confirm: true,
-    user_metadata: { full_name: input.fullName.trim() },
+  const fullName = input.fullName.trim();
+  const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
+    redirectTo: `${await siteOrigin()}/auth/callback`,
+    data: { full_name: fullName },
   });
-  if (error || !data?.user) {
-    const msg = error?.message ?? "";
-    if (/registered|already|exists/i.test(msg)) return { ok: false, error: "emailExists" };
-    return { ok: false, error: msg || "error" };
-  }
+  // Письмо не ушло — пользователь не создан. «Аккаунт есть, войти некому» не бывает.
+  if (error || !data?.user) return { ok: false, error: authErrorKey(error?.message) };
 
-  await admin.from("profiles").upsert({ id: data.user.id, full_name: input.fullName.trim() });
+  await admin.from("profiles").upsert({ id: data.user.id, full_name: fullName });
   const { error: mErr } = await admin.from("organization_members").insert({
     organization_id: orgId,
     user_id: data.user.id,
@@ -114,7 +111,7 @@ export async function inviteAccount(input: {
   });
   if (mErr) return { ok: false, error: mErr.message };
   revalidatePath("/settings/team");
-  return { ok: true, email, password, userId: data.user.id };
+  return { ok: true, userId: data.user.id };
 }
 
 // Создать аккаунт для сотрудника и связать: ядро inviteAccount + employees.user_id.
@@ -123,7 +120,7 @@ export async function grantEmployeeAccess(input: {
   fullName: string;
   email: string;
   moduleAccess: ModuleAccess;
-}): Promise<{ ok: boolean; error?: string; email?: string; password?: string }> {
+}): Promise<{ ok: boolean; error?: string; invited?: boolean }> {
   const session = await requireAdmin();
   const orgId = session.organization!.id;
   const supabase = await createClient();
@@ -143,25 +140,28 @@ export async function grantEmployeeAccess(input: {
     moduleAccess: input.moduleAccess,
   });
   // userId — внутренняя деталь, клиенту его не сериализуем.
-  const { userId, ...pub } = res;
-  if (!res.ok || !userId) return pub;
+  if (!res.ok || !res.userId) return { ok: false, error: res.error };
 
   const { data: linked, error: linkErr } = await supabase
     .from("employees")
-    .update({ user_id: userId })
+    .update({ user_id: res.userId })
     .eq("id", input.employeeId)
     .eq("organization_id", orgId)
     .is("user_id", null)
     .select("id");
+  // Приглашение уже ушло — invited:true, чтобы UI не соврал «ничего не произошло».
   if (linkErr) {
-    // Аккаунт создан, но связь не встала — вернём креды с ошибкой связи, не маскируя.
-    return { ...pub, ok: false, error: linkErr.code === "23505" ? "alreadyLinked" : linkErr.message };
+    return {
+      ok: false,
+      invited: true,
+      error: linkErr.code === "23505" ? "alreadyLinked" : linkErr.message,
+    };
   }
   // Гонка: сотрудника успели связать параллельно — не перезаписываем чужую связь.
-  if (!linked?.length) return { ...pub, ok: false, error: "alreadyLinked" };
+  if (!linked?.length) return { ok: false, invited: true, error: "alreadyLinked" };
   revalidatePath(`/employees/${input.employeeId}`);
   revalidatePath("/settings/team");
-  return pub;
+  return { ok: true, invited: true };
 }
 
 // Привязать существующий аккаунт к сотруднику.
@@ -221,54 +221,6 @@ export async function unlinkEmployeeAccess(
     .eq("organization_id", orgId);
   if (error) return { ok: false, error: error.message };
   revalidatePath(`/employees/${employeeId}`);
-  revalidatePath("/settings/team");
-  return { ok: true };
-}
-
-// Возвращает результат (а не кидает) — чтобы реальная причина показывалась пользователю,
-// а не маскировалась Next в проде. error = i18n-ключ известной ошибки или сырой текст.
-export async function createAccount(input: {
-  fullName: string;
-  email: string;
-  password: string;
-  moduleAccess: ModuleAccess;
-}): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireAdmin();
-  const orgId = session.organization!.id;
-
-  let admin;
-  try {
-    admin = createAdminClient();
-  } catch {
-    return { ok: false, error: "serviceKeyMissing" };
-  }
-
-  const access: ModuleAccess = { ...input.moduleAccess };
-  if (!isOwner(session) && !session.isPlatformAdmin) delete access.admin;
-
-  const { data: created, error: cErr } = await admin.auth.admin.createUser({
-    email: input.email.trim(),
-    password: input.password,
-    email_confirm: true,
-    user_metadata: { full_name: input.fullName.trim() },
-  });
-  if (cErr || !created?.user) {
-    const msg = cErr?.message ?? "";
-    if (/registered|already|exists/i.test(msg)) return { ok: false, error: "emailExists" };
-    return { ok: false, error: msg || "create_failed" };
-  }
-  const userId = created.user.id;
-
-  await admin.from("profiles").upsert({ id: userId, full_name: input.fullName.trim() });
-
-  const { error: mErr } = await admin.from("organization_members").insert({
-    organization_id: orgId,
-    user_id: userId,
-    is_owner: false,
-    module_access: access,
-    is_active: true,
-  });
-  if (mErr) return { ok: false, error: mErr.message };
   revalidatePath("/settings/team");
   return { ok: true };
 }

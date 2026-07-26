@@ -1,0 +1,28 @@
+import { describe, it, expect } from "vitest";
+import { authErrorKey } from "./auth-errors";
+
+describe("authErrorKey", () => {
+  it("занятый email → emailExists", () => {
+    expect(authErrorKey("A user with this email address has already been registered")).toBe(
+      "emailExists",
+    );
+    expect(authErrorKey("Email already exists")).toBe("emailExists");
+  });
+
+  it("кулдаун отправки → inviteRateLimited", () => {
+    expect(authErrorKey("For security purposes, you can only request this after 60 seconds")).toBe(
+      "inviteRateLimited",
+    );
+    expect(authErrorKey("email rate limit exceeded")).toBe("inviteRateLimited");
+  });
+
+  it("сломанная почта → emailSendFailed", () => {
+    expect(authErrorKey("Error sending invite email")).toBe("emailSendFailed");
+  });
+
+  it("неизвестное и пустое → error", () => {
+    expect(authErrorKey("boom")).toBe("error");
+    expect(authErrorKey(undefined)).toBe("error");
+    expect(authErrorKey("")).toBe("error");
+  });
+});

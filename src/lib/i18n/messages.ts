@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    inviteSent: "Einladung gesendet an {email}",
+    emailSendFailed: "E-Mail konnte nicht gesendet werden — SMTP prüfen",
+    inviteRateLimited: "Zu viele Anfragen — bitte in einer Minute erneut versuchen",
     inviteNotAccepted: "Einladung offen",
     moduleAccessCount: "Zugriff auf {count} Module",
     noModuleAccess: "Kein Zugriff",
@@ -1049,6 +1052,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    inviteSent: "Приглашение отправлено на {email}",
+    emailSendFailed: "Письмо не отправлено — проверьте SMTP",
+    inviteRateLimited: "Слишком часто — попробуйте через минуту",
     inviteNotAccepted: "Приглашение не принято",
     moduleAccessCount: "Доступ к {count} модулям",
     noModuleAccess: "Нет доступа",
@@ -2049,6 +2055,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    inviteSent: "Invitație trimisă la {email}",
+    emailSendFailed: "E-mailul nu a putut fi trimis — verificați SMTP",
+    inviteRateLimited: "Prea multe cereri — încercați peste un minut",
     inviteNotAccepted: "Invitație în așteptare",
     moduleAccessCount: "Acces la {count} module",
     noModuleAccess: "Fără acces",
@@ -3049,6 +3058,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    inviteSent: "Invite sent to {email}",
+    emailSendFailed: "Email could not be sent — check SMTP",
+    inviteRateLimited: "Too many requests — try again in a minute",
     inviteNotAccepted: "Invite pending",
     moduleAccessCount: "Access to {count} modules",
     noModuleAccess: "No access",
@@ -4049,6 +4061,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    inviteSent: "Davet {email} adresine gönderildi",
+    emailSendFailed: "E-posta gönderilemedi — SMTP ayarlarını kontrol edin",
+    inviteRateLimited: "Çok fazla istek — bir dakika sonra tekrar deneyin",
     inviteNotAccepted: "Davet bekliyor",
     moduleAccessCount: "{count} modüle erişim",
     noModuleAccess: "Erişim yok",
@@ -5049,6 +5064,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    inviteSent: "Zaproszenie wysłane na {email}",
+    emailSendFailed: "Nie udało się wysłać e-maila — sprawdź SMTP",
+    inviteRateLimited: "Zbyt wiele żądań — spróbuj za minutę",
     inviteNotAccepted: "Zaproszenie oczekuje",
     moduleAccessCount: "Dostęp do {count} modułów",
     noModuleAccess: "Brak dostępu",
