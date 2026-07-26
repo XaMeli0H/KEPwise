@@ -42,6 +42,7 @@ export type AppIconName =
   | "archive"
   | "support"
   | "eye"
+  | "chevron"
   | "install";
 
 const PATHS: Record<AppIconName, ReactNode> = {
@@ -300,6 +301,7 @@ const PATHS: Record<AppIconName, ReactNode> = {
       <circle cx="12" cy="12" r="3" />
     </>
   ),
+  chevron: <path d="m6 9 6 6 6-6" />,
   // Смартфон со стрелкой загрузки — установка PWA (не путать с "import").
   install: (
     <>

@@ -47,7 +47,7 @@ export function MemberAccessForm({
   // Владелец — всегда полный доступ, права не редактируются.
   if (member.is_owner) {
     return (
-      <div className="rounded-2xl border border-border bg-card p-4">
+      <div>
         <span className="rounded-full bg-accent/15 px-2 py-0.5 text-xs font-semibold text-accent">
           ★ {t("owner")}
         </span>
@@ -57,7 +57,7 @@ export function MemberAccessForm({
   }
 
   return (
-    <div className="space-y-2 rounded-2xl border border-border bg-card p-4">
+    <div className="space-y-2">
       <ModuleAccessPicker value={access} onChange={apply} disabled={pending} />
 
       {viewerIsOwner && (

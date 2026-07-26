@@ -8,6 +8,7 @@ import { MemberAccessForm } from "@/components/team/member-access-form";
 import { AddAccountForm } from "@/components/team/add-account-form";
 import { TwoFactorEnroll, TwoFactorChallenge } from "@/components/auth/two-factor";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
+import { summarizeAccess } from "@/lib/team/module-access";
 import type { OrganizationMember, Profile } from "@/types/database";
 
 export default async function TeamSettingsPage() {
@@ -77,14 +78,20 @@ export default async function TeamSettingsPage() {
     (linkedEmployees ?? []).map((e) => [e.user_id as string, e]),
   );
 
-  // Логины (email) — из auth.users через сервисный клиент.
+  // Логины (email) и статус приглашения — из auth.users через сервисный клиент.
+  // confirmed_at === null означает «приглашение ещё не принято»: именно по этому
+  // признаку GoTrue решает, сработает ли повторный invite.
   const emailById = new Map<string, string>();
+  const acceptedById = new Map<string, boolean>();
   try {
     const admin = createAdminClient();
     const { data: list } = await admin.auth.admin.listUsers({ perPage: 200 });
-    for (const u of list?.users ?? []) emailById.set(u.id, u.email ?? "");
+    for (const u of list?.users ?? []) {
+      emailById.set(u.id, u.email ?? "");
+      acceptedById.set(u.id, Boolean(u.confirmed_at));
+    }
   } catch {
-    // нет service-role ключа — просто не показываем email
+    // нет service-role ключа — просто не показываем email и статус
   }
 
   const viewerIsOwner = isOwner(session);
@@ -95,13 +102,34 @@ export default async function TeamSettingsPage() {
       <div className="mb-4">
         <AddAccountForm viewerIsOwner={viewerIsOwner} />
       </div>
-      <div className="space-y-4">
+      <div className="space-y-2">
         {profiles.map(({ member, profile }) => {
           const linkedEmployee = employeeByUserId.get(member.user_id);
+          const email = emailById.get(member.user_id);
+          const accepted = acceptedById.get(member.user_id) ?? true;
+          const summary = summarizeAccess(member.module_access ?? {}, member.is_owner);
           return (
-            <div key={member.id}>
-              <p className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium">
-                {profile?.full_name || emailById.get(member.user_id) || t(locale, "teamMemberNoName")}
+            <details
+              key={member.id}
+              className="group rounded-2xl border border-border bg-card"
+            >
+              <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-4 text-sm">
+                <span className="font-medium">
+                  {profile?.full_name || email || t(locale, "teamMemberNoName")}
+                </span>
+                {member.is_owner && <span className="text-accent">★</span>}
+                {email && <span className="text-xs text-muted-foreground">{email}</span>}
+                <span className="text-xs text-muted-foreground">
+                  ·{" "}
+                  {summary.key === "moduleAccessCount"
+                    ? tFormat(locale, "moduleAccessCount", { count: String(summary.count) })
+                    : t(locale, summary.key)}
+                </span>
+                {!accepted && (
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                    {t(locale, "inviteNotAccepted")}
+                  </span>
+                )}
                 {linkedEmployee && (
                   <Link
                     href={`/employees/${linkedEmployee.id}`}
@@ -110,13 +138,15 @@ export default async function TeamSettingsPage() {
                     {tFormat(locale, "linkedEmployee", { name: linkedEmployee.full_name as string })}
                   </Link>
                 )}
-              </p>
-              <MemberAccessForm
-                member={member}
-                viewerIsOwner={viewerIsOwner}
-                email={emailById.get(member.user_id)}
-              />
-            </div>
+                <AppIcon
+                  name="chevron"
+                  className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
+                />
+              </summary>
+              <div className="border-t border-border p-4 pt-3">
+                <MemberAccessForm member={member} viewerIsOwner={viewerIsOwner} email={email} />
+              </div>
+            </details>
           );
         })}
       </div>

@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    inviteNotAccepted: "Einladung offen",
+    moduleAccessCount: "Zugriff auf {count} Module",
+    noModuleAccess: "Kein Zugriff",
     companyInfoEmpty: "PQ-KEP-Fragebogen nicht ausgefüllt",
     catCompanyInfo: "Firmeninfo",
     unsavedChanges: "Nicht gespeicherte Änderungen",
@@ -1046,6 +1049,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    inviteNotAccepted: "Приглашение не принято",
+    moduleAccessCount: "Доступ к {count} модулям",
+    noModuleAccess: "Нет доступа",
     companyInfoEmpty: "Анкета PQ-KEP не заполнена",
     catCompanyInfo: "Информация о компании",
     unsavedChanges: "Несохранённые изменения",
@@ -2043,6 +2049,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    inviteNotAccepted: "Invitație în așteptare",
+    moduleAccessCount: "Acces la {count} module",
+    noModuleAccess: "Fără acces",
     companyInfoEmpty: "Chestionarul PQ-KEP necompletat",
     catCompanyInfo: "Informații companie",
     unsavedChanges: "Modificări nesalvate",
@@ -3040,6 +3049,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    inviteNotAccepted: "Invite pending",
+    moduleAccessCount: "Access to {count} modules",
+    noModuleAccess: "No access",
     companyInfoEmpty: "PQ-KEP questionnaire not filled in",
     catCompanyInfo: "Company info",
     unsavedChanges: "Unsaved changes",
@@ -4037,6 +4049,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    inviteNotAccepted: "Davet bekliyor",
+    moduleAccessCount: "{count} modüle erişim",
+    noModuleAccess: "Erişim yok",
     companyInfoEmpty: "PQ-KEP formu doldurulmadı",
     catCompanyInfo: "Şirket bilgileri",
     unsavedChanges: "Kaydedilmemiş değişiklikler",
@@ -5034,6 +5049,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    inviteNotAccepted: "Zaproszenie oczekuje",
+    moduleAccessCount: "Dostęp do {count} modułów",
+    noModuleAccess: "Brak dostępu",
     companyInfoEmpty: "Ankieta PQ-KEP niewypełniona",
     catCompanyInfo: "Informacje o firmie",
     unsavedChanges: "Niezapisane zmiany",
