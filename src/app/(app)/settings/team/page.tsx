@@ -113,7 +113,7 @@ export default async function TeamSettingsPage() {
               key={member.id}
               className="group rounded-2xl border border-border bg-card"
             >
-              <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-4 text-sm">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-4 text-sm [&::-webkit-details-marker]:hidden">
                 <span className="font-medium">
                   {profile?.full_name || email || t(locale, "teamMemberNoName")}
                 </span>
