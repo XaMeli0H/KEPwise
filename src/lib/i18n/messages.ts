@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    forbidden: "Keine ausreichenden Rechte",
     forgotPasswordSelfHint: "Das Passwort ändert die Person selbst: beim Login → «Passwort vergessen?»",
     inviteResent: "Einladung erneut gesendet",
     resendInvite: "Einladung erneut senden",
@@ -1056,6 +1057,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    forbidden: "Недостаточно прав",
     forgotPasswordSelfHint: "Пароль сотрудник меняет сам: на входе → «Забыли пароль?»",
     inviteResent: "Приглашение отправлено повторно",
     resendInvite: "Отправить приглашение повторно",
@@ -2063,6 +2065,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    forbidden: "Drepturi insuficiente",
     forgotPasswordSelfHint: "Parola o schimbă persoana singură: la autentificare → «Ați uitat parola?»",
     inviteResent: "Invitație retrimisă",
     resendInvite: "Retrimite invitația",
@@ -3070,6 +3073,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    forbidden: "Insufficient permissions",
     forgotPasswordSelfHint: "The person changes their password themselves: on login → «Forgot password?»",
     inviteResent: "Invite resent",
     resendInvite: "Resend invite",
@@ -4077,6 +4081,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    forbidden: "Yetersiz yetki",
     forgotPasswordSelfHint: "Şifreyi kişi kendisi değiştirir: girişte → «Şifremi unuttum»",
     inviteResent: "Davet yeniden gönderildi",
     resendInvite: "Daveti yeniden gönder",
@@ -5084,6 +5089,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    forbidden: "Niewystarczające uprawnienia",
     forgotPasswordSelfHint: "Hasło zmienia sama osoba: przy logowaniu → «Nie pamiętasz hasła?»",
     inviteResent: "Zaproszenie wysłane ponownie",
     resendInvite: "Wyślij zaproszenie ponownie",

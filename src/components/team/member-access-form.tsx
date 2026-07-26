@@ -32,6 +32,7 @@ export function MemberAccessForm({
   const [access, setAccess] = useState<ModuleAccess>(member.module_access ?? {});
   const [twoFaReset, setTwoFaReset] = useState(false);
   const [inviteResent, setInviteResent] = useState(false);
+  const [inviteError, setInviteError] = useState("");
   const { confirm, dialog } = useConfirm();
 
   // Каждое изменение сразу сохраняется на сервере (как и раньше).
@@ -86,19 +87,27 @@ export function MemberAccessForm({
         {inviteAccepted ? (
           <p className="text-xs text-muted-foreground">{t("forgotPasswordSelfHint")}</p>
         ) : (
-          <button
-            type="button"
-            disabled={pending || inviteResent}
-            onClick={() =>
-              start(async () => {
-                const res = await resendMemberInvite(member.id);
-                if (res.ok) setInviteResent(true);
-              })
-            }
-            className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
-          >
-            {inviteResent ? `✓ ${t("inviteResent")}` : t("resendInvite")}
-          </button>
+          <div>
+            <button
+              type="button"
+              disabled={pending || inviteResent}
+              onClick={() => {
+                setInviteError("");
+                start(async () => {
+                  const res = await resendMemberInvite(member.id);
+                  // Молчать об отказе нельзя: кулдаун GoTrue, уже принятое
+                  // приглашение или отсутствие service-key иначе выглядят как
+                  // «кнопка ничего не делает».
+                  if (res.ok) setInviteResent(true);
+                  else setInviteError(t(res.error ?? "error"));
+                });
+              }}
+              className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
+            >
+              {inviteResent ? `✓ ${t("inviteResent")}` : t("resendInvite")}
+            </button>
+            {inviteError && <p className="mt-0.5 text-xs text-danger">{inviteError}</p>}
+          </div>
         )}
         <div className="flex gap-4 pt-1">
           <button
