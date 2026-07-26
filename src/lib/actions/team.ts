@@ -74,11 +74,14 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
 // видит никто, включая админа. inviteUserByEmail — admin-эндпоинт, капча к нему
 // не применяется (в отличие от публичного /recover).
 // Право «Администрирование» в наборе доступа может выдать только владелец.
+// `invited` отвечает ровно на «письмо ушло?» и не зависит от `ok`/`userId`: после
+// успешного inviteUserByEmail упасть может ещё вставка членства, и тогда молчать
+// нельзя — иначе админ решит, что приглашения не было, и заведёт второй аккаунт.
 export async function inviteAccount(input: {
   fullName: string;
   email: string;
   moduleAccess: ModuleAccess;
-}): Promise<{ ok: boolean; error?: string; userId?: string }> {
+}): Promise<{ ok: boolean; error?: string; invited?: boolean; userId?: string }> {
   const session = await requireAdmin();
   const orgId = session.organization!.id;
 
@@ -109,9 +112,9 @@ export async function inviteAccount(input: {
     module_access: access,
     is_active: true,
   });
-  if (mErr) return { ok: false, error: mErr.message };
+  if (mErr) return { ok: false, invited: true, error: mErr.message };
   revalidatePath("/settings/team");
-  return { ok: true, userId: data.user.id };
+  return { ok: true, invited: true, userId: data.user.id };
 }
 
 // Создать аккаунт для сотрудника и связать: ядро inviteAccount + employees.user_id.
@@ -139,8 +142,9 @@ export async function grantEmployeeAccess(input: {
     email: input.email,
     moduleAccess: input.moduleAccess,
   });
-  // userId — внутренняя деталь, клиенту его не сериализуем.
-  if (!res.ok || !res.userId) return { ok: false, error: res.error };
+  // userId — внутренняя деталь, клиенту его не сериализуем. Признак отправки письма
+  // прокидываем как есть: он живёт отдельно от ok/userId (см. inviteAccount).
+  if (!res.ok || !res.userId) return { ok: false, invited: res.invited, error: res.error };
 
   const { data: linked, error: linkErr } = await supabase
     .from("employees")

@@ -31,16 +31,18 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
     setError("");
     start(async () => {
       const res = await inviteAccount({ fullName: name, email, moduleAccess: access });
+      const invitedEmail = email.trim();
+      // Письмо могло уйти и при последующем сбое (например, вставки членства) —
+      // не врём, что ничего не произошло, иначе админ заведёт второй аккаунт.
+      if (res.invited) setSentTo(invitedEmail);
       if (!res.ok) {
         setError(t(res.error ?? "error"));
         return;
       }
-      const invitedEmail = email.trim();
       setOpen(false);
       setName("");
       setEmail("");
       setAccess({});
-      setSentTo(invitedEmail);
     });
   }
 
@@ -89,6 +91,11 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
         )}
       </div>
 
+      {sentTo && (
+        <p className="rounded-xl bg-accent/10 px-3 py-2 text-xs text-foreground">
+          {t("inviteSent").replace("{email}", sentTo)}
+        </p>
+      )}
       {error && <p className="text-xs text-danger">{error}</p>}
       <div className="flex gap-2">
         <button type="button" onClick={() => setOpen(false)} className="flex-1 rounded-xl border border-border px-3 py-2 text-sm">

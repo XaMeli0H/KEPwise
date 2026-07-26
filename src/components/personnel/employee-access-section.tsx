@@ -13,7 +13,15 @@ import { useI18n } from "@/lib/i18n/context";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 
 // Известные i18n-ключи ошибок экшенов; всё остальное — generic "error".
-const KNOWN_ERRORS = new Set(["notFound", "alreadyLinked", "emailExists", "serviceKeyMissing"]);
+// Ключи приглашения приходят из authErrorKey — список держим синхронным с ним.
+const KNOWN_ERRORS = new Set([
+  "notFound",
+  "alreadyLinked",
+  "emailExists",
+  "serviceKeyMissing",
+  "inviteRateLimited",
+  "emailSendFailed",
+]);
 
 export function EmployeeAccessSection({
   employeeId,
