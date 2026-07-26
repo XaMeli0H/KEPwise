@@ -6,6 +6,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { inviteAccount } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
+import { reportActionError } from "@/lib/i18n/action-errors";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 
 export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
@@ -36,7 +37,7 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
       // не врём, что ничего не произошло, иначе админ заведёт второй аккаунт.
       if (res.invited) setSentTo(invitedEmail);
       if (!res.ok) {
-        setError(t(res.error ?? "error"));
+        setError(t(reportActionError(res.error)));
         return;
       }
       setOpen(false);

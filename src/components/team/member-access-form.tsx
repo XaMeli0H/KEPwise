@@ -12,6 +12,7 @@ import {
 } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel, type OrganizationMember } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
+import { reportActionError } from "@/lib/i18n/action-errors";
 import { CredentialField } from "@/components/settings/credential-field";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -99,7 +100,7 @@ export function MemberAccessForm({
                   // приглашение или отсутствие service-key иначе выглядят как
                   // «кнопка ничего не делает».
                   if (res.ok) setInviteResent(true);
-                  else setInviteError(t(res.error ?? "error"));
+                  else setInviteError(t(reportActionError(res.error)));
                 });
               }}
               className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"

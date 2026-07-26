@@ -10,18 +10,8 @@ import {
 } from "@/lib/actions/team";
 import { type ModuleAccess } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
+import { reportActionError } from "@/lib/i18n/action-errors";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
-
-// Известные i18n-ключи ошибок экшенов; всё остальное — generic "error".
-// Ключи приглашения приходят из authErrorKey — список держим синхронным с ним.
-const KNOWN_ERRORS = new Set([
-  "notFound",
-  "alreadyLinked",
-  "emailExists",
-  "serviceKeyMissing",
-  "inviteRateLimited",
-  "emailSendFailed",
-]);
 
 export function EmployeeAccessSection({
   employeeId,
@@ -46,10 +36,9 @@ export function EmployeeAccessSection({
   const [error, setError] = useState("");
   const [sentTo, setSentTo] = useState("");
 
+  // Неизвестную ошибку маскируем generic-текстом, но не теряем — в консоль.
   function showError(key?: string) {
-    // Неизвестную ошибку маскируем generic-текстом, но не теряем — в консоль.
-    if (key && !KNOWN_ERRORS.has(key)) console.error(key);
-    setError(t(key && KNOWN_ERRORS.has(key) ? key : "error"));
+    setError(t(reportActionError(key)));
   }
 
   const suggestion = !linked
@@ -72,6 +61,8 @@ export function EmployeeAccessSection({
     start(async () => {
       const res = await unlinkEmployeeAccess(employeeId);
       if (!res.ok) showError(res.error);
+      // Аккаунт отвязан — баннер «приглашение отправлено» больше не про эту секцию.
+      else setSentTo("");
     });
   }
 

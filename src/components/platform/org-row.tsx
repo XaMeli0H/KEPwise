@@ -14,6 +14,7 @@ import {
 } from "@/lib/actions/platform";
 import { CARRIER_PRESETS } from "@/lib/org/carriers";
 import { useI18n } from "@/lib/i18n/context";
+import { reportActionError } from "@/lib/i18n/action-errors";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { usagePercent, usageStatus } from "@/lib/ai/usage";
 import { tokenCostEur, totalTokenCostEur } from "@/lib/ai/cost";
@@ -132,6 +133,10 @@ export function OrgRow({
   const [orgKey, setOrgKey] = useState("");
   const [inviteResent, setInviteResent] = useState(false);
   const [inviteError, setInviteError] = useState("");
+  // Статуса приглашения на платформенной странице нет, кнопка видна всегда.
+  // Владельцу, который приглашение уже принял, GoTrue ответит emailExists —
+  // это не ошибка, а подсказка «пусть жмёт „Забыли пароль?“ на входе».
+  const [inviteHint, setInviteHint] = useState("");
   const [dialog, setDialog] = useState<null | "enter" | "request">(null);
   const [requested, setRequested] = useState(false);
   const entry = supportEntryState({
@@ -426,10 +431,12 @@ export function OrgRow({
                   disabled={pending || inviteResent}
                   onClick={() => {
                     setInviteError("");
+                    setInviteHint("");
                     start(async () => {
                       const r = await resendOwnerInvite(org.id);
                       if (r.ok) setInviteResent(true);
-                      else setInviteError(t(r.error ?? "error"));
+                      else if (r.error === "emailExists") setInviteHint(t("forgotPasswordSelfHint"));
+                      else setInviteError(t(reportActionError(r.error)));
                     });
                   }}
                   className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
@@ -437,6 +444,7 @@ export function OrgRow({
                   <AppIcon name="key" className="inline size-3.5 -translate-y-px" />{" "}
                   {inviteResent ? `✓ ${t("inviteResent")}` : t("resendInvite")}
                 </button>
+                {inviteHint && <p className="text-xs text-muted-foreground">{inviteHint}</p>}
                 {inviteError && <p className="text-xs text-danger">{inviteError}</p>}
               </div>
             )}

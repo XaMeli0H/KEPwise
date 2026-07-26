@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
+import { reportActionError } from "@/lib/i18n/action-errors";
 
 // Аккуратное поле смены логина/пароля: подпись + инпут + Сохранить + ✓/ошибка.
 export function CredentialField({
@@ -42,7 +43,7 @@ export function CredentialField({
           onClick={() =>
             start(async () => {
               const r = await action(val);
-              setMsg({ ok: r.ok, text: r.ok ? "✓" : t(r.error ?? "error") });
+              setMsg({ ok: r.ok, text: r.ok ? "✓" : t(reportActionError(r.error)) });
               if (r.ok && type === "password") setVal("");
             })
           }

@@ -108,19 +108,22 @@ export default async function TeamSettingsPage() {
           const email = emailById.get(member.user_id);
           const accepted = acceptedById.get(member.user_id) ?? true;
           const summary = summarizeAccess(member.module_access ?? {}, member.is_owner);
+          // Без имени в профиле заголовком становится сам email — второй раз его
+          // не печатаем (владелец из /platform всегда без имени: форма его не спрашивает).
+          const title = profile?.full_name || email || t(locale, "teamMemberNoName");
+          const showEmail = Boolean(email) && email !== title;
           return (
             <details
               key={member.id}
               className="group rounded-2xl border border-border bg-card"
             >
               <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-4 text-sm [&::-webkit-details-marker]:hidden">
-                <span className="font-medium">
-                  {profile?.full_name || email || t(locale, "teamMemberNoName")}
-                </span>
+                <span className="font-medium">{title}</span>
                 {member.is_owner && <span className="text-accent">★</span>}
-                {email && <span className="text-xs text-muted-foreground">{email}</span>}
+                {/* Разделитель приклеен к email: на узком экране «·» не уезжает
+                    в начало следующей строки и не читается как маркер списка. */}
+                {showEmail && <span className="text-xs text-muted-foreground">{email} ·</span>}
                 <span className="text-xs text-muted-foreground">
-                  ·{" "}
                   {summary.key === "moduleAccessCount"
                     ? tFormat(locale, "moduleAccessCount", { count: String(summary.count) })
                     : t(locale, summary.key)}

@@ -5,6 +5,7 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { createOrganization } from "@/lib/actions/platform";
 import { CARRIER_PRESETS } from "@/lib/org/carriers";
 import { useI18n } from "@/lib/i18n/context";
+import { reportActionError } from "@/lib/i18n/action-errors";
 
 export function CreateOrgForm() {
   const { t } = useI18n();
@@ -55,7 +56,7 @@ export function CreateOrgForm() {
             carrier: carrier.trim() || undefined,
           });
           if (!res.ok) {
-            setError(t(res.error ?? "error"));
+            setError(t(reportActionError(res.error)));
             return;
           }
           const invited = res.email ?? ownerEmail.trim();
