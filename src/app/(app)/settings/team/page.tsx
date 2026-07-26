@@ -144,7 +144,12 @@ export default async function TeamSettingsPage() {
                 />
               </summary>
               <div className="border-t border-border p-4 pt-3">
-                <MemberAccessForm member={member} viewerIsOwner={viewerIsOwner} email={email} />
+                <MemberAccessForm
+                  member={member}
+                  viewerIsOwner={viewerIsOwner}
+                  email={email}
+                  inviteAccepted={accepted}
+                />
               </div>
             </details>
           );

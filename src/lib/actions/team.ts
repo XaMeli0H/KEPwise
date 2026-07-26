@@ -247,12 +247,14 @@ async function resolveMemberUser(
   return { userId: target.user_id as string };
 }
 
-// Задать новый пароль аккаунту (старый посмотреть нельзя — только сменить).
-export async function resetMemberPassword(
+// Повторно отправить приглашение: письмо потерялось/попало в спам. Работает
+// ТОЛЬКО пока приглашение не принято — GoTrue шлёт его заново; принявшему он
+// ответит email_exists. Пароль уже вошедшего сотрудника админ сменить не может
+// вообще: публичный /recover требует капчу, а её токен добывается только в
+// браузере самого человека («Забыли пароль?» на входе).
+export async function resendMemberInvite(
   memberId: string,
-  password: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  if (password.trim().length < 6) return { ok: false, error: "passwordTooShort" };
   const { userId, error } = await resolveMemberUser(memberId);
   if (!userId) return { ok: false, error };
   let admin;
@@ -261,8 +263,14 @@ export async function resetMemberPassword(
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
-  const { error: uErr } = await admin.auth.admin.updateUserById(userId, { password });
-  if (uErr) return { ok: false, error: uErr.message };
+  const { data: found, error: gErr } = await admin.auth.admin.getUserById(userId);
+  const email = found?.user?.email;
+  if (gErr || !email) return { ok: false, error: "notFound" };
+
+  const { error: iErr } = await admin.auth.admin.inviteUserByEmail(email, {
+    redirectTo: `${await siteOrigin()}/auth/callback`,
+  });
+  if (iErr) return { ok: false, error: authErrorKey(iErr.message) };
   return { ok: true };
 }
 

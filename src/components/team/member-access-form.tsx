@@ -5,7 +5,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import {
   updateMemberAccess,
   setMemberActive,
-  resetMemberPassword,
+  resendMemberInvite,
   resetMemberTwoFa,
   changeMemberEmail,
   deleteMember,
@@ -20,15 +20,18 @@ export function MemberAccessForm({
   member,
   viewerIsOwner,
   email,
+  inviteAccepted,
 }: {
   member: OrganizationMember;
   viewerIsOwner: boolean;
   email?: string;
+  inviteAccepted: boolean;
 }) {
   const { t } = useI18n();
   const [pending, start] = useTransition();
   const [access, setAccess] = useState<ModuleAccess>(member.module_access ?? {});
   const [twoFaReset, setTwoFaReset] = useState(false);
+  const [inviteResent, setInviteResent] = useState(false);
   const { confirm, dialog } = useConfirm();
 
   // Каждое изменение сразу сохраняется на сервере (как и раньше).
@@ -80,12 +83,23 @@ export function MemberAccessForm({
           initial={email ?? ""}
           action={(v) => changeMemberEmail(member.id, v)}
         />
-        <CredentialField
-          label={t("accountPassword")}
-          type="password"
-          placeholder="••••••"
-          action={(v) => resetMemberPassword(member.id, v)}
-        />
+        {inviteAccepted ? (
+          <p className="text-xs text-muted-foreground">{t("forgotPasswordSelfHint")}</p>
+        ) : (
+          <button
+            type="button"
+            disabled={pending || inviteResent}
+            onClick={() =>
+              start(async () => {
+                const res = await resendMemberInvite(member.id);
+                if (res.ok) setInviteResent(true);
+              })
+            }
+            className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
+          >
+            {inviteResent ? `✓ ${t("inviteResent")}` : t("resendInvite")}
+          </button>
+        )}
         <div className="flex gap-4 pt-1">
           <button
             type="button"

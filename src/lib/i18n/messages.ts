@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    forgotPasswordSelfHint: "Das Passwort ändert die Person selbst: beim Login → «Passwort vergessen?»",
+    inviteResent: "Einladung erneut gesendet",
+    resendInvite: "Einladung erneut senden",
     inviteHintEmail: "Die Person erhält eine E-Mail mit einem Link und legt ihr Passwort selbst fest",
     inviteSent: "Einladung gesendet an {email}",
     emailSendFailed: "E-Mail konnte nicht gesendet werden — SMTP prüfen",
@@ -1053,6 +1056,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    forgotPasswordSelfHint: "Пароль сотрудник меняет сам: на входе → «Забыли пароль?»",
+    inviteResent: "Приглашение отправлено повторно",
+    resendInvite: "Отправить приглашение повторно",
     inviteHintEmail: "Человек получит письмо со ссылкой и задаст пароль сам",
     inviteSent: "Приглашение отправлено на {email}",
     emailSendFailed: "Письмо не отправлено — проверьте SMTP",
@@ -2057,6 +2063,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    forgotPasswordSelfHint: "Parola o schimbă persoana singură: la autentificare → «Ați uitat parola?»",
+    inviteResent: "Invitație retrimisă",
+    resendInvite: "Retrimite invitația",
     inviteHintEmail: "Persoana va primi un e-mail cu un link și își va seta singură parola",
     inviteSent: "Invitație trimisă la {email}",
     emailSendFailed: "E-mailul nu a putut fi trimis — verificați SMTP",
@@ -3061,6 +3070,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    forgotPasswordSelfHint: "The person changes their password themselves: on login → «Forgot password?»",
+    inviteResent: "Invite resent",
+    resendInvite: "Resend invite",
     inviteHintEmail: "The person gets an email with a link and sets their own password",
     inviteSent: "Invite sent to {email}",
     emailSendFailed: "Email could not be sent — check SMTP",
@@ -4065,6 +4077,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    forgotPasswordSelfHint: "Şifreyi kişi kendisi değiştirir: girişte → «Şifremi unuttum»",
+    inviteResent: "Davet yeniden gönderildi",
+    resendInvite: "Daveti yeniden gönder",
     inviteHintEmail: "Kişi bağlantı içeren bir e-posta alır ve şifresini kendisi belirler",
     inviteSent: "Davet {email} adresine gönderildi",
     emailSendFailed: "E-posta gönderilemedi — SMTP ayarlarını kontrol edin",
@@ -5069,6 +5084,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    forgotPasswordSelfHint: "Hasło zmienia sama osoba: przy logowaniu → «Nie pamiętasz hasła?»",
+    inviteResent: "Zaproszenie wysłane ponownie",
+    resendInvite: "Wyślij zaproszenie ponownie",
     inviteHintEmail: "Osoba otrzyma e-mail z linkiem i sama ustawi hasło",
     inviteSent: "Zaproszenie wysłane na {email}",
     emailSendFailed: "Nie udało się wysłać e-maila — sprawdź SMTP",
