@@ -73,8 +73,8 @@ const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
   ошибка в форме). `generatePassword()` + `createUser` → `inviteUserByEmail`.
   Порядок «сначала владелец, потом организация» и откат `deleteUser` при
   падении вставки организации сохраняются (`platform.ts:270`, `:310-315`).
-- `resetOwnerPassword` → `sendOwnerAuthEmail(orgId)`: не задаёт пароль, а шлёт
-  письмо со ссылкой (см. «Повторная отправка»).
+- `resetOwnerPassword` → `resendOwnerInvite(orgId)`: не задаёт пароль, а
+  повторно шлёт приглашение (см. «Повторная отправка»).
 - `setOwnerEmail` остаётся без изменений.
 
 ### Команда — `src/lib/actions/team.ts`
@@ -84,40 +84,55 @@ const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
 - `grantEmployeeAccess`: то же. Возвращает `{ok, error?}`.
 - `createAccount` (`team.ts:230`) — **удалить**. Мёртвый код (ноль вызовов),
   вариант «админ сам придумывает пароль», прямо противоречащий цели.
-- `resetMemberPassword(memberId, password)` → `sendMemberAuthEmail(memberId)`.
+- `resetMemberPassword(memberId, password)` → `resendMemberInvite(memberId)`.
 - `generatePassword` (`src/lib/auth/password.ts`) после этих правок остаётся без
   вызовов: все три места (`team.ts:94`, `platform.ts:282`, `platform.ts:446`)
   меняются. Файл удалить целиком; отдельного теста у него нет. Сид-скрипты
   `generatePassword` не используют — у них свои фиксированные демо-пароли, их не
   трогаем.
 
-### Повторная отправка — одно действие, две подписи
+### Повторная отправка
 
-Повторный `inviteUserByEmail` невозможен: пользователь уже зарегистрирован
-(GoTrue вернёт «email address already registered»). Значит и «приглашение не
-дошло», и «человек забыл пароль» лечатся одним и тем же —
-`resetPasswordForEmail(email, { redirectTo: origin + "/auth/reset" })` через
-standalone implicit-клиент, по образцу `requestPasswordReset`
-(`auth.ts:147-155`). Ссылка ведёт на `/auth/reset`, который решает ровно ту же
-задачу «задай себе пароль».
+Проверено живыми пробами на локальном стеке 2026-07-26 (Supabase + Mailpit),
+не по документации:
 
-Поэтому **действие одно** (`sendMemberAuthEmail` / `sendOwnerAuthEmail`), а
-двух кнопок «отправить приглашение повторно» и «сбросить пароль» не существует:
-это была бы одна и та же кнопка с разными надписями. Надпись выбирает UI по
-`last_sign_in_at` (уже приходит из `admin.auth.admin.listUsers()`, который
-страница команды и так вызывает — `settings/team/page.tsx:84`):
+| Вызов | Капча | Письмо |
+|---|---|---|
+| `inviteUserByEmail`, новый адрес | admin API, не касается | шлёт |
+| `inviteUserByEmail`, приглашение **не принято** | — | **шлёт повторно** |
+| `inviteUserByEmail`, приглашение **принято** | — | `email_exists` |
+| `resetPasswordForEmail` с сервера | **блокирует** | — |
+| `generateLink({type:"recovery"})` | — | только ссылка, письма нет |
 
-- `last_sign_in_at === null` → «Отправить приглашение повторно» (человек ещё ни
-  разу не заходил);
-- иначе → «Отправить письмо для сброса пароля».
+Отсюда два следствия.
 
-Действие принимает **только id участника/организации** и само достаёт email из
-`auth.users` сервисным клиентом — админ не должен иметь возможности разослать
-письма на произвольные адреса. Кулдаун Supabase (`max_frequency`) отдаём в UI
-понятной ошибкой «попробуйте через минуту», а не generic-текстом.
+**1. Повторное приглашение — это тот же `inviteUserByEmail`.** GoTrue сам
+различает принявших и не принявших, ничего изобретать не нужно. Действие
+(`resendMemberInvite(memberId)` / `resendOwnerInvite(orgId)`) принимает **только
+id** и само достаёт email из `auth.users` сервисным клиентом — админ не должен
+иметь возможности разослать письма на произвольные адреса.
 
-Побочная польза: `last_sign_in_at === null` — это ещё и статус «приглашение
-висит непринятым», который видно в свёрнутой строке аккордеона.
+**2. Кнопки «сбросить пароль письмом» не будет.** Капча включена
+(`config.toml:222`), `/recover` — публичный эндпоинт и требует токен, а токен
+добывается только в браузере человека. Письмо же отправляется с сервера по
+нажатию **админа**, токену взяться неоткуда. Проба возвращает
+`captcha protection: request disallowed (no captcha_token found)`.
+
+Поэтому UI разводит два состояния по `confirmed_at` — именно по нему GoTrue
+решает, сработает ли повторный invite:
+
+- `confirmed_at === null` (не принял) → кнопка «Отправить приглашение повторно»;
+- иначе → строка «Пароль сотрудник меняет сам: на входе → „Забыли пароль?“».
+
+Это не обход проблемы: `/login/forgot` уже написан, содержит виджет Turnstile и
+проходится самим человеком. Админ окончательно теряет любую власть над чужим
+паролем — ровно то, ради чего всё затевалось.
+
+Кулдаун Supabase (`max_frequency`) отдаём в UI понятной ошибкой «попробуйте
+через минуту», а не generic-текстом.
+
+Побочная польза: `confirmed_at === null` — это ещё и статус «приглашение висит
+непринятым», который видно в свёрнутой строке аккордеона.
 
 ### UI
 
@@ -135,8 +150,9 @@ standalone implicit-клиент, по образцу `requestPasswordReset`
 - `src/components/team/credentials-box.tsx` — удалить (после трёх правок выше
   вызовов не остаётся).
 - `src/components/team/member-access-form.tsx` — поле «Пароль»
-  (`CredentialField` → `resetMemberPassword`, строки 83-88) заменяется кнопкой
-  письма; новый проп `neverSignedIn: boolean` выбирает надпись. Поле email
+  (`CredentialField` → `resetMemberPassword`, строки 83-88) убирается. Новый
+  проп `inviteAccepted: boolean`: `false` → кнопка «Отправить приглашение
+  повторно», `true` → строка-подсказка про «Забыли пароль?». Поле email
   (`changeMemberEmail`) **остаётся** — опечатку в адресе надо чем-то править.
 
 ### Аккордеон в «Команда и права»
@@ -150,10 +166,10 @@ standalone implicit-клиент, по образцу `requestPasswordReset`
   браузер, общий стейт не нужен.
 - `<summary>`: имя (или email, если имени нет) · email · сводка прав; плюс ★ у
   владельца, существующая метка «Сотрудник: …» со ссылкой на карточку и метка
-  «Не заходил» при `last_sign_in_at === null`.
+  «Приглашение не принято» при `confirmed_at === null`.
 
 Страница уже собирает `emailById` через `admin.auth.admin.listUsers()`
-(`page.tsx:81-88`) — там же берём `last_sign_in_at`, второго запроса не нужно.
+(`page.tsx:81-88`) — там же берём `confirmed_at`, второго запроса не нужно.
 
 Сводка — чистая функция `summarizeAccess(access, isOwner)` в
 `src/lib/team/module-access.ts` рядом с существующей константой `MODULES`
@@ -171,9 +187,9 @@ standalone implicit-клиент, по образцу `requestPasswordReset`
 ## i18n
 
 Новые ключи во все 6 локалей через `npm run i18n:add`:
-`inviteSent`, `resendInvite`, `sendPasswordResetEmail`, `authEmailSent`,
-`inviteRateLimited`, `neverSignedIn`, `noModuleAccess`, `moduleAccessCount`,
-`ownerEmailRequired`.
+`inviteSent`, `resendInvite`, `inviteResent`, `inviteRateLimited`,
+`inviteNotAccepted`, `forgotPasswordSelfHint`, `noModuleAccess`,
+`moduleAccessCount`, `ownerEmailRequired`.
 
 Для «полного доступа» владельца новый ключ не нужен — переиспользуем
 существующий `ownerFullAccess` («Полный доступ ко всему», `messages.ts:653`).
@@ -206,7 +222,10 @@ standalone implicit-клиент, по образцу `requestPasswordReset`
 1. **Custom SMTP** (Resend/Postmark/любой) — встроенный мейлер Supabase шлёт
    только участникам проекта. Заодно оживает «Забыл пароль» на проде.
 2. **Redirect URL** `https://kepwise.de/auth/callback` в allow-list
-   (Auth → URL Configuration). `…/auth/reset` там уже есть.
+   (Auth → URL Configuration). `…/auth/reset` там уже есть. Не формальность:
+   проба показала, что GoTrue сверяет `redirect_to` **в момент клика по ссылке**,
+   а не при генерации письма. Без записи в allow-list письмо уйдёт нормальным, а
+   человек по клику молча окажется на лендинге вместо экрана «задайте пароль».
 3. **Email OTP Expiration** — поднять до 24 ч (сейчас 1 ч), чтобы приглашение не
    протухало, пока человек дойдёт до почты.
 
