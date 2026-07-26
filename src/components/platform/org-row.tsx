@@ -9,7 +9,7 @@ import {
   deleteOrgSecret,
   deleteOrganization,
   setOwnerEmail,
-  resetOwnerPassword,
+  resendOwnerInvite,
   saveOrgSettings,
 } from "@/lib/actions/platform";
 import { CARRIER_PRESETS } from "@/lib/org/carriers";
@@ -130,7 +130,8 @@ export function OrgRow({
 
   // Отдельные действия (не поля): секрет-ключ, диалоги входа/поддержки.
   const [orgKey, setOrgKey] = useState("");
-  const [newPassword, setNewPassword] = useState<string | null>(null);
+  const [inviteResent, setInviteResent] = useState(false);
+  const [inviteError, setInviteError] = useState("");
   const [dialog, setDialog] = useState<null | "enter" | "request">(null);
   const [requested, setRequested] = useState(false);
   const entry = supportEntryState({
@@ -422,35 +423,21 @@ export function OrgRow({
                 />
                 <button
                   type="button"
-                  disabled={pending}
-                  onClick={() =>
+                  disabled={pending || inviteResent}
+                  onClick={() => {
+                    setInviteError("");
                     start(async () => {
-                      const r = await resetOwnerPassword(org.id);
-                      if (r.ok && r.password) setNewPassword(r.password);
-                    })
-                  }
+                      const r = await resendOwnerInvite(org.id);
+                      if (r.ok) setInviteResent(true);
+                      else setInviteError(t(r.error ?? "error"));
+                    });
+                  }}
                   className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
                 >
-                  <AppIcon name="key" className="inline size-3.5 -translate-y-px" /> {t("resetPassword")}
+                  <AppIcon name="key" className="inline size-3.5 -translate-y-px" />{" "}
+                  {inviteResent ? `✓ ${t("inviteResent")}` : t("resendInvite")}
                 </button>
-                {newPassword && (
-                  <div className="flex items-center gap-2">
-                    <span className="w-16 shrink-0 text-xs text-muted-foreground">{t("accountPassword")}</span>
-                    <input
-                      readOnly
-                      value={newPassword}
-                      onFocus={(e) => e.target.select()}
-                      className="min-h-9 flex-1 rounded-lg border border-border bg-card px-2 text-xs font-mono"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => navigator.clipboard?.writeText(newPassword).catch(() => {})}
-                      className="min-h-9 shrink-0 rounded-lg bg-accent px-3 text-xs font-medium text-accent-foreground"
-                    >
-                      {t("copyLink")}
-                    </button>
-                  </div>
-                )}
+                {inviteError && <p className="text-xs text-danger">{inviteError}</p>}
               </div>
             )}
           </div>

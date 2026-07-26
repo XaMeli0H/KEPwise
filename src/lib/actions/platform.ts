@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { generatePassword } from "@/lib/auth/password";
+import { authErrorKey } from "@/lib/auth/auth-errors";
+import { siteOrigin } from "@/lib/actions/team";
 import { sendEmail } from "@/lib/email/send";
 import { getSessionContext } from "@/lib/auth/session";
 import {
@@ -261,42 +262,29 @@ export async function clearActiveOrg() {
 export async function createOrganization(input: {
   name: string;
   vehicleLimit: number;
-  ownerEmail?: string;
+  ownerEmail: string;
   carrier?: string;
-}): Promise<{ ok: boolean; error?: string; email?: string; password?: string }> {
+}): Promise<{ ok: boolean; error?: string; email?: string }> {
   const session = await requirePlatform();
   const supabase = await createClient();
 
-  // Владельца создаём ПЕРВЫМ: если email занят/ошибка — компанию не создаём (нет «сирот»).
-  let ownerUserId: string | undefined;
-  let email: string | undefined;
-  let password: string | undefined;
-  if (input.ownerEmail?.trim()) {
-    let admin;
-    try {
-      admin = createAdminClient();
-    } catch {
-      return { ok: false, error: "serviceKeyMissing" };
-    }
-    const ownerEmail = input.ownerEmail.trim();
-    const pw = generatePassword();
-    const { data: created, error: iErr } = await admin.auth.admin.createUser({
-      email: ownerEmail,
-      password: pw,
-      email_confirm: true,
-    });
-    if (iErr || !created?.user) {
-      return {
-        ok: false,
-        error: /registered|already|exists/i.test(iErr?.message ?? "")
-          ? "emailExists"
-          : iErr?.message ?? "error",
-      };
-    }
-    ownerUserId = created.user.id;
-    email = ownerEmail;
-    password = pw;
+  const ownerEmail = input.ownerEmail.trim();
+  if (!ownerEmail) return { ok: false, error: "ownerEmailRequired" };
+
+  // Владельца создаём ПЕРВЫМ: если email занят или письмо не ушло — компанию не
+  // создаём (нет «сирот»). Приглашение = пользователь без пароля + письмо со
+  // ссылкой на /auth/callback, где он задаёт пароль сам.
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
   }
+  const { data: created, error: iErr } = await admin.auth.admin.inviteUserByEmail(ownerEmail, {
+    redirectTo: `${await siteOrigin()}/auth/callback`,
+  });
+  if (iErr || !created?.user) return { ok: false, error: authErrorKey(iErr?.message) };
+  const ownerUserId = created.user.id;
 
   const { data, error } = await supabase
     .from("organizations")
@@ -308,25 +296,20 @@ export async function createOrganization(input: {
     .select("id")
     .single();
   if (error) {
-    // Откат: компания не создалась — убираем уже созданного владельца, чтобы не было «сирот».
-    if (ownerUserId) {
-      try {
-        createAdminClient().auth.admin.deleteUser(ownerUserId);
-      } catch {}
-    }
+    // Откат: компания не создалась — убираем уже созданного владельца.
+    try {
+      createAdminClient().auth.admin.deleteUser(ownerUserId);
+    } catch {}
     return { ok: false, error: error.message };
   }
 
-  if (ownerUserId) {
-    const admin = createAdminClient();
-    await admin.from("organization_members").insert({
-      organization_id: data.id,
-      user_id: ownerUserId,
-      is_owner: true,
-      module_access: {},
-      is_active: true,
-    });
-  }
+  await admin.from("organization_members").insert({
+    organization_id: data.id,
+    user_id: ownerUserId,
+    is_owner: true,
+    module_access: {},
+    is_active: true,
+  });
 
   // Автотриал 30 дней от даты создания — новая орга сразу с подпиской (trialing).
   try {
@@ -349,7 +332,7 @@ export async function createOrganization(input: {
     action: "create_org",
   });
   revalidatePath("/platform");
-  return { ok: true, email, password };
+  return { ok: true, email: ownerEmail };
 }
 
 // Удалить компанию целиком: каскадом чистятся все её данные и членства; auth-аккаунты её
@@ -425,10 +408,12 @@ export async function setOwnerEmail(
   return { ok: true };
 }
 
-// Хост: сбросить пароль владельца компании — возвращаем новый случайный.
-export async function resetOwnerPassword(
+// Хост: повторно отправить приглашение владельцу (письмо потерялось/в спаме).
+// Работает, пока приглашение не принято; принявшему GoTrue ответит email_exists,
+// и он меняет пароль сам через «Забыли пароль?» на входе.
+export async function resendOwnerInvite(
   orgId: string,
-): Promise<{ ok: boolean; error?: string; password?: string }> {
+): Promise<{ ok: boolean; error?: string }> {
   await requirePlatform();
   let admin;
   try {
@@ -443,10 +428,16 @@ export async function resetOwnerPassword(
     .eq("is_owner", true)
     .maybeSingle();
   if (!owner) return { ok: false, error: "notFound" };
-  const password = generatePassword();
-  const { error } = await admin.auth.admin.updateUserById(owner.user_id as string, { password });
-  if (error) return { ok: false, error: error.message };
-  return { ok: true, password };
+
+  const { data: found } = await admin.auth.admin.getUserById(owner.user_id as string);
+  const email = found?.user?.email;
+  if (!email) return { ok: false, error: "notFound" };
+
+  const { error } = await admin.auth.admin.inviteUserByEmail(email, {
+    redirectTo: `${await siteOrigin()}/auth/callback`,
+  });
+  if (error) return { ok: false, error: authErrorKey(error.message) };
+  return { ok: true };
 }
 
 // Пометить обращение/идею как обработанное (платформенный админ).
