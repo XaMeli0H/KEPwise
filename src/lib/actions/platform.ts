@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { authErrorKey } from "@/lib/auth/auth-errors";
+import { probeEmailRegistered } from "@/lib/auth/admin-users";
 import { siteOrigin } from "@/lib/actions/team";
 import { sendEmail } from "@/lib/email/send";
 import { getSessionContext } from "@/lib/auth/session";
@@ -280,11 +281,29 @@ export async function createOrganization(input: {
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
+  // Занятость адреса проверяем ДО письма: inviteUserByEmail не ошибается на
+  // адресе с непринятым приглашением — он повторно шлёт письмо и возвращает
+  // ЧУЖОГО существующего пользователя. Тогда откат ниже удалил бы живой чужой
+  // аккаунт вместе с его членствами и профилем. "unknown" = отказ (без
+  // подтверждения «свободен» удалять пользователя при откате нельзя).
+  const probe = await probeEmailRegistered(ownerEmail);
+  if (probe === "exists") return { ok: false, error: "emailExists" };
+  if (probe === "unknown") return { ok: false, error: "error" };
+
   const { data: created, error: iErr } = await admin.auth.admin.inviteUserByEmail(ownerEmail, {
     redirectTo: `${await siteOrigin()}/auth/callback`,
   });
   if (iErr || !created?.user) return { ok: false, error: authErrorKey(iErr?.message) };
   const ownerUserId = created.user.id;
+
+  // Страховка от гонки: у только что созданного приглашением пользователя
+  // членств нет вообще. Есть — вернулся чужой, удалять его нельзя.
+  const { data: existingMemberships } = await admin
+    .from("organization_members")
+    .select("id")
+    .eq("user_id", ownerUserId)
+    .limit(1);
+  if (existingMemberships?.length) return { ok: false, error: "emailExists" };
 
   const { data, error } = await supabase
     .from("organizations")
@@ -296,20 +315,28 @@ export async function createOrganization(input: {
     .select("id")
     .single();
   if (error) {
-    // Откат: компания не создалась — убираем уже созданного владельца.
-    try {
-      createAdminClient().auth.admin.deleteUser(ownerUserId);
-    } catch {}
-    return { ok: false, error: error.message };
+    // Откат: компания не создалась — убираем созданного нами владельца.
+    // await обязателен: на Vercel «выстрелил и забыл» промис может не успеть.
+    console.error("[platform/createOrganization] org insert failed:", error.message);
+    await admin.auth.admin.deleteUser(ownerUserId).catch(() => {});
+    return { ok: false, error: "error" };
   }
 
-  await admin.from("organization_members").insert({
+  // Молчать нельзя: это единственный путь появления владельца. Иначе компания
+  // остаётся без владельца, а админ видит «Приглашение отправлено».
+  const { error: ownerErr } = await admin.from("organization_members").insert({
     organization_id: data.id,
     user_id: ownerUserId,
     is_owner: true,
     module_access: {},
     is_active: true,
   });
+  if (ownerErr) {
+    console.error("[platform/createOrganization] owner insert failed:", ownerErr.message);
+    await admin.from("organizations").delete().eq("id", data.id);
+    await admin.auth.admin.deleteUser(ownerUserId).catch(() => {});
+    return { ok: false, error: "ownerLinkFailed" };
+  }
 
   // Автотриал 30 дней от даты создания — новая орга сразу с подпиской (trialing).
   try {

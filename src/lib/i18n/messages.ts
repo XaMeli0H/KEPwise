@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    ownerLinkFailed: "Inhaber konnte nicht zugeordnet werden — Firma wurde nicht angelegt.",
     ownerEmailRequired: "E-Mail des Inhabers ist erforderlich",
     forbidden: "Keine ausreichenden Rechte",
     forgotPasswordSelfHint: "Das Passwort ändert die Person selbst: beim Login → «Passwort vergessen?»",
@@ -624,8 +625,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     resetPassword: "Passwort zurücksetzen",
     deleteOrgConfirm: "Firma mit allen Daten löschen?",
     deleteOrg: "Firma löschen",
-    copiedLink: "Kopiert ✓",
-    copyLink: "Kopieren",
     inviteLinkReady: "Einladungslink — an die Person senden:",
     deleteAccountConfirm: "Konto endgültig löschen?",
     deleteAccount: "Konto löschen",
@@ -1055,6 +1054,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    ownerLinkFailed: "Не удалось назначить владельца — компания не создана.",
     ownerEmailRequired: "Нужен email владельца",
     forbidden: "Недостаточно прав",
     forgotPasswordSelfHint: "Пароль сотрудник меняет сам: на входе → «Забыли пароль?»",
@@ -1630,8 +1630,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     resetPassword: "Сбросить пароль",
     deleteOrgConfirm: "Удалить компанию со всеми данными?",
     deleteOrg: "Удалить компанию",
-    copiedLink: "Скопировано ✓",
-    copyLink: "Копировать",
     inviteLinkReady: "Ссылка-приглашение — отправьте человеку:",
     deleteAccountConfirm: "Удалить аккаунт безвозвратно?",
     deleteAccount: "Удалить аккаунт",
@@ -2061,6 +2059,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    ownerLinkFailed: "Proprietarul nu a putut fi atribuit — firma nu a fost creată.",
     ownerEmailRequired: "E-mailul proprietarului este obligatoriu",
     forbidden: "Drepturi insuficiente",
     forgotPasswordSelfHint: "Parola o schimbă persoana singură: la autentificare → «Ați uitat parola?»",
@@ -2636,8 +2635,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     resetPassword: "Resetează parola",
     deleteOrgConfirm: "Ștergi firma cu toate datele?",
     deleteOrg: "Șterge firma",
-    copiedLink: "Copiat ✓",
-    copyLink: "Copiază",
     inviteLinkReady: "Link de invitație — trimite-l persoanei:",
     deleteAccountConfirm: "Ștergi contul definitiv?",
     deleteAccount: "Șterge contul",
@@ -3067,6 +3064,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    ownerLinkFailed: "Could not assign the owner — the company was not created.",
     ownerEmailRequired: "Owner email is required",
     forbidden: "Insufficient permissions",
     forgotPasswordSelfHint: "The person changes their password themselves: on login → «Forgot password?»",
@@ -3642,8 +3640,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     resetPassword: "Reset password",
     deleteOrgConfirm: "Delete company with all its data?",
     deleteOrg: "Delete company",
-    copiedLink: "Copied ✓",
-    copyLink: "Copy",
     inviteLinkReady: "Invite link — send it to the person:",
     deleteAccountConfirm: "Delete account permanently?",
     deleteAccount: "Delete account",
@@ -4073,6 +4069,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    ownerLinkFailed: "Sahip atanamadı — şirket oluşturulmadı.",
     ownerEmailRequired: "Sahibin e-postası gerekli",
     forbidden: "Yetersiz yetki",
     forgotPasswordSelfHint: "Şifreyi kişi kendisi değiştirir: girişte → «Şifremi unuttum»",
@@ -4648,8 +4645,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     resetPassword: "Şifreyi sıfırla",
     deleteOrgConfirm: "Şirketi tüm verileriyle sil?",
     deleteOrg: "Şirketi sil",
-    copiedLink: "Kopyalandı ✓",
-    copyLink: "Kopyala",
     inviteLinkReady: "Davet bağlantısı — kişiye gönderin:",
     deleteAccountConfirm: "Hesabı kalıcı olarak sil?",
     deleteAccount: "Hesabı sil",
@@ -5079,6 +5074,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    ownerLinkFailed: "Nie udało się przypisać właściciela — firma nie została utworzona.",
     ownerEmailRequired: "Wymagany e-mail właściciela",
     forbidden: "Niewystarczające uprawnienia",
     forgotPasswordSelfHint: "Hasło zmienia sama osoba: przy logowaniu → «Nie pamiętasz hasła?»",
@@ -5654,8 +5650,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     resetPassword: "Zresetuj hasło",
     deleteOrgConfirm: "Usunąć firmę z wszystkimi danymi?",
     deleteOrg: "Usuń firmę",
-    copiedLink: "Skopiowano ✓",
-    copyLink: "Kopiuj",
     inviteLinkReady: "Link zaproszenia — wyślij osobie:",
     deleteAccountConfirm: "Usunąć konto na zawsze?",
     deleteAccount: "Usuń konto",

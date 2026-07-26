@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, isAdmin, isOwner, assertCanWrite } from "@/lib/auth/session";
 import { authErrorKey } from "@/lib/auth/auth-errors";
+import { probeEmailRegistered } from "@/lib/auth/admin-users";
 import { type ModuleAccess } from "@/types/database";
 
 // Базовый URL приложения (для ссылок в письмах-приглашениях).
@@ -77,14 +78,13 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
 // `invited` отвечает ровно на «письмо ушло?» и не зависит от `ok`/`userId`: после
 // успешного inviteUserByEmail упасть может ещё вставка членства, и тогда молчать
 // нельзя — иначе админ решит, что приглашения не было, и заведёт второй аккаунт.
-export async function inviteAccount(input: {
-  fullName: string;
-  email: string;
-  moduleAccess: ModuleAccess;
-}): Promise<{ ok: boolean; error?: string; invited?: boolean; userId?: string }> {
-  const session = await requireAdmin();
-  const orgId = session.organization!.id;
-
+//
+// Внутреннее ядро: отдаёт userId, наружу его не показываем (см. inviteAccount).
+async function inviteToOrg(
+  orgId: string,
+  input: { fullName: string; email: string; moduleAccess: ModuleAccess },
+  allowAdminGrant: boolean,
+): Promise<{ ok: boolean; error?: string; invited?: boolean; userId?: string }> {
   let admin;
   try {
     admin = createAdminClient();
@@ -93,16 +93,37 @@ export async function inviteAccount(input: {
   }
 
   const access: ModuleAccess = { ...input.moduleAccess };
-  if (!isOwner(session) && !session.isPlatformAdmin) delete access.admin;
+  if (!allowAdminGrant) delete access.admin;
 
   const email = input.email.trim();
   const fullName = input.fullName.trim();
+
+  // Занятость адреса проверяем ДО письма: inviteUserByEmail не ошибается на
+  // адресе с непринятым приглашением — он повторно шлёт письмо и возвращает
+  // уже существующего (возможно, ЧУЖОГО) пользователя. Без этой проверки мы бы
+  // перезаписали его профиль сервисным клиентом и втащили его в свою орг.
+  // "unknown" трактуем как отказ: без подтверждения «адрес свободен» писать
+  // сервисным клиентом нельзя (проверка ходит в тот же Supabase, что и invite).
+  const probe = await probeEmailRegistered(email);
+  if (probe === "exists") return { ok: false, error: "emailExists" };
+  if (probe === "unknown") return { ok: false, error: "error" };
+
   const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
     redirectTo: `${await siteOrigin()}/auth/callback`,
     data: { full_name: fullName },
   });
   // Письмо не ушло — пользователь не создан. «Аккаунт есть, войти некому» не бывает.
   if (error || !data?.user) return { ok: false, error: authErrorKey(error?.message) };
+
+  // Страховка от гонки (два админа зовут один адрес одновременно): у только что
+  // созданного пользователя членств нет вообще. Есть — значит вернулся чужой,
+  // и трогать его профиль/членства мы не имеем права.
+  const { data: existing } = await admin
+    .from("organization_members")
+    .select("id")
+    .eq("user_id", data.user.id)
+    .limit(1);
+  if (existing?.length) return { ok: false, error: "emailExists" };
 
   await admin.from("profiles").upsert({ id: data.user.id, full_name: fullName });
   const { error: mErr } = await admin.from("organization_members").insert({
@@ -112,9 +133,28 @@ export async function inviteAccount(input: {
     module_access: access,
     is_active: true,
   });
-  if (mErr) return { ok: false, invited: true, error: mErr.message };
+  // Сырой текст Postgres пользователю не показываем — generic-ключ + лог.
+  if (mErr) {
+    console.error("[team/inviteToOrg] membership insert failed:", mErr.message);
+    return { ok: false, invited: true, error: "error" };
+  }
   revalidatePath("/settings/team");
   return { ok: true, invited: true, userId: data.user.id };
+}
+
+export async function inviteAccount(input: {
+  fullName: string;
+  email: string;
+  moduleAccess: ModuleAccess;
+}): Promise<{ ok: boolean; error?: string; invited?: boolean }> {
+  const session = await requireAdmin();
+  // userId — внутренняя деталь, клиенту его не сериализуем.
+  const { ok, error, invited } = await inviteToOrg(
+    session.organization!.id,
+    input,
+    isOwner(session) || Boolean(session.isPlatformAdmin),
+  );
+  return { ok, error, invited };
 }
 
 // Создать аккаунт для сотрудника и связать: ядро inviteAccount + employees.user_id.
@@ -137,13 +177,13 @@ export async function grantEmployeeAccess(input: {
   if (!emp) return { ok: false, error: "notFound" };
   if (emp.user_id) return { ok: false, error: "alreadyLinked" };
 
-  const res = await inviteAccount({
-    fullName: input.fullName,
-    email: input.email,
-    moduleAccess: input.moduleAccess,
-  });
-  // userId — внутренняя деталь, клиенту его не сериализуем. Признак отправки письма
-  // прокидываем как есть: он живёт отдельно от ok/userId (см. inviteAccount).
+  const res = await inviteToOrg(
+    orgId,
+    { fullName: input.fullName, email: input.email, moduleAccess: input.moduleAccess },
+    isOwner(session) || Boolean(session.isPlatformAdmin),
+  );
+  // Признак отправки письма прокидываем как есть: он живёт отдельно от ok/userId
+  // (см. inviteToOrg). userId наружу не отдаём — он нужен только здесь.
   if (!res.ok || !res.userId) return { ok: false, invited: res.invited, error: res.error };
 
   const { data: linked, error: linkErr } = await supabase
@@ -155,10 +195,13 @@ export async function grantEmployeeAccess(input: {
     .select("id");
   // Приглашение уже ушло — invited:true, чтобы UI не соврал «ничего не произошло».
   if (linkErr) {
+    if (linkErr.code !== "23505") {
+      console.error("[team/grantEmployeeAccess] link failed:", linkErr.message);
+    }
     return {
       ok: false,
       invited: true,
-      error: linkErr.code === "23505" ? "alreadyLinked" : linkErr.message,
+      error: linkErr.code === "23505" ? "alreadyLinked" : "error",
     };
   }
   // Гонка: сотрудника успели связать параллельно — не перезаписываем чужую связь.
@@ -203,7 +246,8 @@ export async function linkEmployeeAccount(
     .select("id");
   if (error) {
     // 23505 — аккаунт уже привязан к другому сотруднику (уникальный индекс).
-    return { ok: false, error: error.code === "23505" ? "alreadyLinked" : error.message };
+    if (error.code !== "23505") console.error("[team/linkEmployeeAccount]", error.message);
+    return { ok: false, error: error.code === "23505" ? "alreadyLinked" : "error" };
   }
   if (!updated?.length) return { ok: false, error: "alreadyLinked" }; // сотрудник уже связан
   revalidatePath(`/employees/${employeeId}`);
@@ -223,7 +267,10 @@ export async function unlinkEmployeeAccess(
     .update({ user_id: null })
     .eq("id", employeeId)
     .eq("organization_id", orgId);
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    console.error("[team/unlinkEmployeeAccess]", error.message);
+    return { ok: false, error: "error" };
+  }
   revalidatePath(`/employees/${employeeId}`);
   revalidatePath("/settings/team");
   return { ok: true };
