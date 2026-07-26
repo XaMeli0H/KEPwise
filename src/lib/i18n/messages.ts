@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    emailInvalid: "Ungültige E-Mail-Adresse",
     ownerLinkFailed: "Inhaber konnte nicht zugeordnet werden — Firma wurde nicht angelegt.",
     ownerEmailRequired: "E-Mail des Inhabers ist erforderlich",
     forbidden: "Keine ausreichenden Rechte",
@@ -1054,6 +1055,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    emailInvalid: "Некорректный формат email",
     ownerLinkFailed: "Не удалось назначить владельца — компания не создана.",
     ownerEmailRequired: "Нужен email владельца",
     forbidden: "Недостаточно прав",
@@ -2059,6 +2061,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    emailInvalid: "Adresă de email invalidă",
     ownerLinkFailed: "Proprietarul nu a putut fi atribuit — firma nu a fost creată.",
     ownerEmailRequired: "E-mailul proprietarului este obligatoriu",
     forbidden: "Drepturi insuficiente",
@@ -3064,6 +3067,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    emailInvalid: "Invalid email address",
     ownerLinkFailed: "Could not assign the owner — the company was not created.",
     ownerEmailRequired: "Owner email is required",
     forbidden: "Insufficient permissions",
@@ -4069,6 +4073,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    emailInvalid: "Geçersiz e-posta adresi",
     ownerLinkFailed: "Sahip atanamadı — şirket oluşturulmadı.",
     ownerEmailRequired: "Sahibin e-postası gerekli",
     forbidden: "Yetersiz yetki",
@@ -5074,6 +5079,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    emailInvalid: "Nieprawidłowy adres e-mail",
     ownerLinkFailed: "Nie udało się przypisać właściciela — firma nie została utworzona.",
     ownerEmailRequired: "Wymagany e-mail właściciela",
     forbidden: "Niewystarczające uprawnienia",

@@ -36,8 +36,10 @@ export async function probeEmailRegistered(email: string): Promise<EmailProbe> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!serviceKey || !url) return "unknown";
   try {
+    // per_page: без него GoTrue отдаёт дефолтную (первую) страницу — при точном
+    // совпадении на не-первой странице проверка молча решит, что адрес свободен.
     const res = await fetch(
-      `${url}/auth/v1/admin/users?filter=${encodeURIComponent(email.trim())}`,
+      `${url}/auth/v1/admin/users?filter=${encodeURIComponent(email.trim())}&per_page=200`,
       {
         headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
         cache: "no-store",

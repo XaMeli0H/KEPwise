@@ -6,6 +6,7 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { safeNextPath } from "@/lib/auth/safe-next";
+import { authErrorKey } from "@/lib/auth/auth-errors";
 import { siteUrl } from "@/lib/site";
 
 export async function signIn(formData: FormData) {
@@ -259,9 +260,8 @@ export async function changeOwnEmail(email: string): Promise<{ ok: boolean; erro
     email: email.trim(),
     email_confirm: true,
   });
-  if (error) {
-    if (/registered|already|exists/i.test(error.message)) return { ok: false, error: "emailExists" };
-    return { ok: false, error: error.message };
-  }
+  // Сырой текст GoTrue пользователю не показываем — сопоставляем через общий
+  // маппер (см. auth-errors.ts), иначе UI замаскирует его в generic "Ошибка".
+  if (error) return { ok: false, error: authErrorKey(error.message) };
   return { ok: true };
 }

@@ -118,12 +118,22 @@ async function inviteToOrg(
   // Страховка от гонки (два админа зовут один адрес одновременно): у только что
   // созданного пользователя членств нет вообще. Есть — значит вернулся чужой,
   // и трогать его профиль/членства мы не имеем права.
-  const { data: existing } = await admin
+  const { data: existing, error: raceErr } = await admin
     .from("organization_members")
     .select("id")
     .eq("user_id", data.user.id)
     .limit(1);
-  if (existing?.length) return { ok: false, error: "emailExists" };
+  // Fail-closed: выборка не удалась — трактуем как «гонка не исключена», не
+  // как «гонки нет», иначе рискуем перезаписать профиль/членства чужого юзера.
+  if (raceErr) {
+    console.error("[team/inviteToOrg] race check failed:", raceErr.message);
+    return { ok: false, error: "error" };
+  }
+  // Раз inviteUserByEmail дошёл сюда без ошибки, а у вернувшегося юзера уже
+  // есть чужое членство — это не наш свежесозданный аккаунт, а чужой
+  // непринятый (confirmed_at is null, см. admin-users.ts): GoTrue в этом
+  // случае молча шлёт письмо ПОВТОРНО. invited:true — письмо реально ушло.
+  if (existing?.length) return { ok: false, invited: true, error: "emailExists" };
 
   await admin.from("profiles").upsert({ id: data.user.id, full_name: fullName });
   const { error: mErr } = await admin.from("organization_members").insert({
@@ -359,10 +369,9 @@ export async function changeMemberEmail(
     email: email.trim(),
     email_confirm: true,
   });
-  if (uErr) {
-    if (/registered|already|exists/i.test(uErr.message)) return { ok: false, error: "emailExists" };
-    return { ok: false, error: uErr.message };
-  }
+  // Сырой текст GoTrue пользователю не показываем — сопоставляем через общий
+  // маппер (см. auth-errors.ts), иначе UI замаскирует его в generic "Ошибка".
+  if (uErr) return { ok: false, error: authErrorKey(uErr.message) };
   revalidatePath("/settings/team");
   return { ok: true };
 }

@@ -298,11 +298,17 @@ export async function createOrganization(input: {
 
   // Страховка от гонки: у только что созданного приглашением пользователя
   // членств нет вообще. Есть — вернулся чужой, удалять его нельзя.
-  const { data: existingMemberships } = await admin
+  const { data: existingMemberships, error: raceErr } = await admin
     .from("organization_members")
     .select("id")
     .eq("user_id", ownerUserId)
     .limit(1);
+  // Fail-closed: выборка не удалась — трактуем как «гонка не исключена», не
+  // как «гонки нет», иначе рискуем сделать владельцем новой орги чужого юзера.
+  if (raceErr) {
+    console.error("[platform/createOrganization] race check failed:", raceErr.message);
+    return { ok: false, error: "error" };
+  }
   if (existingMemberships?.length) return { ok: false, error: "emailExists" };
 
   const { data, error } = await supabase
@@ -318,7 +324,9 @@ export async function createOrganization(input: {
     // Откат: компания не создалась — убираем созданного нами владельца.
     // await обязателен: на Vercel «выстрелил и забыл» промис может не успеть.
     console.error("[platform/createOrganization] org insert failed:", error.message);
-    await admin.auth.admin.deleteUser(ownerUserId).catch(() => {});
+    await admin.auth.admin.deleteUser(ownerUserId).catch((e) => {
+      console.error("[platform/createOrganization] rollback owner delete failed:", ownerUserId, e);
+    });
     return { ok: false, error: "error" };
   }
 
@@ -333,8 +341,25 @@ export async function createOrganization(input: {
   });
   if (ownerErr) {
     console.error("[platform/createOrganization] owner insert failed:", ownerErr.message);
-    await admin.from("organizations").delete().eq("id", data.id);
-    await admin.auth.admin.deleteUser(ownerUserId).catch(() => {});
+    // Откат тоже не должен молчать: если он не пройдёт, останется компания без
+    // владельца, и это единственный след для диагностики (id и организации, и юзера).
+    const { error: orgDelErr } = await admin.from("organizations").delete().eq("id", data.id);
+    if (orgDelErr) {
+      console.error(
+        "[platform/createOrganization] rollback org delete failed:",
+        data.id,
+        ownerUserId,
+        orgDelErr.message,
+      );
+    }
+    await admin.auth.admin.deleteUser(ownerUserId).catch((e) => {
+      console.error(
+        "[platform/createOrganization] rollback owner delete failed:",
+        data.id,
+        ownerUserId,
+        e,
+      );
+    });
     return { ok: false, error: "ownerLinkFailed" };
   }
 
@@ -427,10 +452,9 @@ export async function setOwnerEmail(
     email: email.trim(),
     email_confirm: true,
   });
-  if (error) {
-    if (/registered|already|exists/i.test(error.message)) return { ok: false, error: "emailExists" };
-    return { ok: false, error: error.message };
-  }
+  // Сырой текст GoTrue пользователю не показываем — сопоставляем через общий
+  // маппер (см. auth-errors.ts), иначе UI замаскирует его в generic "Ошибка".
+  if (error) return { ok: false, error: authErrorKey(error.message) };
   revalidatePath("/platform");
   return { ok: true };
 }

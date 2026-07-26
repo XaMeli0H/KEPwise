@@ -9,6 +9,10 @@ describe("authErrorKey", () => {
     expect(authErrorKey("Email already exists")).toBe("emailExists");
   });
 
+  it("невалидный формат → emailInvalid", () => {
+    expect(authErrorKey("Unable to validate email address: invalid format")).toBe("emailInvalid");
+  });
+
   it("кулдаун отправки → inviteRateLimited", () => {
     expect(authErrorKey("For security purposes, you can only request this after 60 seconds")).toBe(
       "inviteRateLimited",
