@@ -703,7 +703,9 @@ export async function deleteOrgSecret(
 // Месячный лимит ИИ по токенам (вход+выход). 0 = ИИ выключен для орг.
 export async function setOrgAiTokenLimit(orgId: string, limit: number) {
   const session = await requirePlatform();
-  const supabase = await createClient();
+  // Платформенный UPDATE чужой орг — только через admin-клиент: RLS (после миграции 060)
+  // разрешает UPDATE organizations лишь org-admin/support-сессии, иначе молча 0 строк.
+  const supabase = createAdminClient();
   const { error } = await supabase
     .from("organizations")
     .update({ ai_token_limit: Math.max(0, Math.round(limit)) })
@@ -720,7 +722,8 @@ export async function setOrgAiTokenLimit(orgId: string, limit: number) {
 // Месячный лимит ИИ-вызовов организации. 0 = ИИ выключен для орг.
 export async function setOrgAiLimit(orgId: string, limit: number) {
   const session = await requirePlatform();
-  const supabase = await createClient();
+  // Платформенный UPDATE чужой орг — только через admin-клиент (см. setOrgAiTokenLimit).
+  const supabase = createAdminClient();
   const { error } = await supabase
     .from("organizations")
     .update({ ai_monthly_limit: Math.max(0, Math.round(limit)) })
@@ -944,7 +947,10 @@ export async function saveOrgSettings(
   },
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requirePlatform();
-  const supabase = await createClient();
+  // Платформенный UPDATE чужой орг — только через admin-клиент: иначе RLS молча теряет
+  // запись полей орг (лимиты/carrier/ИИ) при сохранении карточки чужой компании,
+  // а функция всё равно вернёт ok:true. Подписка и так идёт через setSubscriptionState.
+  const supabase = createAdminClient();
 
   const { error } = await supabase
     .from("organizations")
