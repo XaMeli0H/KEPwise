@@ -1,0 +1,74 @@
+{
+  "firefox": {
+    "locales": {
+      "de": {
+        "status": 200,
+        "lang": "de",
+        "console": [],
+        "pageerrors": []
+      },
+      "ru": {
+        "status": 200,
+        "lang": "ru",
+        "console": [],
+        "pageerrors": []
+      },
+      "en": {
+        "status": 200,
+        "lang": "en",
+        "console": [],
+        "pageerrors": []
+      },
+      "tr": {
+        "status": 200,
+        "lang": "tr",
+        "console": [],
+        "pageerrors": []
+      }
+    },
+    "overflow": {
+      "320": false,
+      "375": false,
+      "390": false,
+      "768": false,
+      "1440": false,
+      "2560": false
+    },
+    "special": {
+      "reducedMotionHidden": 0,
+      "noJsHidden": 13
+    }
+  },
+  "offline": {
+    "sw": {
+      "supported": true,
+      "count": 1,
+      "controller": true,
+      "scriptURLs": [
+        "http://localhost:3000/sw.js"
+      ]
+    },
+    "offlineHome": {
+      "status": 200,
+      "bodyLen": 95
+    },
+    "offlineDeep": {
+      "status": 200,
+      "url": "http://localhost:3000/fleet",
+      "bodyText": "Keine Verbindung\n\nDu bist offline. Bitte prüfe deine Internetverbindung und versuche es erneut."
+    }
+  },
+  "perf": {
+    "ttfb": 7,
+    "domContentLoaded": 17,
+    "load": 67,
+    "fcp": 52,
+    "lcp": 52,
+    "cls": 0.008,
+    "transferSize": 28003,
+    "jsBytesKB": 0,
+    "imgBytesKB": 152,
+    "biggestImgKB": 34,
+    "reqCount": 38
+  }
+}

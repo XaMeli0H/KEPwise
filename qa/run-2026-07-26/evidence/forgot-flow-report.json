@@ -1,0 +1,18 @@
+{
+  "existing": {
+    "form": {
+      "title": "KEPwise",
+      "heading": "",
+      "hasEmail": true
+    },
+    "msgAfter": "Passwort zurücksetzen\n\nGeben Sie Ihre E-Mail-Adresse ein — wir senden Ihnen einen Link zum Zurücksetzen des Passworts.\n\nE-Mail\nLink senden\nZurück\n🍪 Diese Anwendung verwendet nur technisch notwendige Cookies (Anmeldung, Sprache, Design). Kein Tracking. Welche Cookies? · Datenschutz\nVerstanden"
+  },
+  "nonexistent": {
+    "form": {
+      "title": "KEPwise",
+      "heading": "",
+      "hasEmail": true
+    },
+    "msgAfter": "Passwort zurücksetzen\n\nGeben Sie Ihre E-Mail-Adresse ein — wir senden Ihnen einen Link zum Zurücksetzen des Passworts.\n\nE-Mail\nLink senden\nZurück\n🍪 Diese Anwendung verwendet nur technisch notwendige Cookies (Anmeldung, Sprache, Design). Kein Tracking. Welche Cookies? · Datenschutz\nVerstanden"
+  }
+}

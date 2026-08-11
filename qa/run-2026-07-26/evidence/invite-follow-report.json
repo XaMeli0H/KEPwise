@@ -1,0 +1,25 @@
+{
+  "link": "http://127.0.0.1:54321/auth/v1/verify?token=0965550e6f2b173d3c7e96629165490df51049470c7ea0c27a49c817&type=recovery&redirect_to=http://localhost:3000/auth/reset",
+  "steps": [],
+  "afterLink": {
+    "url": "http://localhost:3000/auth/reset",
+    "title": "KEPwise",
+    "bodySnippet": "Passwort zurücksetzen\n\nSmarte Logistik. Bessere Kontrolle.\n\nSpeichern\n🍪 Diese Anwendung verwendet nur technisch notwendige Cookies (Anmeldung, Sprache, Design). Kein Tracking. Welche Cookies? · Datenschutz\nVerstanden"
+  },
+  "passwordFields": [
+    {
+      "name": "Neues Passwort",
+      "required": true
+    },
+    {
+      "name": "Passwort wiederholen",
+      "required": true
+    }
+  ],
+  "submitClicked": true,
+  "afterSubmit": {
+    "url": "http://localhost:3000/fleet",
+    "bodySnippet": "KEPwise\n\nSmarte Logistik. Bessere Kontrolle.\n\n1\n\n16\n\nFrei\n\n12\n\nIm Einsatz\n\n7\n\nBald Service\n\n0\n\nIn Reparatur\n\n0\n\nDefekt\n\n6\n\nElektro\n\nMERCEDES-BENZ\n\neSprinter\n\n2019\n\nElektro\nIm Einsatz\nMI\nMihai Ionescu\n\nB-KEP 1001\n\n№ 1\n\n81.200\n\nKM\n\n11.500\n\nBIS SERVICE\n\nFORD\n\nTransit\n\n2020\n\nDiesel\nIm Einsatz\nIP\nIon Pop"
+  },
+  "consoleErrors": []
+}

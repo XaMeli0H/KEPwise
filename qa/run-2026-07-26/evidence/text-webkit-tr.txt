@@ -1,0 +1,196 @@
+KEPwise
+Giriş
+Ücretsiz deneyin
+
+KARGO DAĞITIM TAŞERONLARI İÇİN
+
+Kaosa son.
+Filo, sürücüler ve turlar — hepsi tek uygulamada.
+
+Bütün işletmeniz tek uygulamada: kim sürüyor, hangi araç, TÜV ne zaman — kağıt yok, Excel yok, günde 20 telefon yok. 5 araç ve üzeri filolar için. Sürücülerinizin dilinde.
+
+30 gün ücretsiz deneyin
+WhatsApp'tan demo isteyin
+
+Kargo lojistiğinin içinden gelenler tarafından geliştirildi — gerçek bir GLS taşeronunda her gün kullanılıyor.
+
+Gününüz böyle mi geçiyor?
+„Yarın 27. tura kim çıkıyor?“
+Günde 20 telefon — plan ise yalnızca kafanızda. Bir gün hastalanırsanız işletme durur.
+„Şu an hangi araç boş?“
+Kağıt, Excel, hafıza: neyin boş, neyin serviste olduğunu ve bakımın ne zaman geldiğini kimse tam bilmiyor.
+„TÜV geçen hafta doldu.“
+Mektup kağıt yığınında kayboldu. Sonuç: ceza ve bir gün yatan araç — hesap hızla birkaç yüz euroyu bulur. Ve depo bunu unutmaz.
+„Yeni sürücü pazartesi başlıyor.“
+Sözleşme, kimlik, tarayıcı, tur — üç gün telefon, sonunda yine bir şey eksik.
+⚖ YASAL ZORUNLULUK
+„PQ KEP belgesi zamanı.“
+Klasörlerde koca bir akşam: araçlar, sürücüler, belgeler — süre ise daralıyor.
+Kağıt, Excel ve telefon zincirleri yerine tek uygulama
+
+KEPwise her şeyi sizin için hatırlar — tarihler, belgeler, atamalar. Kafanız işinize kalır.
+
+Filo kontrol altında
+Her araç için trafik ışığı durumu
+TÜV ve servis: uygulama zamanında hatırlatır
+Hasarlar belgeli — şema ve fotoğraf
+İzinler ve vardiyalar tek bakışta
+Bu hafta kim çalışıyor? Tek bakış yeter
+Telefon zinciri olmadan izin planlayın
+Raporlar anında görünür
+İşe alım saatler değil, dakikalar
+Sözleşmeden tura kontrol listesi — hiçbir şey eksik kalmaz
+Süre hatırlatmalı belgeler
+Herkes neyin eksik olduğunu görür
+Turlar net şekilde atanmış
+Sürücü ↔ araç ↔ tur — her zaman güncel
+İki tıkla yedek sürücü
+Depo ve ofis için netlik
+✓ KANIT NİTELİĞİNDE
+Hasar mı? Belgelendi, imzalandı, tartışılmaz.
+
+Her teslimde eksiksiz bir hasar raporu oluşur — „ben yapmadım“ tartışmaları biter.
+
+Hasarlar doğrudan araç şeması üzerinde işaretlenir — 5 görünüm, fotoğraflı
+Üç imza: sürücü, kontrolör, tanık — dijital, zaman damgalı
+Yorumlar otomatik çevrilir — herkes raporu kendi dilinde okur
+Sorumlu kişi ve onarım maliyeti kayıt altında — net sorumluluk
+Kağıt arşiv yok: raporlar 10 yıl dijital saklanır — her denetimde elinizin altında
+✍ Sürücü ✓
+✍ Kontrolör ✓
+✍ Tanık ✓
+Raporun tamamını gör ▾
+✦ YAPAY ZEKA ASİSTANI
+İşletmenizi tanıyan bir asistan.
+
+Sadece sorun — yazıyla veya sesle. Asistan verilerinizi bilir ve sizin dilinizde yanıtlar.
+
+Sesle veya yazıyla sorun: „Yarın kim izinli?“
+„Hangi araç fazla yakıt yakıyor?“ diye sorun — cevap anında, Excel'siz
+Fotoğraftan hasarı tanır — kaydı yapay zeka önerir
+Şikayet fotoğraftan — yeniden yazmadan
+Raporları okur ve kendisi doldurur: dosyayı ekleyin (yakıt, personel) — asistan her şeyi girer
+⚖ YASAL GEREKLİLİK · PQ-KEP.DE
+PQ KEP kontrol altında — ön yeterliliğe hazır.
+
+GLS, DPD, Hermes ve diğerleri PQ KEP yeterliliğini şart koşuyor — KEPwise, tüm Alman kargo servislerinin alt yüklenicileriyle çalışır. Tüm veriler ve belgeler güncel kalır — size yalnızca pq-kep.de'ye aktarmak kalır.
+
+Hazırlık merkezi: bir endeks ne kadar hazır olduğunuzu ve hangi görevlerin açık kaldığını gösterir
+Eksiksiz Eigenerklärungen anketi: yıllara göre personel (toplam / KEP), cirolar, alt yükleniciler, 3,5 t altı ve üstü araçlar
+10 belgenin (Nachweise) döngülü kaydı: hastalık kasası belgesi her 3 ayda bir — KEPwise zamanında hatırlatır
+Tüm sürücülerin KEP kimlikleri kontrol altında — süresi geçenler hemen görünür
+Sürücülere § 2a bildirimleri — teslim edildi ve kayda geçirildi
+pq-kep.de'ye aktarım için rapor 2 dakikada — PDF ve Excel olarak
+Hazırlık merkezi
+Belge kaydı
+
+KEPwise
+
+Muster
+PQ-KEP Bereitschaftsbericht
+
+Muster Transport GmbH · Berlin · Auftraggeber: GLS
+
+93%
+bereit
+● Fuhrpark: 35 Fahrzeuge erfasst
+● Personal: 15 Beschäftigte kategorisiert
+● Nachweise: 9 von 10 aktuell
+● Alle Fahrer-Ausweise gültig
+
+STATUSÜBERSİCHT
+
+Handelsregisterauszug · jährlich
+21.06.2026 ✓
+UB Krankenkasse (AOK) · alle 3 Monate!
+fällig in 12 Tagen
+Qualifizierte UB der BG Verkehr
+gültig bis 31.12.2026 ✓
+Eigenerklärungen (unterzeichnet) · jährlich
+30.01.2026 ✓
+§ 2a-Hinweise an Fahrer
+15 von 15 protokolliert ✓
+
+Erstellt mit KEPwise · Struktur: Eigenerklärungen 3.1.2_111_v15.1 · Seite 1/5
+
+Örnek raporu gör ▾
+
+Temiz, resmî bir belge formatı — denetimlere ve iş verenlere uygun. Her zaman Almanca; tüm rakamları KEPwise otomatik toplar — size sadece pq-kep.de'ye aktarmak kalır.
+
+Sürücülerinizin dilinde
+
+Herkes uygulamayı kendi dilinde kullanır: siz Almanca yazarsınız — ekibiniz Rumence, Türkçe veya Lehçe okur.
+
+DEDeutsch
+RUРусский
+RORomână
+ENEnglish
+TRTürkçe
+PLPolski
+🔒 KVKK/GDPR
+Verileriniz. Kurallarınız.
+
+Tam kontrol sizde: kimin neyi göreceğine yazılım değil, siz karar verirsiniz.
+
+Modül ve çalışan bazında yetkiler: herkes yalnızca ihtiyacını görür
+Erişim tek tıkla geri alınır — örneğin biri ayrıldığında
+Eksiksiz geçmiş: her değişiklik izlenebilir
+İki adımlı giriş hassas bölümleri korur
+GDPR uyumlu, Frankfurt'ta barındırılır — verileriniz Almanya'da kalır
+
+HER ALANIN BİR SORUMLUSU VAR. HERKES YALNIZCA KENDİSİNİNKİNİ GÖRÜR:
+
+Filo
+Çalışan 1
+Yakıt
+Çalışan 2
+İzinler & vardiyalar
+Çalışan 3
+Personel
+Çalışan 4
+Araç kontrolü (devir teslim)
+Çalışan 5
+Şikayetler
+Çalışan 6
+PQ KEP
+Çalışan 7
+
+Hatırlatmalar doğrudan doğru kişiye gider — herkese değil.
+
+Laboratuvardan değil — sahadan
+
+KEP sektörü uygulayıcıları tarafından geliştirildi, gerçek operasyonda kanıtlandı. KEPwise sizin için çalışır — günün her saati, haftanın 7 günü.
+
+0
+
+sistem devreye girdiğinden beri kaçırılan TÜV randevusu
+
+36
+
+her gün sistemdeki araç
+
+6
+
+ekipteki dil
+
+Destek doğrudan uygulamada — hızlı ve sizin dilinizde
+Fikirlerinizi uygulamadan iletin: çok kişiye yarayanı geliştiririz
+Her cihazda: telefon, tablet, PC — kurulum gerekmez
+KEPwise'ın size uyup uymadığını 15 dakikada görürsünüz.
+
+Hiçbir şey kurmanız, kimseyi eğitmeniz gerekmez. Başka sorularınız olursa bize yazın.
+
+WhatsApp'tan demo isteyin
+
+veya e-postayla: info@kepwise.de
+
+KEPwise
+
+Künye
+Gizlilik
+Kullanım koşulları
+
+© 2026 KEPwise
+
+🍪 Bu uygulama yalnızca teknik olarak gerekli çerezleri kullanır (giriş, dil, tema). İzleme yok. Hangi çerezler? · Gizlilik
+Anladım

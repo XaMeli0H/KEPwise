@@ -1,0 +1,95 @@
+{
+  "keyboard": {
+    "focusRingAlwaysVisible": false,
+    "order": [
+      {
+        "tag": "A",
+        "text": "KEPwise",
+        "outline": "auto 1px",
+        "boxShadow": "none",
+        "visibleRing": true
+      },
+      {
+        "tag": "SELECT",
+        "text": "DeutschРусскийRomânăEnglishTür",
+        "outline": "none 1px",
+        "boxShadow": "none",
+        "visibleRing": false
+      },
+      {
+        "tag": "A",
+        "text": "Login",
+        "outline": "auto 1px",
+        "boxShadow": "none",
+        "visibleRing": true
+      },
+      {
+        "tag": "A",
+        "text": "Kostenlos testen",
+        "outline": "auto 1px",
+        "boxShadow": "none",
+        "visibleRing": true
+      },
+      {
+        "tag": "A",
+        "text": "30 Tage kostenlos testen",
+        "outline": "auto 1px",
+        "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0",
+        "visibleRing": true
+      },
+      {
+        "tag": "A",
+        "text": "Demo per WhatsApp anfragen",
+        "outline": "auto 1px",
+        "boxShadow": "none",
+        "visibleRing": true
+      },
+      {
+        "tag": "BUTTON",
+        "text": "Vollständigen Bericht ansehen ",
+        "outline": "auto 1px",
+        "boxShadow": "none",
+        "visibleRing": true
+      },
+      {
+        "tag": "BUTTON",
+        "text": "Beispielbericht ansehen ▾",
+        "outline": "auto 1px",
+        "boxShadow": "none",
+        "visibleRing": true
+      },
+      {
+        "tag": "A",
+        "text": "Demo per WhatsApp anfragen",
+        "outline": "auto 1px",
+        "boxShadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0",
+        "visibleRing": true
+      },
+      {
+        "tag": "A",
+        "text": "info@kepwise.de",
+        "outline": "auto 1px",
+        "boxShadow": "none",
+        "visibleRing": true
+      }
+    ]
+  },
+  "zoom": {
+    "cssZoom200": {
+      "horiz": true,
+      "sw": 1635,
+      "iw": 1280
+    },
+    "textZoom200": {
+      "horiz": false
+    }
+  },
+  "twoTab": {
+    "lang1before": "de",
+    "lang2before": "de",
+    "lang1after": "ru",
+    "cookieAfter": "kepwise-locale=ru",
+    "lang2noReload": "de",
+    "lang2afterReload": "ru"
+  }
+}
