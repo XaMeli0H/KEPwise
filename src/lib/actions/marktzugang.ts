@@ -40,10 +40,14 @@ export async function saveMaProfile(input: {
 
   // organization_id ПОСЛЕ спреда: аргументы server action приходят с клиента,
   // подсунутый input.organization_id не должен перекрыть пин организации.
-  const { error } = await supabase
+  // .select("id") подтверждает, что запись реально прошла — RLS-промах отдаёт
+  // ноль строк без ошибки (грабли «тихий отказ»).
+  const { data, error } = await supabase
     .from("ma_company_profiles")
-    .upsert({ ...input, organization_id: orgId }, { onConflict: "organization_id" });
+    .upsert({ ...input, organization_id: orgId }, { onConflict: "organization_id" })
+    .select("id");
   if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("profile_save_denied");
 
   await recordAuditEvent({
     organizationId: orgId,
@@ -125,12 +129,16 @@ export async function archiveMaSubcontractor(input: { id: string }) {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  const { error } = await supabase
+  // .select("id") подтверждает, что строка реально обновилась — RLS-промах
+  // отдаёт ноль строк без ошибки (грабли «тихий отказ»).
+  const { data, error } = await supabase
     .from("ma_subcontractors")
     .update({ archived_at: new Date().toISOString() })
     .eq("id", input.id)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("id");
   if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("subcontractor_archive_denied");
 
   await recordAuditEvent({
     organizationId: orgId,
@@ -181,11 +189,11 @@ export async function addMaDocument(formData: FormData) {
     .single();
   if (error) throw new Error(error.message);
 
-  // Файл опционален; путь: <org>/ma/<doc_id>-<имя> — orgId ОБЯЗАН быть первым
+  // Файл опционален; путь: <org>/pq/<doc_id>-<имя> — orgId ОБЯЗАН быть первым
   // сегментом (RLS storage.objects авторизует по нему, см. storage/paths.ts).
   if (hasFile) {
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const path = `${orgId}/ma/${row.id}-${safeName}`;
+    const path = `${orgId}/pq/${row.id}-${safeName}`;
     const { error: uploadError } = await supabase.storage
       .from(STORAGE_BUCKETS.documents)
       .upload(path, file, { upsert: false });
