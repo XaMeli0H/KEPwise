@@ -155,19 +155,19 @@ export const TOOLS: AssistantTool[] = [
     input_schema: { type: "object", properties: {} },
   },
   {
-    name: "pqkep_summary",
+    name: "marktzugang_summary",
     module: "compliance",
     mode: "read",
     description:
-      "Статистика PQ-KEP (соответствие требованиям перевозчика): парк по классам (N1/N2/…), персонал по типам занятости, у каких водителей нет действующего KEP-Ausweis, статусы 10 Nachweise (справок), процент готовности и покрытие § 2a-уведомлений.",
+      "Статистика Marktzugang (доступ на рынок, § 6 PostG): парк по классам (N1/N2/…), персонал по типам занятости, у каких водителей нет действующего KEP-Ausweis, статусы девяти справок (Nachweise), статус регистрации в Anbieterverzeichnis Bundesnetzagentur, процент готовности и покрытие § 2a-уведомлений.",
     input_schema: { type: "object", properties: {} },
   },
   {
-    name: "pqkep_reference",
+    name: "compliance_reference",
     module: "compliance",
     mode: "read",
     description:
-      "Полный справочник по преквалификации PQ KEP (pq-kep.de): правовая база, процесс, 10 Nachweise с циклами, анкета, сборы, штрафы. Вызывай при ЛЮБОМ вопросе про PQ-KEP, преквалификацию, Nachweise, § 2a, Ausweis-обязанность, Mindestlohn для KEP.",
+      "Полный справочник по соответствию требованиям KEP-отрасли: обязательная регистрация в Anbieterverzeichnis Bundesnetzagentur (§§ 4–6 PostG, сроки, штрафы до 500 000 €) и добровольная преквалификация PQ KEP (правовая база, процесс, 10 Nachweise с циклами, анкета, сборы). Вызывай при ЛЮБОМ вопросе про Marktzugang, регистрацию в реестре BNetzA, PostG, PQ-KEP, преквалификацию, Nachweise, § 2a, Ausweis-обязанность, Mindestlohn для KEP.",
     input_schema: { type: "object", properties: {} },
   },
   // ── запись (только предложения; пишет пользователь кнопкой на карточке) ──

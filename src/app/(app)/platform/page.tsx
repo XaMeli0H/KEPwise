@@ -39,7 +39,7 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   set_org_settings: "accessSetOrgSettings",
   add_charge: "accessAddCharge",
 };
-import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionCharge, PqCompanyProfile } from "@/types/database";
+import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionCharge, MaCompanyProfile } from "@/types/database";
 
 export default async function PlatformPage() {
   const session = await getSessionContext();
@@ -74,7 +74,7 @@ export default async function PlatformPage() {
   }
 
   const periodMonth = `${new Date().toISOString().slice(0, 7)}-01`; // текущий UTC-месяц
-  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: pqProfiles }] = await Promise.all([
+  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: maProfiles }] = await Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     supabase.from("vehicles").select("organization_id").eq("is_archived", false),
     supabase.from("organization_members").select("organization_id").eq("is_active", true),
@@ -97,15 +97,15 @@ export default async function PlatformPage() {
     supabase.from("coupons").select("*").order("created_at", { ascending: false }),
     // История списаний (fail-soft: до миграции 073 придёт ошибка → null).
     supabase.from("subscription_charges").select("*").order("charged_at", { ascending: false }),
-    // Профили компаний PQ-KEP (контакты/адрес) — admin-клиент: платформа читает все орги
+    // Профили компаний Marktzugang (контакты/адрес) — admin-клиент: платформа читает все орги
     // (RLS требует членство+модуль compliance, чего у платформенного админа в чужой орге нет).
-    createAdminClient().from("pq_company_profiles").select("*"),
+    createAdminClient().from("ma_company_profiles").select("*"),
   ]);
   const subByOrg = new Map(
     ((subs as Subscription[] | null) ?? []).map((s) => [s.organization_id, s]),
   );
-  const pqByOrg = new Map(
-    ((pqProfiles as PqCompanyProfile[] | null) ?? []).map((p) => [p.organization_id, p]),
+  const maByOrg = new Map(
+    ((maProfiles as MaCompanyProfile[] | null) ?? []).map((p) => [p.organization_id, p]),
   );
   const chargesByOrg = new Map<string, SubscriptionCharge[]>();
   for (const c of (charges as SubscriptionCharge[] | null) ?? []) {
@@ -222,7 +222,7 @@ export default async function PlatformPage() {
               isActive={o.id === session.organization?.id}
               isOwnOrg={ownOrgIds.has(o.id)}
               subscription={subByOrg.get(o.id) ?? null}
-              pqProfile={pqByOrg.get(o.id) ?? null}
+              maProfile={maByOrg.get(o.id) ?? null}
               charges={chargesByOrg.get(o.id) ?? []}
               locale={locale}
             />

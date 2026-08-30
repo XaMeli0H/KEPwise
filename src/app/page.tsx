@@ -14,7 +14,6 @@ import {
 import { SHOTS_VERSION } from "@/lib/landing/shots-version";
 import { PhoneFrame } from "@/components/landing/phone-frame";
 import { ReportPreview } from "@/components/landing/report-preview";
-import { PqkepReportPreview } from "@/components/landing/pqkep-report-preview";
 import { PriceCalculator } from "@/components/landing/price-calculator";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { Reveal } from "@/components/landing/reveal";
@@ -371,13 +370,6 @@ export default async function HomePage() {
                   </figcaption>
                 </figure>
               </div>
-            </div>
-            <div className="mx-auto mt-12 w-full max-w-md">
-              <PqkepReportPreview
-                expandLabel={t.pqkep.expand}
-                collapseLabel={t.pqkep.collapse}
-              />
-              <p className="mt-3 text-center text-xs text-slate-500">{t.pqkep.reportNote}</p>
             </div>
           </Reveal>
         </section>

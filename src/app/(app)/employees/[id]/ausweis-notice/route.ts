@@ -32,7 +32,7 @@ export async function GET(
       .eq("organization_id", orgId)
       .single(),
     supabase
-      .from("pq_company_profiles")
+      .from("ma_company_profiles")
       .select("street, postal_code, city")
       .eq("organization_id", orgId)
       .maybeSingle(),
