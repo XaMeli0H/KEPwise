@@ -18,10 +18,10 @@ import {
 import type { PqDocument, PqDocumentType } from "@/types/database";
 
 const CYCLE_KEY = {
-  quarterly: "pqCycleQuarterly",
-  yearly: "pqCycleYearly",
-  on_change: "pqCycleOnChange",
-  until_expiry: "pqCycleUntilExpiry",
+  quarterly: "maCycleQuarterly",
+  yearly: "maCycleYearly",
+  on_change: "maCycleOnChange",
+  until_expiry: "maCycleUntilExpiry",
 } as const;
 
 const STATUS_BADGE: Record<NachweisStatus, string> = {
@@ -33,11 +33,11 @@ const STATUS_BADGE: Record<NachweisStatus, string> = {
 };
 
 const STATUS_LABEL_KEY: Record<NachweisStatus, string> = {
-  ok: "pqStOk",
-  expiring: "pqStExpiring",
-  expired: "pqStExpired",
-  missing: "pqStMissing",
-  not_required: "pqStNotRequired",
+  ok: "maStOk",
+  expiring: "maStExpiring",
+  expired: "maStExpired",
+  missing: "maStMissing",
+  not_required: "maStNotRequired",
 };
 
 export function NachweisCard({
@@ -104,7 +104,7 @@ export function NachweisCard({
                   <p className="min-w-0 truncate">
                     {doc.label && <span className="font-medium">{doc.label}</span>}
                     {doc.label && " · "}
-                    {t(locale, "pqDocIssuedOn")}: {doc.issued_on}
+                    {t(locale, "maDocIssuedOn")}: {doc.issued_on}
                   </p>
                   {url && (
                     <a
@@ -113,13 +113,13 @@ export function NachweisCard({
                       rel="noreferrer"
                       className="shrink-0 text-xs font-medium text-accent hover:underline"
                     >
-                      {t(locale, "pqDocOpenFile")}
+                      {t(locale, "maDocOpenFile")}
                     </a>
                   )}
                 </div>
                 {validUntil && (
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    {t(locale, "pqDocValidUntilLabel")}: {validUntil}
+                    {t(locale, "maDocValidUntilLabel")}: {validUntil}
                   </p>
                 )}
                 {doc.note && <p className="mt-1 text-xs text-muted-foreground">{doc.note}</p>}
@@ -132,7 +132,7 @@ export function NachweisCard({
       {historyList.length > 0 && (
         <details className="rounded-xl border border-border p-2 text-sm">
           <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
-            {t(locale, "pqDocHistory")} ({historyList.length})
+            {t(locale, "maDocHistory")} ({historyList.length})
           </summary>
           <ul className="mt-2 space-y-2">
             {historyList.map((doc) => {
@@ -158,13 +158,13 @@ export function NachweisCard({
                         rel="noreferrer"
                         className="text-xs font-medium text-accent hover:underline"
                       >
-                        {t(locale, "pqDocOpenFile")}
+                        {t(locale, "maDocOpenFile")}
                       </a>
                     )}
                     {isAdmin && (
                       <form action={remove}>
                         <button type="submit" className="text-xs text-muted-foreground hover:text-red-600">
-                          ✕ {t(locale, "pqDocDelete")}
+                          ✕ {t(locale, "maDocDelete")}
                         </button>
                       </form>
                     )}
@@ -181,12 +181,12 @@ export function NachweisCard({
           <input type="hidden" name="doc_type" value={docType} />
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <Label htmlFor={`issued-${docType}`}>{t(locale, "pqDocIssuedOn")}</Label>
+              <Label htmlFor={`issued-${docType}`}>{t(locale, "maDocIssuedOn")}</Label>
               <Input id={`issued-${docType}`} name="issued_on" type="date" required />
             </div>
             {showValidUntil && (
               <div>
-                <Label htmlFor={`valid-${docType}`}>{t(locale, "pqDocValidUntilLabel")}</Label>
+                <Label htmlFor={`valid-${docType}`}>{t(locale, "maDocValidUntilLabel")}</Label>
                 {/* Для until_expiry-типов дата обязательна: без неё цикл
                     истечения молча отключается (status ok навсегда). */}
                 <Input id={`valid-${docType}`} name="valid_until" type="date" required />
@@ -195,7 +195,7 @@ export function NachweisCard({
           </div>
           {showLabel && (
             <div>
-              <Label htmlFor={`label-${docType}`}>{t(locale, "pqDocKkLabel")}</Label>
+              <Label htmlFor={`label-${docType}`}>{t(locale, "maDocKkLabel")}</Label>
               <Input id={`label-${docType}`} name="label" />
             </div>
           )}
@@ -204,7 +204,7 @@ export function NachweisCard({
             <Input id={`note-${docType}`} name="note" />
           </div>
           <div>
-            <Label htmlFor={`file-${docType}`}>{t(locale, "pqDocFileLabel")}</Label>
+            <Label htmlFor={`file-${docType}`}>{t(locale, "maDocFileLabel")}</Label>
             <input
               id={`file-${docType}`}
               type="file"
@@ -214,7 +214,7 @@ export function NachweisCard({
             />
           </div>
           <SubmitButton variant="secondary" className="w-full">
-            {t(locale, "pqDocUpload")}
+            {t(locale, "maDocUpload")}
           </SubmitButton>
         </form>
       )}

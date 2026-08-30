@@ -34,7 +34,7 @@ export default async function PqDocumentsPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">{t(locale, "pqDocumentsTitle")}</h1>
+        <h1 className="text-xl font-semibold">{t(locale, "maDocumentsTitle")}</h1>
         <Link href="/pqkep" className="text-xs text-muted-foreground hover:underline">
           ✕ {t(locale, "cancel")}
         </Link>

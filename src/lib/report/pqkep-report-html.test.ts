@@ -45,16 +45,16 @@ const fixture: PqReportData = {
     passed: 11,
     total: 15,
     tasks: [
-      { key: "doc-gzr", severity: "red", labelKey: "pqTaskDocMissing", docType: "gzr", href: "/pqkep/documents" },
-      { key: "ausweis", severity: "red", labelKey: "pqTaskAusweis", count: 2, href: "/pqkep" },
+      { key: "doc-gzr", severity: "red", labelKey: "maTaskDocMissing", docType: "gzr", href: "/pqkep/documents" },
+      { key: "ausweis", severity: "red", labelKey: "maTaskAusweis", count: 2, href: "/pqkep" },
       {
         key: "doc-krankenkasse",
         severity: "yellow",
-        labelKey: "pqTaskDocExpiring",
+        labelKey: "maTaskDocExpiring",
         docType: "krankenkasse",
         href: "/pqkep/documents",
       },
-      { key: "ausweis-notices", severity: "yellow", labelKey: "pqTaskNotices", count: 2, href: "/employees" },
+      { key: "ausweis-notices", severity: "yellow", labelKey: "maTaskNotices", count: 2, href: "/employees" },
     ],
   },
   nachweise: [

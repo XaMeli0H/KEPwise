@@ -21,7 +21,7 @@ export type ReadinessInput = {
 export type ReadinessTask = {
   key: string;
   severity: "red" | "yellow";
-  /** i18n-ключ заголовка задачи; для doc-* — ключ pqDoc<Type> кладём в docNameKey. */
+  /** i18n-ключ заголовка задачи; для doc-* — ключ maDoc<Type> кладём в docNameKey. */
   labelKey: string;
   docType?: PqDocumentType;
   count?: number;
@@ -125,7 +125,7 @@ export function computeReadiness(input: ReadinessInput): Readiness {
     tasks.push({
       key: `doc-${docType}`,
       severity: status === "expiring" ? "yellow" : "red",
-      labelKey: status === "expiring" ? "pqTaskDocExpiring" : status === "expired" ? "pqTaskDocExpired" : "pqTaskDocMissing",
+      labelKey: status === "expiring" ? "maTaskDocExpiring" : status === "expired" ? "maTaskDocExpired" : "maTaskDocMissing",
       docType,
       href: "/pqkep/documents",
     });
@@ -138,7 +138,7 @@ export function computeReadiness(input: ReadinessInput): Readiness {
     tasks.push({
       key: "ausweis",
       severity: "red",
-      labelKey: "pqTaskAusweis",
+      labelKey: "maTaskAusweis",
       count: input.driversMissingAusweis,
       href: "/pqkep",
     });
@@ -151,7 +151,7 @@ export function computeReadiness(input: ReadinessInput): Readiness {
     tasks.push({
       key: "ausweis-notices",
       severity: "yellow",
-      labelKey: "pqTaskNotices",
+      labelKey: "maTaskNotices",
       count: input.noticesCoverage.drivers - input.noticesCoverage.notified,
       href: "/employees",
     });
@@ -164,7 +164,7 @@ export function computeReadiness(input: ReadinessInput): Readiness {
     tasks.push({
       key: "unknown-employees",
       severity: "yellow",
-      labelKey: "pqTaskUnknown",
+      labelKey: "maTaskUnknown",
       count: input.unknownEmployees,
       href: "/pqkep/data",
     });
@@ -172,12 +172,12 @@ export function computeReadiness(input: ReadinessInput): Readiness {
   // Обороты прошлого и текущего года (один чек-пункт).
   total++;
   if (input.revenueYearsFilled.previous && input.revenueYearsFilled.current) passed++;
-  else tasks.push({ key: "revenue", severity: "yellow", labelKey: "pqTaskRevenue", href: "/pqkep/data" });
+  else tasks.push({ key: "revenue", severity: "yellow", labelKey: "maTaskRevenue", href: "/pqkep/data" });
 
   // Полнота профиля фирмы.
   total++;
   if (input.profileComplete) passed++;
-  else tasks.push({ key: "profile", severity: "yellow", labelKey: "pqTaskProfile", href: "/pqkep/profile" });
+  else tasks.push({ key: "profile", severity: "yellow", labelKey: "maTaskProfile", href: "/pqkep/profile" });
 
   tasks.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "red" ? -1 : 1));
   return {

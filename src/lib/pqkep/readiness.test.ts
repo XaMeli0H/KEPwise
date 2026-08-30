@@ -112,7 +112,7 @@ describe("computeReadiness", () => {
   it("§ 2a-уведомления: notified < drivers → yellow-задача с count и href /employees", () => {
     const r = computeReadiness({ ...baseInput, noticesCoverage: { notified: 1, drivers: 15 } });
     expect(r.tasks).toMatchObject([
-      { key: "ausweis-notices", severity: "yellow", labelKey: "pqTaskNotices", count: 14, href: "/employees" },
+      { key: "ausweis-notices", severity: "yellow", labelKey: "maTaskNotices", count: 14, href: "/employees" },
     ]);
   });
 });

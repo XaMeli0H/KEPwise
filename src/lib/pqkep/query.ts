@@ -267,7 +267,7 @@ export type PqNachweiseData = {
   /** Все записи организации, свежие первыми (issued_on desc, created_at desc). */
   documents: PqDocument[];
   gueterkraftRequired: boolean;
-  pqStatus: PqStatus;
+  maStatus: PqStatus;
 };
 
 export async function getPqNachweise(orgId: string): Promise<PqNachweiseData> {
@@ -291,6 +291,6 @@ export async function getPqNachweise(orgId: string): Promise<PqNachweiseData> {
     gueterkraftRequired: isGueterkraftRequired(
       ((vehicles ?? []) as { vehicle_class: VehicleClass }[]).map((v) => v.vehicle_class),
     ),
-    pqStatus: ((profile?.pq_status as PqStatus | undefined) ?? "none"),
+    maStatus: ((profile?.pq_status as PqStatus | undefined) ?? "none"),
   };
 }

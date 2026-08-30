@@ -65,7 +65,7 @@ export default async function PqKepPage() {
         <h1 className="text-xl font-semibold">PQ-KEP</h1>
         <div className="flex items-center gap-2">
           <a href="/pqkep/report" className="rounded-full border border-border bg-card px-3 py-2 text-sm">
-            {t(locale, "pqReportPdf")}
+            {t(locale, "maReportPdf")}
           </a>
           <a href="/api/pqkep/export" className="rounded-full border border-border bg-card px-3 py-2 text-sm">
             {t(locale, "exportExcel")}
@@ -75,13 +75,13 @@ export default async function PqKepPage() {
 
       {/* Готовность: кольцо слева + текст справа. */}
       <section className="flex items-center gap-4 rounded-2xl bg-card p-4 shadow-sm">
-        <ReadinessRing percent={readiness.percent} label={t(locale, "pqReadiness")} />
+        <ReadinessRing percent={readiness.percent} label={t(locale, "maReadiness")} />
         <div className="min-w-0">
-          <p className="text-sm font-medium text-muted-foreground">{t(locale, "pqReadiness")}</p>
+          <p className="text-sm font-medium text-muted-foreground">{t(locale, "maReadiness")}</p>
           <p className="text-lg font-semibold">
             {readiness.tasks.length === 0
-              ? t(locale, "pqAllReady")
-              : tFormat(locale, "pqTasksLeft", { count: readiness.tasks.length })}
+              ? t(locale, "maAllReady")
+              : tFormat(locale, "maTasksLeft", { count: readiness.tasks.length })}
           </p>
         </div>
       </section>
@@ -90,7 +90,7 @@ export default async function PqKepPage() {
       {readiness.tasks.length > 0 && (
         <section className="space-y-1 rounded-2xl bg-card p-4 shadow-sm">
           <p className={`flex items-center gap-1.5 text-sm font-semibold ${hasRedTask ? "text-danger" : "text-warning"}`}>
-            <AppIcon name="warn" className="size-4" /> {t(locale, "pqBurning")}
+            <AppIcon name="warn" className="size-4" /> {t(locale, "maBurning")}
           </p>
           <ul className="divide-y divide-border">
             {readiness.tasks.map((task) => (
@@ -108,7 +108,7 @@ export default async function PqKepPage() {
                         <Link href={`/employees/${d.id}`} className="text-xs text-muted-foreground hover:underline">
                           {d.name}{" "}
                           <span className="text-danger">
-                            ({t(locale, d.reason === "expired" ? "pqExpired" : "pqMissing")})
+                            ({t(locale, d.reason === "expired" ? "maExpired" : "maMissing")})
                           </span>
                         </Link>
                       </li>
@@ -123,17 +123,17 @@ export default async function PqKepPage() {
 
       {/* Разделы: статус справа от ссылки. */}
       <section className="space-y-0.5 rounded-2xl bg-card p-2 shadow-sm">
-        <p className="px-2 pb-1 pt-2 text-sm font-medium text-muted-foreground">{t(locale, "pqSectionsTitle")}</p>
+        <p className="px-2 pb-1 pt-2 text-sm font-medium text-muted-foreground">{t(locale, "maSectionsTitle")}</p>
         <Link
           href="/pqkep/profile"
           className="flex items-center justify-between gap-2 rounded-xl px-2 py-2.5 hover:bg-muted"
         >
-          <span className="text-sm font-medium">{t(locale, "pqProfileLink")}</span>
+          <span className="text-sm font-medium">{t(locale, "maProfileLink")}</span>
           {profileComplete ? (
             <AppIcon name="ok" className="size-4 shrink-0 text-success" />
           ) : (
             <span className="shrink-0 rounded-full bg-warning/15 px-2 py-0.5 text-xs text-warning">
-              {t(locale, "pqTaskProfile")}
+              {t(locale, "maTaskProfile")}
             </span>
           )}
         </Link>
@@ -141,19 +141,19 @@ export default async function PqKepPage() {
           href="/pqkep/data"
           className="flex items-center justify-between gap-2 rounded-xl px-2 py-2.5 hover:bg-muted"
         >
-          <span className="text-sm font-medium">{t(locale, "pqDataLink")}</span>
+          <span className="text-sm font-medium">{t(locale, "maDataLink")}</span>
           {dataSectionOk ? (
             <AppIcon name="ok" className="size-4 shrink-0 text-success" />
           ) : (
             <span className="flex shrink-0 flex-wrap justify-end gap-1">
               {yearData.unknownCount > 0 && (
                 <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs text-warning">
-                  {tFormat(locale, "pqTaskUnknown", { count: yearData.unknownCount })}
+                  {tFormat(locale, "maTaskUnknown", { count: yearData.unknownCount })}
                 </span>
               )}
               {!(revenuePrevFilled && revenueCurrentFilled) && (
                 <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs text-warning">
-                  {t(locale, "pqTaskRevenue")}
+                  {t(locale, "maTaskRevenue")}
                 </span>
               )}
             </span>
@@ -163,28 +163,28 @@ export default async function PqKepPage() {
           href="/pqkep/documents"
           className="flex items-center justify-between gap-2 rounded-xl px-2 py-2.5 hover:bg-muted"
         >
-          <span className="text-sm font-medium">{t(locale, "pqDocumentsLink")}</span>
+          <span className="text-sm font-medium">{t(locale, "maDocumentsLink")}</span>
           <span className="shrink-0 text-xs text-muted-foreground">
-            {tFormat(locale, "pqNachweiseCount", { ok: okDocCount, total: requiredDocCount })}
+            {tFormat(locale, "maNachweiseCount", { ok: okDocCount, total: requiredDocCount })}
           </span>
         </Link>
         <Link
           href="/employees"
           className="flex items-center justify-between gap-2 rounded-xl px-2 py-2.5 hover:bg-muted"
         >
-          <span className="text-sm font-medium">{t(locale, "pqNoticesSection")}</span>
+          <span className="text-sm font-medium">{t(locale, "maNoticesSection")}</span>
           {noticesCoverage.drivers === 0 || noticesCoverage.notified >= noticesCoverage.drivers ? (
             <AppIcon name="ok" className="size-4 shrink-0 text-success" />
           ) : (
             <span className="shrink-0 rounded-full bg-warning/15 px-2 py-0.5 text-xs text-warning">
-              {tFormat(locale, "pqNoticesCount", { done: noticesCoverage.notified, total: noticesCoverage.drivers })}
+              {tFormat(locale, "maNoticesCount", { done: noticesCoverage.notified, total: noticesCoverage.drivers })}
             </span>
           )}
         </Link>
         <div className="flex items-center justify-between gap-2 px-2 py-2.5">
           <span className="text-sm font-medium">{t(locale, "fleet")}</span>
           <span className="shrink-0 text-xs text-muted-foreground">
-            {tFormat(locale, "pqVehiclesSummary", {
+            {tFormat(locale, "maVehiclesSummary", {
               under: summary.vehicles.underThreshold,
               over: summary.vehicles.over,
             })}
@@ -198,12 +198,12 @@ export default async function PqKepPage() {
           {t(locale, "employees")} · {summary.employees.total}
         </span>
         <span className="text-muted-foreground">
-          {t(locale, "pqDrivers")}: {t(locale, "pqAusweisOk")} {summary.drivers.withAusweis}
+          {t(locale, "maDrivers")}: {t(locale, "maAusweisOk")} {summary.drivers.withAusweis}
           {summary.drivers.missing.length > 0 && (
             <>
               {" · "}
               <span className="text-danger">
-                {t(locale, "pqAusweisMissing")} {summary.drivers.missing.length}
+                {t(locale, "maAusweisMissing")} {summary.drivers.missing.length}
               </span>
             </>
           )}

@@ -91,23 +91,23 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   compliance: "compliance",
 };
 
-// Цикл обновления → i18n-ключ pqCycle<...>.
+// Цикл обновления → i18n-ключ maCycle<...>.
 const PQ_CYCLE_KEY: Record<NachweisCycle, string> = {
-  quarterly: "pqCycleQuarterly",
-  yearly: "pqCycleYearly",
-  on_change: "pqCycleOnChange",
-  until_expiry: "pqCycleUntilExpiry",
+  quarterly: "maCycleQuarterly",
+  yearly: "maCycleYearly",
+  on_change: "maCycleOnChange",
+  until_expiry: "maCycleUntilExpiry",
 };
 
 // Как и блоки 2 (Ausweis)/6 (Zulassung) выше, getReminders(orgId) не знает locale
 // зрителя (роутинг по ответственным происходит до рендера) — строки строятся
 // фиксированной локалью "de" через те же t()/tFormat(), что и остальной i18n.
-function pqDocName(docType: PqDocumentType, label: string | null): string {
+function maDocName(docType: PqDocumentType, label: string | null): string {
   const base = t("de", PQ_DOC_NAME_KEY[docType]);
   return label ? `${base} · ${label}` : base;
 }
 
-function pqCycleDetail(docType: PqDocumentType, label: string | null): string {
+function maCycleDetail(docType: PqDocumentType, label: string | null): string {
   const cycle = t("de", PQ_CYCLE_KEY[NACHWEIS_RULES[docType].cycle]);
   return label ? `${cycle} · ${label}` : cycle;
 }
@@ -350,7 +350,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
   // 9. PQ-KEP: справки фирмы (Nachweise). «Отсутствует» — только если фирма
   // вообще в процессе/в реестре PQ (иначе 10 красных у новой организации).
   {
-    const [{ data: pqDocs }, { data: pqProfile }, { data: pqActiveVehicles }] = await Promise.all([
+    const [{ data: maDocs }, { data: maProfile }, { data: maActiveVehicles }] = await Promise.all([
       supabase
         .from("pq_documents")
         .select("doc_type, label, issued_on, valid_until")
@@ -370,13 +370,13 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         .eq("organization_id", orgId)
         .eq("is_archived", false),
     ]);
-    const pqActive = (pqProfile?.pq_status ?? "none") !== "none";
+    const maActive = (maProfile?.pq_status ?? "none") !== "none";
     const gueterkraftNeeded = isGueterkraftRequired(
-      (pqActiveVehicles ?? []).map((v) => v.vehicle_class as VehicleClass),
+      (maActiveVehicles ?? []).map((v) => v.vehicle_class as VehicleClass),
     );
     // Свежайшая запись на (тип, label) — krankenkasse может быть несколько касс.
-    // pqDocs уже отсортирован issued_on desc, created_at desc (см. select выше).
-    const typedPqDocs = (pqDocs ?? []).map((d) => ({
+    // maDocs уже отсортирован issued_on desc, created_at desc (см. select выше).
+    const typedPqDocs = (maDocs ?? []).map((d) => ({
       doc_type: d.doc_type as PqDocumentType,
       label: (d.label as string | null) ?? null,
       issued_on: d.issued_on as string,
@@ -388,12 +388,12 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
       const entries = [...latestByKey.values()].filter((d) => d.doc_type === docType);
       if (entries.length === 0) {
         const status = nachweisStatus(null, today, required);
-        if (status === "missing" && pqActive) {
+        if (status === "missing" && maActive) {
           out.push({
             key: `pq-doc-${docType}`,
             category: "compliance",
-            title: tFormat("de", "pqRemMissing", { name: pqDocName(docType, null) }),
-            detail: pqCycleDetail(docType, null),
+            title: tFormat("de", "maRemMissing", { name: maDocName(docType, null) }),
+            detail: maCycleDetail(docType, null),
             href: "/pqkep/documents",
             severity: "red",
             actionRequired: true,
@@ -412,9 +412,9 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
           category: "compliance",
           title:
             status === "expired"
-              ? tFormat("de", "pqRemExpired", { name: pqDocName(docType, label) })
-              : tFormat("de", "pqRemExpiring", { name: pqDocName(docType, label), days: days ?? 0 }),
-          detail: pqCycleDetail(docType, label),
+              ? tFormat("de", "maRemExpired", { name: maDocName(docType, label) })
+              : tFormat("de", "maRemExpiring", { name: maDocName(docType, label), days: days ?? 0 }),
+          detail: maCycleDetail(docType, label),
           href: "/pqkep/documents",
           severity: status === "expired" ? "red" : "yellow",
           actionRequired: true,

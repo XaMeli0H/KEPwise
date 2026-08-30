@@ -64,7 +64,7 @@ export function OrgRow({
   isActive,
   isOwnOrg,
   subscription,
-  pqProfile,
+  maProfile,
   charges,
   locale,
 }: {
@@ -93,7 +93,7 @@ export function OrgRow({
   /** Подписка орг (миграция 072); null — строки нет (grandfathered). */
   subscription: Subscription | null;
   /** Профиль компании из анкеты PQ-KEP (контакты/адрес); null — не заполнена. */
-  pqProfile: PqCompanyProfile | null;
+  maProfile: PqCompanyProfile | null;
   /** История списаний орг (миграция 073). */
   charges: SubscriptionCharge[];
   locale: string;
@@ -455,10 +455,10 @@ export function OrgRow({
         <Category
           icon="user"
           label={t("catCompanyInfo")}
-          summary={pqProfile?.contact_name || pqProfile?.city || "—"}
+          summary={maProfile?.contact_name || maProfile?.city || "—"}
         >
           {(() => {
-            const p = pqProfile;
+            const p = maProfile;
             const has =
               p &&
               (p.contact_name || p.contact_phone || p.contact_email || p.street ||
@@ -471,12 +471,12 @@ export function OrgRow({
             const address = [p.street, [p.postal_code, p.city].filter(Boolean).join(" ")]
               .filter(Boolean)
               .join(", ");
-            const pqStatusKey =
+            const maStatusKey =
               p.pq_status === "listed"
-                ? "pqStatusListed"
+                ? "maStatusListed"
                 : p.pq_status === "in_progress"
-                  ? "pqStatusInProgress"
-                  : "pqStatusNone";
+                  ? "maStatusInProgress"
+                  : "maStatusNone";
             return (
               <div className="space-y-3 text-sm">
                 {(p.contact_name || p.contact_phone || p.contact_email) && (
@@ -508,7 +508,7 @@ export function OrgRow({
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
                   {p.legal_form && (
                     <>
-                      <dt className="text-muted-foreground">{t("pqLegalForm")}</dt>
+                      <dt className="text-muted-foreground">{t("maLegalForm")}</dt>
                       <dd>{p.legal_form}</dd>
                     </>
                   )}
@@ -523,7 +523,7 @@ export function OrgRow({
                   )}
                   {p.homepage && (
                     <>
-                      <dt className="text-muted-foreground">{t("pqHomepage")}</dt>
+                      <dt className="text-muted-foreground">{t("maHomepage")}</dt>
                       <dd>
                         <a
                           href={site}
@@ -538,13 +538,13 @@ export function OrgRow({
                   )}
                   {p.clients.length > 0 && (
                     <>
-                      <dt className="text-muted-foreground">{t("pqClients")}</dt>
+                      <dt className="text-muted-foreground">{t("maClients")}</dt>
                       <dd>{p.clients.join(", ")}</dd>
                     </>
                   )}
-                  <dt className="text-muted-foreground">{t("pqStatusLabel")}</dt>
+                  <dt className="text-muted-foreground">{t("maStatusLabel")}</dt>
                   <dd>
-                    {t(pqStatusKey)}
+                    {t(maStatusKey)}
                     {p.pq_number && ` · ${p.pq_number}`}
                   </dd>
                 </dl>

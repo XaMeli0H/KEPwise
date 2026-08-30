@@ -70,19 +70,19 @@ export function isGueterkraftRequired(activeClasses: VehicleClass[]): boolean {
   return activeClasses.some((c) => c === "N2" || c === "N3");
 }
 
-/** Имя справки → i18n-ключ pqDoc<Type>. Единый источник для reminders/query.ts,
+/** Имя справки → i18n-ключ maDoc<Type>. Единый источник для reminders/query.ts,
  * nachweis-card.tsx и readiness-страницы (было продублировано в первых двух). */
 export const PQ_DOC_NAME_KEY: Record<PqDocumentType, string> = {
-  handelsregister: "pqDocHandelsregister",
-  gewerbeanmeldung: "pqDocGewerbeanmeldung",
-  bnetza: "pqDocBnetza",
-  ihk: "pqDocIhk",
-  finanzamt: "pqDocFinanzamt",
-  krankenkasse: "pqDocKrankenkasse",
-  bg_verkehr: "pqDocBgVerkehr",
-  gzr: "pqDocGzr",
-  eigenerklaerungen: "pqDocEigenerklaerungen",
-  gueterkraft_lizenz: "pqDocGueterkraft",
+  handelsregister: "maDocHandelsregister",
+  gewerbeanmeldung: "maDocGewerbeanmeldung",
+  bnetza: "maDocBnetza",
+  ihk: "maDocIhk",
+  finanzamt: "maDocFinanzamt",
+  krankenkasse: "maDocKrankenkasse",
+  bg_verkehr: "maDocBgVerkehr",
+  gzr: "maDocGzr",
+  eigenerklaerungen: "maDocEigenerklaerungen",
+  gueterkraft_lizenz: "maDocGueterkraft",
 };
 
 /**

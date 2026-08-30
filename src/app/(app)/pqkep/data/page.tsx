@@ -15,16 +15,16 @@ import {
 } from "@/lib/actions/pqkep";
 import type { EmploymentType } from "@/types/database";
 
-// "unknown" не строка анкеты — она отдельно всплывает как pqUnknownWarning
+// "unknown" не строка анкеты — она отдельно всплывает как maUnknownWarning
 // (владельцу нужно доразметить сотрудников), поэтому сюда не входит.
 const CATEGORIES: { key: EmploymentType; label: string }[] = [
-  { key: "full_time", label: "pqFullTime" },
-  { key: "part_time", label: "pqPartTime" },
-  { key: "temporary", label: "pqTemporary" },
-  { key: "lent_out", label: "pqLentOut" },
-  { key: "mini_job", label: "pqMiniJob" },
-  { key: "borrowed", label: "pqBorrowed" },
-  { key: "managing_director", label: "pqManagingDir" },
+  { key: "full_time", label: "maFullTime" },
+  { key: "part_time", label: "maPartTime" },
+  { key: "temporary", label: "maTemporary" },
+  { key: "lent_out", label: "maLentOut" },
+  { key: "mini_job", label: "maMiniJob" },
+  { key: "borrowed", label: "maBorrowed" },
+  { key: "managing_director", label: "maManagingDir" },
 ];
 
 const euro = (cents: number | null) => (cents === null ? "" : String(Math.round(cents / 100)));
@@ -67,7 +67,7 @@ export default async function PqDataPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">{t(locale, "pqDataTitle")}</h1>
+        <h1 className="text-xl font-semibold">{t(locale, "maDataTitle")}</h1>
         <Link href="/pqkep" className="text-xs text-muted-foreground hover:underline">
           ✕ {t(locale, "cancel")}
         </Link>
@@ -75,7 +75,7 @@ export default async function PqDataPage() {
 
       {data.unknownCount > 0 && (
         <p className="rounded-xl bg-warning/15 px-3 py-2 text-sm text-warning">
-          {tFormat(locale, "pqUnknownWarning", { count: data.unknownCount })}
+          {tFormat(locale, "maUnknownWarning", { count: data.unknownCount })}
         </p>
       )}
 
@@ -84,8 +84,8 @@ export default async function PqDataPage() {
       {/* Матрица численности: своя форма на каждый год (переопределения — годы до KEPwise). */}
       <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
         <div>
-          <p className="text-sm font-medium">{t(locale, "pqHeadcountTitle")}</p>
-          <p className="text-xs text-muted-foreground">{t(locale, "pqOverrideHint")}</p>
+          <p className="text-sm font-medium">{t(locale, "maHeadcountTitle")}</p>
+          <p className="text-xs text-muted-foreground">{t(locale, "maOverrideHint")}</p>
         </div>
         {data.years.map((year) => {
           async function saveYear(formData: FormData) {
@@ -110,8 +110,8 @@ export default async function PqDataPage() {
                   <thead>
                     <tr className="text-xs text-muted-foreground">
                       <th className="py-1 text-left font-medium">{year}</th>
-                      <th className="px-1 text-right font-medium">{t(locale, "pqGesamtCol")}</th>
-                      <th className="px-1 text-right font-medium">{t(locale, "pqKepCol")}</th>
+                      <th className="px-1 text-right font-medium">{t(locale, "maGesamtCol")}</th>
+                      <th className="px-1 text-right font-medium">{t(locale, "maKepCol")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -161,7 +161,7 @@ export default async function PqDataPage() {
 
       {/* Обороты нетто по годам; для текущего года through_date фиксирует «по какое число». */}
       <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-        <p className="text-sm font-medium">{t(locale, "pqRevenueTitle")}</p>
+        <p className="text-sm font-medium">{t(locale, "maRevenueTitle")}</p>
         {data.years.map((year) => {
           const r = data.revenues[year];
           async function saveRevenue(formData: FormData) {
@@ -182,7 +182,7 @@ export default async function PqDataPage() {
               <p className="text-sm font-medium">{year}</p>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <Label htmlFor={`rev-total-${year}`}>{t(locale, "pqRevenueTotal")}</Label>
+                  <Label htmlFor={`rev-total-${year}`}>{t(locale, "maRevenueTotal")}</Label>
                   <Input
                     id={`rev-total-${year}`}
                     name="total"
@@ -193,7 +193,7 @@ export default async function PqDataPage() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor={`rev-kep-${year}`}>{t(locale, "pqRevenueKep")}</Label>
+                  <Label htmlFor={`rev-kep-${year}`}>{t(locale, "maRevenueKep")}</Label>
                   <Input
                     id={`rev-kep-${year}`}
                     name="kep"
@@ -213,9 +213,9 @@ export default async function PqDataPage() {
       {/* Nachunternehmer: только N-1/N — вопрос анкеты про Nachunternehmereinsatz
           спрашивает про текущий и предшествующий год, N-2 не нужен. */}
       <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-        <p className="text-sm font-medium">{t(locale, "pqSubcontractorsTitle")}</p>
+        <p className="text-sm font-medium">{t(locale, "maSubcontractorsTitle")}</p>
         {data.subcontractors.length === 0 && (
-          <p className="text-sm text-muted-foreground">{t(locale, "pqNoSubcontractors")}</p>
+          <p className="text-sm text-muted-foreground">{t(locale, "maNoSubcontractors")}</p>
         )}
         <div className="space-y-3">
           {data.subcontractors.map((s) => {
@@ -233,7 +233,7 @@ export default async function PqDataPage() {
                   {canEdit && (
                     <form action={archiveSub} className="shrink-0">
                       <button type="submit" className="text-xs text-muted-foreground hover:underline">
-                        {t(locale, "pqArchive")}
+                        {t(locale, "maArchive")}
                       </button>
                     </form>
                   )}
@@ -250,7 +250,7 @@ export default async function PqDataPage() {
                     }
                     return (
                       <form key={year} action={saveSubRevenue} className="space-y-1">
-                        <Label htmlFor={`sub-${s.id}-${year}`}>{tFormat(locale, "pqSubRevenueYear", { year })}</Label>
+                        <Label htmlFor={`sub-${s.id}-${year}`}>{tFormat(locale, "maSubRevenueYear", { year })}</Label>
                         <div className="flex gap-1.5">
                           <Input
                             id={`sub-${s.id}-${year}`}
@@ -273,15 +273,15 @@ export default async function PqDataPage() {
         {canEdit && (
           <form action={addSub} className="grid grid-cols-2 gap-2 border-t border-border pt-3">
             <div>
-              <Label htmlFor="sub_name">{t(locale, "pqSubName")}</Label>
+              <Label htmlFor="sub_name">{t(locale, "maSubName")}</Label>
               <Input id="sub_name" name="name" required />
             </div>
             <div>
-              <Label htmlFor="sub_address">{t(locale, "pqSubAddress")}</Label>
+              <Label htmlFor="sub_address">{t(locale, "maSubAddress")}</Label>
               <Input id="sub_address" name="address" />
             </div>
             <SubmitButton variant="secondary" className="col-span-2">
-              {t(locale, "pqAddSubcontractor")}
+              {t(locale, "maAddSubcontractor")}
             </SubmitButton>
           </form>
         )}

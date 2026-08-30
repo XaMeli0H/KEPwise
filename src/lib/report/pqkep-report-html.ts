@@ -245,7 +245,7 @@ function actionRows(data: PqReportData): string {
           `<tr><td><span class="ampel" style="background:${dot}"></span><b>${name}</b> — Folgebescheinigung anfordern</td><td>${due ? `bis ${dateDe(due)}` : "zeitnah"}</td></tr>`,
         );
       } else {
-        const expired = task.labelKey === "pqTaskDocExpired";
+        const expired = task.labelKey === "maTaskDocExpired";
         rows.push(
           `<tr><td><span class="ampel" style="background:${dot}"></span><b>${name}</b> — ${expired ? "abgelaufen" : "fehlt"}</td><td>${expired ? "umgehend erneuern" : "beantragen"}</td></tr>`,
         );

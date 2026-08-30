@@ -60,7 +60,7 @@ export default async function PqProfilePage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">{t(locale, "pqProfileTitle")}</h1>
+        <h1 className="text-xl font-semibold">{t(locale, "maProfileTitle")}</h1>
         <Link href="/pqkep" className="text-xs text-muted-foreground hover:underline">
           ✕ {t(locale, "cancel")}
         </Link>
@@ -68,60 +68,60 @@ export default async function PqProfilePage() {
       <form action={save} className="rounded-2xl bg-card p-4 shadow-sm">
       <fieldset disabled={!canEdit} className="space-y-3">
         <div>
-          <Label htmlFor="legal_form">{t(locale, "pqLegalForm")}</Label>
+          <Label htmlFor="legal_form">{t(locale, "maLegalForm")}</Label>
           <Input id="legal_form" name="legal_form" defaultValue={profile?.legal_form ?? ""} placeholder="GmbH" />
         </div>
-        <Checkbox name="hr_registered" label={t(locale, "pqHrRegistered")} defaultChecked={profile?.hr_registered ?? false} />
+        <Checkbox name="hr_registered" label={t(locale, "maHrRegistered")} defaultChecked={profile?.hr_registered ?? false} />
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <Label htmlFor="hr_number">{t(locale, "pqHrNumber")}</Label>
+            <Label htmlFor="hr_number">{t(locale, "maHrNumber")}</Label>
             <Input id="hr_number" name="hr_number" defaultValue={profile?.hr_number ?? ""} placeholder="HRB 12345" />
           </div>
           <div>
-            <Label htmlFor="hr_court">{t(locale, "pqHrCourt")}</Label>
+            <Label htmlFor="hr_court">{t(locale, "maHrCourt")}</Label>
             <Input id="hr_court" name="hr_court" defaultValue={profile?.hr_court ?? ""} />
           </div>
         </div>
         <div>
-          <Label htmlFor="street">{t(locale, "pqStreet")}</Label>
+          <Label htmlFor="street">{t(locale, "maStreet")}</Label>
           <Input id="street" name="street" defaultValue={profile?.street ?? ""} />
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <Label htmlFor="postal_code">{t(locale, "pqPostalCode")}</Label>
+            <Label htmlFor="postal_code">{t(locale, "maPostalCode")}</Label>
             <Input id="postal_code" name="postal_code" defaultValue={profile?.postal_code ?? ""} />
           </div>
           <div>
-            <Label htmlFor="city">{t(locale, "pqCity")}</Label>
+            <Label htmlFor="city">{t(locale, "maCity")}</Label>
             <Input id="city" name="city" defaultValue={profile?.city ?? ""} />
           </div>
         </div>
         <div>
-          <Label htmlFor="homepage">{t(locale, "pqHomepage")}</Label>
+          <Label htmlFor="homepage">{t(locale, "maHomepage")}</Label>
           <Input id="homepage" name="homepage" defaultValue={profile?.homepage ?? ""} />
         </div>
         <div>
-          <Label htmlFor="branches">{t(locale, "pqBranches")}</Label>
+          <Label htmlFor="branches">{t(locale, "maBranches")}</Label>
           <textarea
             id="branches"
             name="branches"
             rows={2}
             defaultValue={branchesText}
-            placeholder={t(locale, "pqBranchesHint")}
+            placeholder={t(locale, "maBranchesHint")}
             className="w-full rounded-xl border border-border bg-background px-3 py-2 text-base"
           />
         </div>
         <div>
-          <Label htmlFor="clients">{t(locale, "pqClients")}</Label>
-          <Input id="clients" name="clients" defaultValue={(profile?.clients ?? []).join(", ")} placeholder={t(locale, "pqClientsHint")} />
+          <Label htmlFor="clients">{t(locale, "maClients")}</Label>
+          <Input id="clients" name="clients" defaultValue={(profile?.clients ?? []).join(", ")} placeholder={t(locale, "maClientsHint")} />
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <Label htmlFor="contact_name">{t(locale, "pqContactName")}</Label>
+            <Label htmlFor="contact_name">{t(locale, "maContactName")}</Label>
             <Input id="contact_name" name="contact_name" defaultValue={profile?.contact_name ?? ""} />
           </div>
           <div>
-            <Label htmlFor="contact_function">{t(locale, "pqContactFunction")}</Label>
+            <Label htmlFor="contact_function">{t(locale, "maContactFunction")}</Label>
             <Input id="contact_function" name="contact_function" defaultValue={profile?.contact_function ?? ""} />
           </div>
           <div>
@@ -135,19 +135,19 @@ export default async function PqProfilePage() {
         </div>
         <div className="grid grid-cols-3 gap-2">
           <div>
-            <Label htmlFor="pq_status">{t(locale, "pqStatusLabel")}</Label>
+            <Label htmlFor="pq_status">{t(locale, "maStatusLabel")}</Label>
             <Select id="pq_status" name="pq_status" defaultValue={profile?.pq_status ?? "none"}>
-              <option value="none">{t(locale, "pqStatusNone")}</option>
-              <option value="in_progress">{t(locale, "pqStatusInProgress")}</option>
-              <option value="listed">{t(locale, "pqStatusListed")}</option>
+              <option value="none">{t(locale, "maStatusNone")}</option>
+              <option value="in_progress">{t(locale, "maStatusInProgress")}</option>
+              <option value="listed">{t(locale, "maStatusListed")}</option>
             </Select>
           </div>
           <div>
-            <Label htmlFor="pq_number">{t(locale, "pqNumberLabel")}</Label>
+            <Label htmlFor="pq_number">{t(locale, "maNumberLabel")}</Label>
             <Input id="pq_number" name="pq_number" defaultValue={profile?.pq_number ?? ""} />
           </div>
           <div>
-            <Label htmlFor="pq_listed_since">{t(locale, "pqListedSince")}</Label>
+            <Label htmlFor="pq_listed_since">{t(locale, "maListedSince")}</Label>
             <Input id="pq_listed_since" name="pq_listed_since" type="date" defaultValue={profile?.pq_listed_since ?? ""} />
           </div>
         </div>

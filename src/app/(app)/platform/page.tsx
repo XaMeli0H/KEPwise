@@ -74,7 +74,7 @@ export default async function PlatformPage() {
   }
 
   const periodMonth = `${new Date().toISOString().slice(0, 7)}-01`; // текущий UTC-месяц
-  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: pqProfiles }] = await Promise.all([
+  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: maProfiles }] = await Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     supabase.from("vehicles").select("organization_id").eq("is_archived", false),
     supabase.from("organization_members").select("organization_id").eq("is_active", true),
@@ -104,8 +104,8 @@ export default async function PlatformPage() {
   const subByOrg = new Map(
     ((subs as Subscription[] | null) ?? []).map((s) => [s.organization_id, s]),
   );
-  const pqByOrg = new Map(
-    ((pqProfiles as PqCompanyProfile[] | null) ?? []).map((p) => [p.organization_id, p]),
+  const maByOrg = new Map(
+    ((maProfiles as PqCompanyProfile[] | null) ?? []).map((p) => [p.organization_id, p]),
   );
   const chargesByOrg = new Map<string, SubscriptionCharge[]>();
   for (const c of (charges as SubscriptionCharge[] | null) ?? []) {
@@ -222,7 +222,7 @@ export default async function PlatformPage() {
               isActive={o.id === session.organization?.id}
               isOwnOrg={ownOrgIds.has(o.id)}
               subscription={subByOrg.get(o.id) ?? null}
-              pqProfile={pqByOrg.get(o.id) ?? null}
+              maProfile={maByOrg.get(o.id) ?? null}
               charges={chargesByOrg.get(o.id) ?? []}
               locale={locale}
             />

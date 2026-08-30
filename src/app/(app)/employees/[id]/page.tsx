@@ -380,7 +380,7 @@ export default async function EmployeeDetailPage({
             </div>
           </div>
           <Checkbox name="is_flex" label={t(locale, "flexDriver")} defaultChecked={e.is_flex} />
-          <Checkbox name="is_kep" label={t(locale, "pqIsKep")} defaultChecked={e.is_kep} />
+          <Checkbox name="is_kep" label={t(locale, "maIsKep")} defaultChecked={e.is_kep} />
           <div>
             <Label htmlFor="phone">{t(locale, "phone")}</Label>
             <Input id="phone" name="phone" type="tel" inputMode="tel" defaultValue={e.phone} />
