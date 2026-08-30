@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import { buildReadinessInput, computeReadiness } from "./readiness";
+import type { ReadinessInput } from "./readiness";
+import { MA_DOCUMENT_TYPES } from "@/types/database";
+import type { NachweisStatus } from "./nachweise";
+
+const TODAY = "2026-08-30";
+
+function allDocs(status: NachweisStatus): ReadinessInput["nachweise"] {
+  return Object.fromEntries(MA_DOCUMENT_TYPES.map((t) => [t, status])) as ReadinessInput["nachweise"];
+}
+
+function input(patch: Partial<ReadinessInput> = {}): ReadinessInput {
+  return {
+    nachweise: allDocs("ok"),
+    route: "none",
+    registration: { status: "registered", provisionalUntil: null },
+    driversMissingAusweis: 0,
+    unknownEmployees: 0,
+    profileComplete: true,
+    noticesCoverage: { notified: 3, drivers: 3 },
+    today: TODAY,
+    ...patch,
+  };
+}
+
+describe("computeReadiness", () => {
+  it("всё в порядке — 100 %, задач нет", () => {
+    const r = computeReadiness(input());
+    expect(r.percent).toBe(100);
+    expect(r.tasks).toEqual([]);
+  });
+
+  it("не поданное заявление — красная задача", () => {
+    const r = computeReadiness(input({ registration: { status: "not_submitted", provisionalUntil: null } }));
+    const task = r.tasks.find((t) => t.key === "registration");
+    expect(task?.severity).toBe("red");
+    expect(task?.labelKey).toBe("maTaskNotSubmitted");
+    expect(r.percent).toBeLessThan(100);
+  });
+
+  it("отказ — тоже красная задача", () => {
+    const r = computeReadiness(input({ registration: { status: "rejected", provisionalUntil: null } }));
+    expect(r.tasks.find((t) => t.key === "registration")?.labelKey).toBe("maTaskRejected");
+  });
+
+  it("истекающее временное разрешение — жёлтая задача", () => {
+    const r = computeReadiness(
+      input({ registration: { status: "provisional", provisionalUntil: "2026-10-01" } }),
+    );
+    const task = r.tasks.find((t) => t.key === "registration");
+    expect(task?.severity).toBe("yellow");
+    expect(task?.labelKey).toBe("maTaskProvisional");
+  });
+
+  it("истёкшее временное разрешение — красная задача", () => {
+    const r = computeReadiness(
+      input({ registration: { status: "provisional", provisionalUntil: "2026-08-01" } }),
+    );
+    expect(r.tasks.find((t) => t.key === "registration")?.severity).toBe("red");
+  });
+
+  it("временное разрешение с запасом больше 90 дней задачи не создаёт", () => {
+    const r = computeReadiness(
+      input({ registration: { status: "provisional", provisionalUntil: "2027-03-31" } }),
+    );
+    expect(r.tasks.find((t) => t.key === "registration")).toBeUndefined();
+  });
+
+  it("not_required засчитывается как пройденный пункт", () => {
+    const r = computeReadiness(input({ nachweise: allDocs("not_required") }));
+    expect(r.percent).toBe(100);
+  });
+
+  it("красные задачи идут первыми", () => {
+    const r = computeReadiness(
+      input({
+        nachweise: { ...allDocs("ok"), finanzamt: "expired" },
+        unknownEmployees: 2,
+      }),
+    );
+    expect(r.tasks[0].severity).toBe("red");
+  });
+
+  it("водители без Ausweis — красное (§ 2a SchwarzArbG)", () => {
+    const r = computeReadiness(input({ driversMissingAusweis: 2 }));
+    const task = r.tasks.find((t) => t.key === "ausweis");
+    expect(task?.severity).toBe("red");
+    expect(task?.count).toBe(2);
+  });
+});
+
+describe("buildReadinessInput", () => {
+  it("маршрут освобождения гасит шесть справок Abs. 2-3", () => {
+    const result = buildReadinessInput(
+      {
+        summary: { drivers: { missing: [] } },
+        unknownCount: 0,
+        nachweiseData: {
+          documents: [
+            { doc_type: "gueterkraft_lizenz", issued_on: "2024-01-01", valid_until: "2029-01-01" },
+          ],
+          gueterkraftRequired: true,
+        },
+        profile: {
+          legal_form: "GmbH",
+          street: "Hauptstr. 1",
+          postal_code: "50667",
+          city: "Köln",
+          contact_name: "M. Ivanov",
+          clients: ["GLS"],
+          bnetza_status: "registered",
+          bnetza_provisional_until: null,
+        },
+        today: TODAY,
+      },
+      { notified: 0, drivers: 0 },
+    );
+    expect(result.route).toBe("gueterkraft");
+    expect(result.nachweise.finanzamt).toBe("not_required");
+    expect(result.nachweise.fuehrungszeugnis).toBe("not_required");
+    expect(result.nachweise.gueterkraft_lizenz).toBe("ok");
+  });
+
+  it("без профиля считает его незаполненным и заявление неподанным", () => {
+    const result = buildReadinessInput(
+      {
+        summary: { drivers: { missing: [] } },
+        unknownCount: 0,
+        nachweiseData: { documents: [], gueterkraftRequired: false },
+        profile: null,
+        today: TODAY,
+      },
+      { notified: 0, drivers: 0 },
+    );
+    expect(result.profileComplete).toBe(false);
+    expect(result.registration.status).toBe("not_submitted");
+    expect(result.route).toBe("none");
+  });
+});

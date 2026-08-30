@@ -1,21 +1,24 @@
-// src/lib/pqkep/readiness.ts — индекс готовности к преквалификации. No I/O.
-import { PQ_DOCUMENT_TYPES } from "@/types/database";
-import type { PqDocumentType } from "@/types/database";
-import { latestByTypeAndLabel, nachweisStatus, worstNachweisStatus } from "./nachweise";
+// src/lib/marktzugang/readiness.ts — индекс готовности по § 6 PostG. No I/O.
+import { MA_DOCUMENT_TYPES } from "@/types/database";
+import type { MaDocumentType, MaRegistrationStatus } from "@/types/database";
+import { latestByType, nachweisStatus } from "./nachweise";
 import type { NachweisStatus } from "./nachweise";
+import { exemptionRoute, isDocRequired } from "./exemptions";
+import type { ExemptionRoute } from "./exemptions";
 
 export type ReadinessInput = {
-  /** Статус свежайшей записи каждого типа (worst-of по кассам для krankenkasse). */
-  nachweise: Record<PqDocumentType, NachweisStatus>;
+  /** Статус свежайшей записи каждого типа с учётом маршрута освобождения. */
+  nachweise: Record<MaDocumentType, NachweisStatus>;
+  route: ExemptionRoute;
+  registration: { status: MaRegistrationStatus; provisionalUntil: string | null };
   driversMissingAusweis: number;
   unknownEmployees: number;
-  /** Заполнены ли обороты прошлого и текущего года (total и kep не null). */
-  revenueYearsFilled: { previous: boolean; current: boolean };
   /** Rechtsform + адрес (street, plz, ort) + Ansprechpartner + ≥1 Auftraggeber. */
   profileComplete: boolean;
   /** Письменные уведомления § 2a SchwarzArbG: сколько активных водителей уже
    * получили уведомление (≥1 запись в employee_ausweis_notices) из скольких всего. */
   noticesCoverage: { notified: number; drivers: number };
+  today: string; // YYYY-MM-DD
 };
 
 export type ReadinessTask = {
@@ -23,7 +26,7 @@ export type ReadinessTask = {
   severity: "red" | "yellow";
   /** i18n-ключ заголовка задачи; для doc-* — ключ maDoc<Type> кладём в docNameKey. */
   labelKey: string;
-  docType?: PqDocumentType;
+  docType?: MaDocumentType;
   count?: number;
   href: string;
 };
@@ -36,18 +39,13 @@ export type Readiness = {
 };
 
 /** Сырьё для сборки ReadinessInput — структурные подмножества результатов
- * getPqKepSummary/getPqYearData/getPqNachweise/getPqProfile (query.ts), чтобы
- * readiness.ts оставался без I/O-импортов. */
+ * запросов query.ts, чтобы readiness.ts оставался без I/O-импортов. */
 export type ReadinessSourceData = {
   summary: { drivers: { missing: unknown[] } };
-  yearData: {
-    years: [number, number, number]; // [N-2, N-1, N]
-    revenues: Record<number, { total_cents: number | null; kep_cents: number | null } | null>;
-    unknownCount: number;
-  };
+  unknownCount: number;
   nachweiseData: {
     /** Все записи организации, свежие первыми (issued_on desc, created_at desc). */
-    documents: { doc_type: PqDocumentType; label: string | null; issued_on: string; valid_until: string | null }[];
+    documents: { doc_type: MaDocumentType; issued_on: string; valid_until: string | null }[];
     gueterkraftRequired: boolean;
   };
   profile: {
@@ -57,11 +55,13 @@ export type ReadinessSourceData = {
     city: string;
     contact_name: string;
     clients: string[];
+    bnetza_status: MaRegistrationStatus;
+    bnetza_provisional_until: string | null;
   } | null;
   today: string; // YYYY-MM-DD
 };
 
-/** Единая сборка входа computeReadiness — страница /pqkep и печатный отчёт
+/** Единая сборка входа computeReadiness — страница обзора и печатный отчёт
  * обязаны считать одинаково, поэтому логика живёт здесь, а не в page.tsx.
  * noticesCoverage — отдельным аргументом: считается своим запросом
  * (getAusweisNoticeCoverage, query.ts), не входит в ReadinessSourceData. */
@@ -69,23 +69,24 @@ export function buildReadinessInput(
   src: ReadinessSourceData,
   noticesCoverage: { notified: number; drivers: number },
 ): ReadinessInput {
-  const { yearData, nachweiseData, profile, today } = src;
+  const { nachweiseData, profile, today } = src;
 
-  // Один статус на doc_type — худший из (label-)записей этого типа (см. nachweis-card.tsx).
-  const latestDocs = latestByTypeAndLabel(nachweiseData.documents);
+  const route = exemptionRoute(nachweiseData.documents, today);
+  // Заявление уже подано, только если профиль есть и его статус сдвинулся с
+  // «не подано» — bnetza-справка (подтверждение из ведомства) становится
+  // обязательной лишь после этого момента.
+  const registrationStarted = profile !== null && profile.bnetza_status !== "not_submitted";
+
+  const latestDocs = latestByType(nachweiseData.documents);
   const nachweise = {} as ReadinessInput["nachweise"];
-  for (const docType of PQ_DOCUMENT_TYPES) {
-    const required = docType === "gueterkraft_lizenz" ? nachweiseData.gueterkraftRequired : true;
-    const entries = [...latestDocs.values()].filter((d) => d.doc_type === docType);
-    nachweise[docType] =
-      entries.length === 0
-        ? nachweisStatus(null, today, required)
-        : worstNachweisStatus(entries.map((d) => nachweisStatus(d, today, required)));
+  for (const docType of MA_DOCUMENT_TYPES) {
+    const required = isDocRequired(docType, route, {
+      gueterkraftRequired: nachweiseData.gueterkraftRequired,
+      registrationStarted,
+    });
+    const latest = latestDocs.get(docType) ?? null;
+    nachweise[docType] = nachweisStatus(latest, today, required);
   }
-
-  // Обороты: N-2/N-1/N — «прошлый» = N-1 (индекс 1), «текущий» = N (индекс 2).
-  const revPrev = yearData.revenues[yearData.years[1]];
-  const revCurrent = yearData.revenues[yearData.years[2]];
 
   const profileComplete = Boolean(
     profile &&
@@ -97,16 +98,22 @@ export function buildReadinessInput(
       profile.clients.length > 0,
   );
 
+  // Без профиля регистрации ещё нет — трактуем как «не подано», а не как
+  // «всё в порядке» (иначе главный красный пункт § 4 PostG молча пропадёт).
+  const registration =
+    profile === null
+      ? { status: "not_submitted" as MaRegistrationStatus, provisionalUntil: null }
+      : { status: profile.bnetza_status, provisionalUntil: profile.bnetza_provisional_until };
+
   return {
     nachweise,
+    route,
+    registration,
     driversMissingAusweis: src.summary.drivers.missing.length,
-    unknownEmployees: yearData.unknownCount,
-    revenueYearsFilled: {
-      previous: Boolean(revPrev && revPrev.total_cents !== null && revPrev.kep_cents !== null),
-      current: Boolean(revCurrent && revCurrent.total_cents !== null && revCurrent.kep_cents !== null),
-    },
+    unknownEmployees: src.unknownCount,
     profileComplete,
     noticesCoverage,
+    today,
   };
 }
 
@@ -115,8 +122,8 @@ export function computeReadiness(input: ReadinessInput): Readiness {
   let passed = 0;
   let total = 0;
 
-  // 10 чек-пунктов справок: ok/not_required = pass; expiring = yellow; missing/expired = red.
-  for (const [docType, status] of Object.entries(input.nachweise) as [PqDocumentType, NachweisStatus][]) {
+  // Чек-пункты справок: ok/not_required = pass; expiring = yellow; missing/expired = red.
+  for (const [docType, status] of Object.entries(input.nachweise) as [MaDocumentType, NachweisStatus][]) {
     total++;
     if (status === "ok" || status === "not_required") {
       passed++;
@@ -127,7 +134,7 @@ export function computeReadiness(input: ReadinessInput): Readiness {
       severity: status === "expiring" ? "yellow" : "red",
       labelKey: status === "expiring" ? "maTaskDocExpiring" : status === "expired" ? "maTaskDocExpired" : "maTaskDocMissing",
       docType,
-      href: "/pqkep/documents",
+      href: "/marktzugang/documents",
     });
   }
 
@@ -140,7 +147,7 @@ export function computeReadiness(input: ReadinessInput): Readiness {
       severity: "red",
       labelKey: "maTaskAusweis",
       count: input.driversMissingAusweis,
-      href: "/pqkep",
+      href: "/marktzugang",
     });
 
   // Письменное уведомление § 2a SchwarzArbG: без водителей вопрос неприменим (pass).
@@ -157,7 +164,7 @@ export function computeReadiness(input: ReadinessInput): Readiness {
     });
   }
 
-  // Некатегоризированные сотрудники портят матрицу анкеты.
+  // Некатегоризированные сотрудники портят матрицу.
   total++;
   if (input.unknownEmployees === 0) passed++;
   else
@@ -166,18 +173,37 @@ export function computeReadiness(input: ReadinessInput): Readiness {
       severity: "yellow",
       labelKey: "maTaskUnknown",
       count: input.unknownEmployees,
-      href: "/pqkep/data",
+      href: "/employees",
     });
-
-  // Обороты прошлого и текущего года (один чек-пункт).
-  total++;
-  if (input.revenueYearsFilled.previous && input.revenueYearsFilled.current) passed++;
-  else tasks.push({ key: "revenue", severity: "yellow", labelKey: "maTaskRevenue", href: "/pqkep/data" });
 
   // Полнота профиля фирмы.
   total++;
   if (input.profileComplete) passed++;
-  else tasks.push({ key: "profile", severity: "yellow", labelKey: "maTaskProfile", href: "/pqkep/profile" });
+  else tasks.push({ key: "profile", severity: "yellow", labelKey: "maTaskProfile", href: "/marktzugang/profile" });
+
+  // Регистрация в Anbieterverzeichnis — главный пункт: без записи в реестре
+  // оказание почтовых услуг запрещено (§ 4 PostG), штраф до 500 000 €.
+  total++;
+  const { status, provisionalUntil } = input.registration;
+  const daysLeft =
+    provisionalUntil === null
+      ? null
+      : Math.round((Date.parse(provisionalUntil) - Date.parse(input.today)) / 86_400_000);
+  if (status === "not_submitted") {
+    tasks.push({ key: "registration", severity: "red", labelKey: "maTaskNotSubmitted", href: "/marktzugang/profile" });
+  } else if (status === "rejected") {
+    tasks.push({ key: "registration", severity: "red", labelKey: "maTaskRejected", href: "/marktzugang/profile" });
+  } else if (daysLeft !== null && daysLeft <= 90) {
+    tasks.push({
+      key: "registration",
+      severity: daysLeft < 0 ? "red" : "yellow",
+      labelKey: "maTaskProvisional",
+      count: daysLeft,
+      href: "/marktzugang/profile",
+    });
+  } else {
+    passed++;
+  }
 
   tasks.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "red" ? -1 : 1));
   return {
