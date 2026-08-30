@@ -1,0 +1,491 @@
+'use client'
+
+// Мастер «Замена автомобиля» — одна прокручиваемая страница, без кнопок
+// «дальше» на каждом шаге: поля появляются по мере заполнения, одна кнопка
+// отправки внизу. Прежний водитель новой машины (донор), если был, снимается
+// тихо — без осмотра и без подписи с его стороны.
+
+import { useEffect, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { useI18n } from '@/lib/i18n/context'
+import {
+  replaceDriverVehicle,
+  getEmployeeCurrentVehicle,
+  getVehicleReplaceInfo,
+  type EmployeeCurrentVehicleInfo,
+  type VehicleReplaceInfo,
+} from '@/lib/actions/vehicle-handover-actions'
+import { uploadDamagePhoto } from '@/lib/fleet/photo-upload'
+import { compareFleetNumbers } from '@/lib/fleet/sort'
+import { DamageMarksEditor, MarksList } from '@/components/fleet/van-damage-inspector'
+import { SignaturePad } from '@/components/fleet/signature-pad'
+import { AppIcon } from '@/components/ui/app-icon'
+import { Combobox, type ComboboxOption } from '@/components/ui/combobox'
+import type { HandoverPhotoInput, HandoverReason } from '@/types/vehicle-handover'
+import type { DamageMark } from '@/types/vehicle-inspection'
+
+export interface ReplaceDriverOption {
+  id: string
+  full_name: string
+  currentVehicleFleetNumber: string | null
+}
+
+export interface ReplaceVehicleOption {
+  id: string
+  fleet_number: string
+  plate_number: string
+  make: string
+  model: string
+  occupantName: string | null
+}
+
+interface PendingPhoto {
+  path: string
+  previewUrl: string
+}
+
+interface LegState {
+  odometerKm: string
+  note: string
+  photos: PendingPhoto[]
+}
+
+const EMPTY_LEG: LegState = { odometerKm: '', note: '', photos: [] }
+
+const REASON_OPTIONS: { value: HandoverReason; labelKey: string }[] = [
+  { value: 'scheduled', labelKey: 'replaceReasonScheduled' },
+  { value: 'accident', labelKey: 'replaceReasonAccident' },
+  { value: 'breakdown', labelKey: 'replaceReasonBreakdown' },
+  { value: 'reassignment', labelKey: 'replaceReasonReassignment' },
+  { value: 'other', labelKey: 'replaceReasonOther' },
+]
+
+interface VehicleReplaceWizardProps {
+  orgId: string
+  employees: ReplaceDriverOption[]
+  vehicles: ReplaceVehicleOption[]
+  fixedEmployeeId?: string
+  fixedVehicleId?: string
+  fixedReason?: HandoverReason
+  archivedVehicleId?: string
+}
+
+const inputCls = 'w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm'
+const sectionCls = 'rounded-2xl border border-border p-4'
+
+export function VehicleReplaceWizard({
+  orgId,
+  employees,
+  vehicles,
+  fixedEmployeeId,
+  fixedVehicleId,
+  fixedReason,
+  archivedVehicleId,
+}: VehicleReplaceWizardProps) {
+  const { t } = useI18n()
+  const router = useRouter()
+  const [employeeId, setEmployeeId] = useState(fixedEmployeeId ?? '')
+  const [reason, setReason] = useState<HandoverReason | ''>(fixedReason ?? '')
+  const [reasonNote, setReasonNote] = useState('')
+  const [vehicleId, setVehicleId] = useState(fixedVehicleId ?? '')
+
+  const [oldInfo, setOldInfo] = useState<EmployeeCurrentVehicleInfo | null>(null)
+  const [newInfo, setNewInfo] = useState<VehicleReplaceInfo | null>(null)
+  const [oldLeg, setOldLeg] = useState<LegState>(EMPTY_LEG)
+  const [newLeg, setNewLeg] = useState<LegState>(EMPTY_LEG)
+  const [oldDamageChecked, setOldDamageChecked] = useState(false)
+  const [newDamageChecked, setNewDamageChecked] = useState(false)
+  const [oldDamageMarks, setOldDamageMarks] = useState<DamageMark[]>([])
+  const [newDamageMarks, setNewDamageMarks] = useState<DamageMark[]>([])
+  const [photoUploading, setPhotoUploading] = useState(false)
+  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [isPending, startTransition] = useTransition()
+
+  const employee = employees.find((e) => e.id === employeeId) ?? null
+  const vehicle = vehicles.find((v) => v.id === vehicleId) ?? null
+
+  useEffect(() => {
+    if (!employeeId) return
+    let cancelled = false
+    getEmployeeCurrentVehicle(employeeId).then((info) => {
+      if (cancelled) return
+      setOldInfo(info)
+      setOldLeg((s) => ({ ...s, odometerKm: info.vehicle ? String(info.vehicle.current_odometer) : '' }))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [employeeId])
+
+  useEffect(() => {
+    if (!vehicleId) return
+    let cancelled = false
+    getVehicleReplaceInfo(vehicleId).then((info) => {
+      if (cancelled) return
+      setNewInfo(info)
+      setNewLeg((s) => ({ ...s, odometerKm: info.vehicle ? String(info.vehicle.current_odometer) : '' }))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [vehicleId])
+
+  // Ссылка «оформить осмотр» уводит на отдельную страницу в новой вкладке —
+  // при возврате подтягиваем свежие метки повреждений, не трогая уже введённые
+  // пробег/комментарий/фото.
+  useEffect(() => {
+    function refreshOpenMarks() {
+      if (employeeId) {
+        getEmployeeCurrentVehicle(employeeId).then((info) => {
+          setOldInfo((prev) => (prev ? { ...prev, openMarks: info.openMarks } : info))
+        })
+      }
+      if (vehicleId) {
+        getVehicleReplaceInfo(vehicleId).then((info) => {
+          setNewInfo((prev) => (prev ? { ...prev, openMarks: info.openMarks } : info))
+        })
+      }
+    }
+    window.addEventListener('focus', refreshOpenMarks)
+    return () => window.removeEventListener('focus', refreshOpenMarks)
+  }, [employeeId, vehicleId])
+
+  async function addPhoto(target: 'old' | 'new', file: File) {
+    setError(null)
+    setPhotoUploading(true)
+    try {
+      const path = await uploadDamagePhoto(orgId, file)
+      const previewUrl = URL.createObjectURL(file)
+      if (target === 'old') setOldLeg((s) => ({ ...s, photos: [...s.photos, { path, previewUrl }] }))
+      else setNewLeg((s) => ({ ...s, photos: [...s.photos, { path, previewUrl }] }))
+    } catch {
+      setError(t('saveFailed'))
+    } finally {
+      setPhotoUploading(false)
+    }
+  }
+
+  function removePhoto(target: 'old' | 'new', path: string) {
+    if (target === 'old') setOldLeg((s) => ({ ...s, photos: s.photos.filter((p) => p.path !== path) }))
+    else setNewLeg((s) => ({ ...s, photos: s.photos.filter((p) => p.path !== path) }))
+  }
+
+  const hasOldVehicle = Boolean(oldInfo?.vehicle)
+  const canSubmit = Boolean(
+    employee &&
+      reason &&
+      (reason !== 'other' || reasonNote.trim()) &&
+      vehicle &&
+      newInfo?.vehicle &&
+      newLeg.odometerKm &&
+      (!hasOldVehicle || oldLeg.odometerKm) &&
+      signatureDataUrl,
+  )
+
+  function submit() {
+    if (!employee || !vehicle || !reason || !signatureDataUrl) return
+    if (reason === 'other' && !reasonNote.trim()) return
+    setError(null)
+    startTransition(async () => {
+      const result = await replaceDriverVehicle(employee.id, {
+        reason,
+        reasonNote: reason === 'other' ? reasonNote.trim() : null,
+        newVehicleId: vehicle.id,
+        oldVehicle: oldInfo?.vehicle
+          ? {
+              odometerKm: Number(oldLeg.odometerKm),
+              note: oldLeg.note.trim() || null,
+              photos: oldLeg.photos.map((p): HandoverPhotoInput => ({ photoPath: p.path })),
+              newMarks: oldDamageMarks,
+            }
+          : null,
+        newVehicle: {
+          odometerKm: Number(newLeg.odometerKm),
+          note: newLeg.note.trim() || null,
+          photos: newLeg.photos.map((p): HandoverPhotoInput => ({ photoPath: p.path })),
+          newMarks: newDamageMarks,
+        },
+        signature: { name: employee.full_name, dataUrl: signatureDataUrl },
+        archivedVehicleId,
+      })
+      if (result.success) {
+        router.push(`/fleet/${vehicle.id}`)
+        router.refresh()
+      } else {
+        setError(t('handoverSaveError'))
+      }
+    })
+  }
+
+  const vehicleOptions: ComboboxOption[] = vehicles
+    .filter((v) => v.id !== oldInfo?.vehicle?.id)
+    .sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number))
+    .map((v) => ({
+      value: v.id,
+      label: `№ ${v.fleet_number} · ${v.plate_number} · ${v.make} ${v.model}`,
+      searchText: `${v.fleet_number} ${v.plate_number} ${v.make} ${v.model}`.toLowerCase(),
+      hint: v.occupantName ? `${t('replaceOccupiedBy')}: ${v.occupantName}` : undefined,
+    }))
+
+  return (
+    <div className="space-y-4">
+      {!fixedEmployeeId && (
+        <div className={sectionCls}>
+          <label className="mb-1 block text-sm font-semibold">{t('replaceStepDriver')}</label>
+          <select value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} className={inputCls}>
+            <option value="">—</option>
+            {employees.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.full_name}
+                {e.currentVehicleFleetNumber ? ` — № ${e.currentVehicleFleetNumber}` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {!fixedReason && (
+        <div className={sectionCls}>
+          <label className="mb-1 block text-sm font-semibold">{t('replaceStepReason')}</label>
+          <select
+            value={reason}
+            onChange={(e) => setReason(e.target.value as HandoverReason)}
+            className={inputCls}
+          >
+            <option value="">—</option>
+            {REASON_OPTIONS.map((r) => (
+              <option key={r.value} value={r.value}>
+                {t(r.labelKey)}
+              </option>
+            ))}
+          </select>
+          {reason === 'other' && (
+            <input
+              type="text"
+              value={reasonNote}
+              onChange={(e) => setReasonNote(e.target.value)}
+              placeholder={t('replaceReasonOtherPlaceholder')}
+              maxLength={500}
+              className={`${inputCls} mt-2`}
+            />
+          )}
+        </div>
+      )}
+
+      {!fixedVehicleId && (
+        <div className={sectionCls}>
+          <label className="mb-1 block text-sm font-semibold">{t('replaceStepVehicle')}</label>
+          <Combobox
+            options={vehicleOptions}
+            value={vehicleId}
+            onChange={setVehicleId}
+            placeholder={t('repairVehicleSearch')}
+          />
+          {vehicle?.occupantName && (
+            <p className="mt-2 text-xs text-muted-foreground">{t('replaceOccupiedHint')}</p>
+          )}
+        </div>
+      )}
+
+      {oldInfo?.vehicle && (
+        <div className={sectionCls}>
+          <h3 className="mb-2 text-sm font-semibold">
+            {t('replaceOldVehicleCard')} — № {oldInfo.vehicle.fleet_number} · {oldInfo.vehicle.plate_number}
+          </h3>
+          {oldDamageChecked || oldDamageMarks.length > 0 ? (
+            <>
+              <MarksList marks={oldInfo.openMarks} readonly />
+              <DamageMarksEditor
+                marks={oldDamageMarks}
+                onChange={setOldDamageMarks}
+                existingMarks={oldInfo.openMarks}
+              />
+            </>
+          ) : (
+            <>
+              <DamageMarksEditor marks={oldInfo.openMarks} readonly withList={false} />
+              <MarksList marks={oldInfo.openMarks} readonly />
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={oldDamageChecked}
+                  onChange={(e) => setOldDamageChecked(e.target.checked)}
+                />
+                {t('replaceDamageFoundLabel')}
+              </label>
+            </>
+          )}
+          <a
+            href={`/fleet/${oldInfo.vehicle.id}/damage?add=1`}
+            target="_blank"
+            rel="noopener"
+            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent"
+          >
+            <AppIcon name="warn" className="size-3.5" />
+            {t('replaceAddDamageLink')}
+          </a>
+          <label className="mb-1 mt-3 block text-sm text-muted-foreground">{t('handoverOdometerLabel')}</label>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            value={oldLeg.odometerKm}
+            onChange={(e) => setOldLeg((s) => ({ ...s, odometerKm: e.target.value }))}
+            className={`${inputCls} mb-3`}
+          />
+          <label className="mb-1 block text-sm text-muted-foreground">{t('comment')}</label>
+          <textarea
+            value={oldLeg.note}
+            onChange={(e) => setOldLeg((s) => ({ ...s, note: e.target.value }))}
+            rows={2}
+            placeholder={t('handoverNotePh')}
+            className={`${inputCls} mb-3`}
+          />
+          <PhotoPicker
+            photos={oldLeg.photos}
+            uploading={photoUploading}
+            onAdd={(f) => addPhoto('old', f)}
+            onRemove={(p) => removePhoto('old', p)}
+          />
+        </div>
+      )}
+
+      {vehicleId && newInfo?.vehicle && (
+        <div className={sectionCls}>
+          <h3 className="mb-2 text-sm font-semibold">
+            {t('replaceNewVehicleCard')} — № {newInfo.vehicle.fleet_number} · {newInfo.vehicle.plate_number}
+          </h3>
+          {newDamageChecked || newDamageMarks.length > 0 ? (
+            <>
+              <MarksList marks={newInfo.openMarks} readonly />
+              <DamageMarksEditor
+                marks={newDamageMarks}
+                onChange={setNewDamageMarks}
+                existingMarks={newInfo.openMarks}
+              />
+            </>
+          ) : (
+            <>
+              <DamageMarksEditor marks={newInfo.openMarks} readonly withList={false} />
+              <MarksList marks={newInfo.openMarks} readonly />
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={newDamageChecked}
+                  onChange={(e) => setNewDamageChecked(e.target.checked)}
+                />
+                {t('replaceDamageFoundLabel')}
+              </label>
+            </>
+          )}
+          <a
+            href={`/fleet/${newInfo.vehicle.id}/damage?add=1`}
+            target="_blank"
+            rel="noopener"
+            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent"
+          >
+            <AppIcon name="warn" className="size-3.5" />
+            {t('replaceAddDamageLink')}
+          </a>
+          <label className="mb-1 mt-3 block text-sm text-muted-foreground">{t('handoverOdometerLabel')}</label>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            value={newLeg.odometerKm}
+            onChange={(e) => setNewLeg((s) => ({ ...s, odometerKm: e.target.value }))}
+            className={`${inputCls} mb-3`}
+          />
+          <label className="mb-1 block text-sm text-muted-foreground">{t('comment')}</label>
+          <textarea
+            value={newLeg.note}
+            onChange={(e) => setNewLeg((s) => ({ ...s, note: e.target.value }))}
+            rows={2}
+            placeholder={t('handoverNotePh')}
+            className={`${inputCls} mb-3`}
+          />
+          <PhotoPicker
+            photos={newLeg.photos}
+            uploading={photoUploading}
+            onAdd={(f) => addPhoto('new', f)}
+            onRemove={(p) => removePhoto('new', p)}
+          />
+        </div>
+      )}
+
+      {vehicleId && newInfo?.vehicle && employee && (
+        <div className={sectionCls}>
+          <h3 className="mb-1 text-sm font-semibold">{t('handoverStepSignatures')}</h3>
+          <p className="mb-3 text-sm text-muted-foreground">{t('replaceSignHint')}</p>
+          <div className="mb-1 flex items-center justify-between text-sm">
+            <b>{employee.full_name}</b>
+            {signatureDataUrl && <span className="text-xs font-semibold text-success">✓ {t('dmgSigned')}</span>}
+          </div>
+          <SignaturePad value={signatureDataUrl} onChange={setSignatureDataUrl} />
+        </div>
+      )}
+
+      {error && <p className="text-sm text-danger">{error}</p>}
+
+      <button
+        type="button"
+        onClick={submit}
+        disabled={!canSubmit || isPending}
+        className="w-full rounded-md bg-accent px-4 py-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
+      >
+        {isPending ? t('handoverSaving') : `${t('handoverFinish')} ✓`}
+      </button>
+    </div>
+  )
+}
+
+function PhotoPicker({
+  photos,
+  uploading,
+  onAdd,
+  onRemove,
+}: {
+  photos: PendingPhoto[]
+  uploading: boolean
+  onAdd: (file: File) => void
+  onRemove: (path: string) => void
+}) {
+  const { t } = useI18n()
+  return (
+    <div>
+      <label className="mb-1 block text-sm text-muted-foreground">{t('handoverPhotosLabel')}</label>
+      <div className="flex flex-wrap gap-2">
+        {photos.map((p) => (
+          <div key={p.path} className="relative">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={p.previewUrl} alt="" className="size-16 rounded-lg border border-border object-cover" />
+            <button
+              type="button"
+              onClick={() => onRemove(p.path)}
+              className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-danger text-xs text-white"
+              aria-label={t('delete')}
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+        <label className="flex size-16 cursor-pointer items-center justify-center rounded-lg border border-dashed border-border text-muted-foreground">
+          {uploading ? '…' : <AppIcon name="camera" className="size-5" />}
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            disabled={uploading}
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              if (file) onAdd(file)
+              e.target.value = ''
+            }}
+          />
+        </label>
+      </div>
+    </div>
+  )
+}
