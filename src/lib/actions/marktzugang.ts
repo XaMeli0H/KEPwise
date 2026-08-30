@@ -1,4 +1,4 @@
-// src/lib/actions/pqkep.ts
+// src/lib/actions/marktzugang.ts
 "use server";
 
 import { revalidatePath } from "next/cache";
@@ -6,8 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule, isAdmin } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import { PQ_DOCUMENT_TYPES } from "@/types/database";
-import type { EmploymentType, PqDocumentType, PqStatus } from "@/types/database";
+import { MA_DOCUMENT_TYPES } from "@/types/database";
+import type { MaDocumentType, MaRegistrationStatus } from "@/types/database";
 
 async function requireComplianceAccess() {
   const session = await getSessionContext();
@@ -18,7 +18,7 @@ async function requireComplianceAccess() {
   return session;
 }
 
-export async function savePqProfile(input: {
+export async function saveMaProfile(input: {
   legal_form: string;
   hr_registered: boolean;
   hr_number: string;
@@ -33,9 +33,6 @@ export async function savePqProfile(input: {
   contact_function: string;
   contact_phone: string;
   contact_email: string;
-  pq_status: PqStatus;
-  pq_number: string;
-  pq_listed_since: string | null;
 }) {
   const session = await requireComplianceAccess();
   const supabase = await createClient();
@@ -44,111 +41,65 @@ export async function savePqProfile(input: {
   // organization_id ПОСЛЕ спреда: аргументы server action приходят с клиента,
   // подсунутый input.organization_id не должен перекрыть пин организации.
   const { error } = await supabase
-    .from("pq_company_profiles")
+    .from("ma_company_profiles")
     .upsert({ ...input, organization_id: orgId }, { onConflict: "organization_id" });
   if (error) throw new Error(error.message);
 
   await recordAuditEvent({
     organizationId: orgId,
     actorId: session.userId,
-    entityType: "pq_company_profile",
+    entityType: "ma_company_profile",
     entityId: orgId,
     action: "saved",
-    payload: { pq_status: input.pq_status },
+    payload: {},
   });
-  revalidatePath("/pqkep");
-  revalidatePath("/pqkep/profile");
+  revalidatePath("/marktzugang");
+  revalidatePath("/marktzugang/profile");
 }
 
-// Переопределения численности: пустые оба значения = удалить строку (вернуться к расчёту).
-export async function saveHeadcountOverrides(input: {
-  year: number;
-  rows: { category: EmploymentType; total_count: number | null; kep_count: number | null }[];
+export async function saveMaRegistration(input: {
+  bnetza_status: MaRegistrationStatus;
+  bnetza_applied_on: string | null;
+  bnetza_stammnummer: string;
+  bnetza_registered_on: string | null;
+  bnetza_provisional_until: string | null;
+  bnetza_note: string;
 }) {
   const session = await requireComplianceAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  const toDelete = input.rows.filter((r) => r.total_count === null && r.kep_count === null);
-  const toUpsert = input.rows.filter((r) => r.total_count !== null || r.kep_count !== null);
-
-  if (toDelete.length) {
-    const { error } = await supabase
-      .from("pq_headcount_overrides")
-      .delete()
-      .eq("organization_id", orgId)
-      .eq("year", input.year)
-      .in("category", toDelete.map((r) => r.category));
-    if (error) throw new Error(error.message);
-  }
-  if (toUpsert.length) {
-    const { error } = await supabase.from("pq_headcount_overrides").upsert(
-      toUpsert.map((r) => ({
-        organization_id: orgId,
-        year: input.year,
-        category: r.category,
-        total_count: r.total_count,
-        kep_count: r.kep_count,
-      })),
-      { onConflict: "organization_id,year,category" },
-    );
-    if (error) throw new Error(error.message);
-  }
-
-  // Переопределения попадают в официальный отчёт — фиксируем след (ср. аудит
-  // employment_type_changed в personnel.ts).
-  await recordAuditEvent({
-    organizationId: orgId,
-    actorId: session.userId,
-    entityType: "pq_headcount_override",
-    entityId: orgId,
-    action: "saved",
-    payload: {
-      year: input.year,
-      set: toUpsert,
-      cleared: toDelete.map((r) => r.category),
-    },
-  });
-  revalidatePath("/pqkep/data");
-  revalidatePath("/pqkep");
-}
-
-export async function savePqRevenue(input: {
-  year: number;
-  total_cents: number | null;
-  kep_cents: number | null;
-  through_date: string | null;
-}) {
-  const session = await requireComplianceAccess();
-  const supabase = await createClient();
-  const orgId = session.organization!.id;
-
-  const { error } = await supabase.from("pq_revenues").upsert(
-    { ...input, organization_id: orgId },
-    { onConflict: "organization_id,year" },
-  );
+  // upsert по organization_id: профиль 1:1 с организацией, строки может ещё не быть.
+  // .select("id") подтверждает, что запись реально прошла — RLS-промах отдаёт
+  // ноль строк без ошибки (грабли «тихий отказ»).
+  const { data, error } = await supabase
+    .from("ma_company_profiles")
+    .upsert({ organization_id: orgId, ...input }, { onConflict: "organization_id" })
+    .select("id");
   if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("registration_save_denied");
 
   await recordAuditEvent({
     organizationId: orgId,
     actorId: session.userId,
-    entityType: "pq_revenue",
+    entityType: "ma_registration",
     entityId: orgId,
-    action: "saved",
-    payload: { year: input.year, total_cents: input.total_cents, kep_cents: input.kep_cents },
+    action: "updated",
+    payload: { status: input.bnetza_status, stammnummer: input.bnetza_stammnummer },
   });
-  revalidatePath("/pqkep/data");
-  revalidatePath("/pqkep");
+  revalidatePath("/marktzugang");
+  revalidatePath("/marktzugang/profile");
+  revalidatePath("/reminders");
 }
 
-export async function addPqSubcontractor(input: { name: string; address: string }) {
+export async function addMaSubcontractor(input: { name: string; address: string }) {
   const session = await requireComplianceAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
   if (!input.name.trim()) throw new Error("name_required");
 
   const { data, error } = await supabase
-    .from("pq_subcontractors")
+    .from("ma_subcontractors")
     .insert({
       organization_id: orgId,
       name: input.name.trim(),
@@ -161,21 +112,21 @@ export async function addPqSubcontractor(input: { name: string; address: string 
   await recordAuditEvent({
     organizationId: orgId,
     actorId: session.userId,
-    entityType: "pq_subcontractor",
+    entityType: "ma_subcontractor",
     entityId: data.id,
     action: "created",
     payload: { name: input.name.trim() },
   });
-  revalidatePath("/pqkep/data");
+  revalidatePath("/marktzugang/data");
 }
 
-export async function archivePqSubcontractor(input: { id: string }) {
+export async function archiveMaSubcontractor(input: { id: string }) {
   const session = await requireComplianceAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
   const { error } = await supabase
-    .from("pq_subcontractors")
+    .from("ma_subcontractors")
     .update({ archived_at: new Date().toISOString() })
     .eq("id", input.id)
     .eq("organization_id", orgId);
@@ -184,70 +135,43 @@ export async function archivePqSubcontractor(input: { id: string }) {
   await recordAuditEvent({
     organizationId: orgId,
     actorId: session.userId,
-    entityType: "pq_subcontractor",
+    entityType: "ma_subcontractor",
     entityId: input.id,
     action: "archived",
     payload: {},
   });
-  revalidatePath("/pqkep/data");
+  revalidatePath("/marktzugang/data");
 }
 
-export async function savePqSubcontractorRevenue(input: {
-  subcontractor_id: string;
-  year: number;
-  amount_cents: number | null;
-}) {
-  const session = await requireComplianceAccess();
-  const supabase = await createClient();
-  const orgId = session.organization!.id;
-
-  const { error } = await supabase.from("pq_subcontractor_revenues").upsert(
-    { ...input, organization_id: orgId },
-    { onConflict: "subcontractor_id,year" },
-  );
-  if (error) throw new Error(error.message);
-
-  await recordAuditEvent({
-    organizationId: orgId,
-    actorId: session.userId,
-    entityType: "pq_subcontractor_revenue",
-    entityId: input.subcontractor_id,
-    action: "saved",
-    payload: { year: input.year, amount_cents: input.amount_cents },
-  });
-  revalidatePath("/pqkep/data");
-}
-
-// ——— PQ-KEP v2: реестр Nachweise (справки фирмы) ———
+// ——— Marktzugang: реестр Nachweise (справки фирмы, § 6 PostG) ———
 
 // Максимум 15 МБ — как у фото-загрузчиков; PDF/изображения.
-const PQ_DOC_MAX_BYTES = 15 * 1024 * 1024;
+const MA_DOC_MAX_BYTES = 15 * 1024 * 1024;
 
-export async function addPqDocument(formData: FormData) {
+export async function addMaDocument(formData: FormData) {
   const session = await requireComplianceAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  const docType = String(formData.get("doc_type") ?? "") as PqDocumentType;
-  if (!PQ_DOCUMENT_TYPES.includes(docType)) throw new Error("invalid_doc_type");
+  const docType = String(formData.get("doc_type") ?? "") as MaDocumentType;
+  if (!MA_DOCUMENT_TYPES.includes(docType)) throw new Error("invalid_doc_type");
   const issuedOn = String(formData.get("issued_on") ?? "").trim();
   if (!issuedOn) throw new Error("issued_on_required");
   const validUntil = String(formData.get("valid_until") ?? "").trim() || null;
-  const label = String(formData.get("label") ?? "").trim();
   const note = String(formData.get("note") ?? "").trim();
 
   // Файл валидируем ДО insert: отказ по размеру не должен оставлять
   // осиротевшую запись без file_path (ретрай наплодил бы дубли в реестре).
   const file = formData.get("file");
   const hasFile = file instanceof File && file.size > 0;
-  if (hasFile && file.size > PQ_DOC_MAX_BYTES) throw new Error("file_too_large");
+  if (hasFile && file.size > MA_DOC_MAX_BYTES) throw new Error("file_too_large");
 
   const { data: row, error } = await supabase
-    .from("pq_documents")
+    .from("ma_documents")
     .insert({
       organization_id: orgId,
       doc_type: docType,
-      label,
+      label: "",
       issued_on: issuedOn,
       valid_until: validUntil,
       note,
@@ -257,18 +181,21 @@ export async function addPqDocument(formData: FormData) {
     .single();
   if (error) throw new Error(error.message);
 
-  // Файл опционален; путь: <org>/pq/<doc_id>-<имя> — orgId ОБЯЗАН быть первым
+  // Файл опционален; путь: <org>/ma/<doc_id>-<имя> — orgId ОБЯЗАН быть первым
   // сегментом (RLS storage.objects авторизует по нему, см. storage/paths.ts).
   if (hasFile) {
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const path = `${orgId}/pq/${row.id}-${safeName}`;
+    const path = `${orgId}/ma/${row.id}-${safeName}`;
     const { error: uploadError } = await supabase.storage
       .from(STORAGE_BUCKETS.documents)
       .upload(path, file, { upsert: false });
     if (uploadError) throw new Error(uploadError.message);
+    // file_name хранит исходное имя ДО санитизации: в пути кириллица и умляуты
+    // уже превращены в подчёркивания, а скачивать пользователь должен под
+    // человеческим именем.
     const { error: linkError } = await supabase
-      .from("pq_documents")
-      .update({ file_path: path })
+      .from("ma_documents")
+      .update({ file_path: path, file_name: file.name })
       .eq("id", row.id)
       .eq("organization_id", orgId);
     if (linkError) throw new Error(linkError.message);
@@ -277,25 +204,25 @@ export async function addPqDocument(formData: FormData) {
   await recordAuditEvent({
     organizationId: orgId,
     actorId: session.userId,
-    entityType: "pq_document",
+    entityType: "ma_document",
     entityId: row.id,
     action: "created",
     payload: { doc_type: docType, issued_on: issuedOn },
   });
-  revalidatePath("/pqkep/documents");
-  revalidatePath("/pqkep");
+  revalidatePath("/marktzugang/documents");
+  revalidatePath("/marktzugang");
   revalidatePath("/reminders");
 }
 
 // Удаление — только admin (ошибочная запись); история по умолчанию не удаляется.
-export async function deletePqDocument(input: { id: string }) {
+export async function deleteMaDocument(input: { id: string }) {
   const session = await requireComplianceAccess();
   if (!isAdmin(session)) throw new Error("Forbidden");
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
   const { data: row, error: readError } = await supabase
-    .from("pq_documents")
+    .from("ma_documents")
     .select("file_path, doc_type")
     .eq("id", input.id)
     .eq("organization_id", orgId)
@@ -314,7 +241,7 @@ export async function deletePqDocument(input: { id: string }) {
   // .select("id") подтверждает, что строка действительно удалена (RLS-промах
   // даёт 0 строк без ошибки) — иначе audit-событие лгало бы.
   const { data: deleted, error } = await supabase
-    .from("pq_documents")
+    .from("ma_documents")
     .delete()
     .eq("id", input.id)
     .eq("organization_id", orgId)
@@ -325,12 +252,12 @@ export async function deletePqDocument(input: { id: string }) {
   await recordAuditEvent({
     organizationId: orgId,
     actorId: session.userId,
-    entityType: "pq_document",
+    entityType: "ma_document",
     entityId: input.id,
     action: "deleted",
     payload: { doc_type: row.doc_type },
   });
-  revalidatePath("/pqkep/documents");
-  revalidatePath("/pqkep");
+  revalidatePath("/marktzugang/documents");
+  revalidatePath("/marktzugang");
   revalidatePath("/reminders");
 }
