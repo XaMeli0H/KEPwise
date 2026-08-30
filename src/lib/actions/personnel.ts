@@ -365,7 +365,7 @@ export async function recordAusweisNotice(input: { employee_id: string }) {
   if (employeeError) throw new Error(employeeError.message);
 
   const { data: profile } = await supabase
-    .from("pq_company_profiles")
+    .from("ma_company_profiles")
     .select("street, postal_code, city")
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -420,5 +420,5 @@ export async function recordAusweisNotice(input: { employee_id: string }) {
     payload: { employee_id: input.employee_id, notified_on: today },
   });
   revalidatePath(`/employees/${input.employee_id}`);
-  revalidatePath("/pqkep");
+  revalidatePath("/marktzugang");
 }

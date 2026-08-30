@@ -10,17 +10,17 @@ import { getComplaints } from "@/lib/complaints/query";
 import { getReminders } from "@/lib/reminders/query";
 import {
   getAusweisNoticeCoverage,
-  getPqKepSummary,
-  getPqNachweise,
-  getPqProfile,
-  getPqYearData,
-} from "@/lib/pqkep/query";
-import { buildReadinessInput, computeReadiness } from "@/lib/pqkep/readiness";
-import { latestByTypeAndLabel, nachweisValidUntil } from "@/lib/pqkep/nachweise";
-import { PQKEP_REFERENCE } from "./pqkep-reference";
+  getMaHeadcount,
+  getMarktzugangSummary,
+  getMaNachweise,
+  getMaProfile,
+} from "@/lib/marktzugang/query";
+import { buildReadinessInput, computeReadiness } from "@/lib/marktzugang/readiness";
+import { latestByType, nachweisValidUntil } from "@/lib/marktzugang/nachweise";
+import { COMPLIANCE_REFERENCE } from "./compliance-reference";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { t, type Locale } from "@/lib/i18n/messages";
-import { PQ_DOCUMENT_TYPES } from "@/types/database";
+import { MA_DOCUMENT_TYPES } from "@/types/database";
 import type { AssistantProposal } from "./chat-types";
 
 const MAX_ROWS = 40; // защита контекста: длинные списки режем
@@ -486,53 +486,49 @@ export async function executeReadTool(
           })),
         };
       }
-      case "pqkep_summary": {
+      case "marktzugang_summary": {
         const today = new Date().toISOString().slice(0, 10);
-        const [s, yearData, nachweiseData, profile, noticesCoverage] = await Promise.all([
-          getPqKepSummary(orgId),
-          getPqYearData(orgId),
-          getPqNachweise(orgId),
-          getPqProfile(orgId),
+        const [summary, headcount, nachweiseData, profile, noticesCoverage] = await Promise.all([
+          getMarktzugangSummary(orgId),
+          getMaHeadcount(orgId, today),
+          getMaNachweise(orgId),
+          getMaProfile(orgId),
           getAusweisNoticeCoverage(orgId),
         ]);
-        // Один и тот же вход, что и /pqkep (readiness.ts) — иначе цифры разойдутся.
+        // Один и тот же вход, что и /marktzugang (readiness.ts) — иначе цифры разойдутся.
         const readinessInput = buildReadinessInput(
-          { summary: s, yearData, nachweiseData, profile, today },
+          { summary, unknownCount: headcount.unknownCount, nachweiseData, profile, today },
           noticesCoverage,
         );
         const readiness = computeReadiness(readinessInput);
-        const latestDocs = latestByTypeAndLabel(nachweiseData.documents);
-        const nachweise = PQ_DOCUMENT_TYPES.map((docType) => {
-          const entries = [...latestDocs.values()].filter((d) => d.doc_type === docType);
-          // Ближайший срок из (label-)записей этого типа — самое срочное для пользователя.
-          const validUntils = entries
-            .map((d) => nachweisValidUntil(d))
-            .filter((d): d is string => d !== null)
-            .sort();
+        const latestDocs = latestByType(nachweiseData.documents);
+        const nachweise = MA_DOCUMENT_TYPES.map((docType) => {
+          const latest = latestDocs.get(docType) ?? null;
           return {
             type: docType,
             status: readinessInput.nachweise[docType],
-            validUntil: validUntils[0] ?? null,
+            validUntil: latest ? nachweisValidUntil(latest) : null,
           };
         });
         return {
           ok: true,
           json: {
-            vehicles: s.vehicles,
-            employeesByType: s.employees.byType,
+            vehicles: summary.vehicles,
+            employeesByType: summary.employees.byType,
             drivers: {
-              total: s.drivers.total,
-              withAusweis: s.drivers.withAusweis,
-              missing: s.drivers.missing.map((m) => ({ name: m.name, reason: m.reason })),
+              total: summary.drivers.total,
+              withAusweis: summary.drivers.withAusweis,
+              missing: summary.drivers.missing.map((m) => ({ name: m.name, reason: m.reason })),
             },
             nachweise,
+            registration: readinessInput.registration,
             readiness: { percent: readiness.percent, passed: readiness.passed, total: readiness.total },
             ausweisNotices: noticesCoverage,
           },
         };
       }
-      case "pqkep_reference": {
-        return { ok: true, json: { text: PQKEP_REFERENCE } };
+      case "compliance_reference": {
+        return { ok: true, json: { text: COMPLIANCE_REFERENCE } };
       }
       default:
         return { ok: false, error: `unknown_tool ${name}` };

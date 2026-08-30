@@ -5,25 +5,27 @@
 import { createClient } from "@/lib/supabase/server";
 import { getComplaints } from "@/lib/complaints/query";
 import { getFuelOverview } from "@/lib/fuel/query";
-import { ausweisValid } from "@/lib/pqkep/calc";
+import { ausweisValid } from "@/lib/marktzugang/calc";
 import {
   NACHWEIS_RULES,
-  PQ_DOC_NAME_KEY,
+  MA_DOC_NAME_KEY,
   isGueterkraftRequired,
-  latestByTypeAndLabel,
+  latestByType,
   nachweisStatus,
   nachweisValidUntil,
   type NachweisCycle,
-} from "@/lib/pqkep/nachweise";
+} from "@/lib/marktzugang/nachweise";
+import { exemptionRoute, isDocRequired } from "@/lib/marktzugang/exemptions";
+import { registrationReminder } from "@/lib/marktzugang/readiness";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
 import { isBirthdaySoon } from "@/lib/reminders/birthday";
 import { resolveResponsible } from "@/lib/responsibilities/resolve";
 import { t, tFormat } from "@/lib/i18n/messages";
 import {
-  PQ_DOCUMENT_TYPES,
+  MA_DOCUMENT_TYPES,
+  type MaDocumentType,
   type OrgResponsibility,
-  type PqDocumentType,
   type ResponsibilityCategory,
   type VehicleClass,
 } from "@/types/database";
@@ -93,25 +95,23 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   damage: "fleet",
 };
 
-// Цикл обновления → i18n-ключ pqCycle<...>.
-const PQ_CYCLE_KEY: Record<NachweisCycle, string> = {
-  quarterly: "pqCycleQuarterly",
-  yearly: "pqCycleYearly",
-  on_change: "pqCycleOnChange",
-  until_expiry: "pqCycleUntilExpiry",
+// Цикл обновления → i18n-ключ maCycle<...>.
+const MA_CYCLE_KEY: Record<NachweisCycle, string> = {
+  quarterly: "maCycleQuarterly",
+  yearly: "maCycleYearly",
+  on_change: "maCycleOnChange",
+  until_expiry: "maCycleUntilExpiry",
 };
 
 // Как и блоки 2 (Ausweis)/6 (Zulassung) выше, getReminders(orgId) не знает locale
 // зрителя (роутинг по ответственным происходит до рендера) — строки строятся
 // фиксированной локалью "de" через те же t()/tFormat(), что и остальной i18n.
-function pqDocName(docType: PqDocumentType, label: string | null): string {
-  const base = t("de", PQ_DOC_NAME_KEY[docType]);
-  return label ? `${base} · ${label}` : base;
+function maDocName(docType: MaDocumentType): string {
+  return t("de", MA_DOC_NAME_KEY[docType]);
 }
 
-function pqCycleDetail(docType: PqDocumentType, label: string | null): string {
-  const cycle = t("de", PQ_CYCLE_KEY[NACHWEIS_RULES[docType].cycle]);
-  return label ? `${cycle} · ${label}` : cycle;
+function maCycleDetail(docType: MaDocumentType): string {
+  return t("de", MA_CYCLE_KEY[NACHWEIS_RULES[docType].cycle]);
 }
 
 /**
@@ -192,7 +192,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         category: "ausweis",
         title: e.full_name,
         detail: "",
-        href: "/pqkep",
+        href: "/marktzugang",
         severity: "red",
         actionRequired: true,
       });
@@ -207,7 +207,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
           category: "ausweis",
           title: e.full_name,
           detail: "",
-          href: "/pqkep",
+          href: "/marktzugang",
           severity: "yellow",
           actionRequired: true,
         });
@@ -349,21 +349,23 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
     });
   }
 
-  // 9. PQ-KEP: справки фирмы (Nachweise). «Отсутствует» — только если фирма
-  // вообще в процессе/в реестре PQ (иначе 10 красных у новой организации).
+  // 9. Marktzugang (Postgesetz §§ 4–6): справки фирмы (Nachweise) + срочность
+  // регистрации в Anbieterverzeichnis Bundesnetzagentur. В отличие от бывшей
+  // добровольной PQ-KEP-анкеты, требование действует на любую организацию —
+  // «активности» профиля здесь не проверяем (см. buildReadinessInput).
   {
-    const [{ data: pqDocs }, { data: pqProfile }, { data: pqActiveVehicles }] = await Promise.all([
+    const [{ data: maDocs }, { data: maProfile }, { data: maActiveVehicles }] = await Promise.all([
       supabase
-        .from("pq_documents")
-        .select("doc_type, label, issued_on, valid_until")
+        .from("ma_documents")
+        .select("doc_type, issued_on, valid_until")
         .eq("organization_id", orgId)
-        // Tie-break по created_at — как в getPqNachweise: при двух записях
-        // одного дня «свежайшая» должна совпадать со страницей /pqkep/documents.
+        // Свежайшая запись на тип — как в buildReadinessInput/latestByType:
+        // при двух записях одного дня совпадает со страницей /marktzugang/documents.
         .order("issued_on", { ascending: false })
         .order("created_at", { ascending: false }),
       supabase
-        .from("pq_company_profiles")
-        .select("pq_status")
+        .from("ma_company_profiles")
+        .select("bnetza_status, bnetza_provisional_until")
         .eq("organization_id", orgId)
         .maybeSingle(),
       supabase
@@ -372,57 +374,72 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         .eq("organization_id", orgId)
         .eq("is_archived", false),
     ]);
-    const pqActive = (pqProfile?.pq_status ?? "none") !== "none";
     const gueterkraftNeeded = isGueterkraftRequired(
-      (pqActiveVehicles ?? []).map((v) => v.vehicle_class as VehicleClass),
+      (maActiveVehicles ?? []).map((v) => v.vehicle_class as VehicleClass),
     );
-    // Свежайшая запись на (тип, label) — krankenkasse может быть несколько касс.
-    // pqDocs уже отсортирован issued_on desc, created_at desc (см. select выше).
-    const typedPqDocs = (pqDocs ?? []).map((d) => ({
-      doc_type: d.doc_type as PqDocumentType,
-      label: (d.label as string | null) ?? null,
+    const typedMaDocs = (maDocs ?? []).map((d) => ({
+      doc_type: d.doc_type as MaDocumentType,
       issued_on: d.issued_on as string,
       valid_until: (d.valid_until as string | null) ?? null,
     }));
-    const latestByKey = latestByTypeAndLabel(typedPqDocs);
-    for (const docType of PQ_DOCUMENT_TYPES) {
-      const required = docType === "gueterkraft_lizenz" ? gueterkraftNeeded : true;
-      const entries = [...latestByKey.values()].filter((d) => d.doc_type === docType);
-      if (entries.length === 0) {
-        const status = nachweisStatus(null, today, required);
-        if (status === "missing" && pqActive) {
-          out.push({
-            key: `pq-doc-${docType}`,
-            category: "compliance",
-            title: tFormat("de", "pqRemMissing", { name: pqDocName(docType, null) }),
-            detail: pqCycleDetail(docType, null),
-            href: "/pqkep/documents",
-            severity: "red",
-            actionRequired: true,
-          });
-        }
+    const route = exemptionRoute(typedMaDocs, today);
+    // Заявление уже подано, только если профиль есть и его статус сдвинулся с
+    // «не подано» — та же трактовка, что в buildReadinessInput.
+    const registrationStarted = maProfile != null && maProfile.bnetza_status !== "not_submitted";
+    const latestDocs = latestByType(typedMaDocs);
+    for (const docType of MA_DOCUMENT_TYPES) {
+      const required = isDocRequired(docType, route, {
+        gueterkraftRequired: gueterkraftNeeded,
+        registrationStarted,
+      });
+      const latest = latestDocs.get(docType) ?? null;
+      const status = nachweisStatus(latest, today, required);
+      if (status === "ok" || status === "not_required") continue;
+      if (status === "missing") {
+        out.push({
+          key: `ma-doc-${docType}`,
+          category: "compliance",
+          title: tFormat("de", "maRemMissing", { name: maDocName(docType) }),
+          detail: maCycleDetail(docType),
+          href: "/marktzugang/documents",
+          severity: "red",
+          actionRequired: true,
+        });
         continue;
       }
-      for (const entry of entries) {
-        const status = nachweisStatus(entry, today, required);
-        if (status === "ok" || status === "not_required") continue;
-        const until = nachweisValidUntil(entry);
-        const days = until ? Math.round((Date.parse(until) - Date.parse(today)) / 86_400_000) : null;
-        const label = entry.label || null;
-        out.push({
-          key: `pq-doc-${docType}-${entry.label ?? ""}`,
-          category: "compliance",
-          title:
-            status === "expired"
-              ? tFormat("de", "pqRemExpired", { name: pqDocName(docType, label) })
-              : tFormat("de", "pqRemExpiring", { name: pqDocName(docType, label), days: days ?? 0 }),
-          detail: pqCycleDetail(docType, label),
-          href: "/pqkep/documents",
-          severity: status === "expired" ? "red" : "yellow",
-          actionRequired: true,
-          daysUntil: days,
-        });
-      }
+      // status is "expiring" | "expired" — latest is guaranteed non-null here.
+      const until = latest ? nachweisValidUntil(latest) : null;
+      const days = until ? Math.round((Date.parse(until) - Date.parse(today)) / 86_400_000) : null;
+      out.push({
+        key: `ma-doc-${docType}`,
+        category: "compliance",
+        title:
+          status === "expired"
+            ? tFormat("de", "maRemExpired", { name: maDocName(docType) })
+            : tFormat("de", "maRemExpiring", { name: maDocName(docType), days: days ?? 0 }),
+        detail: maCycleDetail(docType),
+        href: "/marktzugang/documents",
+        severity: status === "expired" ? "red" : "yellow",
+        actionRequired: true,
+        daysUntil: days,
+      });
+    }
+
+    // Срочность регистрации в Anbieterverzeichnis — та же чистая функция, что
+    // и чек-пункт "registration" в computeReadiness (readiness.ts), чтобы лента
+    // и индекс готовности не расходились в трактовке порога 90 дней.
+    const regReminder = registrationReminder(maProfile ?? null, today);
+    if (regReminder) {
+      out.push({
+        key: regReminder.key,
+        category: "compliance",
+        title: t("de", regReminder.labelKey),
+        detail: "",
+        href: "/marktzugang/profile",
+        severity: regReminder.severity,
+        actionRequired: true,
+        daysUntil: regReminder.daysUntil,
+      });
     }
   }
 

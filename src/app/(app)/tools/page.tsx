@@ -75,7 +75,7 @@ export default async function ToolsPage() {
       />
 
       <p className={sectionLabel}>{t(locale, "toolsSectionCompliance")}</p>
-      {canCompliance && <HubLink href="/pqkep" icon="list" title={t(locale, "compliance")} />}
+      {canCompliance && <HubLink href="/marktzugang" icon="list" title={t(locale, "marktzugang")} />}
       <ComingSoonItem
         icon="clock"
         title={t(locale, "toolsArbeitszeiten")}

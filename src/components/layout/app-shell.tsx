@@ -30,7 +30,7 @@ const ROOT_PATHS = new Set([
   "/employees",
   "/inspection",
   "/complaints",
-  "/pqkep",
+  "/marktzugang",
   "/reminders",
   "/import",
   "/settings",
