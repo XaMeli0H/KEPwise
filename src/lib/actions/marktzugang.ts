@@ -201,12 +201,17 @@ export async function addMaDocument(formData: FormData) {
     // file_name хранит исходное имя ДО санитизации: в пути кириллица и умляуты
     // уже превращены в подчёркивания, а скачивать пользователь должен под
     // человеческим именем.
-    const { error: linkError } = await supabase
+    // .select("id") подтверждает, что путь реально привязался к строке — иначе
+    // при промахе RLS файл повис бы в бакете без ссылки, а в реестре осталась
+    // бы справка без file_path без единой ошибки где-либо.
+    const { data: linked, error: linkError } = await supabase
       .from("ma_documents")
       .update({ file_path: path, file_name: file.name })
       .eq("id", row.id)
-      .eq("organization_id", orgId);
+      .eq("organization_id", orgId)
+      .select("id");
     if (linkError) throw new Error(linkError.message);
+    if (!linked?.length) throw new Error("document_link_denied");
   }
 
   await recordAuditEvent({
