@@ -8,8 +8,8 @@ import { requiredHandoverSignatureRole } from "@/lib/fleet/handover";
 import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
 import { getOpenVehicleDamageMarks, getOpenVehicleDamageMarksForReport } from "@/lib/fleet/damage-view";
 import { isValidMark } from "@/lib/fleet/damage-marks";
-import { syncVehicleAssignment } from "@/lib/actions/fleet";
-import { photoDataUrls } from "@/lib/actions/vehicle-inspection-actions";
+import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
+import { photoDataUrls } from "@/lib/report/photo-data-urls";
 import { orgDateStr } from "@/lib/report/report-date";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { buildReplacementReportFile } from "@/lib/report/handover-report-html";
@@ -63,7 +63,10 @@ function legOk(orgId: string, leg: HandoverVehicleLegInput | null): boolean {
 
 // Снимок отчёта в бакет reports + SHA-256 в append-only журнал, под каждым из
 // переданных id (обе ноги замены делят один и тот же документ). Ошибка не
-// роняет фиксацию — журнал усиливает доказательство, источник правды в БД.
+// роняет фиксацию основной операции — журнал лишь усиливает доказательство,
+// источник правды в БД — но она обязана быть видна (console.error) и не
+// должна тихо оставить ссылку на несуществующий отчёт: без записи хэша
+// vehicle-history-section её не покажет (см. src/lib/fleet/history.ts).
 async function storeReportSnapshotForAll(
   supabase: Supabase,
   orgId: string,
@@ -71,20 +74,37 @@ async function storeReportSnapshotForAll(
   html: string,
 ): Promise<void> {
   const sha256 = createHash("sha256").update(html, "utf8").digest("hex");
+  const body = Buffer.from(html, "utf8");
   for (const id of handoverIds) {
     try {
       const path = `${orgId}/${id}.html`;
-      const { error: upErr } = await supabase.storage
-        .from("reports")
-        .upload(path, Buffer.from(html, "utf8"), { contentType: "text/html; charset=utf-8", upsert: false });
-      if (upErr) continue;
-      await supabase.from("vehicle_handover_report_hashes").insert({
+      let upErr = (
+        await supabase.storage
+          .from("reports")
+          .upload(path, body, { contentType: "text/html; charset=utf-8", upsert: false })
+      ).error;
+      if (upErr) {
+        // Один повтор — сбой заливки может быть кратковременным (сеть/лимит).
+        upErr = (
+          await supabase.storage
+            .from("reports")
+            .upload(path, body, { contentType: "text/html; charset=utf-8", upsert: true })
+        ).error;
+      }
+      if (upErr) {
+        console.error(`storeReportSnapshotForAll: upload failed for handover ${id}`, upErr);
+        continue;
+      }
+      const { error: hashError } = await supabase.from("vehicle_handover_report_hashes").insert({
         organization_id: orgId,
         handover_id: id,
         report_html_sha256: sha256,
       });
-    } catch {
-      // намеренно молча
+      if (hashError) {
+        console.error(`storeReportSnapshotForAll: hash insert failed for handover ${id}`, hashError);
+      }
+    } catch (e) {
+      console.error(`storeReportSnapshotForAll: unexpected error for handover ${id}`, e);
     }
   }
 }
@@ -177,17 +197,18 @@ async function createHandoverLeg(
     }
   }
 
-  const { error: assignError } = await supabase
+  const { data: assignRows, error: assignError } = await supabase
     .from("vehicles")
     .update({
       assigned_employee_id: p.toEmployeeId,
       ...(p.activate ? { status: "active" } : {}),
     })
     .eq("id", p.vehicleId)
-    .eq("organization_id", p.orgId);
-  if (assignError) {
+    .eq("organization_id", p.orgId)
+    .select("id");
+  if (assignError || !assignRows?.length) {
     await rollback();
-    return { error: assignError.message };
+    return { error: assignError?.message ?? "assign_failed" };
   }
   await syncVehicleAssignment(supabase, p.orgId, p.vehicleId, p.toEmployeeId, p.createdBy);
 
@@ -203,11 +224,16 @@ async function createHandoverLeg(
     await rollback();
     return { error: odoError.message };
   }
-  await supabase
+  const { data: odoRows, error: odoUpdateError } = await supabase
     .from("vehicles")
     .update({ current_odometer: Math.round(p.leg.odometerKm) })
     .eq("id", p.vehicleId)
-    .eq("organization_id", p.orgId);
+    .eq("organization_id", p.orgId)
+    .select("id");
+  if (odoUpdateError || !odoRows?.length) {
+    await rollback();
+    return { error: odoUpdateError?.message ?? "odometer_update_failed" };
+  }
 
   const newMarks = p.leg.newMarks ?? [];
   if (newMarks.length) {
@@ -266,25 +292,27 @@ async function createHandoverLeg(
       return { error: inspectionSigError.message };
     }
 
-    const { error: inspectionSubmitError } = await supabase
+    const { data: inspectionSubmitRows, error: inspectionSubmitError } = await supabase
       .from("vehicle_damage_inspections")
       .update({ status: "submitted", submitted_at: new Date().toISOString() })
       .eq("id", inspection.id)
-      .eq("status", "draft");
-    if (inspectionSubmitError) {
+      .eq("status", "draft")
+      .select("id");
+    if (inspectionSubmitError || !inspectionSubmitRows?.length) {
       await rollback();
-      return { error: inspectionSubmitError.message };
+      return { error: inspectionSubmitError?.message ?? "inspection_submit_failed" };
     }
   }
 
-  const { error: submitError } = await supabase
+  const { data: submitRows, error: submitError } = await supabase
     .from("vehicle_handovers")
     .update({ status: "submitted", submitted_at: new Date().toISOString() })
     .eq("id", handover.id)
-    .eq("status", "draft");
-  if (submitError) {
+    .eq("status", "draft")
+    .select("id");
+  if (submitError || !submitRows?.length) {
     await rollback();
-    return { error: submitError.message };
+    return { error: submitError?.message ?? "submit_failed" };
   }
 
   return { id: handover.id };

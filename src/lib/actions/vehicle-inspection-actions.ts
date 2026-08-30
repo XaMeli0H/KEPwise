@@ -16,6 +16,7 @@ import {
   buildRepairReportFile,
 } from "@/lib/report/damage-report-html";
 import { orgDateStr } from "@/lib/report/report-date";
+import { photoDataUrls } from "@/lib/report/photo-data-urls";
 import type {
   SaveInspectionResult,
   InspectionSessionPayload,
@@ -25,29 +26,6 @@ import type {
 const SIGNATURE_ROLES = new Set(["driver", "inspector", "witness"]);
 const RESOLUTIONS = new Set(["repaired", "replaced"]);
 const MAX_NOTE = 2000;
-
-export async function photoDataUrls(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  entries: { num: number; path: string | null | undefined }[],
-): Promise<{ num: number; dataUrl: string }[]> {
-  const out: { num: number; dataUrl: string }[] = [];
-  for (const e of entries) {
-    if (!e.path) continue;
-    const { data: blob, error } = await supabase.storage
-      .from("damage-photos")
-      .download(e.path);
-    if (blob) {
-      out.push({
-        num: e.num,
-        dataUrl: `data:image/jpeg;base64,${Buffer.from(await blob.arrayBuffer()).toString("base64")}`,
-      });
-    } else {
-      // Диагностика «фото нет в отчёте»: путь есть, но объект не скачался
-      console.error("[damage-report] photo download failed:", e.path, error?.message);
-    }
-  }
-  return out;
-}
 
 // Снимок отчёта в бакет reports + SHA-256 в append-only журнал. Ошибка не роняет
 // фиксацию (журнал — усиление доказательства, источник правды — БД).

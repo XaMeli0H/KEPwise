@@ -3,6 +3,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { assertOwned } from "./ownership";
@@ -117,14 +118,27 @@ export async function deleteVehicleDocument(input: { id: string; vehicle_id: str
     .eq("id", input.id)
     .eq("organization_id", orgId)
     .maybeSingle();
-  const { error } = await supabase
+  const { data: deleted, error } = await supabase
     .from("vehicle_documents")
     .delete()
     .eq("id", input.id)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("id");
   if (error) throw new Error(error.message);
+  if (!deleted?.length) throw new Error("delete_failed");
   if (existing?.file_path) {
-    await supabase.storage.from(STORAGE_BUCKETS.documents).remove([existing.file_path]).catch(() => {});
+    // Удаление объекта в bucket 'documents' в RLS разрешено только
+    // org-админам (008), а сюда допускается любой fleet/maintenance-редактор
+    // (requireVehicleDocAccess) — используем сервисный клиент, чтобы файл
+    // реально исчез, раз строка с file_path уже удалена и на скан больше
+    // ничто не ссылается (иначе тихая утечка ретеншена, критично для DSGVO).
+    const admin = createAdminClient();
+    const { data: removed, error: removeError } = await admin.storage
+      .from(STORAGE_BUCKETS.documents)
+      .remove([existing.file_path]);
+    if (removeError || !removed?.length) {
+      throw new Error(removeError?.message ?? "storage_remove_failed");
+    }
   }
   revalidatePath(`/fleet/${input.vehicle_id}`);
   revalidatePath("/reminders");

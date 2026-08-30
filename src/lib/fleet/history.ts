@@ -101,6 +101,20 @@ export async function getVehicleHistory(
   const nameById = new Map(
     (employees.data ?? []).map((e) => [e.id as string, e.full_name as string]),
   );
+  // Ссылка на отчёт показывается только если снапшот реально сохранён
+  // (см. storeReportSnapshotForAll в vehicle-handover-actions.ts — заливка
+  // может не удаться, и тогда маршрут .../handover-report/[reportId] отдаст
+  // 404; без этой проверки история молча ссылалась бы в никуда).
+  const handoverIds = (handovers.data ?? []).map((h) => h.id as string);
+  const reportedHandoverIds = new Set<string>();
+  if (handoverIds.length) {
+    const { data: reportHashes } = await supabase
+      .from("vehicle_handover_report_hashes")
+      .select("handover_id")
+      .eq("organization_id", orgId)
+      .in("handover_id", handoverIds);
+    for (const r of reportHashes ?? []) reportedHandoverIds.add(r.handover_id as string);
+  }
   // Автор действия (auth.users → profiles) — одним запросом для всех типов событий.
   const authors = await authorNames(supabase, [
     ...(assignments.data ?? []).map((a) => a.assigned_by as string | null),
@@ -246,7 +260,9 @@ export async function getVehicleHistory(
       title: t(locale, "handoverHistoryEntry"),
       detail: `${fromName} → ${toName} · ${h.odometer_km} km`,
       author: authorOf(h.created_by),
-      reportUrl: `/fleet/${vehicleId}/handover-report/${h.id as string}`,
+      reportUrl: reportedHandoverIds.has(h.id as string)
+        ? `/fleet/${vehicleId}/handover-report/${h.id as string}`
+        : undefined,
     });
   }
 

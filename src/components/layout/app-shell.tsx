@@ -20,19 +20,17 @@ function minutesLeft(iso?: string | null): number {
 
 // Корневые экраны разделов: на них кнопка «назад» в шапке не нужна; на любых
 // вложенных страницах (детали, формы) — показываем, чтобы можно было вернуться.
+// /complaints, /scheduling, /inspection, /import, /reminders живут внутри
+// хаба /tools (см. HubLink в app/(app)/tools/page.tsx) — они больше не
+// корневые, иначе из них некуда вернуться кнопкой «назад» в хаб.
 const ROOT_PATHS = new Set([
   "/fleet",
   "/fuel",
   "/cards",
   "/workshop",
   "/tools",
-  "/scheduling",
   "/employees",
-  "/inspection",
-  "/complaints",
   "/marktzugang",
-  "/reminders",
-  "/import",
   "/settings",
   "/settings/team",
   "/settings/responsibilities",

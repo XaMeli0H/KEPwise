@@ -492,6 +492,8 @@ export default async function VehicleDetailPage({
             events={history.events}
             title={t(locale, "vehicleHistory")}
             showAllLabel={tFormat(locale, "historyShowAll", { count: history.events.length })}
+            showReportLinks={canEditFleet}
+            reportLinkAriaLabel={t(locale, "historyReportLinkAria")}
           />
         </div>
       )}

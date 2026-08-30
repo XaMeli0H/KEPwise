@@ -1,6 +1,6 @@
 // Чтение открытых (незакрытых) повреждений машины — общий кусок для карточки
 // «Повреждения» и экрана передачи автомобиля. Вынесено, чтобы не дублировать
-// SQL между /fleet/[id]/damage и /fleet/[id]/handover.
+// SQL между /fleet/[id]/damage и /fleet/replace.
 
 import { createClient } from "@/lib/supabase/server";
 import type { DamageMark, DamageType, MarkKind, SketchPoint, VehicleView } from "@/types/vehicle-inspection";

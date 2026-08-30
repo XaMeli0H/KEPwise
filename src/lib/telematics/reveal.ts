@@ -40,7 +40,7 @@ export function createRevealDriver(
     return token;
   }
 
-  async function apiGet(path: string): Promise<unknown> {
+  async function apiGet(path: string, retried = false): Promise<unknown> {
     const t = await getToken();
     const res = await fetch(`${base}${path}`, {
       headers: {
@@ -50,8 +50,9 @@ export function createRevealDriver(
       cache: "no-store",
     });
     if (res.status === 401) {
+      if (retried) throw new Error(`Reveal ${path}: HTTP 401 (nach Token-Refresh)`);
       token = null; // токен протух — одна повторная попытка со свежим
-      return apiGet(path);
+      return apiGet(path, true);
     }
     if (!res.ok) throw new Error(`Reveal ${path}: HTTP ${res.status}`);
     return res.json();

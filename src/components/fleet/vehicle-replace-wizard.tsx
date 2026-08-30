@@ -84,10 +84,23 @@ export function VehicleReplaceWizard({
 }: VehicleReplaceWizardProps) {
   const { t } = useI18n()
   const router = useRouter()
-  const [employeeId, setEmployeeId] = useState(fixedEmployeeId ?? '')
-  const [reason, setReason] = useState<HandoverReason | ''>(fixedReason ?? '')
+  // fixed* приходят из query-параметров и могут не резолвиться в переданных
+  // списках (сотрудник не is_driver/архивирован, машина архивная — реальный
+  // путь: BreakdownDialog шлёт driverId = vehicle.assigned_employee_id, который
+  // может оказаться не-водителем). Игнорируем нерезолвящийся id и показываем
+  // селектор — иначе canSubmit никогда не станет true и экран станет тупиком.
+  // reason='other' тоже не принимаем как фиксированный: без видимого поля
+  // reasonNote его нечем заполнить, а без него отправка невозможна.
+  const resolvedFixedEmployeeId =
+    fixedEmployeeId && employees.some((e) => e.id === fixedEmployeeId) ? fixedEmployeeId : undefined
+  const resolvedFixedVehicleId =
+    fixedVehicleId && vehicles.some((v) => v.id === fixedVehicleId) ? fixedVehicleId : undefined
+  const resolvedFixedReason = fixedReason && fixedReason !== 'other' ? fixedReason : undefined
+
+  const [employeeId, setEmployeeId] = useState(resolvedFixedEmployeeId ?? '')
+  const [reason, setReason] = useState<HandoverReason | ''>(resolvedFixedReason ?? '')
   const [reasonNote, setReasonNote] = useState('')
-  const [vehicleId, setVehicleId] = useState(fixedVehicleId ?? '')
+  const [vehicleId, setVehicleId] = useState(resolvedFixedVehicleId ?? '')
 
   const [oldInfo, setOldInfo] = useState<EmployeeCurrentVehicleInfo | null>(null)
   const [newInfo, setNewInfo] = useState<VehicleReplaceInfo | null>(null)
@@ -230,7 +243,7 @@ export function VehicleReplaceWizard({
 
   return (
     <div className="space-y-4">
-      {!fixedEmployeeId && (
+      {!resolvedFixedEmployeeId && (
         <div className={sectionCls}>
           <label className="mb-1 block text-sm font-semibold">{t('replaceStepDriver')}</label>
           <select value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} className={inputCls}>
@@ -245,7 +258,7 @@ export function VehicleReplaceWizard({
         </div>
       )}
 
-      {!fixedReason && (
+      {!resolvedFixedReason && (
         <div className={sectionCls}>
           <label className="mb-1 block text-sm font-semibold">{t('replaceStepReason')}</label>
           <select
@@ -273,7 +286,7 @@ export function VehicleReplaceWizard({
         </div>
       )}
 
-      {!fixedVehicleId && (
+      {!resolvedFixedVehicleId && (
         <div className={sectionCls}>
           <label className="mb-1 block text-sm font-semibold">{t('replaceStepVehicle')}</label>
           <Combobox

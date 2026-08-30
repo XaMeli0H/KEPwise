@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule, isAdmin } from "@/lib/auth/session";
 import { resolvePostalZone } from "@/lib/fleet/geozone";
 import { findOrCreateTour } from "@/lib/tours/resolve";
+import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
 import type {
   VehicleStatus,
   VehicleType,
@@ -60,8 +61,9 @@ export type VehicleFormInput = {
 // Один сотрудник не может быть закреплён за двумя активными авто. Возвращает
 // fleet_number занятого авто (или null, если свободен). excludeVehicleId — текущее
 // редактируемое авто, чтобы его собственное назначение не считалось конфликтом.
-// Экспортируется — переиспользуется submitVehicleHandover в vehicle-handover-actions.ts.
-export async function findDriverConflict(
+// Используется только внутри этого файла (createVehicle) — не экспортируем:
+// экспорт из "use server" файла становится публичным action-id без гарда.
+async function findDriverConflict(
   supabase: Awaited<ReturnType<typeof createClient>>,
   orgId: string,
   employeeId: string,
@@ -115,49 +117,10 @@ async function resolveTourColumns(
   return {};
 }
 
-// Ведёт историю назначений водителя (vehicle_assignments): при смене водителя
-// закрывает текущую открытую запись (released_at) и открывает новую. Это и есть
-// основа «кто был за рулём в дату X» — поэтому вызывается на каждом пути смены.
-// Экспортируется — переиспользуется submitVehicleHandover в vehicle-handover-actions.ts.
-export async function syncVehicleAssignment(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  orgId: string,
-  vehicleId: string,
-  newDriverId: string | null,
-  actorId: string,
-) {
-  const { data: open } = await supabase
-    .from("vehicle_assignments")
-    .select("id, employee_id")
-    .eq("vehicle_id", vehicleId)
-    .eq("organization_id", orgId)
-    .is("released_at", null)
-    .order("assigned_at", { ascending: false })
-    .limit(1);
-  const current = open?.[0]?.employee_id ?? null;
-  if (current === (newDriverId ?? null)) return; // без изменений
-
-  if (open?.[0]) {
-    await supabase
-      .from("vehicle_assignments")
-      .update({ released_at: new Date().toISOString() })
-      .eq("id", open[0].id);
-  }
-  if (newDriverId) {
-    await supabase.from("vehicle_assignments").insert({
-      organization_id: orgId,
-      vehicle_id: vehicleId,
-      employee_id: newDriverId,
-      assigned_by: actorId,
-      comment: "",
-    });
-  }
-}
-
 // Снять сотрудника с текущей машины БЕЗ замены (кнопка «—» на странице сотрудника).
 // Без ceremony/подписей — используется и как самостоятельное действие, и как
 // обязательный первый шаг перед тем, как отдать занятую машину другому водителю
-// (см. submitVehicleHandover в vehicle-handover-actions.ts, DRIVER_OCCUPIED).
+// (см. replaceDriverVehicle в vehicle-handover-actions.ts, DRIVER_OCCUPIED).
 export async function releaseVehicleFromEmployee(
   employeeId: string,
 ): Promise<{ ok: boolean; error?: string }> {
@@ -269,7 +232,7 @@ export async function updateVehicle(
     input.postal_code !== undefined || input.geo_zone !== undefined ? { geo_zone: geoZone } : {};
 
   // Смена водителя на существующей машине — только через передачу
-  // (submitVehicleHandover в vehicle-handover-actions.ts): осмотр, подписи,
+  // (replaceDriverVehicle в vehicle-handover-actions.ts): осмотр, подписи,
   // одометр. Форма/апдейт машины больше не трогает assigned_employee_id —
   // сервер игнорирует это поле независимо от того, что прислал клиент.
   const cols: Partial<VehicleFormInput> = { ...input };
@@ -457,7 +420,7 @@ export async function archiveVehicle(vehicleId: string) {
 
 // Авто сломалось: меняем статус (НЕ архивируем — остаётся в парке) и пишем событие.
 // Пересадка водителя на замену больше НЕ делается здесь — это отдельный обязательный
-// шаг через экран передачи (submitVehicleHandover, reason='breakdown_replacement'),
+// шаг через экран передачи (replaceDriverVehicle, reason='archive_replacement'),
 // который UI (BreakdownDialog) открывает сразу после этого действия.
 export async function reportBreakdown(input: {
   vehicleId: string;

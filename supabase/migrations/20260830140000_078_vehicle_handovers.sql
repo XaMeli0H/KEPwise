@@ -70,42 +70,50 @@ alter table public.vehicle_handover_report_hashes enable row level security;
 alter table public.vehicle_handover_photos enable row level security;
 
 -- draft мутабелен (insert/update/delete), submitted — только select. По образцу 044.
+-- SELECT и запись гейтятся через модуль fleet (образцы 042, 044, 046): доступ
+-- "только просмотр" не даёт создавать/менять юридически значимые записи, а
+-- люди без доступа к fleet вообще не видят чужие акты передачи.
 create policy "handovers select" on public.vehicle_handovers for select to authenticated
-  using (public.current_user_is_active_member(organization_id));
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_has_module(organization_id, 'fleet'));
 create policy "handovers insert" on public.vehicle_handovers for insert to authenticated
   with check (public.current_user_is_active_member(organization_id)
-    and public.current_user_has_module(organization_id, 'fleet'));
+    and public.current_user_can_edit_module(organization_id, 'fleet'));
 -- with check намеренно БЕЗ status='draft': это условие для НОВОЙ строки после
 -- апдейта, а submit как раз переводит draft -> submitted. Без явного with
 -- check Postgres переиспользовал бы using и для новой строки, и flip в
 -- submitted сам себя блокировал бы (как было исправлено в 044).
 create policy "handovers update draft" on public.vehicle_handovers for update to authenticated
   using (status = 'draft' and public.current_user_is_active_member(organization_id)
-    and public.current_user_has_module(organization_id, 'fleet'))
+    and public.current_user_can_edit_module(organization_id, 'fleet'))
   with check (public.current_user_is_active_member(organization_id)
-    and public.current_user_has_module(organization_id, 'fleet'));
+    and public.current_user_can_edit_module(organization_id, 'fleet'));
 create policy "handovers delete draft" on public.vehicle_handovers for delete to authenticated
   using (status = 'draft' and public.current_user_is_active_member(organization_id)
-    and public.current_user_has_module(organization_id, 'fleet'));
+    and public.current_user_can_edit_module(organization_id, 'fleet'));
 
 create policy "handover signatures select" on public.vehicle_handover_signatures for select to authenticated
-  using (public.current_user_is_active_member(organization_id));
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_has_module(organization_id, 'fleet'));
 create policy "handover signatures insert" on public.vehicle_handover_signatures for insert to authenticated
   with check (public.current_user_is_active_member(organization_id)
-    and public.current_user_has_module(organization_id, 'fleet'));
+    and public.current_user_can_edit_module(organization_id, 'fleet'));
 -- update/delete отсутствуют — append-only.
 
 create policy "handover report hashes select" on public.vehicle_handover_report_hashes for select to authenticated
-  using (public.current_user_is_active_member(organization_id));
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_has_module(organization_id, 'fleet'));
 create policy "handover report hashes insert" on public.vehicle_handover_report_hashes for insert to authenticated
-  with check (public.current_user_is_active_member(organization_id));
+  with check (public.current_user_is_active_member(organization_id)
+    and public.current_user_can_edit_module(organization_id, 'fleet'));
 -- update/delete отсутствуют — append-only.
 
 create policy "handover photos select" on public.vehicle_handover_photos for select to authenticated
-  using (public.current_user_is_active_member(organization_id));
+  using (public.current_user_is_active_member(organization_id)
+    and public.current_user_has_module(organization_id, 'fleet'));
 create policy "handover photos insert" on public.vehicle_handover_photos for insert to authenticated
   with check (public.current_user_is_active_member(organization_id)
-    and public.current_user_has_module(organization_id, 'fleet'));
+    and public.current_user_can_edit_module(organization_id, 'fleet'));
 -- update/delete отсутствуют — append-only.
 
 -- Третье значение source для одометра: показание, подтверждённое подписями

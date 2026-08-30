@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    historyReportLinkAria: "Übergabeprotokoll öffnen",
     dmgCompleteHint: "Bei der Fahrzeugübergabe ohne Verursacher und Kostenschätzung erfasst — jetzt ergänzen.",
     dmgIncompleteBadge: "Unvollständig",
     dmgCompleteAction: "Vervollständigen",
@@ -1192,6 +1193,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    historyReportLinkAria: "Открыть акт передачи",
     dmgCompleteHint: "Зафиксировано при замене авто без виновника и оценки ремонта — можно дозаполнить сейчас.",
     dmgIncompleteBadge: "Неполные данные",
     dmgCompleteAction: "Дозаполнить",
@@ -2335,6 +2337,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    historyReportLinkAria: "Deschide procesul-verbal de predare",
     dmgCompleteHint: "Înregistrat la schimbul de vehicul fără vinovat și estimare de cost — poate fi completat acum.",
     dmgIncompleteBadge: "Date incomplete",
     dmgCompleteAction: "Completează",
@@ -3478,6 +3481,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    historyReportLinkAria: "Open handover report",
     dmgCompleteHint: "Recorded during a vehicle handover without a culprit or repair estimate — can be completed now.",
     dmgIncompleteBadge: "Incomplete",
     dmgCompleteAction: "Complete details",
@@ -4621,6 +4625,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    historyReportLinkAria: "Teslim tutanağını aç",
     dmgCompleteHint: "Araç değişimi sırasında suçlu ve onarım tahmini olmadan kaydedildi — şimdi tamamlanabilir.",
     dmgIncompleteBadge: "Eksik",
     dmgCompleteAction: "Tamamla",
@@ -5764,6 +5769,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    historyReportLinkAria: "Otwórz protokół przekazania",
     dmgCompleteHint: "Zarejestrowano przy zamianie pojazdu bez sprawcy i wyceny naprawy — można uzupełnić teraz.",
     dmgIncompleteBadge: "Niekompletne",
     dmgCompleteAction: "Uzupełnij",

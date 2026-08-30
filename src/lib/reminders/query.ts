@@ -445,7 +445,11 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
 
   // 10. Осмотры повреждений без подписи проверяющего — зафиксированы мастером
   // замены авто (одна подпись водителя, без виновника/оценки, см. 077) и
-  // ждут дозаполнения на /fleet/[id]/damage.
+  // ждут дозаполнения на /fleet/[id]/damage. getReminders вызывается из
+  // layout.tsx на КАЖДОЙ странице — без окна по дате запрос тянул бы все
+  // submitted-осмотры вложенными подписями за всю историю парка (078-ревью).
+  // Окно 90 дней заодно убирает вечно висящие напоминания по старым осмотрам.
+  const inspectionCutoff = new Date(Date.now() - 90 * 86_400_000).toISOString();
   const { data: incompleteInspRaw } = await supabase
     .from("vehicle_damage_inspections")
     .select(
@@ -453,7 +457,8 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         "signatures:vehicle_damage_signatures(role)",
     )
     .eq("organization_id", orgId)
-    .eq("status", "submitted");
+    .eq("status", "submitted")
+    .gte("submitted_at", inspectionCutoff);
   for (const insp of (incompleteInspRaw ?? []) as unknown as {
     id: string;
     vehicle_id: string;

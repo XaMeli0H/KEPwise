@@ -11,6 +11,10 @@ export default async function CardsPage() {
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
   const canFuel = isAdmin(session) || hasModuleAccess(session, "fuel");
+  // Вкладка «Tankkarten» в навигации скрыта без canFuel (app-shell.tsx) — без
+  // редиректа страница всё равно открывалась бы прямым URL и показывала одни
+  // заглушки, хотя доступа к разделу нет.
+  if (!canFuel) redirect("/tools");
   const soon = { badge: t(locale, "comingSoon"), note: t(locale, "comingSoonNote") };
 
   return (
