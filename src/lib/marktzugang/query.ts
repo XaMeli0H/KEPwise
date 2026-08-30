@@ -1,20 +1,18 @@
-// src/lib/pqkep/query.ts — PQ-KEP evidence aggregation over fleet (M1) + personnel (M6).
+// src/lib/marktzugang/query.ts — Marktzugang (§§ 4–6 PostG) evidence aggregation
+// over fleet (M1) + personnel (M6). Единственный I/O-файл модуля.
 import { createClient } from "@/lib/supabase/server";
 import type { VehicleClass, EmploymentType } from "@/types/database";
 import { ausweisValid } from "./calc";
-import { annualAverageHeadcount, applyHeadcountOverrides } from "./headcount";
-import type { HeadcountEmployee, YearHeadcounts } from "./headcount";
+import { headcountOn } from "./headcount";
+import type { HeadcountEmployee, Headcounts } from "./headcount";
 import { isGueterkraftRequired } from "./nachweise";
 import type {
-  PqCompanyProfile,
-  PqDocument,
-  PqRevenue,
-  PqStatus,
-  PqSubcontractor,
-  PqSubcontractorRevenue,
+  MaCompanyProfile,
+  MaDocument,
+  MaSubcontractor,
 } from "@/types/database";
 
-export type PqKepSummary = {
+export type MarktzugangSummary = {
   vehicles: {
     total: number;
     underThreshold: number; // ≤3.5t (N1+M1)
@@ -45,7 +43,7 @@ const EMPTY_TYPES: Record<EmploymentType, number> = {
   unknown: 0,
 };
 
-export async function getPqKepSummary(orgId: string): Promise<PqKepSummary> {
+export async function getMarktzugangSummary(orgId: string): Promise<MarktzugangSummary> {
   const supabase = await createClient();
   const today = new Date().toISOString().slice(0, 10);
 
@@ -97,7 +95,7 @@ export async function getPqKepSummary(orgId: string): Promise<PqKepSummary> {
     if (ausweisValid(d.expires_on, today)) validByEmployee.add(d.employee_id);
   }
   const drivers = (employees ?? []).filter((e) => e.is_driver);
-  const missing: PqKepSummary["drivers"]["missing"] = [];
+  const missing: MarktzugangSummary["drivers"]["missing"] = [];
   let withAusweis = 0;
   for (const d of drivers) {
     if (validByEmployee.has(d.id)) {
@@ -118,123 +116,57 @@ export async function getPqKepSummary(orgId: string): Promise<PqKepSummary> {
   };
 }
 
-// ——— PQ-KEP v2: профиль и данные по годам (анкета: N-2, N-1, aktuell N) ———
+// ——— Marktzugang: профиль фирмы (Anbieterverzeichnis, § 6 PostG) ———
 
-export async function getPqProfile(orgId: string): Promise<PqCompanyProfile | null> {
+export async function getMaProfile(orgId: string): Promise<MaCompanyProfile | null> {
   const supabase = await createClient();
   const { data, error } = await supabase
-    .from("pq_company_profiles")
+    .from("ma_company_profiles")
     .select("*")
     .eq("organization_id", orgId)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  return (data as PqCompanyProfile | null) ?? null;
+  return (data as MaCompanyProfile | null) ?? null;
 }
 
-export type PqYearData = {
-  years: [number, number, number]; // [N-2, N-1, N]
-  headcounts: Record<number, YearHeadcounts>; // после overrides
-  computed: Record<number, YearHeadcounts>; // до overrides (placeholder в UI)
-  overrides: Record<
-    number,
-    { category: EmploymentType; total_count: number | null; kep_count: number | null }[]
-  >;
-  revenues: Record<number, PqRevenue | null>;
-  subcontractors: (PqSubcontractor & { revenues: Record<number, number | null> })[];
-  unknownCount: number; // активные сотрудники без категории — задача владельцу
+// ——— Marktzugang: число занятых на дату (§ 6 Abs. 2 S. 2 PostG) ———
+
+export type MaHeadcountData = {
+  counts: Headcounts;
+  /** Активные сотрудники без категории занятости — задача владельцу. */
+  unknownCount: number;
 };
 
-export async function getPqYearData(orgId: string): Promise<PqYearData> {
+export async function getMaHeadcount(orgId: string, today: string): Promise<MaHeadcountData> {
   const supabase = await createClient();
-  const today = new Date().toISOString().slice(0, 10);
-  const currentYear = Number(today.slice(0, 4));
-  const years: [number, number, number] = [currentYear - 2, currentYear - 1, currentYear];
 
-  const results = await Promise.all([
-    // ВАЖНО: без фильтра archived_at — история нужна для прошлых лет.
-    // Явный limit: дефолтный кап supabase (1000) молча занизил бы численность;
-    // 2000 с запасом покрывает KEP-субподрядчика любого реального размера.
-    supabase
-      .from("employees")
-      .select("employment_type, is_kep, employed_since, employed_until, archived_at")
-      .eq("organization_id", orgId)
-      .limit(2000),
-    supabase.from("pq_headcount_overrides").select("*").eq("organization_id", orgId).in("year", years),
-    supabase.from("pq_revenues").select("*").eq("organization_id", orgId).in("year", years),
-    supabase
-      .from("pq_subcontractors")
-      .select("*")
-      .eq("organization_id", orgId)
-      .is("archived_at", null)
-      .order("name"),
-    supabase.from("pq_subcontractor_revenues").select("*").eq("organization_id", orgId).in("year", years),
-  ]);
-  // Ошибку не глотаем: тихий сбой чтения превратился бы в «правдоподобные нули»
-  // в официальной анкете — хуже честного падения страницы.
-  for (const r of results) {
-    if (r.error) throw new Error(r.error.message);
-  }
-  const [{ data: employees }, { data: overrides }, { data: revenues }, { data: subs }, { data: subRevenues }] =
-    results;
+  // Явный limit: дефолтный кап supabase (1000) молча занизил бы численность;
+  // 2000 с запасом покрывает KEP-фирму любого реального размера.
+  const { data: employees, error } = await supabase
+    .from("employees")
+    .select("employment_type, employed_since, employed_until, archived_at")
+    .eq("organization_id", orgId)
+    .limit(2000);
+  if (error) throw new Error(error.message);
 
   // Явный маппинг вместо каста: связь select-строки и HeadcountEmployee
   // проверяется здесь, а не держится на ручной синхронизации.
   const headcountEmployees: HeadcountEmployee[] = (employees ?? []).map((e) => ({
     employment_type: e.employment_type as EmploymentType,
-    is_kep: Boolean(e.is_kep),
     employed_since: (e.employed_since as string | null) ?? null,
     employed_until: (e.employed_until as string | null) ?? null,
     archived_at: (e.archived_at as string | null) ?? null,
   }));
 
-  const headcounts: PqYearData["headcounts"] = {};
-  const computed: PqYearData["computed"] = {};
-  const overridesByYear: PqYearData["overrides"] = {};
-  for (const y of years) {
-    const yearOverrides = (overrides ?? []).filter((o) => o.year === y);
-    const base = annualAverageHeadcount(headcountEmployees, y, today);
-    computed[y] = base;
-    overridesByYear[y] = yearOverrides.map((o) => ({
-      category: o.category as EmploymentType,
-      total_count: o.total_count,
-      kep_count: o.kep_count,
-    }));
-    headcounts[y] = applyHeadcountOverrides(base, overridesByYear[y]);
-  }
-
-  const revenuesByYear: PqYearData["revenues"] = {};
-  for (const y of years) {
-    revenuesByYear[y] =
-      ((revenues ?? []).find((r) => r.year === y) as PqRevenue | undefined) ?? null;
-  }
-
-  const subcontractors = ((subs ?? []) as PqSubcontractor[]).map((s) => {
-    const byYear: Record<number, number | null> = {};
-    for (const y of years) {
-      const row = (subRevenues ?? []).find(
-        (r) => r.subcontractor_id === s.id && r.year === y,
-      ) as PqSubcontractorRevenue | undefined;
-      byYear[y] = row?.amount_cents ?? null;
-    }
-    return { ...s, revenues: byYear };
-  });
-
+  const counts = headcountOn(headcountEmployees, today);
   const unknownCount = (employees ?? []).filter(
     (e) => e.archived_at === null && e.employment_type === "unknown",
   ).length;
 
-  return {
-    years,
-    headcounts,
-    computed,
-    overrides: overridesByYear,
-    revenues: revenuesByYear,
-    subcontractors,
-    unknownCount,
-  };
+  return { counts, unknownCount };
 }
 
-// ——— PQ-KEP v2: покрытие письменных уведомлений § 2a SchwarzArbG ———
+// ——— Marktzugang: покрытие письменных уведомлений § 2a SchwarzArbG ———
 
 /** Активные водители vs те, у кого есть ≥1 запись в employee_ausweis_notices
  * (append-only журнал вручений, миграция 070). Считаем именно пересечение с
@@ -261,36 +193,47 @@ export async function getAusweisNoticeCoverage(orgId: string): Promise<{ notifie
   return { notified, drivers: driverIds.length };
 }
 
-// ——— PQ-KEP v2: реестр Nachweise (справки фирмы) ———
+// ——— Marktzugang: реестр Nachweise (справки фирмы, § 6 PostG) ———
 
-export type PqNachweiseData = {
+export type MaNachweiseData = {
   /** Все записи организации, свежие первыми (issued_on desc, created_at desc). */
-  documents: PqDocument[];
+  documents: MaDocument[];
   gueterkraftRequired: boolean;
-  maStatus: PqStatus;
 };
 
-export async function getPqNachweise(orgId: string): Promise<PqNachweiseData> {
+export async function getMaNachweise(orgId: string): Promise<MaNachweiseData> {
   const supabase = await createClient();
   const results = await Promise.all([
     supabase
-      .from("pq_documents")
+      .from("ma_documents")
       .select("*")
       .eq("organization_id", orgId)
       .order("issued_on", { ascending: false })
       .order("created_at", { ascending: false }),
     supabase.from("vehicles").select("vehicle_class").eq("organization_id", orgId).eq("is_archived", false),
-    supabase.from("pq_company_profiles").select("pq_status").eq("organization_id", orgId).maybeSingle(),
   ] as const);
   for (const r of results) {
     if (r.error) throw new Error(r.error.message);
   }
-  const [{ data: documents }, { data: vehicles }, { data: profile }] = results;
+  const [{ data: documents }, { data: vehicles }] = results;
   return {
-    documents: (documents ?? []) as PqDocument[],
+    documents: (documents ?? []) as MaDocument[],
     gueterkraftRequired: isGueterkraftRequired(
       ((vehicles ?? []) as { vehicle_class: VehicleClass }[]).map((v) => v.vehicle_class),
     ),
-    maStatus: ((profile?.pq_status as PqStatus | undefined) ?? "none"),
   };
+}
+
+// ——— Marktzugang: субподрядчики — PostG обязывает проверять их надёжность ———
+
+export async function getMaSubcontractors(orgId: string): Promise<MaSubcontractor[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("ma_subcontractors")
+    .select("*")
+    .eq("organization_id", orgId)
+    .is("archived_at", null)
+    .order("name");
+  if (error) throw new Error(error.message);
+  return (data ?? []) as MaSubcontractor[];
 }

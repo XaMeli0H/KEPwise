@@ -691,7 +691,7 @@ export interface MaCompanyProfile {
   updated_at: string;
 }
 
-export interface PqSubcontractor {
+export interface MaSubcontractor {
   id: string;
   organization_id: string;
   name: string;
