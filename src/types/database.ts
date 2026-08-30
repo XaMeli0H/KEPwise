@@ -357,8 +357,6 @@ export interface Employee {
   employed_since: string | null;
   /** Уволен с (дата); null = работает. Питает среднегодовые PQ-KEP-счётчики. */
   employed_until: string | null;
-  /** Разрез анкеты PQ-KEP «gesamt / im Bereich KEP». */
-  is_kep: boolean;
   notes: string;
   vacation_days_per_year: number | null;
   vacation_days_adjustment: number;
@@ -634,36 +632,39 @@ export interface SessionContext {
   billing: BillingContext | null;
 }
 
-// ===== PQ-KEP v2 (анкета Eigenerklärungen v15.1 + Grundlagen 4.1) =====
+// ===== Marktzugang (Postgesetz §§ 4–6, Anbieterverzeichnis Bundesnetzagentur) =====
 
-export type PqDocumentType =
-  | "handelsregister"
+export type MaDocumentType =
   | "gewerbeanmeldung"
-  | "bnetza"
-  | "ihk"
+  | "schuldnerverzeichnis"
   | "finanzamt"
-  | "krankenkasse"
-  | "bg_verkehr"
-  | "gzr"
-  | "eigenerklaerungen"
-  | "gueterkraft_lizenz";
+  | "gemeindesteueramt"
+  | "erklaerung_strafverfahren"
+  | "fuehrungszeugnis"
+  | "gueterkraft_lizenz"
+  | "zuverlaessigkeitsnachweis"
+  | "bnetza";
 
-export const PQ_DOCUMENT_TYPES: PqDocumentType[] = [
-  "handelsregister",
-  "gewerbeanmeldung",
+export const MA_DOCUMENT_TYPES: MaDocumentType[] = [
   "bnetza",
-  "ihk",
+  "gewerbeanmeldung",
+  "schuldnerverzeichnis",
   "finanzamt",
-  "krankenkasse",
-  "bg_verkehr",
-  "gzr",
-  "eigenerklaerungen",
+  "gemeindesteueramt",
+  "erklaerung_strafverfahren",
+  "fuehrungszeugnis",
   "gueterkraft_lizenz",
+  "zuverlaessigkeitsnachweis",
 ];
 
-export type PqStatus = "none" | "in_progress" | "listed";
+export type MaRegistrationStatus =
+  | "not_submitted"
+  | "submitted"
+  | "provisional"
+  | "registered"
+  | "rejected";
 
-export interface PqCompanyProfile {
+export interface MaCompanyProfile {
   id: string;
   organization_id: string;
   legal_form: string;
@@ -680,31 +681,12 @@ export interface PqCompanyProfile {
   contact_function: string;
   contact_phone: string;
   contact_email: string;
-  pq_status: PqStatus;
-  pq_number: string;
-  pq_listed_since: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface PqHeadcountOverride {
-  id: string;
-  organization_id: string;
-  year: number;
-  category: EmploymentType;
-  total_count: number | null;
-  kep_count: number | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface PqRevenue {
-  id: string;
-  organization_id: string;
-  year: number;
-  total_cents: number | null;
-  kep_cents: number | null;
-  through_date: string | null;
+  bnetza_status: MaRegistrationStatus;
+  bnetza_applied_on: string | null;
+  bnetza_stammnummer: string;
+  bnetza_registered_on: string | null;
+  bnetza_provisional_until: string | null;
+  bnetza_note: string;
   created_at: string;
   updated_at: string;
 }
@@ -719,24 +701,15 @@ export interface PqSubcontractor {
   updated_at: string;
 }
 
-export interface PqSubcontractorRevenue {
+export interface MaDocument {
   id: string;
   organization_id: string;
-  subcontractor_id: string;
-  year: number;
-  amount_cents: number | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface PqDocument {
-  id: string;
-  organization_id: string;
-  doc_type: PqDocumentType;
+  doc_type: MaDocumentType;
   label: string;
   issued_on: string;
   valid_until: string | null;
   file_path: string | null;
+  file_name: string;
   note: string;
   created_by: string | null;
   created_at: string;
