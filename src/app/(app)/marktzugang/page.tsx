@@ -194,6 +194,19 @@ export default async function MarktzugangPage() {
           </span>
         </Link>
         <Link
+          href="/employees"
+          className="flex items-center justify-between gap-2 rounded-xl px-2 py-2.5 hover:bg-muted"
+        >
+          <span className="text-sm font-medium">{t(locale, "maNoticesSection")}</span>
+          {noticesCoverage.drivers === 0 || noticesCoverage.notified >= noticesCoverage.drivers ? (
+            <AppIcon name="ok" className="size-4 shrink-0 text-success" />
+          ) : (
+            <span className="shrink-0 rounded-full bg-warning/15 px-2 py-0.5 text-xs text-warning">
+              {tFormat(locale, "maNoticesCount", { done: noticesCoverage.notified, total: noticesCoverage.drivers })}
+            </span>
+          )}
+        </Link>
+        <Link
           href="/marktzugang/subcontractors"
           className="flex items-center justify-between gap-2 rounded-xl px-2 py-2.5 hover:bg-muted"
         >
