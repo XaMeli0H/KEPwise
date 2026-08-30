@@ -41,6 +41,7 @@ const STATUS_BADGE: Record<DocumentStatus, string> = {
 export function VehicleDocumentsSection({
   vehicleId,
   documents,
+  fileUrls = {},
   today,
   locale,
   showList = true,
@@ -49,6 +50,8 @@ export function VehicleDocumentsSection({
 }: {
   vehicleId: string;
   documents: VehicleDocument[];
+  /** Подписанные (signed) URL по file_path — для просмотра/скачивания скана. */
+  fileUrls?: Record<string, string>;
   today: string;
   locale: Locale;
   showList?: boolean;
@@ -58,6 +61,7 @@ export function VehicleDocumentsSection({
   async function addDoc(formData: FormData) {
     "use server";
     const field = (key: string) => String(formData.get(key) ?? "").trim() || null;
+    const file = formData.get("file");
     await addVehicleDocument({
       vehicle_id: vehicleId,
       doc_type: String(formData.get("doc_type")) as VehicleDocumentType,
@@ -65,6 +69,7 @@ export function VehicleDocumentsSection({
       number: field("number"),
       issued_on: field("issued_on"),
       expires_on: field("expires_on"),
+      file: file instanceof File ? file : null,
     });
   }
 
@@ -78,6 +83,7 @@ export function VehicleDocumentsSection({
 
   const presentRow = (doc: VehicleDocument) => {
     const status = documentStatus(doc.expires_on, today);
+    const scanUrl = doc.file_path ? fileUrls[doc.file_path] : undefined;
     return (
       <li key={doc.id} className="rounded-xl border border-border text-sm">
         <details className="group">
@@ -93,6 +99,16 @@ export function VehicleDocumentsSection({
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
+              {scanUrl && (
+                <a
+                  href={scanUrl}
+                  target="_blank"
+                  rel="noopener"
+                  className="rounded-lg border border-border px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  📎 {t(locale, "docScanView")}
+                </a>
+              )}
               <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE[status]}`}>
                 {t(locale, STATUS_KEY[status])}
               </span>
@@ -107,6 +123,7 @@ export function VehicleDocumentsSection({
               action={async (formData: FormData) => {
                 "use server";
                 const field = (k: string) => String(formData.get(k) ?? "").trim() || null;
+                const file = formData.get("file");
                 await updateVehicleDocument({
                   id: doc.id,
                   vehicle_id: vehicleId,
@@ -115,6 +132,7 @@ export function VehicleDocumentsSection({
                   number: field("number"),
                   issued_on: field("issued_on"),
                   expires_on: field("expires_on"),
+                  file: file instanceof File ? file : null,
                 });
               }}
               className="space-y-2"
@@ -139,6 +157,19 @@ export function VehicleDocumentsSection({
                   <Input name="expires_on" type="date" defaultValue={doc.expires_on ?? ""} />
                   <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docExpiryHint")}</p>
                 </div>
+              </div>
+              <div>
+                <Label htmlFor={`file-${doc.id}`}>{t(locale, "docScanLabel")}</Label>
+                <input
+                  id={`file-${doc.id}`}
+                  name="file"
+                  type="file"
+                  accept="image/*,application/pdf"
+                  className="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
+                />
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {scanUrl ? t(locale, "docScanReplaceHint") : t(locale, "docScanHint")}
+                </p>
               </div>
               <SubmitButton variant="secondary" className="w-full">{t(locale, "save")}</SubmitButton>
             </form>
@@ -221,6 +252,17 @@ export function VehicleDocumentsSection({
               <Input id="expires_on" name="expires_on" type="date" />
               <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docExpiryHint")}</p>
             </div>
+          </div>
+          <div>
+            <Label htmlFor="file">{t(locale, "docScanLabel")}</Label>
+            <input
+              id="file"
+              name="file"
+              type="file"
+              accept="image/*,application/pdf"
+              className="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
+            />
+            <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docScanHint")}</p>
           </div>
           <SubmitButton className="w-full">
             {t(locale, "save")}

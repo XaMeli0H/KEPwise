@@ -44,7 +44,19 @@ export default async function VehicleHistoryPage({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <p className="truncate font-medium">{e.title}</p>
-                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{e.date}</span>
+                    <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
+                      {e.reportUrl && (
+                        <a
+                          href={e.reportUrl}
+                          target="_blank"
+                          rel="noopener"
+                          className="inline-flex items-center gap-1 rounded-lg border border-border px-1.5 py-0.5 text-[11px] normal-case"
+                        >
+                          <AppIcon name="file" className="size-3" />
+                        </a>
+                      )}
+                      {e.date}
+                    </span>
                   </div>
                   {(e.detail || e.author) && (
                     <p className="truncate text-xs text-muted-foreground">

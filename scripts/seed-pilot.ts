@@ -494,6 +494,9 @@ async function main() {
     console.log("Inserted 35 vehicles");
   }
 
+  // Телематика намеренно НЕ сидится: по умолчанию «Нет» — пробеги вручную,
+  // подключение Reveal/Geotab настраивает админ в «Настройки → Телематика».
+
   // Scheduling: tours from distinct gls_tour_number, backfill vehicle tour_id, sample leaves.
   const { count: tourCount } = await supabase
     .from("tours")

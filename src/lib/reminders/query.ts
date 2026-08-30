@@ -39,7 +39,8 @@ export type ReminderCategory =
   | "birthday"
   | "inspection"
   | "security"
-  | "compliance";
+  | "compliance"
+  | "damage";
 export type Reminder = {
   key: string;
   category: ReminderCategory;
@@ -89,6 +90,7 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   birthday: "hr",
   inspection: "inspection",
   compliance: "compliance",
+  damage: "fleet",
 };
 
 // Цикл обновления → i18n-ключ pqCycle<...>.
@@ -422,6 +424,36 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         });
       }
     }
+  }
+
+  // 10. Осмотры повреждений без подписи проверяющего — зафиксированы мастером
+  // замены авто (одна подпись водителя, без виновника/оценки, см. 077) и
+  // ждут дозаполнения на /fleet/[id]/damage.
+  const { data: incompleteInspRaw } = await supabase
+    .from("vehicle_damage_inspections")
+    .select(
+      "id, vehicle_id, vehicle:vehicles(plate_number, make, model, is_archived), " +
+        "signatures:vehicle_damage_signatures(role)",
+    )
+    .eq("organization_id", orgId)
+    .eq("status", "submitted");
+  for (const insp of (incompleteInspRaw ?? []) as unknown as {
+    id: string;
+    vehicle_id: string;
+    vehicle: { plate_number: string; make: string; model: string; is_archived: boolean } | null;
+    signatures: { role: string }[];
+  }[]) {
+    if (!insp.vehicle || insp.vehicle.is_archived) continue;
+    if (insp.signatures.some((s) => s.role === "inspector")) continue;
+    out.push({
+      key: `damage-${insp.id}`,
+      category: "damage",
+      title: vehicleTitle(insp.vehicle.plate_number, insp.vehicle.make, insp.vehicle.model),
+      detail: "",
+      href: `/fleet/${insp.vehicle_id}/damage`,
+      severity: "yellow",
+      actionRequired: true,
+    });
   }
 
   // Red first.

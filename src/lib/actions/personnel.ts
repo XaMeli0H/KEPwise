@@ -22,6 +22,23 @@ async function requirePersonnelAccess() {
   return session;
 }
 
+// sick_leaves — запись только hr|scheduling (RLS "sick leaves write" в
+// 032_access_levels.sql намеренно НЕ включает fleet, в отличие от
+// employees/employee_documents): fleet видит, кто на больничном, но не
+// оформляет его. requirePersonnelAccess() тут не подходит — пропустил бы
+// fleet-редактора мимо app-гарда прямо на RLS-отказ.
+async function requireSickLeaveAccess() {
+  const session = await getSessionContext();
+  if (!session?.membership || !session.organization) {
+    throw new Error("Unauthorized");
+  }
+  const canAccess =
+    canEditModule(session, "hr") ||
+    canEditModule(session, "scheduling");
+  if (!canAccess) throw new Error("Forbidden");
+  return session;
+}
+
 export async function addEmployeeDocument(input: {
   employee_id: string;
   doc_type: DocumentType;
@@ -188,7 +205,7 @@ export async function addSickLeave(input: {
   ends_on?: string | null;
   note?: string;
 }) {
-  const session = await requirePersonnelAccess();
+  const session = await requireSickLeaveAccess();
   // Порядок дат: sick_leaves не имеет DB-CHECK; ends_on опционален («по сей день»).
   if (input.ends_on && input.ends_on < input.starts_on) throw new Error("invalid_date_range");
   const supabase = await createClient();
@@ -225,7 +242,7 @@ export async function endSickLeave(input: {
   employee_id: string;
   ends_on: string;
 }) {
-  const session = await requirePersonnelAccess();
+  const session = await requireSickLeaveAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
 

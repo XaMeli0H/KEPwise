@@ -830,14 +830,6 @@ export async function buildProposal(
       const reason = ["breakdown", "accident", "scheduled"].includes(String(input.reason))
         ? (String(input.reason) as "breakdown" | "accident" | "scheduled")
         : "breakdown";
-      // Замена опциональна; названа, но не найдена/совпадает со сломанной — отказ.
-      let replacement: Awaited<ReturnType<typeof resolveVehicle>> = null;
-      const replacementRef = str(input.replacementVehicle);
-      if (replacementRef) {
-        replacement = await resolveVehicle(orgId, replacementRef);
-        if (!replacement) return { ok: false, error: "replacement_vehicle_not_found" };
-        if (replacement.id === vehicle!.id) return { ok: false, error: "invalid_payload" };
-      }
       const STATUS_KEY = { in_maintenance: "inMaintenance", out_of_service: "outOfService" } as const;
       const REASON_KEY = {
         breakdown: "reasonBreakdown",
@@ -852,21 +844,12 @@ export async function buildProposal(
             ...vehicleField,
             { label: L("status"), value: L(STATUS_KEY[targetStatus]) },
             { label: L("assistType"), value: L(REASON_KEY[reason]) },
-            ...(replacement
-              ? [
-                  {
-                    label: L("breakdownReplacement"),
-                    value: `${replacement.fleet_number} · ${replacement.plate_number}`,
-                  },
-                ]
-              : []),
             ...(str(input.comment) ? [{ label: L("notes"), value: String(input.comment) }] : []),
           ],
           payload: {
             vehicleId: vehicle!.id,
             targetStatus,
             reason,
-            replacementVehicleId: replacement?.id ?? null,
             comment: str(input.comment) ?? "",
           },
         },
@@ -901,34 +884,6 @@ export async function buildProposal(
             ends_on: endsOn,
             note: str(input.note) ?? "",
           },
-        },
-      };
-    }
-    case "propose_assign_vehicle": {
-      const emp = await resolveEmployee(orgId, String(input.employee ?? ""));
-      if (!emp) return { ok: false, error: "employee_not_found" };
-      if ("ambiguous" in emp) {
-        return { ok: false, error: `employee_ambiguous: ${emp.ambiguous.join(", ")}` };
-      }
-      // Без vehicle — снятие водителя с текущего авто.
-      let target: Awaited<ReturnType<typeof resolveVehicle>> = null;
-      const vehicleRef = str(input.vehicle);
-      if (vehicleRef) {
-        target = await resolveVehicle(orgId, vehicleRef);
-        if (!target) return { ok: false, error: "vehicle_not_found" };
-      }
-      return {
-        ok: true,
-        proposal: {
-          action: "assign_vehicle",
-          fields: [
-            { label: L("assistEmployee"), value: emp.full_name },
-            {
-              label: L("assistVehicle"),
-              value: target ? `${target.fleet_number} · ${target.plate_number}` : "—",
-            },
-          ],
-          payload: { employeeId: emp.id, vehicleId: target?.id ?? null },
         },
       };
     }

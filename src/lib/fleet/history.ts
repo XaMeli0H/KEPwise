@@ -23,6 +23,8 @@ export type VehicleHistoryEvent = {
   detail: string;
   /** Кто выполнил действие (profiles.full_name) — рендерится с иконкой user. */
   author?: string;
+  /** Ссылка на печатный акт/отчёт (повреждения, передача) — открывается в новой вкладке. */
+  reportUrl?: string;
 };
 
 export type VehicleHistory = {
@@ -54,7 +56,7 @@ export async function getVehicleHistory(
     .single();
   if (!vehicle) return null;
 
-  const [assignments, statusEvents, inspections, damages, repairs, odo, employees] = await Promise.all([
+  const [assignments, statusEvents, inspections, damages, repairs, odo, employees, handovers] = await Promise.all([
     supabase
       .from("vehicle_assignments")
       .select("employee_id, assigned_at, released_at, assigned_by")
@@ -88,6 +90,12 @@ export async function getVehicleHistory(
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId),
     supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
+    supabase
+      .from("vehicle_handovers")
+      .select("id, from_employee_id, to_employee_id, odometer_km, submitted_at, created_by")
+      .eq("vehicle_id", vehicleId)
+      .eq("organization_id", orgId)
+      .eq("status", "submitted"),
   ]);
 
   const nameById = new Map(
@@ -101,6 +109,7 @@ export async function getVehicleHistory(
     ...(damages.data ?? []).map((d) => d.created_by as string | null),
     ...(repairs.data ?? []).map((r) => r.recorded_by as string | null),
     ...(odo.data ?? []).map((o) => o.recorded_by as string | null),
+    ...(handovers.data ?? []).map((h) => h.created_by as string | null),
   ]);
   const authorOf = (userId: unknown): string | undefined =>
     authors.get((userId as string) ?? "") || undefined;
@@ -222,6 +231,22 @@ export async function getVehicleHistory(
       title: `${t(locale, "odometer")}: ${o.odometer} km`,
       detail: (o.comment as string) || "",
       author: authorOf(o.recorded_by),
+    });
+  }
+
+  for (const h of handovers.data ?? []) {
+    const base = t(locale, "replaceReturnToBase");
+    const fromName = h.from_employee_id ? (nameById.get(h.from_employee_id as string) ?? "—") : base;
+    const toName = h.to_employee_id ? (nameById.get(h.to_employee_id as string) ?? "—") : base;
+    const at = h.submitted_at as string;
+    events.push({
+      sort: at,
+      date: day(at),
+      icon: "key",
+      title: t(locale, "handoverHistoryEntry"),
+      detail: `${fromName} → ${toName} · ${h.odometer_km} km`,
+      author: authorOf(h.created_by),
+      reportUrl: `/fleet/${vehicleId}/handover-report/${h.id as string}`,
     });
   }
 

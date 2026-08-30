@@ -21,7 +21,6 @@ export type AssistantProposal = {
     | "add_leave"
     | "add_vehicle"
     | "report_breakdown"
-    | "assign_vehicle"
     | "start_repair"
     | "complete_repair"
     | "set_task_status"

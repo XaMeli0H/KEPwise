@@ -1,10 +1,12 @@
 'use client'
 
-// Закрепление машины за сотрудником — зеркало выбора водителя в форме авто.
-// Обе стороны пишут в одно поле, поэтому всегда синхронны.
+// Закрепление машины за сотрудником. Выбор новой машины ведёт на экран передачи
+// (осмотр повреждений + подписи + одометр) — обычная правка поля здесь мутирует
+// только снятие без замены, для которого ceremony не нужна.
 
 import { useState, useTransition } from 'react'
-import { assignVehicleToEmployee } from '@/lib/actions/fleet'
+import { useRouter } from 'next/navigation'
+import { releaseVehicleFromEmployee } from '@/lib/actions/fleet'
 import { useI18n } from '@/lib/i18n/context'
 
 export interface VehicleOption {
@@ -24,16 +26,21 @@ export function EmployeeVehicleForm({
   currentVehicleId: string | null
 }) {
   const { t } = useI18n()
+  const router = useRouter()
   const [value, setValue] = useState(currentVehicleId ?? '')
   const [pending, start] = useTransition()
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   function save(next: string) {
+    if (next) {
+      router.push(`/fleet/replace?employee=${employeeId}&vehicle=${next}`)
+      return
+    }
     setValue(next)
     setError(null)
     start(async () => {
-      const res = await assignVehicleToEmployee(employeeId, next || null)
+      const res = await releaseVehicleFromEmployee(employeeId)
       if (res.ok) {
         setSaved(true)
         setTimeout(() => setSaved(false), 1500)

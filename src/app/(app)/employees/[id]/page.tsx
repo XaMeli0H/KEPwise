@@ -61,9 +61,12 @@ export default async function EmployeeDetailPage({
   const canSeeNotices =
     isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "compliance");
   const canEditNotices = canEditModule(session, "hr") || canEditModule(session, "compliance");
+  // sick_leaves: RLS пишет только hr|scheduling (fleet видит, кто на больничном,
+  // но не оформляет) — уже отдельный canEdit тут не годится, см. personnel.ts.
+  const canEditSickLeave = canEditModule(session, "hr") || canEditModule(session, "scheduling");
   const showEdit = canEdit && sp.edit === "1";
   const showAddDoc = canEdit && sp.add === "doc";
-  const showAddSick = canEdit && sp.add === "sick";
+  const showAddSick = canEditSickLeave && sp.add === "sick";
 
   const supabase = await createClient();
   const orgId = session.organization.id;
@@ -303,7 +306,7 @@ export default async function EmployeeDetailPage({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-end gap-2">
-        {canEdit && <EmployeeActionsMenu employeeId={id} />}
+        {canEdit && <EmployeeActionsMenu employeeId={id} canAddSickLeave={canEditSickLeave} />}
       </div>
 
       {/* Панели из меню «⋯» */}
@@ -340,6 +343,7 @@ export default async function EmployeeDetailPage({
             locale={locale}
             showList={false}
             showAdd
+            canEdit={canEditSickLeave}
           />
         </div>
       )}
@@ -550,7 +554,7 @@ export default async function EmployeeDetailPage({
         today={today}
         locale={locale}
         showAdd={false}
-        canEdit={canEdit}
+        canEdit={canEditSickLeave}
       />
 
       {canEdit && (

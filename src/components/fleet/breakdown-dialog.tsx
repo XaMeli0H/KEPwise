@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -12,12 +13,16 @@ export function BreakdownDialog({
   vehicleId,
   freeVehicles,
   hasDriver,
+  driverId,
 }: {
   vehicleId: string;
   freeVehicles: FreeVehicle[];
   hasDriver: boolean;
+  /** Нужен, только если hasDriver — чтобы после поломки открыть передачу замены. */
+  driverId?: string | null;
 }) {
   const { t } = useI18n();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [status, setStatus] = useState<"out_of_service" | "in_maintenance">("out_of_service");
@@ -32,10 +37,15 @@ export function BreakdownDialog({
         vehicleId,
         targetStatus: status,
         reason,
-        replacementVehicleId: replacement || null,
         comment: comment.trim() || undefined,
         startNow,
       });
+      // Пересадка водителя на замену — отдельный обязательный шаг через передачу
+      // (осмотр повреждений + подписи), не прямая мутация из этого экрана.
+      if (replacement && driverId) {
+        router.push(`/fleet/replace?employee=${driverId}&vehicle=${replacement}&reason=${reason}`);
+        return;
+      }
       setOpen(false);
       setReplacement("");
       setComment("");

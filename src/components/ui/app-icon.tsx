@@ -43,7 +43,11 @@ export type AppIconName =
   | "support"
   | "eye"
   | "chevron"
-  | "install";
+  | "install"
+  | "card"
+  | "grid"
+  | "euro"
+  | "help";
 
 const PATHS: Record<AppIconName, ReactNode> = {
   truck: (
@@ -309,6 +313,34 @@ const PATHS: Record<AppIconName, ReactNode> = {
       <path d="M12 7.5v6" />
       <path d="M9.5 11 12 13.5 14.5 11" />
       <path d="M11 18.5h2" />
+    </>
+  ),
+  card: (
+    <>
+      <rect width="20" height="14" x="2" y="5" rx="2" />
+      <line x1="2" x2="22" y1="10" y2="10" />
+    </>
+  ),
+  grid: (
+    <>
+      <rect width="7" height="7" x="3" y="3" rx="1" />
+      <rect width="7" height="7" x="14" y="3" rx="1" />
+      <rect width="7" height="7" x="14" y="14" rx="1" />
+      <rect width="7" height="7" x="3" y="14" rx="1" />
+    </>
+  ),
+  euro: (
+    <>
+      <path d="M4 10h12" />
+      <path d="M4 14h9" />
+      <path d="M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12a7.9 7.9 0 0 0 7.8 8c2 0 3.8-.8 5.2-2" />
+    </>
+  ),
+  help: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+      <path d="M12 17h.01" />
     </>
   ),
 };
