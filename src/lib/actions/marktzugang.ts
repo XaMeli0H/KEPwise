@@ -70,6 +70,15 @@ export async function saveMaRegistration(input: {
   bnetza_note: string;
 }) {
   const session = await requireComplianceAccess();
+
+  // Статус "provisional" без даты окончания — тихий отказ (см. AGENTS.md, раздел
+  // «Грабли»): computeReadiness засчитал бы пункт как пройденный, хотя срока в
+  // данных нет. Форма дублирует это через required на bnetza_provisional_until
+  // (RegistrationStatusFields), но экшен — последняя линия защиты.
+  if (input.bnetza_status === "provisional" && !input.bnetza_provisional_until) {
+    throw new Error("provisional_until_required");
+  }
+
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
@@ -123,7 +132,7 @@ export async function addMaSubcontractor(input: { name: string; address: string 
     action: "created",
     payload: { name: input.name.trim() },
   });
-  revalidatePath("/marktzugang/data");
+  revalidatePath("/marktzugang/subcontractors");
 }
 
 export async function archiveMaSubcontractor(input: { id: string }) {
@@ -150,7 +159,7 @@ export async function archiveMaSubcontractor(input: { id: string }) {
     action: "archived",
     payload: {},
   });
-  revalidatePath("/marktzugang/data");
+  revalidatePath("/marktzugang/subcontractors");
 }
 
 // ——— Marktzugang: реестр Nachweise (справки фирмы, § 6 PostG) ———

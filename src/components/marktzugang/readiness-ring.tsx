@@ -1,4 +1,4 @@
-// src/components/pqkep/readiness-ring.tsx — кольцо готовности (без JS, чистый CSS
+// src/components/marktzugang/readiness-ring.tsx — кольцо готовности (без JS, чистый CSS
 // conic-gradient); цвет по проценту (см. computeReadiness/percent).
 export function ReadinessRing({ percent, label }: { percent: number; label: string }) {
   const hue = percent >= 90 ? "var(--success)" : percent >= 60 ? "var(--warning)" : "var(--danger)";

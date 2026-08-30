@@ -1,22 +1,27 @@
-// src/app/(app)/pqkep/profile/page.tsx — PQ-профиль фирмы (Stammdaten анкеты).
+// src/app/(app)/marktzugang/profile/page.tsx — Marktzugang: Stammdaten der Firma
+// (§ 6 Abs. 1 PostG) + Registrierung im Anbieterverzeichnis (bnetza_*, § 4 PostG).
+// Zwei getrennte Formulare/Server Actions (saveMaProfile, saveMaRegistration) — die
+// Registrierung ändert sich unabhängig von den Stammdaten und braucht ihre eigene
+// Validierung (Frist ist Pflicht bei Status "provisional", siehe readiness.ts).
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Checkbox, Input, Label, Select } from "@/components/ui/input";
+import { Checkbox, Input, Label } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { RegistrationStatusFields } from "@/components/marktzugang/registration-status-fields";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { getPqProfile } from "@/lib/pqkep/query";
-import { savePqProfile } from "@/lib/actions/pqkep";
-import type { PqStatus } from "@/types/database";
+import { getMaProfile } from "@/lib/marktzugang/query";
+import { saveMaProfile, saveMaRegistration } from "@/lib/actions/marktzugang";
+import type { MaRegistrationStatus } from "@/types/database";
 
-export default async function PqProfilePage() {
+export default async function MaProfilePage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) redirect("/fleet");
   const locale = resolveLocale(session.profile?.locale);
   // view-уровень видит данные, но не редактирует (сервер всё равно проверит).
   const canEdit = isAdmin(session) || canEditModule(session, "compliance");
-  const profile = await getPqProfile(session.organization.id);
+  const profile = await getMaProfile(session.organization.id);
 
   async function save(formData: FormData) {
     "use server";
@@ -28,7 +33,7 @@ export default async function PqProfilePage() {
         const [street = "", postal_code = "", city = ""] = line.split(";").map((p) => p.trim());
         return { street, postal_code, city };
       });
-    await savePqProfile({
+    await saveMaProfile({
       legal_form: String(formData.get("legal_form") ?? "").trim(),
       hr_registered: formData.get("hr_registered") === "on",
       hr_number: String(formData.get("hr_number") ?? "").trim(),
@@ -46,11 +51,21 @@ export default async function PqProfilePage() {
       contact_function: String(formData.get("contact_function") ?? "").trim(),
       contact_phone: String(formData.get("contact_phone") ?? "").trim(),
       contact_email: String(formData.get("contact_email") ?? "").trim(),
-      pq_status: String(formData.get("pq_status") ?? "none") as PqStatus,
-      pq_number: String(formData.get("pq_number") ?? "").trim(),
-      pq_listed_since: String(formData.get("pq_listed_since") ?? "").trim() || null,
     });
-    redirect("/pqkep");
+    redirect("/marktzugang");
+  }
+
+  async function saveRegistration(formData: FormData) {
+    "use server";
+    await saveMaRegistration({
+      bnetza_status: String(formData.get("bnetza_status") ?? "not_submitted") as MaRegistrationStatus,
+      bnetza_applied_on: String(formData.get("bnetza_applied_on") ?? "").trim() || null,
+      bnetza_stammnummer: String(formData.get("bnetza_stammnummer") ?? "").trim(),
+      bnetza_registered_on: String(formData.get("bnetza_registered_on") ?? "").trim() || null,
+      bnetza_provisional_until: String(formData.get("bnetza_provisional_until") ?? "").trim() || null,
+      bnetza_note: String(formData.get("bnetza_note") ?? "").trim(),
+    });
+    redirect("/marktzugang");
   }
 
   const branchesText = (profile?.branches ?? [])
@@ -61,7 +76,7 @@ export default async function PqProfilePage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">{t(locale, "maProfileTitle")}</h1>
-        <Link href="/pqkep" className="text-xs text-muted-foreground hover:underline">
+        <Link href="/marktzugang" className="text-xs text-muted-foreground hover:underline">
           ✕ {t(locale, "cancel")}
         </Link>
       </div>
@@ -133,23 +148,39 @@ export default async function PqProfilePage() {
             <Input id="contact_email" name="contact_email" type="email" defaultValue={profile?.contact_email ?? ""} />
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        {canEdit && (
+          <SubmitButton variant="secondary" className="w-full">
+            {t(locale, "save")}
+          </SubmitButton>
+        )}
+      </fieldset>
+      </form>
+
+      <form action={saveRegistration} className="rounded-2xl bg-card p-4 shadow-sm">
+      <fieldset disabled={!canEdit} className="space-y-3">
+        <p className="text-sm font-medium">{t(locale, "maRegTitle")}</p>
+        <RegistrationStatusFields
+          locale={locale}
+          defaultStatus={profile?.bnetza_status ?? "not_submitted"}
+          defaultProvisionalUntil={profile?.bnetza_provisional_until ?? ""}
+        />
+        <div className="grid grid-cols-2 gap-2">
           <div>
-            <Label htmlFor="pq_status">{t(locale, "maStatusLabel")}</Label>
-            <Select id="pq_status" name="pq_status" defaultValue={profile?.pq_status ?? "none"}>
-              <option value="none">{t(locale, "maStatusNone")}</option>
-              <option value="in_progress">{t(locale, "maStatusInProgress")}</option>
-              <option value="listed">{t(locale, "maStatusListed")}</option>
-            </Select>
+            <Label htmlFor="bnetza_applied_on">{t(locale, "maAppliedOn")}</Label>
+            <Input id="bnetza_applied_on" name="bnetza_applied_on" type="date" defaultValue={profile?.bnetza_applied_on ?? ""} />
           </div>
           <div>
-            <Label htmlFor="pq_number">{t(locale, "maNumberLabel")}</Label>
-            <Input id="pq_number" name="pq_number" defaultValue={profile?.pq_number ?? ""} />
+            <Label htmlFor="bnetza_stammnummer">{t(locale, "maStammnummer")}</Label>
+            <Input id="bnetza_stammnummer" name="bnetza_stammnummer" defaultValue={profile?.bnetza_stammnummer ?? ""} />
           </div>
-          <div>
-            <Label htmlFor="pq_listed_since">{t(locale, "maListedSince")}</Label>
-            <Input id="pq_listed_since" name="pq_listed_since" type="date" defaultValue={profile?.pq_listed_since ?? ""} />
-          </div>
+        </div>
+        <div>
+          <Label htmlFor="bnetza_registered_on">{t(locale, "maRegisteredOn")}</Label>
+          <Input id="bnetza_registered_on" name="bnetza_registered_on" type="date" defaultValue={profile?.bnetza_registered_on ?? ""} />
+        </div>
+        <div>
+          <Label htmlFor="bnetza_note">{t(locale, "maRegNote")}</Label>
+          <Input id="bnetza_note" name="bnetza_note" defaultValue={profile?.bnetza_note ?? ""} />
         </div>
         {canEdit && (
           <SubmitButton variant="secondary" className="w-full">
