@@ -4,13 +4,9 @@ import Link, { useLinkStatus } from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
-import { signOut } from "@/lib/actions/auth";
 import { clearActiveOrg, startSupportSession, endSupportSession } from "@/lib/actions/platform";
 import { AccessReasonDialog } from "@/components/platform/access-reason-dialog";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
-import { InstallMenuItem } from "@/components/pwa/InstallMenuItem";
-
-const MAX_PRIMARY = 4;
 
 // Ошибки support-экшенов, у которых есть i18n-ключ; остальное (сырой текст
 // Supabase) показываем как общее t("error") — не светим внутренности клиенту.
@@ -24,16 +20,17 @@ function minutesLeft(iso?: string | null): number {
 
 // Корневые экраны разделов: на них кнопка «назад» в шапке не нужна; на любых
 // вложенных страницах (детали, формы) — показываем, чтобы можно было вернуться.
+// /complaints, /scheduling, /inspection, /import, /reminders живут внутри
+// хаба /tools (см. HubLink в app/(app)/tools/page.tsx) — они больше не
+// корневые, иначе из них некуда вернуться кнопкой «назад» в хаб.
 const ROOT_PATHS = new Set([
   "/fleet",
   "/fuel",
-  "/scheduling",
+  "/cards",
+  "/workshop",
+  "/tools",
   "/employees",
-  "/inspection",
-  "/complaints",
   "/marktzugang",
-  "/reminders",
-  "/import",
   "/settings",
   "/settings/team",
   "/settings/responsibilities",
@@ -51,12 +48,7 @@ function TabPending() {
 
 export function AppShell({
   children,
-  isAdmin = false,
-  canSchedule = false,
   canFuel = false,
-  canClaims = false,
-  canCompliance = false,
-  canInspection = false,
   isPlatformAdmin = false,
   activeOrgName = null,
   observerMode = false,
@@ -68,12 +60,7 @@ export function AppShell({
   reminderCount = 0,
 }: {
   children: React.ReactNode;
-  isAdmin?: boolean;
-  canSchedule?: boolean;
   canFuel?: boolean;
-  canClaims?: boolean;
-  canCompliance?: boolean;
-  canInspection?: boolean;
   isPlatformAdmin?: boolean;
   activeOrgName?: string | null;
   observerMode?: boolean;
@@ -87,7 +74,6 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useI18n();
-  const [moreOpen, setMoreOpen] = useState(false);
   const [exiting, startExit] = useTransition();
   const canGoBack = !ROOT_PATHS.has(pathname);
 
@@ -125,43 +111,32 @@ export function AppShell({
     }
   }
 
-  // Ordered modules; only the accessible ones are shown. First MAX_PRIMARY go to
-  // the bottom bar, the rest fall into the "More" sheet — so the bar never overflows.
+  // Пять вкладок по схеме Миши: Сотрудники · Автопарк · Карты · Мастерская ·
+  // Инструменты. Всё остальное (график, рекламации, настройки…) живёт внутри
+  // хаба «Инструменты» — шита «Ещё» больше нет. match — префиксы путей, при
+  // которых вкладка подсвечивается (например, /fuel относится к «Картам»).
   const allModules: {
     href: string;
     label: string;
     icon: AppIconName;
     show: boolean;
-    badge?: number;
+    match: string[];
   }[] = [
-    { href: "/fleet", label: t("fleet"), icon: "truck", show: true },
-    { href: "/fuel", label: t("fuel"), icon: "fuel", show: canFuel },
-    { href: "/scheduling", label: t("scheduling"), icon: "calendar", show: canSchedule },
-    { href: "/employees", label: t("employees"), icon: "users", show: true },
-    { href: "/inspection", label: t("walkaround"), icon: "inspection", show: canInspection },
-    { href: "/complaints", label: t("claims"), icon: "package", show: canClaims },
-    { href: "/marktzugang", label: t("marktzugang"), icon: "list", show: canCompliance },
-    { href: "/reminders", label: t("notifications"), icon: "bell", show: true },
-    { href: "/import", label: t("importNav"), icon: "import", show: isAdmin || canFuel },
-    { href: "/settings/team", label: t("team"), icon: "shield", show: isAdmin },
-    { href: "/settings/responsibilities", label: t("responsibilities"), icon: "target", show: isAdmin },
-    { href: "/platform", label: t("platform"), icon: "globe", show: isPlatformAdmin, badge: feedbackCount },
+    { href: "/employees", label: t("employees"), icon: "users", show: true, match: ["/employees"] },
+    { href: "/fleet", label: t("fleet"), icon: "truck", show: true, match: ["/fleet"] },
+    { href: "/cards", label: t("cardsNav"), icon: "card", show: canFuel, match: ["/cards", "/fuel"] },
+    { href: "/workshop", label: t("workshopNav"), icon: "wrench", show: true, match: ["/workshop", "/maintenance"] },
   ];
   const modules = allModules.filter((m) => m.show);
 
-  const primary = modules.slice(0, MAX_PRIMARY);
-  const overflow = modules.slice(MAX_PRIMARY);
-  const overflowBadge = overflow.reduce((s, m) => s + (("badge" in m ? m.badge : 0) ?? 0), 0);
-
-  const moreActive =
-    pathname.startsWith("/settings") || overflow.some((m) => pathname.startsWith(m.href));
+  // «Инструменты» подсвечиваются на своих страницах и на всём, что не накрыто
+  // основными вкладками (настройки, платформа, график и т.д.).
+  const toolsActive = !modules.some((m) => m.match.some((p) => pathname.startsWith(p)));
 
   const tabBase =
     "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-medium leading-tight transition-transform duration-100 active:scale-90";
   const tabActive = "bg-accent/15 text-accent";
   const tabIdle = "text-muted-foreground hover:bg-background";
-
-  const closeMore = () => setMoreOpen(false);
 
   return (
     <div className="app-root mx-auto flex h-dvh w-full max-w-lg flex-col overflow-hidden bg-background">
@@ -294,8 +269,8 @@ export function AppShell({
 
       <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <div className="flex gap-0.5">
-          {primary.map((item) => {
-            const active = pathname.startsWith(item.href);
+          {modules.map((item) => {
+            const active = item.match.some((p) => pathname.startsWith(p));
             return (
               <Link
                 key={item.href}
@@ -308,76 +283,21 @@ export function AppShell({
               </Link>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setMoreOpen(true)}
-            aria-haspopup="dialog"
-            aria-expanded={moreOpen}
-            className={`relative ${tabBase} ${moreActive ? tabActive : tabIdle}`}
+          <Link
+            href="/tools"
+            className={`${tabBase} ${toolsActive ? tabActive : tabIdle}`}
           >
-            {overflowBadge > 0 && (
+            <TabPending />
+            {feedbackCount > 0 && (
               <span className="absolute right-1 top-0.5 min-w-[1rem] rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white">
-                {overflowBadge}
+                {feedbackCount}
               </span>
             )}
-            <AppIcon name="more" className="size-5" />
-            <span className="w-full truncate text-center">{t("more")}</span>
-          </button>
+            <AppIcon name="grid" className="size-5" />
+            <span className="w-full truncate text-center">{t("toolsNav")}</span>
+          </Link>
         </div>
       </nav>
-
-      {moreOpen && (
-        <>
-          <div
-            className="fixed inset-0 z-[55] bg-black/40"
-            onClick={closeMore}
-            aria-hidden="true"
-          />
-          <div
-            role="dialog"
-            aria-label={t("more")}
-            className="app-sheet fixed inset-x-0 bottom-0 z-[60] mx-auto w-full max-w-lg rounded-t-2xl border-t border-border bg-card p-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg"
-          >
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" />
-            <div className="space-y-1">
-              {overflow.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={closeMore}
-                  className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-foreground hover:bg-muted"
-                >
-                  <AppIcon name={item.icon} className="size-5" />
-                  {item.label}
-                  {("badge" in item ? item.badge : 0) ? (
-                    <span className="ml-auto min-w-[1.25rem] rounded-full bg-red-600 px-1.5 text-center text-xs font-semibold leading-5 text-white">
-                      {"badge" in item ? item.badge : 0}
-                    </span>
-                  ) : null}
-                </Link>
-              ))}
-              <Link
-                href="/settings"
-                onClick={closeMore}
-                className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-foreground hover:bg-muted"
-              >
-                <AppIcon name="settings" className="size-5" />
-                {t("settings")}
-              </Link>
-              <InstallMenuItem closeSheet={closeMore} />
-              <form action={signOut}>
-                <button
-                  type="submit"
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium text-muted-foreground hover:bg-muted"
-                >
-                  <AppIcon name="logout" className="size-5" />
-                  {t("logout")}
-                </button>
-              </form>
-            </div>
-          </div>
-        </>
-      )}
     </div>
   );
 }

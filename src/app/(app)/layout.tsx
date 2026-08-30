@@ -33,12 +33,9 @@ export default async function AppLayout({
   }
 
   const locale = resolveLocale(session.profile?.locale);
-  const canSchedule = isAdmin(session) || hasModuleAccess(session, "scheduling");
+  // Права разделов внутри «Инструментов» проверяет сама страница /tools;
+  // шеллу нужен только доступ к топливу — от него зависит вкладка «Карты».
   const canFuel = isAdmin(session) || hasModuleAccess(session, "fuel");
-  const canClaims = isAdmin(session) || hasModuleAccess(session, "claims");
-  const canCompliance = isAdmin(session) || hasModuleAccess(session, "compliance");
-  const canInspection =
-    isAdmin(session) || hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet");
 
   // Права на РЕДАКТИРОВАНИЕ по модулям (для скрытия кнопок при «Просмотре»).
   const editMap = {
@@ -137,12 +134,7 @@ export default async function AppLayout({
     <I18nProvider locale={locale} messages={messagesFor(locale)}>
       <CanEditProvider value={editMap}>
       <AppShell
-        isAdmin={isAdmin(session)}
-        canSchedule={canSchedule}
         canFuel={canFuel}
-        canClaims={canClaims}
-        canCompliance={canCompliance}
-        canInspection={canInspection}
         isPlatformAdmin={session.isPlatformAdmin}
         activeOrgName={session.isPlatformAdmin ? (session.organization?.name ?? null) : null}
         observerMode={session.observerMode}

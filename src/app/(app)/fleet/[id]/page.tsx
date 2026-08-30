@@ -8,9 +8,7 @@ import { MakeLogo } from "@/components/fleet/make-logo";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
 import { StageBadge } from "@/components/fleet/stage-badge";
 import { Button } from "@/components/ui/button";
-import { SubmitButton } from "@/components/ui/submit-button";
 import { ArchiveVehicleButton } from "@/components/fleet/archive-vehicle-button";
-import { confirmReplacement } from "@/lib/actions/fleet";
 import { getDriverOccupancy } from "@/lib/fleet/occupancy";
 import { RepairForm } from "@/components/maintenance/repair-form";
 import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
@@ -99,6 +97,10 @@ export default async function VehicleDetailPage({
   const today = new Date().toISOString().slice(0, 10);
   const v = vehicle as Vehicle;
   const h = health as VehicleHealth | null;
+  const docFilePaths = ((vehicleDocs as VehicleDocument[] | null) ?? [])
+    .map((d) => d.file_path)
+    .filter((p): p is string => !!p);
+  const docFileUrls = Object.fromEntries(await getSignedUrls(STORAGE_BUCKETS.documents, docFilePaths));
   // История внизу карточки — только на вкладке «Авто» (на «Ремонтах» не нужна).
   const history = tab === "vehicle" ? await getVehicleHistory(orgId, id, locale) : null;
 
@@ -341,6 +343,7 @@ export default async function VehicleDetailPage({
           <VehicleDocumentsSection
             vehicleId={id}
             documents={(vehicleDocs as VehicleDocument[]) ?? []}
+            fileUrls={docFileUrls}
             today={today}
             locale={locale}
             showList={false}
@@ -417,7 +420,7 @@ export default async function VehicleDetailPage({
         </div>
       )}
 
-      {canEditFleet && v.replacement_suggested_vehicle_id && replacement && (
+      {canEditFleet && v.replacement_suggested_vehicle_id && replacement && v.assigned_employee_id && (
         <div className="mb-4 rounded-2xl border border-accent/40 bg-accent/10 p-4 text-sm text-foreground">
           <p className="font-semibold">{t(locale, "replacementSuggested")}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">{t(locale, "replacementHint")}</p>
@@ -427,15 +430,12 @@ export default async function VehicleDetailPage({
               {[replacement.make, replacement.model].filter(Boolean).join(" ")} · № {replacement.fleet_number}
             </span>
           </p>
-          <form
-            action={async () => {
-              "use server";
-              await confirmReplacement(id, v.replacement_suggested_vehicle_id!);
-            }}
-            className="mt-3"
+          <Link
+            href={`/fleet/replace?employee=${v.assigned_employee_id}&vehicle=${v.replacement_suggested_vehicle_id}&reason=archive_replacement&archived=${id}`}
+            className="mt-3 block rounded-full bg-accent px-4 py-2.5 text-center text-sm font-medium text-accent-foreground"
           >
-            <SubmitButton>{t(locale, "confirmReplacement")}</SubmitButton>
-          </form>
+            {t(locale, "confirmReplacement")}
+          </Link>
         </div>
       )}
 
@@ -478,6 +478,7 @@ export default async function VehicleDetailPage({
         <VehicleDocumentsSection
           vehicleId={id}
           documents={(vehicleDocs as VehicleDocument[]) ?? []}
+          fileUrls={docFileUrls}
           today={today}
           locale={locale}
           showAdd={false}
@@ -491,6 +492,8 @@ export default async function VehicleDetailPage({
             events={history.events}
             title={t(locale, "vehicleHistory")}
             showAllLabel={tFormat(locale, "historyShowAll", { count: history.events.length })}
+            showReportLinks={canEditFleet}
+            reportLinkAriaLabel={t(locale, "historyReportLinkAria")}
           />
         </div>
       )}

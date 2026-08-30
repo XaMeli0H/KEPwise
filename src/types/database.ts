@@ -725,3 +725,31 @@ export interface EmployeeAusweisNotice {
   file_path: string | null;
   created_at: string;
 }
+
+// --- Телематика (миграция 075) ---
+
+export type TelematicsProvider = "none" | "reveal" | "geotab";
+
+export interface TelematicsConnection {
+  id: string;
+  organization_id: string;
+  provider: TelematicsProvider;
+  enabled: boolean;
+  config: Record<string, string>;
+  last_sync_at: string | null;
+  last_sync_status: string;
+  last_sync_message: string;
+  last_manual_sync_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VehicleTelematicsMap {
+  id: string;
+  organization_id: string;
+  vehicle_id: string;
+  external_id: string;
+  external_name: string;
+  created_at: string;
+  updated_at: string;
+}

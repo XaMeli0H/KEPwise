@@ -224,6 +224,13 @@ export default async function FleetPage({
               <Button className="h-full w-full px-3">＋ {t(locale, "addVehicle")}</Button>
             </Link>
           )}
+          {canEdit && (
+            <Link href="/fleet/replace" className="col-span-2">
+              <Button variant="secondary" className="w-full px-3">
+                <AppIcon name="key" className="inline size-4 -translate-y-px" /> {t(locale, "replaceVehicleTitle")}
+              </Button>
+            </Link>
+          )}
         </div>
       )}
 

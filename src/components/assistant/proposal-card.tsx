@@ -11,7 +11,6 @@ import {
   recordOdometer,
   createVehicle,
   reportBreakdown,
-  assignVehicleToEmployee,
 } from "@/lib/actions/fleet";
 import {
   createVehicleTask,
@@ -42,11 +41,6 @@ const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>>
     if (!r.ok) throw new Error(r.error ?? "failed");
   },
   report_breakdown: (p) => reportBreakdown(p),
-  // assignVehicleToEmployee возвращает {ok,error} — приводим к общему контракту.
-  assign_vehicle: async (p) => {
-    const r = await assignVehicleToEmployee(p.employeeId, p.vehicleId ?? null);
-    if (!r.ok) throw new Error(r.error ?? "failed");
-  },
   start_repair: (p) => startRepairWork({ id: p.id }),
   complete_repair: (p) => completeRepair({ id: p.id, laborCost: p.laborCost ?? undefined }),
   set_task_status: (p) =>

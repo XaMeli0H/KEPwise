@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
@@ -301,18 +302,34 @@ export function VehicleForm({
         </div>
         <div>
           <Label htmlFor="assigned_employee_id">{t("driver")}</Label>
-          <Select id="assigned_employee_id" name="assigned_employee_id" defaultValue={vehicle?.assigned_employee_id ?? ""}>
-            <option value="">—</option>
-            {employees.map((e) => {
-              const occ = occupiedBy[e.id];
-              return (
-                <option key={e.id} value={e.id} disabled={Boolean(occ)}>
-                  {e.full_name}
-                  {occ ? ` — ${fmt("occupiedByVehicle", { fleet: occ })}` : ""}
-                </option>
-              );
-            })}
-          </Select>
+          {vehicle ? (
+            // Смена водителя на существующей машине — только через передачу
+            // (осмотр повреждений + подписи + одометр), не прямой правкой поля.
+            <div className="flex items-center gap-2">
+              <p className="flex min-h-11 flex-1 items-center rounded-xl border border-border bg-muted px-3 text-sm text-muted-foreground">
+                {employees.find((e) => e.id === vehicle.assigned_employee_id)?.full_name ?? t("noDriver")}
+              </p>
+              <Link
+                href={`/fleet/replace?vehicle=${vehicle.id}`}
+                className="flex min-h-11 items-center rounded-xl border border-border px-3 text-sm font-medium"
+              >
+                <AppIcon name="key" className="inline size-4 -translate-y-px" /> {t("handoverButton")}
+              </Link>
+            </div>
+          ) : (
+            <Select id="assigned_employee_id" name="assigned_employee_id" defaultValue="">
+              <option value="">—</option>
+              {employees.map((e) => {
+                const occ = occupiedBy[e.id];
+                return (
+                  <option key={e.id} value={e.id} disabled={Boolean(occ)}>
+                    {e.full_name}
+                    {occ ? ` — ${fmt("occupiedByVehicle", { fleet: occ })}` : ""}
+                  </option>
+                );
+              })}
+            </Select>
+          )}
         </div>
         {/* Тур и индекс у машины НЕ редактируются: водитель — якорь, тур (и его
             индекс) закрепляются за сотрудником и подтягиваются от водителя. */}

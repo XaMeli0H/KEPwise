@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getVehicleHistory } from "@/lib/fleet/history";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -13,6 +13,9 @@ export default async function VehicleHistoryPage({
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "fleet")) redirect("/fleet");
+  // Маршрут отчёта требует canEditModule("fleet") — читателю с одним
+  // hasModuleAccess ссылка дала бы 403, поэтому её не показываем без права.
+  const showReportLinks = canEditModule(session, "fleet");
   const locale = resolveLocale(session.profile?.locale);
   const data = await getVehicleHistory(session.organization.id, id, locale);
   if (!data) notFound();
@@ -44,7 +47,20 @@ export default async function VehicleHistoryPage({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <p className="truncate font-medium">{e.title}</p>
-                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{e.date}</span>
+                    <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
+                      {e.reportUrl && showReportLinks && (
+                        <a
+                          href={e.reportUrl}
+                          target="_blank"
+                          rel="noopener"
+                          aria-label={t(locale, "historyReportLinkAria")}
+                          className="inline-flex items-center gap-1 rounded-lg border border-border px-1.5 py-0.5 text-[11px] normal-case"
+                        >
+                          <AppIcon name="file" className="size-3" />
+                        </a>
+                      )}
+                      {e.date}
+                    </span>
                   </div>
                   {(e.detail || e.author) && (
                     <p className="truncate text-xs text-muted-foreground">

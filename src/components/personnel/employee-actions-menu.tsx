@@ -6,7 +6,14 @@ import { useI18n } from "@/lib/i18n/context";
 import { AppIcon } from "@/components/ui/app-icon";
 
 /** Меню «⋯» в шапке сотрудника: редактировать, добавить документ / больничный. */
-export function EmployeeActionsMenu({ employeeId }: { employeeId: string }) {
+export function EmployeeActionsMenu({
+  employeeId,
+  canAddSickLeave = true,
+}: {
+  employeeId: string;
+  /** sick_leaves пишут только hr|scheduling — fleet-редактору пункт не показываем. */
+  canAddSickLeave?: boolean;
+}) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const base = `/employees/${employeeId}`;
@@ -34,9 +41,11 @@ export function EmployeeActionsMenu({ employeeId }: { employeeId: string }) {
             <Link href={`${base}?add=doc`} className={item} onClick={() => setOpen(false)}>
               <AppIcon name="file" className="size-4.5 shrink-0" /> {t("addDocument")}
             </Link>
-            <Link href={`${base}?add=sick`} className={item} onClick={() => setOpen(false)}>
-              <AppIcon name="thermometer" className="size-4.5 shrink-0" /> {t("addSickLeave")}
-            </Link>
+            {canAddSickLeave && (
+              <Link href={`${base}?add=sick`} className={item} onClick={() => setOpen(false)}>
+                <AppIcon name="thermometer" className="size-4.5 shrink-0" /> {t("addSickLeave")}
+              </Link>
+            )}
           </div>
         </>
       )}

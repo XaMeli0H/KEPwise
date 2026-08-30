@@ -4,73 +4,28 @@ import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
-import { isValidMarkGeometry, zoneLabelKey } from "@/lib/fleet/damage-marks";
+import { isValidMark, zoneLabelKey } from "@/lib/fleet/damage-marks";
 import {
   hasRequiredSignatures,
   parseSignatureDataUrl,
 } from "@/lib/fleet/damage-sessions";
-import { t, resolveLocale, type Locale } from "@/lib/i18n/messages";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import { translateNote } from "@/lib/i18n/deepl";
 import {
   buildInspectionReportFile,
   buildRepairReportFile,
 } from "@/lib/report/damage-report-html";
+import { orgDateStr } from "@/lib/report/report-date";
+import { photoDataUrls } from "@/lib/report/photo-data-urls";
 import type {
-  DamageMark,
   SaveInspectionResult,
   InspectionSessionPayload,
   BodyRepairPayload,
 } from "@/types/vehicle-inspection";
 
-const VIEWS = new Set(["front", "rear", "left", "right", "top"]);
-const DAMAGE_TYPES = new Set(["scratch", "dent", "chip", "glass_crack", "rust", "other"]);
-const MARK_KINDS = new Set(["zone", "point", "line", "stroke"]);
 const SIGNATURE_ROLES = new Set(["driver", "inspector", "witness"]);
 const RESOLUTIONS = new Set(["repaired", "replaced"]);
 const MAX_NOTE = 2000;
-
-function isValidMark(d: DamageMark): boolean {
-  return (
-    VIEWS.has(d.view) &&
-    MARK_KINDS.has(d.markKind) &&
-    (d.damageType == null || DAMAGE_TYPES.has(d.damageType)) &&
-    isValidMarkGeometry(d.markKind, d.points ?? null) &&
-    typeof d.zoneId === "string" && d.zoneId.length > 0 && d.zoneId.length <= 64 &&
-    typeof d.label === "string" && d.label.length > 0 && d.label.length <= 200 &&
-    (d.source == null || d.source === "manual" || d.source === "ai")
-  );
-}
-
-function orgDateStr(locale: Locale, timezone: string | null): string {
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: "short",
-    timeStyle: "short",
-    timeZone: timezone ?? "Europe/Berlin",
-  }).format(new Date());
-}
-
-async function photoDataUrls(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  entries: { num: number; path: string | null | undefined }[],
-): Promise<{ num: number; dataUrl: string }[]> {
-  const out: { num: number; dataUrl: string }[] = [];
-  for (const e of entries) {
-    if (!e.path) continue;
-    const { data: blob, error } = await supabase.storage
-      .from("damage-photos")
-      .download(e.path);
-    if (blob) {
-      out.push({
-        num: e.num,
-        dataUrl: `data:image/jpeg;base64,${Buffer.from(await blob.arrayBuffer()).toString("base64")}`,
-      });
-    } else {
-      // Диагностика «фото нет в отчёте»: путь есть, но объект не скачался
-      console.error("[damage-report] photo download failed:", e.path, error?.message);
-    }
-  }
-  return out;
-}
 
 // Снимок отчёта в бакет reports + SHA-256 в append-only журнал. Ошибка не роняет
 // фиксацию (журнал — усиление доказательства, источник правды — БД).
@@ -480,4 +435,125 @@ export async function createBodyRepair(
   revalidatePath(`/fleet/${vehicleId}`);
   revalidatePath(`/fleet/${vehicleId}/damage`);
   return { success: true, inspectionId: repair.id };
+}
+
+export interface CompleteInspectionPayload {
+  culpritEmployeeId: string | null;
+  culpritNote: string | null;
+  repairCostEstimate: number | null;
+  estimateNote: string | null;
+  signature: { name: string; dataUrl: string };
+}
+
+/**
+ * Дозаполнение «лёгкого» осмотра (зафиксирован мастером замены авто —
+ * только одна подпись водителя, без виновника/оценки): добавляет виновника,
+ * оценку ремонта и подпись проверяющего append-only записью — submitted-осмотр
+ * сам не редактируется (RLS блокирует UPDATE после submit). Повторное
+ * дозаполнение того же осмотра запрещено (уже есть подпись проверяющего).
+ */
+export async function completeVehicleDamageInspection(
+  inspectionId: string,
+  payload: CompleteInspectionPayload,
+): Promise<SaveInspectionResult> {
+  const session = await getSessionContext();
+  if (!session?.organization) return { success: false, error: "unauthorized" };
+  if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
+    return { success: false, error: "forbidden" };
+  }
+
+  const { culpritEmployeeId, culpritNote, repairCostEstimate, estimateNote, signature } = payload;
+  if (!signature?.name?.trim() || signature.name.length > 200 || typeof signature.dataUrl !== "string") {
+    return { success: false, error: "invalid_signatures" };
+  }
+  if (
+    (repairCostEstimate != null &&
+      (!Number.isFinite(repairCostEstimate) || repairCostEstimate < 0 || repairCostEstimate > 10_000_000)) ||
+    !noteOk(culpritNote) ||
+    !noteOk(estimateNote)
+  ) {
+    return { success: false, error: "invalid_payload" };
+  }
+
+  const orgId = session.organization.id;
+  const supabase = await createClient();
+
+  const { data: inspection } = await supabase
+    .from("vehicle_damage_inspections")
+    .select("id, vehicle_id, signatures:vehicle_damage_signatures(role)")
+    .eq("id", inspectionId)
+    .eq("organization_id", orgId)
+    .eq("status", "submitted")
+    .maybeSingle();
+  if (!inspection) return { success: false, error: "inspection_not_found" };
+  const existingSignatures = (inspection.signatures ?? []) as unknown as { role: string }[];
+  if (existingSignatures.some((s) => s.role === "inspector")) {
+    return { success: false, error: "already_complete" };
+  }
+
+  if (culpritEmployeeId) {
+    const { data: culprit } = await supabase
+      .from("employees")
+      .select("id")
+      .eq("id", culpritEmployeeId)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    if (!culprit) return { success: false, error: "culprit_not_found" };
+  }
+
+  const png = parseSignatureDataUrl(signature.dataUrl);
+  if (!png) return { success: false, error: "invalid_signature_image" };
+
+  const [culpritNoteI18n, estimateNoteI18n] = await Promise.all([
+    translateNote(culpritNote),
+    translateNote(estimateNote),
+  ]);
+
+  const { data: completion, error: completionError } = await supabase
+    .from("vehicle_damage_inspection_completions")
+    .insert({
+      organization_id: orgId,
+      inspection_id: inspectionId,
+      culprit_employee_id: culpritEmployeeId ?? null,
+      culprit_note: culpritNote?.trim() || null,
+      culprit_note_i18n: culpritNoteI18n,
+      repair_cost_estimate: repairCostEstimate ?? null,
+      estimate_note: estimateNote?.trim() || null,
+      estimate_note_i18n: estimateNoteI18n,
+      created_by: session.userId,
+    })
+    .select("id")
+    .single();
+  if (completionError || !completion) {
+    return { success: false, error: completionError?.message ?? "save_failed" };
+  }
+
+  const rollback = async () => {
+    await supabase.from("vehicle_damage_inspection_completions").delete().eq("id", completion.id);
+  };
+
+  const path = `${orgId}/${inspectionId}/inspector.png`;
+  const { error: uploadError } = await supabase.storage
+    .from("signatures")
+    .upload(path, png, { contentType: "image/png", upsert: false });
+  if (uploadError) {
+    await rollback();
+    return { success: false, error: uploadError.message };
+  }
+  const { error: sigError } = await supabase.from("vehicle_damage_signatures").insert({
+    organization_id: orgId,
+    inspection_id: inspectionId,
+    role: "inspector",
+    signer_user_id: session.userId,
+    signer_name: signature.name.trim(),
+    signature_path: path,
+  });
+  if (sigError) {
+    await rollback();
+    return { success: false, error: sigError.message };
+  }
+
+  revalidatePath(`/fleet/${inspection.vehicle_id}`);
+  revalidatePath(`/fleet/${inspection.vehicle_id}/damage`);
+  return { success: true, inspectionId };
 }

@@ -12,6 +12,10 @@ export const SECRET_NAMES = [
 ] as const;
 export type SecretName = (typeof SECRET_NAMES)[number];
 
+// Ключи, которые существуют ТОЛЬКО на уровне организации (в кабинет владельца
+// и env не попадают): например, JSON с кредами телематики (Reveal/Geotab).
+export type OrgSecretName = SecretName | "TELEMATICS_CREDENTIALS";
+
 const CACHE_TTL_MS = 60_000;
 const cache = new Map<SecretName, { value: string | null; at: number }>();
 
@@ -96,7 +100,7 @@ export function invalidateOrgSecretCache(): void {
 
 async function readOrgDbSecret(
   organizationId: string,
-  name: SecretName,
+  name: OrgSecretName,
 ): Promise<string | null> {
   try {
     const admin = createAdminClient();
@@ -116,7 +120,7 @@ async function readOrgDbSecret(
 /** Значение ключа для организации: ключ орги → кабинет → env → null. */
 export async function getOrgSecret(
   organizationId: string,
-  name: SecretName,
+  name: OrgSecretName,
 ): Promise<string | null> {
   const cacheKey = `${organizationId}:${name}`;
   const hit = orgCache.get(cacheKey);
@@ -127,12 +131,16 @@ export async function getOrgSecret(
     orgValue = await readOrgDbSecret(organizationId, name);
     orgCache.set(cacheKey, { value: orgValue, at: Date.now() });
   }
-  return orgValue ?? (await getSecret(name));
+  if (orgValue) return orgValue;
+  // Фолбэк в кабинет/env есть только у платформенных ключей.
+  return (SECRET_NAMES as readonly string[]).includes(name)
+    ? await getSecret(name as SecretName)
+    : null;
 }
 
 export async function orgSecretConfigured(
   organizationId: string,
-  name: SecretName,
+  name: OrgSecretName,
 ): Promise<boolean> {
   return Boolean(await getOrgSecret(organizationId, name));
 }

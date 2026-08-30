@@ -50,3 +50,6 @@ next-env.d.ts
 
 # Auth state for scripts/screenshots.ts (session tokens)
 .screenshots/
+
+# Скриншоты QA-прогонов: тяжёлые и не нужны в истории
+qa/**/evidence/*.png

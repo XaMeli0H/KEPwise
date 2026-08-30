@@ -29,6 +29,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "securityTitle");
     case "compliance":
       return t(l, "compliance");
+    case "damage":
+      return t(l, "damageInspection");
   }
 }
 
@@ -39,7 +41,9 @@ function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
       ? r.daysUntil <= 0
         ? t(locale, "inspectionOverdue")
         : tFormat(locale, "inspectionDueIn", { days: r.daysUntil })
-      : r.detail;
+      : r.category === "damage"
+        ? t(locale, "dmgIncompleteBadge")
+        : r.detail;
   return (
     <Link
       href={r.href}

@@ -23,6 +23,8 @@ export type VehicleHistoryEvent = {
   detail: string;
   /** Кто выполнил действие (profiles.full_name) — рендерится с иконкой user. */
   author?: string;
+  /** Ссылка на печатный акт/отчёт (повреждения, передача) — открывается в новой вкладке. */
+  reportUrl?: string;
 };
 
 export type VehicleHistory = {
@@ -54,7 +56,7 @@ export async function getVehicleHistory(
     .single();
   if (!vehicle) return null;
 
-  const [assignments, statusEvents, inspections, damages, repairs, odo, employees] = await Promise.all([
+  const [assignments, statusEvents, inspections, damages, repairs, odo, employees, handovers] = await Promise.all([
     supabase
       .from("vehicle_assignments")
       .select("employee_id, assigned_at, released_at, assigned_by")
@@ -88,11 +90,31 @@ export async function getVehicleHistory(
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId),
     supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
+    supabase
+      .from("vehicle_handovers")
+      .select("id, from_employee_id, to_employee_id, odometer_km, submitted_at, created_by")
+      .eq("vehicle_id", vehicleId)
+      .eq("organization_id", orgId)
+      .eq("status", "submitted"),
   ]);
 
   const nameById = new Map(
     (employees.data ?? []).map((e) => [e.id as string, e.full_name as string]),
   );
+  // Ссылка на отчёт показывается только если снапшот реально сохранён
+  // (см. storeReportSnapshotForAll в vehicle-handover-actions.ts — заливка
+  // может не удаться, и тогда маршрут .../handover-report/[reportId] отдаст
+  // 404; без этой проверки история молча ссылалась бы в никуда).
+  const handoverIds = (handovers.data ?? []).map((h) => h.id as string);
+  const reportedHandoverIds = new Set<string>();
+  if (handoverIds.length) {
+    const { data: reportHashes } = await supabase
+      .from("vehicle_handover_report_hashes")
+      .select("handover_id")
+      .eq("organization_id", orgId)
+      .in("handover_id", handoverIds);
+    for (const r of reportHashes ?? []) reportedHandoverIds.add(r.handover_id as string);
+  }
   // Автор действия (auth.users → profiles) — одним запросом для всех типов событий.
   const authors = await authorNames(supabase, [
     ...(assignments.data ?? []).map((a) => a.assigned_by as string | null),
@@ -101,6 +123,7 @@ export async function getVehicleHistory(
     ...(damages.data ?? []).map((d) => d.created_by as string | null),
     ...(repairs.data ?? []).map((r) => r.recorded_by as string | null),
     ...(odo.data ?? []).map((o) => o.recorded_by as string | null),
+    ...(handovers.data ?? []).map((h) => h.created_by as string | null),
   ]);
   const authorOf = (userId: unknown): string | undefined =>
     authors.get((userId as string) ?? "") || undefined;
@@ -222,6 +245,24 @@ export async function getVehicleHistory(
       title: `${t(locale, "odometer")}: ${o.odometer} km`,
       detail: (o.comment as string) || "",
       author: authorOf(o.recorded_by),
+    });
+  }
+
+  for (const h of handovers.data ?? []) {
+    const base = t(locale, "replaceReturnToBase");
+    const fromName = h.from_employee_id ? (nameById.get(h.from_employee_id as string) ?? "—") : base;
+    const toName = h.to_employee_id ? (nameById.get(h.to_employee_id as string) ?? "—") : base;
+    const at = h.submitted_at as string;
+    events.push({
+      sort: at,
+      date: day(at),
+      icon: "key",
+      title: t(locale, "handoverHistoryEntry"),
+      detail: `${fromName} → ${toName} · ${h.odometer_km} km`,
+      author: authorOf(h.created_by),
+      reportUrl: reportedHandoverIds.has(h.id as string)
+        ? `/fleet/${vehicleId}/handover-report/${h.id as string}`
+        : undefined,
     });
   }
 

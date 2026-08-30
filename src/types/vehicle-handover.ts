@@ -1,0 +1,94 @@
+// Типы для замены автомобиля водителю (Fahrzeugwechsel).
+//
+// Ручной файл вне database.ts — по образцу src/types/vehicle-inspection.ts:
+// vehicle_handovers и связанные таблицы пока не покрыты генерацией типов.
+
+import type { DamageMark } from './vehicle-inspection'
+
+export type HandoverSignatureRole = 'driver_from' | 'driver_to'
+
+export type HandoverReason =
+  | 'breakdown'
+  | 'accident'
+  | 'scheduled'
+  | 'reassignment'
+  | 'archive_replacement'
+  | 'other'
+
+/**
+ * Свободное фото акта: клиент уже сжал и загрузил его в Storage (тем же путём,
+ * что и фото повреждений — uploadDamagePhoto), сюда попадает только путь.
+ */
+export interface HandoverPhotoInput {
+  photoPath: string
+  note?: string | null
+}
+
+/** Данные по одной машине: возврат старой ИЛИ приёмка новой. */
+export interface HandoverVehicleLegInput {
+  odometerKm: number
+  note: string | null
+  photos?: HandoverPhotoInput[]
+  /**
+   * Новые повреждения, отмеченные прямо в мастере замены. Фиксируются лёгкой
+   * записью осмотра с ОДНОЙ подписью (та же, что и у акта передачи, роль
+   * driver) — без второй подписи «проверяющего» и без виновника/оценки
+   * ремонта. Для таких случаев остаётся отдельная страница /fleet/[id]/damage.
+   */
+  newMarks?: DamageMark[]
+}
+
+/** Полный черновик «Замены авто», отправляется одним server action. */
+export interface ReplaceDriverVehiclePayload {
+  reason: HandoverReason
+  /** Только для reason='other': свой текст причины. */
+  reasonNote?: string | null
+  newVehicleId: string
+  /** null, если у водителя не было машины (первая выдача). */
+  oldVehicle: HandoverVehicleLegInput | null
+  newVehicle: HandoverVehicleLegInput
+  /** Одна подпись водителя А — покрывает и возврат, и приёмку. */
+  signature: { name: string; dataUrl: string }
+  /** Только для reason='archive_replacement': какую архивную машину подтверждаем. */
+  archivedVehicleId?: string
+}
+
+export interface ReplaceDriverVehicleResult {
+  success: boolean
+  oldHandoverId?: string
+  newHandoverId?: string
+  error?: string
+}
+
+export interface VehicleHandoverRow {
+  id: string
+  vehicle_id: string
+  from_employee_id: string | null
+  to_employee_id: string | null
+  odometer_km: number
+  note: string | null
+  reason: HandoverReason
+  reason_note: string | null
+  status: 'draft' | 'submitted'
+  created_by: string | null
+  created_at: string
+  submitted_at: string | null
+}
+
+export interface VehicleHandoverSignatureRow {
+  id: string
+  handover_id: string
+  role: HandoverSignatureRole
+  signer_employee_id: string | null
+  signer_name: string
+  signature_path: string
+  signed_at: string
+}
+
+export interface VehicleHandoverPhotoRow {
+  id: string
+  handover_id: string
+  photo_path: string
+  note: string | null
+  created_at: string
+}

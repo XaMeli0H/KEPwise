@@ -15,10 +15,16 @@ export function VehicleHistorySection({
   events,
   title,
   showAllLabel,
+  showReportLinks,
+  reportLinkAriaLabel,
 }: {
   events: VehicleHistoryEvent[];
   title: string;
   showAllLabel: string;
+  // Маршрут отчёта требует canEditModule("fleet") — читателю с одним
+  // hasModuleAccess ссылка дала бы 403, поэтому её не показываем без права.
+  showReportLinks: boolean;
+  reportLinkAriaLabel: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? events : events.slice(0, PREVIEW_COUNT);
@@ -37,7 +43,20 @@ export function VehicleHistorySection({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <p className="truncate font-medium">{e.title}</p>
-                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{e.date}</span>
+                    <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
+                      {e.reportUrl && showReportLinks && (
+                        <a
+                          href={e.reportUrl}
+                          target="_blank"
+                          rel="noopener"
+                          aria-label={reportLinkAriaLabel}
+                          className="inline-flex items-center gap-1 rounded-lg border border-border px-1.5 py-0.5 text-[11px] normal-case"
+                        >
+                          <AppIcon name="file" className="size-3" />
+                        </a>
+                      )}
+                      {e.date}
+                    </span>
                   </div>
                   {(e.detail || e.author) && (
                     <p className="truncate text-xs text-muted-foreground">

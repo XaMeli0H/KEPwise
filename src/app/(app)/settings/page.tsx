@@ -1,5 +1,6 @@
 // src/app/(app)/settings/page.tsx
 import { AppIcon } from "@/components/ui/app-icon";
+import { HubLink } from "@/components/ui/hub-link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSessionContext, isAdmin, canSeeAiUsage } from "@/lib/auth/session";
@@ -161,6 +162,14 @@ export default async function SettingsPage() {
           <p className="mb-2 text-sm font-medium">{t(locale, "timezone")}</p>
           <TimezoneForm value={session.organization.timezone ?? "Europe/Berlin"} />
         </section>
+      )}
+      {isAdmin(session) && (
+        <HubLink
+          href="/settings/telematics"
+          icon="gauge"
+          title={t(locale, "telemTitle")}
+          desc={t(locale, "telemDesc")}
+        />
       )}
       {aiUsage && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
