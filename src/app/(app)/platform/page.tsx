@@ -39,7 +39,7 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   set_org_settings: "accessSetOrgSettings",
   add_charge: "accessAddCharge",
 };
-import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionCharge, PqCompanyProfile } from "@/types/database";
+import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionCharge, MaCompanyProfile } from "@/types/database";
 
 export default async function PlatformPage() {
   const session = await getSessionContext();
@@ -97,15 +97,15 @@ export default async function PlatformPage() {
     supabase.from("coupons").select("*").order("created_at", { ascending: false }),
     // История списаний (fail-soft: до миграции 073 придёт ошибка → null).
     supabase.from("subscription_charges").select("*").order("charged_at", { ascending: false }),
-    // Профили компаний PQ-KEP (контакты/адрес) — admin-клиент: платформа читает все орги
+    // Профили компаний Marktzugang (контакты/адрес) — admin-клиент: платформа читает все орги
     // (RLS требует членство+модуль compliance, чего у платформенного админа в чужой орге нет).
-    createAdminClient().from("pq_company_profiles").select("*"),
+    createAdminClient().from("ma_company_profiles").select("*"),
   ]);
   const subByOrg = new Map(
     ((subs as Subscription[] | null) ?? []).map((s) => [s.organization_id, s]),
   );
   const maByOrg = new Map(
-    ((maProfiles as PqCompanyProfile[] | null) ?? []).map((p) => [p.organization_id, p]),
+    ((maProfiles as MaCompanyProfile[] | null) ?? []).map((p) => [p.organization_id, p]),
   );
   const chargesByOrg = new Map<string, SubscriptionCharge[]>();
   for (const c of (charges as SubscriptionCharge[] | null) ?? []) {

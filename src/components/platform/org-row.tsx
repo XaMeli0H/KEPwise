@@ -30,7 +30,7 @@ import {
   fromDateInput,
   type SubForm,
 } from "@/components/platform/subscription-row";
-import type { PqCompanyProfile, Subscription, SubscriptionCharge, SubscriptionStatus } from "@/types/database";
+import type { MaCompanyProfile, Subscription, SubscriptionCharge, SubscriptionStatus } from "@/types/database";
 
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -92,8 +92,8 @@ export function OrgRow({
   isOwnOrg: boolean;
   /** Подписка орг (миграция 072); null — строки нет (grandfathered). */
   subscription: Subscription | null;
-  /** Профиль компании из анкеты PQ-KEP (контакты/адрес); null — не заполнена. */
-  maProfile: PqCompanyProfile | null;
+  /** Профиль компании Marktzugang (контакты/адрес, § 6 PostG); null — не заполнена. */
+  maProfile: MaCompanyProfile | null;
   /** История списаний орг (миграция 073). */
   charges: SubscriptionCharge[];
   locale: string;
@@ -451,7 +451,7 @@ export function OrgRow({
           </div>
         </Category>
 
-        {/* Информация о компании (из анкеты PQ-KEP) — только чтение, чтобы связаться */}
+        {/* Информация о компании (профиль Marktzugang) — только чтение, чтобы связаться */}
         <Category
           icon="user"
           label={t("catCompanyInfo")}
