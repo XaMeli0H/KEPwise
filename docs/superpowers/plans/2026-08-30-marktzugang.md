@@ -1357,11 +1357,13 @@ export async function saveMaRegistration(input: {
   const orgId = session.organization!.id;
 
   // upsert по organization_id: профиль 1:1 с организацией, строки может ещё не быть.
+  // organization_id ПОСЛЕ спреда: аргументы server action приходят с клиента,
+  // подсунутый input.organization_id не должен перекрыть пин организации.
   // .select("id") подтверждает, что запись реально прошла — RLS-промах отдаёт
   // ноль строк без ошибки (грабли «тихий отказ»).
   const { data, error } = await supabase
     .from("ma_company_profiles")
-    .upsert({ organization_id: orgId, ...input }, { onConflict: "organization_id" })
+    .upsert({ ...input, organization_id: orgId }, { onConflict: "organization_id" })
     .select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("registration_save_denied");
