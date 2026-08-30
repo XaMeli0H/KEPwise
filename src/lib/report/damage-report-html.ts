@@ -54,12 +54,12 @@ export interface RepairReportFile {
   sessionId: string
 }
 
-function esc(s: string): string {
+export function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 }
 
 // Имя файла: только ASCII (Content-Disposition), номер машины + дата/время фиксации.
-function safeName(s: string): string {
+export function safeName(s: string): string {
   return s
     .normalize('NFKD')
     .replace(/[^A-Za-z0-9.]+/g, '-')
@@ -67,16 +67,16 @@ function safeName(s: string): string {
     .replace(/^-+|-+$/g, '')
 }
 
-function reportFilename(kind: 'damage' | 'repair', vehicleLabel: string, dateStr: string): string {
+export function reportFilename(kind: 'damage' | 'repair' | 'handover', vehicleLabel: string, dateStr: string): string {
   return `kepwise-${kind}-${safeName(vehicleLabel)}-${safeName(dateStr)}.html`
 }
 
 // Машинный перевод заметки: курсивом после оригинала, с явной пометкой.
-function trNote(locale: Locale, tr: string | null | undefined): string {
+export function trNote(locale: Locale, tr: string | null | undefined): string {
   return tr ? ` <i style="color:#667085">(${t(locale, 'dmgTranslated')}: ${esc(tr)})</i>` : ''
 }
 
-function photosBlock(locale: Locale, photos?: ReportPhoto[]): string {
+export function photosBlock(locale: Locale, photos?: ReportPhoto[]): string {
   if (!photos?.length) return ''
   const imgs = photos
     .map(
@@ -90,7 +90,7 @@ function photosBlock(locale: Locale, photos?: ReportPhoto[]): string {
 
 // chrome (кнопки «Поделиться»/«←» + скрипты) — только в онлайн-просмотре;
 // скачиваемый/отправляемый файл и снапшот-улика остаются чистыми.
-function baseDoc(
+export function baseDoc(
   locale: Locale,
   title: string,
   body: string,
@@ -155,7 +155,7 @@ async function __share(){
 <footer>KEPwise · ${esc(title)} · ID ${esc(sessionId)}${sha256 ? ` · SHA-256 ${esc(sha256)}` : ''}</footer>${chromeHtml}</body></html>`
 }
 
-function sketchBlocks(locale: Locale, marks: DamageMark[]): string {
+export function sketchBlocks(locale: Locale, marks: DamageMark[]): string {
   const numbered = marks.map((mark, i) => ({ mark, num: i + 1 }))
   return ALL_VIEWS.filter((v) => marks.some((m) => m.view === v))
     .map(
@@ -165,7 +165,7 @@ function sketchBlocks(locale: Locale, marks: DamageMark[]): string {
     .join('')
 }
 
-function marksTable(locale: Locale, marks: DamageMark[], extraHeader = '', extraCell?: (i: number) => string): string {
+export function marksTable(locale: Locale, marks: DamageMark[], extraHeader = '', extraCell?: (i: number) => string): string {
   const rows = marks
     .map((m, i) => {
       const typeLabel = m.damageType ? t(locale, DAMAGE_TYPE_LABEL_KEYS[m.damageType]) : m.label

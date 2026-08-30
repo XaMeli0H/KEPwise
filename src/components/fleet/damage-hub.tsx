@@ -3,7 +3,7 @@
 // Хаб повреждений машины: текущее состояние (открытые метки, read-only),
 // мастера осмотра/ремонта, история сессий (доказательная база).
 
-import { useState } from 'react'
+import { useState, useTransition } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import type {
@@ -21,6 +21,8 @@ import {
 } from '@/components/fleet/van-damage-inspector'
 import { InspectionWizard, type DriverOption } from '@/components/fleet/inspection-wizard'
 import { RepairWizard } from '@/components/fleet/repair-wizard'
+import { SignaturePad } from '@/components/fleet/signature-pad'
+import { completeVehicleDamageInspection } from '@/lib/actions/vehicle-inspection-actions'
 
 /** Метка из БД (с id) для хаба/ремонта. */
 export interface HubMark extends DamageMark {
@@ -30,6 +32,8 @@ export interface HubMark extends DamageMark {
 export interface HubSignature {
   role: SignatureRole
   name: string
+  /** employees.id подписанта роли driver — подставляется виновником по умолчанию при дозаполнении. */
+  employeeId: string | null
   /** Подписанный (signed) URL картинки, может истечь — история всё равно читаема. */
   url: string | null
 }
@@ -46,6 +50,8 @@ export interface HubInspection {
   estimateNoteTr?: string | null
   marks: HubMark[]
   signatures: HubSignature[]
+  /** Осмотр без подписи проверяющего (зафиксирован мастером замены авто) — можно дозаполнить. */
+  needsCompletion: boolean
 }
 
 export interface HubRepairItem {
@@ -116,6 +122,8 @@ interface DamageHubProps {
   openMarks: HubMark[]
   history: HubHistoryEntry[]
   drivers: DriverOption[]
+  /** Текущий водитель машины — подставляется виновником по умолчанию (можно сменить). */
+  currentDriverId?: string | null
   inspectorName: string
   /** Vision-анализ фото доступен (настроен ключ Anthropic). */
   aiEnabled?: boolean
@@ -123,7 +131,7 @@ interface DamageHubProps {
   initialScreen?: 'hub' | 'inspect'
 }
 
-export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history, drivers, inspectorName, aiEnabled = false, initialScreen = 'hub' }: DamageHubProps) {
+export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history, drivers, currentDriverId, inspectorName, aiEnabled = false, initialScreen = 'hub' }: DamageHubProps) {
   const { t } = useI18n()
   const router = useRouter()
   const [screen, setScreen] = useState<'hub' | 'inspect' | 'repair'>(initialScreen)
@@ -149,6 +157,7 @@ export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history,
           vehicleId={vehicleId}
           orgId={orgId}
           drivers={drivers}
+          defaultCulpritId={currentDriverId ?? undefined}
           inspectorName={inspectorName}
           existingMarks={openMarks}
           aiEnabled={aiEnabled}
@@ -207,7 +216,7 @@ export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history,
         ) : (
           history.map((h) =>
             h.kind === 'inspection' ? (
-              <InspectionCard key={`i-${h.inspection.id}`} inspection={h.inspection} vehicleId={vehicleId} />
+              <InspectionCard key={`i-${h.inspection.id}`} inspection={h.inspection} vehicleId={vehicleId} drivers={drivers} inspectorName={inspectorName} />
             ) : (
               <RepairCard key={`r-${h.repair.id}`} repair={h.repair} vehicleId={vehicleId} />
             ),
@@ -253,9 +262,20 @@ function markLine(
   )
 }
 
-function InspectionCard({ inspection, vehicleId }: { inspection: HubInspection; vehicleId: string }) {
+function InspectionCard({
+  inspection,
+  vehicleId,
+  drivers,
+  inspectorName,
+}: {
+  inspection: HubInspection
+  vehicleId: string
+  drivers: DriverOption[]
+  inspectorName: string
+}) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
+  const [completing, setCompleting] = useState(false)
   const roleLabel: Record<SignatureRole, string> = {
     driver: t('roleDriver'),
     inspector: t('roleInspector'),
@@ -271,9 +291,16 @@ function InspectionCard({ inspection, vehicleId }: { inspection: HubInspection; 
             {inspection.dateStr}
           </span>
         </div>
-        <div className="mt-0.5 text-xs text-muted-foreground">
-          {t('dmgStepCulprit')}: {inspection.culpritName ?? t('dmgCulpritUnknown')} ·{' '}
-          {t('dmgStepEstimate')}: {inspection.estimate != null ? `${inspection.estimate} €` : '—'}
+        <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span>
+            {t('dmgStepCulprit')}: {inspection.culpritName ?? t('dmgCulpritUnknown')} ·{' '}
+            {t('dmgStepEstimate')}: {inspection.estimate != null ? `${inspection.estimate} €` : '—'}
+          </span>
+          {inspection.needsCompletion && (
+            <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">
+              {t('dmgIncompleteBadge')}
+            </span>
+          )}
         </div>
       </div>
       {open && (
@@ -311,8 +338,146 @@ function InspectionCard({ inspection, vehicleId }: { inspection: HubInspection; 
               )}
             </div>
           ))}
+          {inspection.needsCompletion && !completing && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setCompleting(true)
+              }}
+              className="mt-3 w-full rounded-md border border-dashed border-accent px-3 py-2 text-sm font-medium text-accent"
+            >
+              ✎ {t('dmgCompleteAction')}
+            </button>
+          )}
+          {completing && (
+            <CompleteInspectionForm
+              inspectionId={inspection.id}
+              drivers={drivers}
+              defaultCulpritId={inspection.signatures.find((s) => s.role === 'driver')?.employeeId ?? undefined}
+              inspectorName={inspectorName}
+              onCancel={() => setCompleting(false)}
+              onDone={() => setCompleting(false)}
+            />
+          )}
         </div>
       )}
+    </div>
+  )
+}
+
+function CompleteInspectionForm({
+  inspectionId,
+  drivers,
+  defaultCulpritId,
+  inspectorName,
+  onCancel,
+  onDone,
+}: {
+  inspectionId: string
+  drivers: DriverOption[]
+  defaultCulpritId?: string
+  inspectorName: string
+  onCancel: () => void
+  onDone: () => void
+}) {
+  const { t } = useI18n()
+  const router = useRouter()
+  const [culpritId, setCulpritId] = useState(defaultCulpritId ?? '')
+  const [culpritNote, setCulpritNote] = useState('')
+  const [estimate, setEstimate] = useState('')
+  const [estimateNote, setEstimateNote] = useState('')
+  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [isPending, startTransition] = useTransition()
+
+  const canSubmit = Boolean(signatureDataUrl)
+
+  function submit() {
+    if (!canSubmit || !signatureDataUrl) return
+    setError(null)
+    startTransition(async () => {
+      const result = await completeVehicleDamageInspection(inspectionId, {
+        culpritEmployeeId: culpritId || null,
+        culpritNote: culpritNote.trim() || null,
+        repairCostEstimate: estimate === '' ? null : Number(estimate),
+        estimateNote: estimateNote.trim() || null,
+        signature: { name: inspectorName, dataUrl: signatureDataUrl },
+      })
+      if (result.success) {
+        onDone()
+        router.refresh()
+      } else {
+        setError(t('handoverSaveError'))
+      }
+    })
+  }
+
+  const inputCls = 'w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm'
+
+  return (
+    <div className="mt-3 rounded-xl border border-border p-3">
+      <p className="mb-3 text-xs text-muted-foreground">{t('dmgCompleteHint')}</p>
+
+      <label className="mb-1 block text-sm text-muted-foreground">{t('dmgCulpritWho')}</label>
+      <select value={culpritId} onChange={(e) => setCulpritId(e.target.value)} className={`${inputCls} mb-3`}>
+        <option value="">{t('dmgCulpritUnknown')}</option>
+        {drivers.map((d) => (
+          <option key={d.id} value={d.id}>
+            {d.full_name}
+          </option>
+        ))}
+      </select>
+      <label className="mb-1 block text-sm text-muted-foreground">{t('comment')}</label>
+      <textarea
+        value={culpritNote}
+        onChange={(e) => setCulpritNote(e.target.value)}
+        rows={2}
+        placeholder={t('dmgCulpritNotePh')}
+        className={`${inputCls} mb-3`}
+      />
+
+      <label className="mb-1 block text-sm text-muted-foreground">{t('dmgEstimateLabel')}</label>
+      <input
+        type="number"
+        min={0}
+        step={10}
+        value={estimate}
+        onChange={(e) => setEstimate(e.target.value)}
+        placeholder="0"
+        className={`${inputCls} mb-3`}
+      />
+      <label className="mb-1 block text-sm text-muted-foreground">{t('comment')}</label>
+      <textarea
+        value={estimateNote}
+        onChange={(e) => setEstimateNote(e.target.value)}
+        rows={2}
+        className={`${inputCls} mb-3`}
+      />
+
+      <div className="mb-1 flex items-center justify-between text-sm">
+        <b>
+          {t('roleInspector')}: {inspectorName}
+        </b>
+        {signatureDataUrl && <span className="text-xs font-semibold text-success">✓ {t('dmgSigned')}</span>}
+      </div>
+      <SignaturePad value={signatureDataUrl} onChange={setSignatureDataUrl} />
+
+      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+
+      <div className="mt-3 flex gap-2">
+        <button type="button" onClick={onCancel} className="flex-1 rounded-md border border-border px-4 py-2.5 text-sm font-medium">
+          {t('cancel')}
+        </button>
+        <button
+          type="button"
+          onClick={submit}
+          disabled={!canSubmit || isPending}
+          className="flex-1 rounded-md bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground disabled:opacity-50"
+        >
+          {isPending ? t('handoverSaving') : `${t('dmgCompleteAction')} ✓`}
+        </button>
+      </div>
     </div>
   )
 }

@@ -2,9 +2,12 @@
 // Используется и клиентом (карандаш), и server action (проверка входа). Без I/O.
 
 import { sketchForView } from '@/components/fleet/van-sketch/paths'
-import type { DamageType, MarkKind, SketchPoint, VehicleView } from '@/types/vehicle-inspection'
+import type { DamageMark, DamageType, MarkKind, SketchPoint, VehicleView } from '@/types/vehicle-inspection'
 
 const ALL_VIEWS: VehicleView[] = ['front', 'rear', 'left', 'right', 'top']
+const ALL_VIEWS_SET = new Set<VehicleView>(ALL_VIEWS)
+const ALL_MARK_KINDS = new Set<MarkKind>(['zone', 'point', 'line', 'stroke'])
+const ALL_DAMAGE_TYPES = new Set<DamageType>(['scratch', 'dent', 'chip', 'glass_crack', 'rust', 'other'])
 
 // zone_id → i18n-ключ панели (по каждому виду). Метка хранит label-снимок
 // на языке автора (для истории/доказательства), а UI переводит панель
@@ -76,4 +79,17 @@ export function isValidMarkGeometry(
   if (kind === 'point') return points.length === 1
   if (kind === 'line') return points.length === 2
   return points.length >= 2 && points.length <= MAX_STROKE_POINTS
+}
+
+/** Валидность метки, присланной клиентом (форма осмотра, мастер замены авто). */
+export function isValidMark(d: DamageMark): boolean {
+  return (
+    ALL_VIEWS_SET.has(d.view) &&
+    ALL_MARK_KINDS.has(d.markKind) &&
+    (d.damageType == null || ALL_DAMAGE_TYPES.has(d.damageType)) &&
+    isValidMarkGeometry(d.markKind, d.points ?? null) &&
+    typeof d.zoneId === 'string' && d.zoneId.length > 0 && d.zoneId.length <= 64 &&
+    typeof d.label === 'string' && d.label.length > 0 && d.label.length <= 200 &&
+    (d.source == null || d.source === 'manual' || d.source === 'ai')
+  )
 }

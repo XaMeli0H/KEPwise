@@ -44,7 +44,7 @@ export default async function VehicleDamagePage({
 
   const { data: vehicle } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, make, model")
+    .select("id, fleet_number, plate_number, make, model, assigned_employee_id")
     .eq("id", id)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -74,7 +74,17 @@ export default async function VehicleDamagePage({
       points: SketchPoint[] | null;
       photo_url: string | null;
     }[];
-    signatures: { role: string; signer_name: string; signature_path: string }[];
+    signatures: { role: string; signer_name: string; signer_employee_id: string | null; signature_path: string }[];
+    // Дозаполнение «лёгкого» осмотра из мастера замены авто (см. 077) — не
+    // более одной записи на осмотр (unique constraint инспекции → объект, не массив).
+    completion: {
+      culprit_note: string | null;
+      culprit_note_i18n: NoteTranslations | null;
+      repair_cost_estimate: number | string | null;
+      estimate_note: string | null;
+      estimate_note_i18n: NoteTranslations | null;
+      culprit: { full_name: string } | null;
+    } | null;
   }
 
   const [{ data: inspectionsRaw }, { data: drivers }] = await Promise.all([
@@ -84,7 +94,8 @@ export default async function VehicleDamagePage({
         "id, submitted_at, created_at, culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, " +
           "culprit:employees(full_name), " +
           "marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points, photo_url), " +
-          "signatures:vehicle_damage_signatures(role, signer_name, signature_path)",
+          "signatures:vehicle_damage_signatures(role, signer_name, signer_employee_id, signature_path), " +
+          "completion:vehicle_damage_inspection_completions(culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, culprit:employees(full_name))",
       )
       .eq("vehicle_id", id)
       .eq("organization_id", orgId)
@@ -161,22 +172,41 @@ export default async function VehicleDamagePage({
         return {
           role: s.role as SignatureRole,
           name: s.signer_name,
+          employeeId: s.signer_employee_id,
           url: signedUrl?.signedUrl ?? null,
         };
       }),
     );
+    // «Лёгкий» осмотр из мастера замены авто дозаполняется отдельной append-only
+    // записью (077) — сама submitted-строка не редактируется. Раз дозаполнена,
+    // на неё же переносится подпись «проверяющего» в vehicle_damage_signatures.
+    const completion = insp.completion ?? null;
+    const needsCompletion = !signatures.some((s) => s.role === "inspector");
     hubInspections.push({
       id: insp.id,
       dateStr: dateStr(insp.submitted_at ?? insp.created_at),
-      culpritName:
-        insp.culprit?.full_name ?? null,
-      culpritNote: insp.culprit_note,
-      culpritNoteTr: pickNoteTranslation(noteI18n.culprit, locale, insp.culprit_note),
-      estimate: insp.repair_cost_estimate != null ? Number(insp.repair_cost_estimate) : null,
-      estimateNote: insp.estimate_note,
-      estimateNoteTr: pickNoteTranslation(noteI18n.estimate, locale, insp.estimate_note),
+      culpritName: insp.culprit?.full_name ?? completion?.culprit?.full_name ?? null,
+      culpritNote: insp.culprit_note ?? completion?.culprit_note ?? null,
+      culpritNoteTr: insp.culprit_note
+        ? pickNoteTranslation(noteI18n.culprit, locale, insp.culprit_note)
+        : completion?.culprit_note
+          ? pickNoteTranslation(completion.culprit_note_i18n, locale, completion.culprit_note)
+          : null,
+      estimate:
+        insp.repair_cost_estimate != null
+          ? Number(insp.repair_cost_estimate)
+          : completion?.repair_cost_estimate != null
+            ? Number(completion.repair_cost_estimate)
+            : null,
+      estimateNote: insp.estimate_note ?? completion?.estimate_note ?? null,
+      estimateNoteTr: insp.estimate_note
+        ? pickNoteTranslation(noteI18n.estimate, locale, insp.estimate_note)
+        : completion?.estimate_note
+          ? pickNoteTranslation(completion.estimate_note_i18n, locale, completion.estimate_note)
+          : null,
       marks,
       signatures,
+      needsCompletion,
     });
   }
 
@@ -230,6 +260,7 @@ export default async function VehicleDamagePage({
         openMarks={openMarks}
         history={history}
         drivers={drivers ?? []}
+        currentDriverId={vehicle.assigned_employee_id}
         inspectorName={session.profile?.full_name ?? "—"}
         aiEnabled={await damageAiConfigured(orgId)}
         initialScreen={add === "1" ? "inspect" : "hub"}

@@ -138,7 +138,8 @@ export async function GET(
       "id, submitted_at, created_at, culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, " +
         "culprit:employees(full_name), " +
         "marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points, photo_url), " +
-        "signatures:vehicle_damage_signatures(role, signer_name, signature_path, signed_at)",
+        "signatures:vehicle_damage_signatures(role, signer_name, signature_path, signed_at), " +
+        "completion:vehicle_damage_inspection_completions(culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, culprit:employees(full_name))",
     )
     .eq("id", reportId)
     .eq("vehicle_id", vehicleId)
@@ -159,9 +160,18 @@ export async function GET(
       culprit: { full_name: string } | null;
       marks: MarkRow[];
       signatures: { role: string; signer_name: string; signature_path: string; signed_at: string }[];
+      completion: {
+        culprit_note: string | null;
+        culprit_note_i18n: NoteTranslations | null;
+        repair_cost_estimate: number | string | null;
+        estimate_note: string | null;
+        estimate_note_i18n: NoteTranslations | null;
+        culprit: { full_name: string } | null;
+      } | null;
     };
     // Старые сессии без кэша перевода — дозаполняем лениво (только пустой кэш).
     const noteI18n = await backfillInspectionNoteTranslations(supabase, insp);
+    const completion = insp.completion ?? null;
     const signatures: ReportSignature[] = await Promise.all(
       insp.signatures.map(async (s) => {
         const { data: blob } = await supabase.storage.from("signatures").download(s.signature_path);
@@ -184,12 +194,25 @@ export async function GET(
       dateStr: dateStr(insp.submitted_at ?? insp.created_at),
       inspectorName:
         insp.signatures.find((s) => s.role === "inspector")?.signer_name ?? "—",
-      culpritName: insp.culprit?.full_name ?? null,
-      culpritNote: insp.culprit_note,
-      culpritNoteTr: pickNoteTranslation(noteI18n.culprit, locale, insp.culprit_note),
-      estimate: insp.repair_cost_estimate != null ? Number(insp.repair_cost_estimate) : null,
-      estimateNote: insp.estimate_note,
-      estimateNoteTr: pickNoteTranslation(noteI18n.estimate, locale, insp.estimate_note),
+      culpritName: insp.culprit?.full_name ?? completion?.culprit?.full_name ?? null,
+      culpritNote: insp.culprit_note ?? completion?.culprit_note ?? null,
+      culpritNoteTr: insp.culprit_note
+        ? pickNoteTranslation(noteI18n.culprit, locale, insp.culprit_note)
+        : completion?.culprit_note
+          ? pickNoteTranslation(completion.culprit_note_i18n, locale, completion.culprit_note)
+          : null,
+      estimate:
+        insp.repair_cost_estimate != null
+          ? Number(insp.repair_cost_estimate)
+          : completion?.repair_cost_estimate != null
+            ? Number(completion.repair_cost_estimate)
+            : null,
+      estimateNote: insp.estimate_note ?? completion?.estimate_note ?? null,
+      estimateNoteTr: insp.estimate_note
+        ? pickNoteTranslation(noteI18n.estimate, locale, insp.estimate_note)
+        : completion?.estimate_note
+          ? pickNoteTranslation(completion.estimate_note_i18n, locale, completion.estimate_note)
+          : null,
       marks: insp.marks.map(toMark),
       signatures,
       sessionId: insp.id,
