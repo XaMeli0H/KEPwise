@@ -59,7 +59,7 @@ export default async function MaDocumentsPage() {
       </div>
 
       {/* min-w-0: сбрасывает дефолтный min-inline-size fieldset'а, иначе ломается mobile
-          (см. /marktzugang/data). Delete-кнопка копий гейтится отдельно по isAdmin —
+          (см. /marktzugang/subcontractors). Delete-кнопка копий гейтится отдельно по isAdmin —
           admin всегда имеет canEdit=true (bypass), конфликта с fieldset нет. */}
       <fieldset disabled={!canEdit} className="min-w-0 space-y-3">
         {MA_DOCUMENT_TYPES.map((docType) => {

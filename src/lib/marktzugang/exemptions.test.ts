@@ -80,9 +80,19 @@ describe("isDocRequired", () => {
     expect(isDocRequired("gueterkraft_lizenz", "none", { ...base, gueterkraftRequired: true })).toBe(true);
   });
 
-  it("Zuverlässigkeitsnachweis — альтернатива, а не обязанность", () => {
+  it("Zuverlässigkeitsnachweis — альтернатива, а не обязанность, если маршрут не на нём", () => {
     expect(isDocRequired("zuverlaessigkeitsnachweis", "none", base)).toBe(false);
-    expect(isDocRequired("zuverlaessigkeitsnachweis", "zuverlaessigkeit", base)).toBe(false);
+    expect(isDocRequired("zuverlaessigkeitsnachweis", "gueterkraft", base)).toBe(false);
+  });
+
+  it("Zuverlässigkeitsnachweis обязателен, если он сам держит действующий маршрут — иначе документ, дающий освобождение, никогда не протухает", () => {
+    expect(isDocRequired("zuverlaessigkeitsnachweis", "zuverlaessigkeit", base)).toBe(true);
+  });
+
+  it("маршрут gueterkraft активен, N2/N3 в парке нет — лицензия всё равно отслеживается", () => {
+    expect(
+      isDocRequired("gueterkraft_lizenz", "gueterkraft", { ...base, gueterkraftRequired: false }),
+    ).toBe(true);
   });
 
   it("подтверждение BNetzA нужно только после подачи заявления", () => {

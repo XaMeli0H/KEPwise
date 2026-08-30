@@ -120,17 +120,21 @@ export function buildReadinessInput(
 export type RegistrationReminder = {
   key: string;
   severity: "red" | "yellow";
-  labelKey: "maTaskNotSubmitted" | "maTaskRejected" | "maTaskProvisional";
+  labelKey: "maTaskNotSubmitted" | "maTaskRejected" | "maTaskProvisional" | "maTaskSubmitted";
   daysUntil: number | null;
 };
 
 /**
- * Срочность регистрации для единой ленты напоминаний (src/lib/reminders/query.ts).
- * Ровно те же три случая, что и красная/жёлтая ветка регистрации в computeReadiness
- * ("not_submitted", "rejected" и истекающий/истёкший "provisional", порог 90 дней) —
- * вынесены сюда отдельно, чтобы лента и индекс готовности не могли разойтись
- * в трактовке. "rejected" — самое тяжёлое состояние (оказание услуг запрещено),
- * молчать о нём в ленте нельзя, поэтому оно тоже красное.
+ * Срочность регистрации для единой ленты напоминаний (src/lib/reminders/query.ts)
+ * И для чек-пункта "registration" в computeReadiness — обе поверхности строят
+ * задачу из ОДНОГО вызова этой функции, чтобы не могли разойтись в трактовке.
+ * Ровно те случаи, что и раньше были продублированы в computeReadiness:
+ * "not_submitted", "rejected", "submitted" (заявление подано, но ещё не принято —
+ * разрешения ещё нет, работать нельзя, но это не отказ) и истекающий/истёкший
+ * "provisional" (порог 90 дней). "registered" без provisionalUntil-хвоста —
+ * единственный случай null (пройденный пункт). "rejected" — самое тяжёлое
+ * состояние (оказание услуг запрещено), молчать о нём в ленте нельзя, поэтому
+ * оно тоже красное.
  */
 export function registrationReminder(
   profile: { bnetza_status: MaRegistrationStatus; bnetza_provisional_until: string | null } | null,
@@ -143,6 +147,9 @@ export function registrationReminder(
   }
   if (status === "rejected") {
     return { key: "ma-registration-rejected", severity: "red", labelKey: "maTaskRejected", daysUntil: null };
+  }
+  if (status === "submitted") {
+    return { key: "ma-registration-submitted", severity: "yellow", labelKey: "maTaskSubmitted", daysUntil: null };
   }
   if (status !== "provisional") return null;
   const until = profile?.bnetza_provisional_until ?? null;
@@ -223,26 +230,28 @@ export function computeReadiness(input: ReadinessInput): Readiness {
 
   // Регистрация в Anbieterverzeichnis — главный пункт: без записи в реестре
   // оказание почтовых услуг запрещено (§ 4 PostG), штраф до 500 000 €.
+  // Задача строится ИЗ РЕЗУЛЬТАТА registrationReminder — той же чистой функции,
+  // что и лента напоминаний (reminders/query.ts) — а не пересчитывается заново.
+  // Раньше здесь ветвились только по daysLeft, не глядя на status: фирма,
+  // которую уже внесли в реестр (status: "registered") с оставшейся в записи
+  // датой provisional_until, получала ложную жёлтую задачу, а "submitted"
+  // (подано, разрешения ещё нет) молча засчитывался как пройденный — три
+  // поверхности (обзор/лента/индекс) расходились в трактовке одного состояния.
   total++;
-  const { status, provisionalUntil } = input.registration;
-  const daysLeft =
-    provisionalUntil === null
-      ? null
-      : Math.round((Date.parse(provisionalUntil) - Date.parse(input.today)) / 86_400_000);
-  if (status === "not_submitted") {
-    tasks.push({ key: "registration", severity: "red", labelKey: "maTaskNotSubmitted", href: "/marktzugang/profile" });
-  } else if (status === "rejected") {
-    tasks.push({ key: "registration", severity: "red", labelKey: "maTaskRejected", href: "/marktzugang/profile" });
-  } else if (daysLeft !== null && daysLeft <= 90) {
+  const reminder = registrationReminder(
+    { bnetza_status: input.registration.status, bnetza_provisional_until: input.registration.provisionalUntil },
+    input.today,
+  );
+  if (reminder === null) {
+    passed++;
+  } else {
     tasks.push({
       key: "registration",
-      severity: daysLeft < 0 ? "red" : "yellow",
-      labelKey: "maTaskProvisional",
-      count: daysLeft,
+      severity: reminder.severity,
+      labelKey: reminder.labelKey,
+      count: reminder.daysUntil ?? undefined,
       href: "/marktzugang/profile",
     });
-  } else {
-    passed++;
   }
 
   tasks.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "red" ? -1 : 1));

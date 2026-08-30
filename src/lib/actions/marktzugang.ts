@@ -179,6 +179,14 @@ export async function addMaDocument(formData: FormData) {
   const validUntil = String(formData.get("valid_until") ?? "").trim() || null;
   const note = String(formData.get("note") ?? "").trim();
 
+  // gueterkraft_lizenz — until_expiry: без даты окончания цикл истечения молча
+  // отключился бы (см. nachweisStatus/AGENTS.md «Грабли»), а exemptionRoute
+  // одновременно требует valid_until !== null для маршрута — те же данные без
+  // этой проверки отвечали бы на один вопрос противоположно на двух поверхностях.
+  // Форма дублирует это через required на клиенте (NachweisCard); экшен — последняя
+  // линия защиты, как у provisional_until в saveMaRegistration.
+  if (docType === "gueterkraft_lizenz" && !validUntil) throw new Error("valid_until_required");
+
   // Файл валидируем ДО insert: отказ по размеру не должен оставлять
   // осиротевшую запись без file_path (ретрай наплодил бы дубли в реестре).
   const file = formData.get("file");

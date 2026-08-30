@@ -67,6 +67,37 @@ describe("computeReadiness", () => {
     expect(r.tasks.find((t) => t.key === "registration")).toBeUndefined();
   });
 
+  it("registered с непустым provisionalUntil (устаревший хвост даты) — задачи нет, кольцо 100 %", () => {
+    // Реальный сценарий: был provisional до даты X, внесли в реестр, форма не
+    // очистила дату. Ветвление обязано смотреть на СТАТУС, а не на дату.
+    const r = computeReadiness(
+      input({ registration: { status: "registered", provisionalUntil: "2026-12-31" } }),
+    );
+    expect(r.tasks.find((t) => t.key === "registration")).toBeUndefined();
+    expect(r.percent).toBe(100);
+  });
+
+  it("submitted (подано, ещё не принято) — жёлтая задача, не проходит молча", () => {
+    const r = computeReadiness(input({ registration: { status: "submitted", provisionalUntil: null } }));
+    const task = r.tasks.find((t) => t.key === "registration");
+    expect(task?.severity).toBe("yellow");
+    expect(task?.labelKey).toBe("maTaskSubmitted");
+  });
+
+  it("provisional, ровно 90 дней до истечения — граница, задача есть (жёлтая)", () => {
+    const r = computeReadiness(
+      input({ registration: { status: "provisional", provisionalUntil: "2026-11-28" } }),
+    );
+    const task = r.tasks.find((t) => t.key === "registration");
+    expect(task?.severity).toBe("yellow");
+    expect(task?.labelKey).toBe("maTaskProvisional");
+  });
+
+  it("provisional без даты (provisionalUntil === null) — задачи нет по ветке provisional (данные неполны — минор, поведение сохранено)", () => {
+    const r = computeReadiness(input({ registration: { status: "provisional", provisionalUntil: null } }));
+    expect(r.tasks.find((t) => t.key === "registration")).toBeUndefined();
+  });
+
   it("not_required засчитывается как пройденный пункт", () => {
     const r = computeReadiness(input({ nachweise: allDocs("not_required") }));
     expect(r.percent).toBe(100);
@@ -193,6 +224,33 @@ describe("registrationReminder", () => {
   it("registered — напоминания нет", () => {
     const r = registrationReminder({ bnetza_status: "registered", bnetza_provisional_until: null }, TODAY);
     expect(r).toBeNull();
+  });
+
+  it("registered с непустым provisionalUntil (устаревший хвост даты) — напоминания всё равно нет", () => {
+    const r = registrationReminder(
+      { bnetza_status: "registered", bnetza_provisional_until: "2026-12-31" },
+      TODAY,
+    );
+    expect(r).toBeNull();
+  });
+
+  it("submitted — жёлтое напоминание maTaskSubmitted", () => {
+    const r = registrationReminder({ bnetza_status: "submitted", bnetza_provisional_until: null }, TODAY);
+    expect(r).toEqual({
+      key: "ma-registration-submitted",
+      severity: "yellow",
+      labelKey: "maTaskSubmitted",
+      daysUntil: null,
+    });
+  });
+
+  it("provisional, ровно 90 дней до истечения — граница, жёлтое (входит)", () => {
+    const r = registrationReminder(
+      { bnetza_status: "provisional", bnetza_provisional_until: "2026-11-28" },
+      TODAY,
+    );
+    expect(r?.daysUntil).toBe(90);
+    expect(r?.severity).toBe("yellow");
   });
 
   it("отказ — красное напоминание maTaskRejected (услуги под запретом, молчать нельзя)", () => {

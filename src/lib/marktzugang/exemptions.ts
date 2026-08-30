@@ -57,8 +57,13 @@ export function exemptionRoute(docs: ExemptionDoc[], today: string): ExemptionRo
 
 /**
  * Нужен ли документ прямо сейчас.
- * - gueterkraft_lizenz нужна, только если в активном парке есть авто >3,5 т;
- * - zuverlaessigkeitsnachweis — альтернативный маршрут, обязанностью не бывает;
+ * - gueterkraft_lizenz нужна, если в активном парке есть авто >3,5 т ИЛИ она сейчас
+ *   держит маршрут освобождения (route === "gueterkraft") — иначе документ, на
+ *   котором держится действующее освобождение, перестал бы отслеживаться и молча
+ *   истёк бы без единого предупреждения (warnDays: 60 иначе недостижим);
+ * - zuverlaessigkeitsnachweis — альтернативный маршрут, обязанностью не бывает,
+ *   КРОМЕ случая, когда он сам сейчас держит маршрут (route === "zuverlaessigkeit") —
+ *   по той же причине, что и выше;
  * - bnetza (подтверждение из ведомства) осмысленно требовать лишь после подачи.
  */
 export function isDocRequired(
@@ -66,8 +71,8 @@ export function isDocRequired(
   route: ExemptionRoute,
   opts: { gueterkraftRequired: boolean; registrationStarted: boolean },
 ): boolean {
-  if (docType === "gueterkraft_lizenz") return opts.gueterkraftRequired;
-  if (docType === "zuverlaessigkeitsnachweis") return false;
+  if (docType === "gueterkraft_lizenz") return opts.gueterkraftRequired || route === "gueterkraft";
+  if (docType === "zuverlaessigkeitsnachweis") return route === "zuverlaessigkeit";
   if (docType === "bnetza") return opts.registrationStarted;
   if (route === "none") return true;
   return !EXEMPTIBLE_TYPES.includes(docType);

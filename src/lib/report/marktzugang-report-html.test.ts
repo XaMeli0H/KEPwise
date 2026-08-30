@@ -145,6 +145,15 @@ describe("renderMarktzugangReportHtml", () => {
     expect(html).toContain("Zuverlässigkeitsnachweis");
   });
 
+  it("маршрут освобождения активен — оговорка о неподтверждённом признании BNetzA присутствует, как на экране", () => {
+    expect(html).toContain("Anerkennung durch die Bundesnetzagentur vorab klären");
+  });
+
+  it("маршрута нет — оговорки о признании BNetzA не печатается", () => {
+    const none = renderMarktzugangReportHtml({ ...sample, exemptionRoute: "none" }, "de");
+    expect(none).not.toContain("Anerkennung durch die Bundesnetzagentur vorab klären");
+  });
+
   it("регистрация: Stammnummer и даты из профиля", () => {
     expect(html).toContain("BNetzA-2026-00042");
     expect(html).toContain("01.06.2026");

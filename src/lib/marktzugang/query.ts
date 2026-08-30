@@ -142,6 +142,11 @@ export async function getMaHeadcount(orgId: string, today: string): Promise<MaHe
 
   // Явный limit: дефолтный кап supabase (1000) молча занизил бы численность;
   // 2000 с запасом покрывает KEP-фирму любого реального размера.
+  // ВАЖНО: без фильтра archived_at — история нужна для прошлых лет. headcountOn
+  // использует archived_at как запасную дату ухода для расчёта числа занятых НА
+  // ДАТУ; если добавить сюда .is("archived_at", null), уволенные сотрудники
+  // тихо выпадут из выборки и headcountOn больше не сможет учесть их для дат
+  // до увольнения — расчёт молча сломается для прошлых периодов.
   const { data: employees, error } = await supabase
     .from("employees")
     .select("employment_type, employed_since, employed_until, archived_at")

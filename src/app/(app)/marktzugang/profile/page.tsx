@@ -144,7 +144,7 @@ export default async function MaProfilePage() {
             <Input id="contact_phone" name="contact_phone" type="tel" inputMode="tel" defaultValue={profile?.contact_phone ?? ""} />
           </div>
           <div>
-            <Label htmlFor="contact_email">E-Mail</Label>
+            <Label htmlFor="contact_email">{t(locale, "email")}</Label>
             <Input id="contact_email" name="contact_email" type="email" defaultValue={profile?.contact_email ?? ""} />
           </div>
         </div>

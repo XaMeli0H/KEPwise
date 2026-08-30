@@ -61,7 +61,16 @@ export function nachweisStatus(
   if (!required) return "not_required";
   if (!latest) return "missing";
   const until = nachweisValidUntil(latest);
-  if (until === null) return "ok";
+  if (until === null) {
+    // until_expiry (сейчас — только gueterkraft_lizenz) без valid_until — это
+    // недозаполненная запись, а не "срока нет": on_change-типы отдают null
+    // легитимно (справка не протухает сама), но until_expiry обязан иметь дату.
+    // Без этой ветки лицензия без даты была бы вечно "ok" в реестре, при этом
+    // exemptionRoute() требует valid_until !== null для маршрута — те же данные
+    // отвечали бы на один вопрос противоположно на двух поверхностях.
+    if (NACHWEIS_RULES[latest.doc_type].cycle === "until_expiry") return "missing";
+    return "ok";
+  }
   const days = daysBetween(today, until);
   if (days < 0) return "expired";
   if (days <= NACHWEIS_RULES[latest.doc_type].warnDays) return "expiring";

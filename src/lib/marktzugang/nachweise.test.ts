@@ -17,6 +17,9 @@ describe("addMonthsClamped", () => {
   it("переносит через год", () => {
     expect(addMonthsClamped("2026-08-30", 12)).toBe("2027-08-30");
   });
+  it("клампит на високосный февраль", () => {
+    expect(addMonthsClamped("2023-11-30", 3)).toBe("2024-02-29");
+  });
 });
 
 describe("NACHWEIS_RULES", () => {
@@ -66,6 +69,14 @@ describe("nachweisStatus", () => {
   });
   it("после конца → expired", () => {
     expect(nachweisStatus(doc, "2027-02-01", true)).toBe("expired");
+  });
+  it("until_expiry без valid_until → missing, не ok (данные недозаполнены, а не «срока нет»)", () => {
+    const licence = { doc_type: "gueterkraft_lizenz" as const, issued_on: "2024-01-01", valid_until: null };
+    expect(nachweisStatus(licence, "2026-08-30", true)).toBe("missing");
+  });
+  it("on_change без даты остаётся ok — там null легитимен", () => {
+    const onChange = { doc_type: "gewerbeanmeldung" as const, issued_on: "2020-01-01", valid_until: null };
+    expect(nachweisStatus(onChange, "2026-08-30", true)).toBe("ok");
   });
 });
 

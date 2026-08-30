@@ -166,10 +166,12 @@ async function resolveShots(): Promise<Shot[]> {
     { route: `/fleet/${repairVan.id}?tab=repairs`, filename: "repairs.png" },
     { route: `/fleet/${damageVan.id}/damage`, filename: "damage-sketch.png" },
     { route: "/complaints", filename: "complaints.png" },
-    // PQ-KEP — секция решений + слайд PQ-KEP лендинга (законное требование
-    // pq-kep.de): центр готовности и реестр Nachweise.
-    { route: "/pqkep", filename: "pqkep.png" },
-    { route: "/pqkep/documents", filename: "pqkep-documents.png" },
+    // Marktzugang (§§ 4-6 PostG) — секция решений + слайд PQ-KEP лендинга (тексты
+    // лендинга не трогаем, см. AGENTS.md): центр готовности и реестр Nachweise.
+    // Маршруты /pqkep* удалены вместе с модулем; filename оставлен как есть —
+    // на него ссылается src/app/page.tsx (shot("pqkep.png")).
+    { route: "/marktzugang", filename: "pqkep.png" },
+    { route: "/marktzugang/documents", filename: "pqkep-documents.png" },
     // Полный отчёт о повреждениях (схема, виновник, оценка, 3 подписи) —
     // витрина для лендинга. Самостоятельный HTML, вне app-shell.
     {

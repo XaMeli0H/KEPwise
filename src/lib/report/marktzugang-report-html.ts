@@ -8,11 +8,10 @@
 // esc() перенесена дословно из pqkep-report-html.ts (та же функция экранирования,
 // не переписана заново).
 import type { Locale } from "@/lib/i18n/messages";
-import { t } from "@/lib/i18n/messages";
+import { t, tFormat } from "@/lib/i18n/messages";
 import { EXEMPTION_LABEL_KEY, EXEMPTIBLE_TYPES } from "@/lib/marktzugang/exemptions";
 import { MA_DOC_NAME_KEY } from "@/lib/marktzugang/nachweise";
 import type { NachweisStatus } from "@/lib/marktzugang/nachweise";
-import { MA_DOCUMENT_TYPES } from "@/types/database";
 import type { EmploymentType, MaRegistrationStatus } from "@/types/database";
 import type { MarktzugangReportData } from "./marktzugang-report-data";
 
@@ -118,11 +117,7 @@ function section2Vehicles(data: MarktzugangReportData, locale: Locale): string {
     <tr><th>M1</th><th>N1</th><th>N2</th><th>N3</th><th>${t(locale, "exportTotal")}</th></tr>
     <tr><td class="n">${byClass.M1}</td><td class="n">${byClass.N1}</td><td class="n">${byClass.N2}</td><td class="n">${byClass.N3}</td><td class="n">${total}</td></tr>
   </table>
-  <div class="srcnote">${tFormatVehicles(locale, underThreshold, over)}</div>`;
-}
-
-function tFormatVehicles(locale: Locale, under: number, over: number): string {
-  return t(locale, "maVehiclesSummary").split("{under}").join(String(under)).split("{over}").join(String(over));
+  <div class="srcnote">${tFormat(locale, "maVehiclesSummary", { under: underThreshold, over })}</div>`;
 }
 
 function section3Staff(data: MarktzugangReportData, locale: Locale): string {
@@ -163,9 +158,15 @@ function section5Registration(data: MarktzugangReportData, locale: Locale): stri
     route === "none" ? "—" : EXEMPTIBLE_TYPES.map((dt) => t(locale, MA_DOC_NAME_KEY[dt])).join(", ");
   const p = data.profile;
   const statusKey = p ? REG_STATUS_LABEL_KEY[p.bnetza_status] : REG_STATUS_LABEL_KEY.not_submitted;
+  // На экране (/marktzugang/documents) рядом с маршрутом всегда стоит оговорка
+  // maExemptionHint — признание PQ-сертификата по § 6 Abs. 4 S. 2 официально не
+  // подтверждено (спека, раздел 13.1). Отчёт — тот артефакт, с которым владелец
+  // садится заполнять форму ведомства, и не должен выглядеть увереннее экрана.
+  const exemptionHint = route !== "none" ? `<div class="srcnote">${t(locale, "maExemptionHint")}</div>` : "";
   return `
   ${sect(`${t(locale, "maRegTitle")} (§ 6 Abs. 4 PostG)`)}
   ${fieldRowHtml(t(locale, EXEMPTION_LABEL_KEY[route]), exemptedNames)}
+  ${exemptionHint}
   ${fieldRow(t(locale, "status"), t(locale, statusKey))}
   ${fieldRow(t(locale, "maStammnummer"), p?.bnetza_stammnummer)}
   ${fieldRow(t(locale, "maAppliedOn"), dateDe(p?.bnetza_applied_on))}
@@ -215,11 +216,11 @@ export function renderMarktzugangReportHtml(data: MarktzugangReportData, locale:
     .paper { box-shadow: none; border-radius: 0; margin: 0 auto; }
   }
 </style></head><body>
-<div class="noprint"><button onclick="window.print()">Drucken / PDF</button><button class="ghost" onclick="history.length>1?history.back():location.assign('/marktzugang')">Schließen</button></div>
+<div class="noprint"><button onclick="window.print()">${t(locale, "maReportPrintButton")}</button><button class="ghost" onclick="history.length>1?history.back():location.assign('/marktzugang')">${t(locale, "maReportCloseButton")}</button></div>
 <div class="paper">
   <div class="c-head">
     <div><div class="kwmark">KEP<i>wise</i></div><h4>${t(locale, "maReportTitle")}</h4></div>
-    <div class="meta">${esc(data.orgName)}<br>Stichtag ${dateDe(data.generatedAt)}</div>
+    <div class="meta">${esc(data.orgName)}<br>${t(locale, "maReportDueDate")} ${dateDe(data.generatedAt)}</div>
   </div>
   <div class="hint">${t(locale, "maReportHint")}</div>
   ${section1Company(data, locale)}
@@ -227,7 +228,7 @@ export function renderMarktzugangReportHtml(data: MarktzugangReportData, locale:
   ${section3Staff(data, locale)}
   ${section4Documents(data, locale)}
   ${section5Registration(data, locale)}
-  <div class="pfoot"><span>Erstellt mit KEPwise am ${dateDe(data.generatedAt)}</span><span>${t(locale, "maReportHint")}</span></div>
+  <div class="pfoot"><span>${t(locale, "maReportCreatedWith")} ${dateDe(data.generatedAt)}</span><span>${t(locale, "maReportHint")}</span></div>
 </div>
 </body></html>`;
 }
