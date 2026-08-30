@@ -471,12 +471,6 @@ export function OrgRow({
             const address = [p.street, [p.postal_code, p.city].filter(Boolean).join(" ")]
               .filter(Boolean)
               .join(", ");
-            const maStatusKey =
-              p.pq_status === "listed"
-                ? "maStatusListed"
-                : p.pq_status === "in_progress"
-                  ? "maStatusInProgress"
-                  : "maStatusNone";
             return (
               <div className="space-y-3 text-sm">
                 {(p.contact_name || p.contact_phone || p.contact_email) && (
@@ -542,11 +536,6 @@ export function OrgRow({
                       <dd>{p.clients.join(", ")}</dd>
                     </>
                   )}
-                  <dt className="text-muted-foreground">{t("maStatusLabel")}</dt>
-                  <dd>
-                    {t(maStatusKey)}
-                    {p.pq_number && ` · ${p.pq_number}`}
-                  </dd>
                 </dl>
               </div>
             );
