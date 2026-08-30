@@ -1,21 +1,22 @@
-// src/app/(app)/pqkep/documents/page.tsx — PQ-KEP: реестр Nachweise (10 справок фирмы),
-// загрузка PDF/сканов, история версий, статусы обновления.
+// src/app/(app)/marktzugang/documents/page.tsx — Marktzugang: реестр Nachweise
+// (9 справок фирмы, § 6 PostG), загрузка PDF/сканов, история версий, статусы.
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { NachweisCard } from "@/components/pqkep/nachweis-card";
+import { NachweisCard } from "@/components/marktzugang/nachweis-card";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { getPqNachweise } from "@/lib/pqkep/query";
+import { exemptionRoute, isDocRequired, EXEMPTION_LABEL_KEY } from "@/lib/marktzugang/exemptions";
+import { getMaNachweise, getMaProfile } from "@/lib/marktzugang/query";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import { PQ_DOCUMENT_TYPES } from "@/types/database";
-import type { PqDocumentType } from "@/types/database";
+import { MA_DOCUMENT_TYPES } from "@/types/database";
+import type { MaDocumentType } from "@/types/database";
 
 // until_expiry-типы: valid_until вводится вручную (для остальных цикл считает
 // его сам из issued_on — см. NACHWEIS_RULES/nachweisValidUntil).
-const UNTIL_EXPIRY_TYPES: PqDocumentType[] = ["bg_verkehr", "gueterkraft_lizenz"];
+const UNTIL_EXPIRY_TYPES: MaDocumentType[] = ["gueterkraft_lizenz"];
 
-export default async function PqDocumentsPage() {
+export default async function MaDocumentsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) redirect("/fleet");
@@ -25,30 +26,45 @@ export default async function PqDocumentsPage() {
   const admin = isAdmin(session);
   const today = new Date().toISOString().slice(0, 10);
 
-  const { documents, gueterkraftRequired } = await getPqNachweise(session.organization.id);
+  const [{ documents, gueterkraftRequired }, profile] = await Promise.all([
+    getMaNachweise(session.organization.id),
+    getMaProfile(session.organization.id),
+  ]);
   const filePaths = documents
     .map((d) => d.file_path)
     .filter((p): p is string => Boolean(p));
   const signedUrls = await getSignedUrls(STORAGE_BUCKETS.documents, filePaths, 3600);
 
+  const route = exemptionRoute(documents, today);
+  // Заявление уже подано, только если профиль есть и его статус сдвинулся с
+  // «не подано» — так же, как buildReadinessInput в readiness.ts (страница и
+  // индекс готовности не должны разойтись).
+  const registrationStarted = profile !== null && profile.bnetza_status !== "not_submitted";
+  const routeLabelKey = EXEMPTION_LABEL_KEY[route];
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">{t(locale, "maDocumentsTitle")}</h1>
-        <Link href="/pqkep" className="text-xs text-muted-foreground hover:underline">
+        <Link href="/marktzugang" className="text-xs text-muted-foreground hover:underline">
           ✕ {t(locale, "cancel")}
         </Link>
       </div>
 
+      <div className="rounded-2xl bg-card p-3 text-xs text-muted-foreground shadow-sm">
+        <p>{t(locale, routeLabelKey)}</p>
+        {(route === "gueterkraft" || route === "zuverlaessigkeit") && (
+          <p className="mt-1">{t(locale, "maExemptionHint")}</p>
+        )}
+      </div>
+
       {/* min-w-0: сбрасывает дефолтный min-inline-size fieldset'а, иначе ломается mobile
-          (см. /pqkep/data). Delete-кнопка истории гейтится отдельно по isAdmin —
+          (см. /marktzugang/data). Delete-кнопка копий гейтится отдельно по isAdmin —
           admin всегда имеет canEdit=true (bypass), конфликта с fieldset нет. */}
       <fieldset disabled={!canEdit} className="min-w-0 space-y-3">
-        {PQ_DOCUMENT_TYPES.map((docType) => {
+        {MA_DOCUMENT_TYPES.map((docType) => {
           const entries = documents.filter((d) => d.doc_type === docType);
-          // Güterkraftverkehrslizenz нужна только при N2/N3 в парке — остальные 9
-          // типов обязательны всегда.
-          const required = docType === "gueterkraft_lizenz" ? gueterkraftRequired : true;
+          const required = isDocRequired(docType, route, { gueterkraftRequired, registrationStarted });
           return (
             <NachweisCard
               key={docType}
@@ -56,10 +72,10 @@ export default async function PqDocumentsPage() {
               docType={docType}
               entries={entries}
               required={required}
+              routeLabelKey={routeLabelKey}
               today={today}
               signedUrls={signedUrls}
               showValidUntil={UNTIL_EXPIRY_TYPES.includes(docType)}
-              showLabel={docType === "krankenkasse"}
               canEdit={canEdit}
               isAdmin={admin}
             />
