@@ -195,8 +195,13 @@ describe("registrationReminder", () => {
     expect(r).toBeNull();
   });
 
-  it("rejected — не входит в эти два элемента ленты (обрабатывается readiness отдельно)", () => {
+  it("отказ — красное напоминание maTaskRejected (услуги под запретом, молчать нельзя)", () => {
     const r = registrationReminder({ bnetza_status: "rejected", bnetza_provisional_until: null }, TODAY);
-    expect(r).toBeNull();
+    expect(r).toEqual({
+      key: "ma-registration-rejected",
+      severity: "red",
+      labelKey: "maTaskRejected",
+      daysUntil: null,
+    });
   });
 });

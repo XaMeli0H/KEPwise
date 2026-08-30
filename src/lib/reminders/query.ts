@@ -190,7 +190,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         category: "ausweis",
         title: e.full_name,
         detail: "",
-        href: "/pqkep",
+        href: "/marktzugang",
         severity: "red",
         actionRequired: true,
       });
@@ -205,7 +205,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
           category: "ausweis",
           title: e.full_name,
           detail: "",
-          href: "/pqkep",
+          href: "/marktzugang",
           severity: "yellow",
           actionRequired: true,
         });
