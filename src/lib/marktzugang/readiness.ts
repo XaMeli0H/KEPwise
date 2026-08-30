@@ -117,6 +117,43 @@ export function buildReadinessInput(
   };
 }
 
+export type RegistrationReminder = {
+  key: string;
+  severity: "red" | "yellow";
+  labelKey: "maTaskNotSubmitted" | "maTaskProvisional";
+  daysUntil: number | null;
+};
+
+/**
+ * Срочность регистрации для единой ленты напоминаний (src/lib/reminders/query.ts).
+ * Ровно те же два случая, что и красная/жёлтая ветка регистрации в computeReadiness
+ * ("not_submitted" и истекающий/истёкший "provisional", порог 90 дней) — вынесены
+ * сюда отдельно, чтобы лента и индекс готовности не могли разойтись в трактовке.
+ * "rejected" сюда не входит: в ленте по этому статусу пункт не заведён (см. бриф
+ * Task 13) — он остаётся только чек-пунктом на странице готовности.
+ */
+export function registrationReminder(
+  profile: { bnetza_status: MaRegistrationStatus; bnetza_provisional_until: string | null } | null,
+  today: string,
+): RegistrationReminder | null {
+  // Без профиля регистрация ещё не начата — тот же трактовка, что в buildReadinessInput.
+  const status: MaRegistrationStatus = profile?.bnetza_status ?? "not_submitted";
+  if (status === "not_submitted") {
+    return { key: "ma-registration-not-submitted", severity: "red", labelKey: "maTaskNotSubmitted", daysUntil: null };
+  }
+  if (status !== "provisional") return null;
+  const until = profile?.bnetza_provisional_until ?? null;
+  if (until === null) return null;
+  const daysUntil = Math.round((Date.parse(until) - Date.parse(today)) / 86_400_000);
+  if (daysUntil > 90) return null;
+  return {
+    key: "ma-registration-provisional",
+    severity: daysUntil < 0 ? "red" : "yellow",
+    labelKey: "maTaskProvisional",
+    daysUntil,
+  };
+}
+
 export function computeReadiness(input: ReadinessInput): Readiness {
   const tasks: ReadinessTask[] = [];
   let passed = 0;

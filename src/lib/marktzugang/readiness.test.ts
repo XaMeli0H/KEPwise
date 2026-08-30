@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReadinessInput, computeReadiness } from "./readiness";
+import { buildReadinessInput, computeReadiness, registrationReminder } from "./readiness";
 import type { ReadinessInput } from "./readiness";
 import { MA_DOCUMENT_TYPES } from "@/types/database";
 import type { NachweisStatus } from "./nachweise";
@@ -136,5 +136,67 @@ describe("buildReadinessInput", () => {
     expect(result.profileComplete).toBe(false);
     expect(result.registration.status).toBe("not_submitted");
     expect(result.route).toBe("none");
+  });
+});
+
+describe("registrationReminder", () => {
+  it("не поданное заявление — красное напоминание maTaskNotSubmitted", () => {
+    const r = registrationReminder(
+      { bnetza_status: "not_submitted", bnetza_provisional_until: null },
+      TODAY,
+    );
+    expect(r).toEqual({
+      key: "ma-registration-not-submitted",
+      severity: "red",
+      labelKey: "maTaskNotSubmitted",
+      daysUntil: null,
+    });
+  });
+
+  it("нет профиля — трактуется как неподанное заявление", () => {
+    const r = registrationReminder(null, TODAY);
+    expect(r?.labelKey).toBe("maTaskNotSubmitted");
+    expect(r?.severity).toBe("red");
+  });
+
+  it("provisional, до истечения ≤90 дней — жёлтое maTaskProvisional", () => {
+    const r = registrationReminder(
+      { bnetza_status: "provisional", bnetza_provisional_until: "2026-10-01" },
+      TODAY,
+    );
+    expect(r).toEqual({
+      key: "ma-registration-provisional",
+      severity: "yellow",
+      labelKey: "maTaskProvisional",
+      daysUntil: 32,
+    });
+  });
+
+  it("provisional, срок уже прошёл — красное maTaskProvisional", () => {
+    const r = registrationReminder(
+      { bnetza_status: "provisional", bnetza_provisional_until: "2026-08-01" },
+      TODAY,
+    );
+    expect(r?.severity).toBe("red");
+    expect(r?.labelKey).toBe("maTaskProvisional");
+    expect(r?.daysUntil).toBeLessThan(0);
+  });
+
+  it("provisional, запас больше 90 дней — напоминания нет", () => {
+    const r = registrationReminder(
+      { bnetza_status: "provisional", bnetza_provisional_until: "2027-03-31" },
+      TODAY,
+    );
+    expect(r).toBeNull();
+  });
+
+  it("registered — напоминания нет", () => {
+    const r = registrationReminder({ bnetza_status: "registered", bnetza_provisional_until: null }, TODAY);
+    expect(r).toBeNull();
+  });
+
+  it("rejected — не входит в эти два элемента ленты (обрабатывается readiness отдельно)", () => {
+    const r = registrationReminder({ bnetza_status: "rejected", bnetza_provisional_until: null }, TODAY);
+    expect(r).toBeNull();
   });
 });
