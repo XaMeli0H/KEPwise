@@ -1,0 +1,143 @@
+// Синк пробегов из телематики в append-only историю одометра. Работает через
+// service-role (ночной крон и кнопка «Обновить сейчас»); RLS обходится
+// осознанно — гарды выше: CRON_SECRET у роута, requireAdmin у экшена.
+
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getOrgSecret } from "@/lib/platform/secrets";
+import { createDriver } from "./driver";
+import { computeOdometerUpdates } from "./logic";
+import type { TelematicsConfig, TelematicsCredentials, TelematicsProviderId } from "./types";
+
+export interface OrgSyncResult {
+  ok: boolean;
+  updated: number;
+  message: string;
+}
+
+function trimMessage(e: unknown): string {
+  return String(e instanceof Error ? e.message : e).slice(0, 300);
+}
+
+async function parseCreds(organizationId: string): Promise<TelematicsCredentials> {
+  const raw = await getOrgSecret(organizationId, "TELEMATICS_CREDENTIALS");
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw) as TelematicsCredentials;
+  } catch {
+    return {};
+  }
+}
+
+/** Синк одной организации: тянем пробеги, пишем выросшие, обновляем статус. */
+export async function syncOrgTelematics(organizationId: string): Promise<OrgSyncResult> {
+  const admin = createAdminClient();
+  const { data: conn } = await admin
+    .from("telematics_connections")
+    .select("provider, enabled, config")
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  // «none» — телематика не подключена, пробеги вручную; стаб в БД не живёт.
+  if (!conn || !conn.enabled || !["reveal", "geotab"].includes(conn.provider as string)) {
+    return { ok: false, updated: 0, message: "disabled" };
+  }
+
+  const finish = async (result: OrgSyncResult): Promise<OrgSyncResult> => {
+    await admin
+      .from("telematics_connections")
+      .update({
+        last_sync_at: new Date().toISOString(),
+        last_sync_status: result.ok ? "ok" : "error",
+        last_sync_message: result.ok ? String(result.updated) : result.message,
+      })
+      .eq("organization_id", organizationId);
+    return result;
+  };
+
+  try {
+    const [{ data: vehicles }, { data: mapRows }] = await Promise.all([
+      admin
+        .from("vehicles")
+        .select("id, current_odometer")
+        .eq("organization_id", organizationId)
+        .eq("is_archived", false),
+      admin
+        .from("vehicle_telematics_map")
+        .select("vehicle_id, external_id")
+        .eq("organization_id", organizationId),
+    ]);
+    const mapping = (mapRows ?? []).map((m) => ({
+      vehicleId: m.vehicle_id as string,
+      externalId: m.external_id as string,
+    }));
+    if (mapping.length === 0) {
+      return finish({ ok: true, updated: 0, message: "no mapping" });
+    }
+
+    const driver = createDriver(
+      conn.provider as TelematicsProviderId,
+      (conn.config ?? {}) as TelematicsConfig,
+      await parseCreds(organizationId),
+    );
+    const readings = await driver.getOdometers(mapping.map((m) => m.externalId));
+    const updates = computeOdometerUpdates(
+      (vehicles ?? []).map((v) => ({
+        id: v.id as string,
+        currentOdometer: Number(v.current_odometer) || 0,
+      })),
+      mapping,
+      readings,
+    );
+
+    if (updates.length > 0) {
+      const { error: insertError } = await admin.from("vehicle_odometer_entries").insert(
+        updates.map((u) => ({
+          organization_id: organizationId,
+          vehicle_id: u.vehicleId,
+          odometer: u.odometer,
+          recorded_by: null,
+          source: "telematics",
+          comment: "GPS",
+        })),
+      );
+      if (insertError) throw new Error(insertError.message);
+      for (const u of updates) {
+        await admin
+          .from("vehicles")
+          .update({ current_odometer: u.odometer })
+          .eq("id", u.vehicleId)
+          .eq("organization_id", organizationId);
+      }
+    }
+    return finish({ ok: true, updated: updates.length, message: "" });
+  } catch (e) {
+    return finish({ ok: false, updated: 0, message: trimMessage(e) });
+  }
+}
+
+/** Ночной обход всех организаций с включённой телематикой. */
+export async function runTelematicsSweep(): Promise<{
+  orgs: number;
+  updated: number;
+  errors: number;
+}> {
+  const admin = createAdminClient();
+  const { data: connections } = await admin
+    .from("telematics_connections")
+    .select("organization_id")
+    .eq("enabled", true);
+  // Биллинг-гейт и для крона: организации в read_only сервис не тянут.
+  const { data: readOnlySubs } = await admin
+    .from("subscriptions")
+    .select("organization_id")
+    .eq("status", "read_only");
+  const readOnly = new Set((readOnlySubs ?? []).map((s) => s.organization_id as string));
+  let updated = 0;
+  let errors = 0;
+  for (const c of connections ?? []) {
+    if (readOnly.has(c.organization_id as string)) continue;
+    const result = await syncOrgTelematics(c.organization_id as string);
+    if (result.ok) updated += result.updated;
+    else if (result.message !== "disabled") errors += 1;
+  }
+  return { orgs: (connections ?? []).length, updated, errors };
+}
