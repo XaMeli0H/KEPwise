@@ -5,6 +5,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
+import { formatNumber } from "@/lib/i18n/datetime";
 import { updateFuelEntry, deleteFuelEntry } from "@/lib/actions/fuel";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import { Spinner } from "@/components/ui/spinner";
@@ -22,7 +23,7 @@ export function FuelHistoryRow({
   row: FuelMonthRow;
   fuelType: VehicleFuelType;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const units = fuelUnitKeys(fuelType);
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -102,7 +103,7 @@ export function FuelHistoryRow({
       <div>
         <p className="font-medium">{row.periodMonth.slice(0, 7)}</p>
         <p className="text-xs text-muted-foreground">
-          {row.odometer != null ? grp(row.odometer) : "—"} · {row.liters.toFixed(0)} {t(units.quantity)}
+          {row.odometer != null ? grp(row.odometer) : "—"} · {row.liters.toFixed(0)} {t(units.unit)}
           {row.km != null ? ` · ${grp(row.km)} ${t("fuelKmMonth")}` : ""}
           {row.authorName ? <> · <AppIcon name="user" className="inline size-3 -translate-y-px" /> {row.authorName}</> : ""}
         </p>
@@ -111,13 +112,13 @@ export function FuelHistoryRow({
         {row.lPer100 != null ? (
           <>
             <p className="font-semibold">
-              {row.lPer100.toFixed(1)}{" "}
+              {formatNumber(row.lPer100, locale, 1)}{" "}
               <span className="text-xs font-normal text-muted-foreground">{t(units.per100)}</span>
             </p>
             {row.trend && (
               <p className={`text-xs ${trendClass}`}>
                 {row.trend.deltaPct > 0 ? "+" : ""}
-                {row.trend.deltaPct.toFixed(1)}%
+                {formatNumber(row.trend.deltaPct, locale, 1)}%
               </p>
             )}
             {row.anomaly && <p className="text-xs text-danger"><AppIcon name="warn" className="inline size-3.5 -translate-y-px" /> {t("fuelAnomaly")}</p>}

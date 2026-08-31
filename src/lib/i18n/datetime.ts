@@ -57,14 +57,35 @@ export function tzOffsetLabel(tz: string, at: Date = new Date()): string {
   return `UTC${sign}${h}${mm ? ":" + String(mm).padStart(2, "0") : ""}`;
 }
 
+// Города поясов по локалям. В Intl нет API локализованных exemplar-городов,
+// поэтому небольшая статическая карта; label в EUROPE_TIMEZONES (de) — фолбэк.
+const TZ_CITY_NAMES: Record<string, Record<string, string>> = {
+  "Europe/London": { ru: "Лондон", ro: "Londra", en: "London", tr: "Londra", pl: "Londyn" },
+  "Europe/Lisbon": { ru: "Лиссабон", ro: "Lisabona", en: "Lisbon", tr: "Lizbon", pl: "Lizbona" },
+  "Europe/Berlin": { ru: "Берлин", ro: "Berlin", en: "Berlin", tr: "Berlin", pl: "Berlin" },
+  "Europe/Paris": { ru: "Париж", ro: "Paris", en: "Paris", tr: "Paris", pl: "Paryż" },
+  "Europe/Madrid": { ru: "Мадрид", ro: "Madrid", en: "Madrid", tr: "Madrid", pl: "Madryt" },
+  "Europe/Rome": { ru: "Рим", ro: "Roma", en: "Rome", tr: "Roma", pl: "Rzym" },
+  "Europe/Amsterdam": { ru: "Амстердам", ro: "Amsterdam", en: "Amsterdam", tr: "Amsterdam", pl: "Amsterdam" },
+  "Europe/Warsaw": { ru: "Варшава", ro: "Varșovia", en: "Warsaw", tr: "Varşova", pl: "Warszawa" },
+  "Europe/Vienna": { ru: "Вена", ro: "Viena", en: "Vienna", tr: "Viyana", pl: "Wiedeń" },
+  "Europe/Prague": { ru: "Прага", ro: "Praga", en: "Prague", tr: "Prag", pl: "Praga" },
+  "Europe/Athens": { ru: "Афины", ro: "Atena", en: "Athens", tr: "Atina", pl: "Ateny" },
+  "Europe/Bucharest": { ru: "Бухарест", ro: "București", en: "Bucharest", tr: "Bükreş", pl: "Bukareszt" },
+  "Europe/Helsinki": { ru: "Хельсинки", ro: "Helsinki", en: "Helsinki", tr: "Helsinki", pl: "Helsinki" },
+  "Europe/Kyiv": { ru: "Киев", ro: "Kiev", en: "Kyiv", tr: "Kiev", pl: "Kijów" },
+  "Europe/Istanbul": { ru: "Стамбул", ro: "Istanbul", en: "Istanbul", tr: "İstanbul", pl: "Stambuł" },
+  "Europe/Moscow": { ru: "Москва", ro: "Moscova", en: "Moscow", tr: "Moskova", pl: "Moskwa" },
+};
+
 // Европейские пояса с меткой смещения в начале, отсортированные по смещению.
-export function europeTimezoneOptions(at: Date = new Date()): {
+export function europeTimezoneOptions(at: Date = new Date(), locale = "de"): {
   value: string;
   label: string;
 }[] {
   return EUROPE_TIMEZONES.map((z) => ({
     value: z.value,
-    label: `${tzOffsetLabel(z.value, at)} · ${z.label}`,
+    label: `${tzOffsetLabel(z.value, at)} · ${TZ_CITY_NAMES[z.value]?.[locale] ?? z.label}`,
     offset: tzOffsetMinutes(z.value, at),
   }))
     .sort((a, b) => a.offset - b.offset)
@@ -130,4 +151,13 @@ export function todayIn(tz?: string | null): string {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
+}
+
+// Число с фиксированными десятичными в формате локали («12,5» для de/ru/pl/ro/tr,
+// «12.5» для en). Локаль передаём явно — иначе SSR/CSR разойдутся (hydration).
+export function formatNumber(n: number, locale = "de", digits = 0): string {
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(n);
 }

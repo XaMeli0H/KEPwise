@@ -8,10 +8,6 @@ import { clearActiveOrg, startSupportSession, endSupportSession } from "@/lib/ac
 import { AccessReasonDialog } from "@/components/platform/access-reason-dialog";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 
-// Ошибки support-экшенов, у которых есть i18n-ключ; остальное (сырой текст
-// Supabase) показываем как общее t("error") — не светим внутренности клиенту.
-const KNOWN_SUPPORT_ERRORS = new Set(["accessReasonPrompt", "notFound", "supportDisabledMsg"]);
-
 // Минут до конца support-сессии (округление вверх; 0 — сессии нет/истекла).
 function minutesLeft(iso?: string | null): number {
   if (!iso) return 0;
@@ -73,7 +69,7 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [exiting, startExit] = useTransition();
   const canGoBack = !ROOT_PATHS.has(pathname);
 
@@ -238,7 +234,7 @@ export function AppShell({
           </div>
           {bannerError && (
             <p className="mt-0.5 text-danger">
-              {t(KNOWN_SUPPORT_ERRORS.has(bannerError) ? bannerError : "error")}
+              {tError(bannerError)}
             </p>
           )}
         </div>

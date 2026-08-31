@@ -131,7 +131,7 @@ export function TelematicsForm({
   mapping,
   lastSyncText,
 }: TelematicsFormProps) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [provider, setProvider] = useState(connection?.provider ?? "none");
   const [enabled, setEnabled] = useState(connection?.enabled ?? true);
   const [database, setDatabase] = useState(connection?.config?.database ?? "");
@@ -316,7 +316,7 @@ export function TelematicsForm({
           </button>
           {saveMsg === "ok" && <span className="text-sm text-success">✓</span>}
           {saveMsg && saveMsg !== "ok" && (
-            <span className="text-sm text-danger">{t(saveMsg)}</span>
+            <span className="text-sm text-danger">{tError(saveMsg)}</span>
           )}
         </div>
       </section>

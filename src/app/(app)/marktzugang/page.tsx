@@ -9,6 +9,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { ReadinessRing } from "@/components/marktzugang/readiness-ring";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
 import { MA_DOC_NAME_KEY } from "@/lib/marktzugang/nachweise";
 import {
   getAusweisNoticeCoverage,
@@ -98,19 +99,19 @@ export default async function MarktzugangPage() {
             {profile.bnetza_applied_on && (
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted-foreground">{t(locale, "maAppliedOn")}</dt>
-                <dd className="font-medium">{profile.bnetza_applied_on}</dd>
+                <dd className="font-medium">{formatDate(profile.bnetza_applied_on, null, locale)}</dd>
               </div>
             )}
             {profile.bnetza_registered_on && (
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted-foreground">{t(locale, "maRegisteredOn")}</dt>
-                <dd className="font-medium">{profile.bnetza_registered_on}</dd>
+                <dd className="font-medium">{formatDate(profile.bnetza_registered_on, null, locale)}</dd>
               </div>
             )}
             {profile.bnetza_provisional_until && (
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted-foreground">{t(locale, "maProvisionalUntil")}</dt>
-                <dd className="font-medium">{profile.bnetza_provisional_until}</dd>
+                <dd className="font-medium">{formatDate(profile.bnetza_provisional_until, null, locale)}</dd>
               </div>
             )}
           </dl>

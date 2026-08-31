@@ -5,7 +5,7 @@ import { setInitialPassword, establishInviteSession } from "@/lib/actions/auth";
 import { useI18n } from "@/lib/i18n/context";
 
 export function SetPasswordForm() {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [ready, setReady] = useState(false);
   const [pw1, setPw1] = useState("");
   const [pw2, setPw2] = useState("");
@@ -43,7 +43,7 @@ export function SetPasswordForm() {
         setError("");
         start(async () => {
           const res = await setInitialPassword(pw1);
-          if (!res.ok) return setError(t(res.error ?? "error"));
+          if (!res.ok) return setError(tError(res.error));
           // Полная перезагрузка — сервер берёт свежие куки сессии, без «мигания».
           window.location.assign("/fleet");
         });

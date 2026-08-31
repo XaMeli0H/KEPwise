@@ -6,11 +6,11 @@ import { europeTimezoneOptions } from "@/lib/i18n/datetime";
 import { useI18n } from "@/lib/i18n/context";
 
 export function TimezoneForm({ value }: { value: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [tz, setTz] = useState(value);
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState(false);
-  const options = europeTimezoneOptions();
+  const options = europeTimezoneOptions(new Date(), locale);
 
   return (
     <form

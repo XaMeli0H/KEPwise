@@ -1,9 +1,13 @@
 // Лёгкий столбчатый график расхода по месяцам (без сторонних библиотек).
 // Высота столбца ∝ значению; аномальные месяцы подсвечены красным.
+import { formatNumber } from "@/lib/i18n/datetime";
+
 export function FuelChart({
   points,
+  locale = "de",
 }: {
   points: { label: string; value: number; anomaly?: boolean }[];
+  locale?: string;
 }) {
   if (points.length === 0) return null;
   const max = Math.max(...points.map((p) => p.value), 1);
@@ -16,7 +20,7 @@ export function FuelChart({
           <div key={i} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end">
             {showValues && (
               <span className="mb-0.5 text-[10px] tabular-nums text-muted-foreground">
-                {p.value.toFixed(1)}
+                {formatNumber(p.value, locale, 1)}
               </span>
             )}
             <div

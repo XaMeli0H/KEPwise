@@ -3,6 +3,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { formatNumber } from "@/lib/i18n/datetime";
 import { getRepair } from "@/lib/maintenance/query";
 import {
   updateRepair,
@@ -168,7 +169,7 @@ export default async function RepairDetailPage({
         ) : (
           <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">{t(locale, "repairLabor")} (€)</span>
-            <span className="font-medium tabular-nums">{repair.labor_cost.toFixed(2)} €</span>
+            <span className="font-medium tabular-nums">{formatNumber(repair.labor_cost, locale, 2)} €</span>
           </div>
         )}
 
@@ -187,7 +188,7 @@ export default async function RepairDetailPage({
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
-                    <p className="font-medium tabular-nums">{p.cost.toFixed(2)} €</p>
+                    <p className="font-medium tabular-nums">{formatNumber(p.cost, locale, 2)} €</p>
                     {canEdit && (
                       <form
                         action={async () => {
@@ -210,7 +211,7 @@ export default async function RepairDetailPage({
       </section>
 
       <p className="text-right text-lg font-semibold">
-        {t(locale, "repairTotalLabel")}: {total.toFixed(2)} €
+        {t(locale, "repairTotalLabel")}: {formatNumber(total, locale, 2)} €
       </p>
     </div>
   );

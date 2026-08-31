@@ -5,6 +5,8 @@
 // Немецкий юридический текст — дословно из плана этапа 5, не локализуется
 // (документ для вручения работнику, язык предписан законом/образцом).
 
+import { resolveLocale, t } from "@/lib/i18n/messages";
+
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
@@ -18,6 +20,8 @@ function dateDe(iso: string): string {
 }
 
 export interface AusweisNoticeInput {
+  /** Локаль интерфейса — только для экранных кнопок; сам документ юридически немецкий. */
+  uiLocale?: string;
   orgName: string;
   /** Уже собранная строка адреса (street, plz city) или "" если профиль пуст. */
   orgAddress: string;
@@ -31,6 +35,7 @@ export function renderAusweisNoticeHtml(input: AusweisNoticeInput): string {
   const orgAddress = esc(input.orgAddress);
   const employeeName = esc(input.employeeName);
   const dateHuman = dateDe(input.date);
+  const locale = resolveLocale(input.uiLocale);
   const title = "Hinweis auf die Mitführungs- und Vorlagepflicht des Ausweises (§ 2a SchwarzArbG)";
   const docTitle = `${title} — ${input.employeeName} — ${dateHuman}`;
 
@@ -65,7 +70,7 @@ export function renderAusweisNoticeHtml(input: AusweisNoticeInput): string {
     .paper { box-shadow: none; border-radius: 0; margin: 0 auto; }
   }
 </style></head><body>
-<div class="noprint"><button onclick="window.print()">Drucken / PDF</button><button class="ghost" onclick="history.length>1?history.back():location.assign('/employees')">Schließen</button></div>
+<div class="noprint"><button onclick="window.print()">${t(locale, "maReportPrintButton")}</button><button class="ghost" onclick="history.length>1?history.back():location.assign('/employees')">${t(locale, "maReportCloseButton")}</button></div>
 <div class="paper">
   <div class="kwmark">KEP<i>wise</i></div>
   <h1>${title}</h1>

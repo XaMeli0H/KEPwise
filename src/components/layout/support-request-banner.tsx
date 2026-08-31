@@ -19,7 +19,7 @@ export function SupportRequestBanner({
   reason: string;
   createdAt: string;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [pending, start] = useTransition();
   const [done, setDone] = useState(false);
   if (done) return null;
@@ -31,7 +31,7 @@ export function SupportRequestBanner({
         : await rejectSupportRequest(requestId);
       // «Уже обработан» (второй админ успел) — просто убираем баннер.
       if (r.ok || r.error === "supportRequestDecided") setDone(true);
-      else alert(t(r.error ?? "error"));
+      else alert(tError(r.error));
     });
 
   return (

@@ -30,3 +30,23 @@ export function reportActionError(raw?: string): string {
   if (raw && raw !== key) console.error("[action error]", raw);
   return key;
 }
+
+// Снэйк-кейс коды server actions → i18n-ключи. Экшены исторически возвращают
+// технические коды (invalid_signatures, vehicle_not_found …) — без карты они
+// утекали в UI как есть. Неизвестный код через tError() станет общим "error".
+export const ACTION_ERROR_ALIASES: Record<string, string> = {
+  unauthorized: "error",
+  invalid_mark: "error",
+  invalid_payload: "error",
+  invalid_photo: "dmgPhotoError",
+  invalid_signatures: "errSignatureInvalid",
+  invalid_signature_image: "errSignatureInvalid",
+  vehicle_not_found: "notFound",
+  culprit_not_found: "notFound",
+  marks_not_found: "notFound",
+  inspection_not_found: "notFound",
+  already_closed: "dmgErrAlreadyClosed",
+  already_complete: "errAlreadyComplete",
+  telemRateLimit: "telemRateLimitMsg",
+  failed: "error",
+};

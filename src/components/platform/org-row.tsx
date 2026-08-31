@@ -98,7 +98,7 @@ export function OrgRow({
   charges: SubscriptionCharge[];
   locale: string;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [pending, start] = useTransition();
   const { confirm, dialog: confirmDialog } = useConfirm();
 
@@ -229,7 +229,7 @@ export function OrgRow({
           : null,
       });
       if (!r.ok) {
-        alert(t(r.error ?? "error"));
+        alert(tError(r.error));
         return;
       }
       // subForm уже = сохранённым значениям; НЕ ресинкаем из устаревшего пропа
@@ -305,7 +305,7 @@ export function OrgRow({
                 if (entry === "own") {
                   start(async () => {
                     const r = await setActiveOrg(org.id, "");
-                    if (!r.ok) alert(t(r.error ?? "error"));
+                    if (!r.ok) alert(tError(r.error));
                   });
                   return;
                 }
@@ -553,7 +553,7 @@ export function OrgRow({
                   disabled={pending}
                   onClick={() => start(async () => {
                     const r = await deleteOrgSecret(org.id, "ANTHROPIC_API_KEY");
-                    if (!r.ok) alert(t(r.error ?? "error"));
+                    if (!r.ok) alert(tError(r.error));
                   })}
                   className="min-h-9 rounded-lg px-2 text-xs text-danger hover:underline disabled:opacity-50"
                 >
@@ -576,7 +576,7 @@ export function OrgRow({
               disabled={pending || !orgKey.trim()}
               onClick={() => start(async () => {
                 const r = await setOrgSecret(org.id, "ANTHROPIC_API_KEY", orgKey);
-                if (!r.ok) alert(t(r.error ?? "error"));
+                if (!r.ok) alert(tError(r.error));
                 else setOrgKey("");
               })}
               className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
@@ -628,12 +628,12 @@ export function OrgRow({
             if (mode === "request") {
               const r = await requestSupportAccess(org.id, reason);
               if (!r.ok) {
-                alert(t(r.error ?? "error"));
+                alert(tError(r.error));
               } else if (r.alreadyEnabled) {
                 // Доступ уже включён клиентом — это не запрос, а сразу вход
                 // (с той же причиной), а не «молчаливый» клик.
                 const e = await setActiveOrg(org.id, reason);
-                if (!e.ok) alert(t(e.error ?? "error"));
+                if (!e.ok) alert(tError(e.error));
               } else {
                 setRequested(true);
               }
@@ -641,7 +641,7 @@ export function OrgRow({
             }
             const r = await setActiveOrg(org.id, reason);
             if (!r.ok && r.error === "supportDisabledMsg") setDialog("request");
-            else if (!r.ok) alert(t(r.error ?? "error"));
+            else if (!r.ok) alert(tError(r.error));
           });
         }}
       />

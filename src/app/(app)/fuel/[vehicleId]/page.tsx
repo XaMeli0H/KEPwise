@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { formatNumber } from "@/lib/i18n/datetime";
 import { getVehicleFuelHistory } from "@/lib/fuel/query";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import { FuelEntryForm } from "@/components/fuel/fuel-entry-form";
@@ -182,16 +183,16 @@ export default async function VehicleFuelPage({
                   {t(locale, "fuelAvg")}
                 </p>
                 <p className="text-lg font-bold tabular-nums">
-                  {avg != null ? avg.toFixed(1) : "—"}{" "}
+                  {avg != null ? formatNumber(avg, locale, 1) : "—"}{" "}
                   <span className="text-xs font-normal text-muted-foreground">{per100}</span>
                 </p>
               </div>
-              <FuelChart points={chartPoints} />
+              <FuelChart points={chartPoints} locale={locale} />
               <StatTable
                 rows={fuelTable}
                 valueLabel={per100}
                 periodLabel={t(locale, "periodMonth")}
-                format={(n) => n.toFixed(1)}
+                format={(n) => formatNumber(n, locale, 1)}
                 moreLabel={t(locale, "showMore")}
               />
             </>

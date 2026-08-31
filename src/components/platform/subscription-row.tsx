@@ -72,7 +72,7 @@ export function SubscriptionRow({
   form: SubForm;
   onChange: (patch: Partial<SubForm>) => void;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [pending, start] = useTransition();
   const [coupon, setCoupon] = useState("");
 
@@ -176,7 +176,7 @@ export function SubscriptionRow({
             onClick={() =>
               start(async () => {
                 const r = await applyCouponToOrg(orgId, coupon);
-                if (!r.ok) alert(t(r.error ?? "error"));
+                if (!r.ok) alert(tError(r.error));
                 else setCoupon("");
               })
             }
@@ -197,7 +197,7 @@ export function SubscriptionRow({
               onClick={() =>
                 start(async () => {
                   const r = await extendAccess(orgId, d);
-                  if (!r.ok) alert(t(r.error ?? "error"));
+                  if (!r.ok) alert(tError(r.error));
                 })
               }
               className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"

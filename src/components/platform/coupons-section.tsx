@@ -22,7 +22,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 }
 
 export function CouponsSection({ coupons, locale }: { coupons: Coupon[]; locale: string }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [pending, start] = useTransition();
   const [code, setCode] = useState("");
   const [kind, setKind] = useState<DiscountKind>("percent");
@@ -89,7 +89,7 @@ export function CouponsSection({ coupons, locale }: { coupons: Coupon[]; locale:
               maxRedemptions: maxRed ? Number(maxRed) : null,
               validUntil: validUntil ? new Date(`${validUntil}T23:59:59.000Z`).toISOString() : null,
             });
-            if (!r.ok) alert(t(r.error ?? "error"));
+            if (!r.ok) alert(tError(r.error));
             else {
               setCode("");
               setValue("");

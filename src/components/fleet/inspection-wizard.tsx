@@ -52,7 +52,7 @@ export function InspectionWizard({
   onCancel,
   onDone,
 }: InspectionWizardProps) {
-  const { t } = useI18n()
+  const { t, tError } = useI18n()
   const [marks, setMarks] = useState<DamageMark[]>([])
   const [culpritId, setCulpritId] = useState<string>(defaultCulpritId ?? '')
   const [culpritNote, setCulpritNote] = useState('')
@@ -128,7 +128,7 @@ export function InspectionWizard({
         estimateNote: estimateNote.trim() || null,
       })
       if (result.success) onDone()
-      else setError(result.error ?? t('inspectionSaveError'))
+      else setError(tError(result.error))
     })
   }
 

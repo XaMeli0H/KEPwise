@@ -21,7 +21,7 @@ interface RepairWizardProps {
 }
 
 export function RepairWizard({ vehicleId, openMarks, onCancel, onDone }: RepairWizardProps) {
-  const { t } = useI18n()
+  const { t, tError } = useI18n()
   const [selected, setSelected] = useState<Record<string, boolean>>({})
   const [resolution, setResolution] = useState<Record<string, DamageResolution>>({})
   const [note, setNote] = useState('')
@@ -41,8 +41,7 @@ export function RepairWizard({ vehicleId, openMarks, onCancel, onDone }: RepairW
         actualCost: actualCost === '' ? null : Number(actualCost),
       })
       if (result.success) onDone(selectedIds)
-      else if (result.error === 'already_closed') setError(t('dmgErrAlreadyClosed'))
-      else setError(result.error ?? t('saveFailed'))
+      else setError(tError(result.error))
     })
   }
 

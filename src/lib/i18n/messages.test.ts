@@ -33,9 +33,9 @@ describe("resolveLocale", () => {
 
 describe("tFormat", () => {
   it("interpolates {placeholders}", () => {
-    expect(tFormat("en", "serviceIn", { km: "1,000" })).toBe("Service in 1,000 km");
+    expect(tFormat("en", "aiUsageRequests", { count: "1,000" })).toBe("Requests: 1,000");
   });
   it("keeps interpolation for any locale", () => {
-    expect(tFormat("ro", "notifServiceDueTitle", { fleet: "B-29" })).toContain("B-29");
+    expect(tFormat("ro", "driverOccupied", { fleet: "B-29" })).toContain("B-29");
   });
 });

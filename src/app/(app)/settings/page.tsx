@@ -199,8 +199,8 @@ export default async function SettingsPage() {
             </span>
           </div>
           <p className="mt-1.5 text-xs tabular-nums text-muted-foreground">
-            <AppIcon name="chart" className="inline size-3.5 -translate-y-px" /> {t(locale, "aiTokensMonth")}: {aiUsage.tokens.toLocaleString()} /{" "}
-            {aiUsage.tokenLimit.toLocaleString()}
+            <AppIcon name="chart" className="inline size-3.5 -translate-y-px" /> {t(locale, "aiTokensMonth")}: {aiUsage.tokens.toLocaleString(locale)} /{" "}
+            {aiUsage.tokenLimit.toLocaleString(locale)}
           </p>
           {usageByAccount.length > 0 && (
             <details className="mt-2">
@@ -215,7 +215,7 @@ export default async function SettingsPage() {
                   >
                     <span className="min-w-0 truncate">{row.name}</span>
                     <span className="shrink-0 tabular-nums text-muted-foreground">
-                      {row.tokens.toLocaleString()} ·{" "}
+                      {row.tokens.toLocaleString(locale)} ·{" "}
                       {tFormat(locale, "aiUsageRequests", { count: row.count })}
                     </span>
                   </li>

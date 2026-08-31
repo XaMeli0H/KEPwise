@@ -48,6 +48,7 @@ export async function GET(
     orgAddress,
     employeeName: employee.full_name,
     date,
+    uiLocale: session.profile?.locale,
   });
 
   const url = new URL(request.url);

@@ -25,7 +25,7 @@ export function EmployeeVehicleForm({
   vehicles: VehicleOption[]
   currentVehicleId: string | null
 }) {
-  const { t } = useI18n()
+  const { tError } = useI18n()
   const router = useRouter()
   const [value, setValue] = useState(currentVehicleId ?? '')
   const [pending, start] = useTransition()
@@ -45,7 +45,7 @@ export function EmployeeVehicleForm({
         setSaved(true)
         setTimeout(() => setSaved(false), 1500)
       } else {
-        setError(res.error ?? t('saveFailed'))
+        setError(tError(res.error))
         setValue(currentVehicleId ?? '')
       }
     })

@@ -7,7 +7,7 @@ import { useI18n } from "@/lib/i18n/context";
 
 // Смена своего пароля: кнопка → текущий пароль + новый дважды (стандартный шаблон).
 export function ChangePasswordForm() {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [open, setOpen] = useState(false);
   const [oldPw, setOldPw] = useState("");
   const [pw1, setPw1] = useState("");
@@ -44,7 +44,7 @@ export function ChangePasswordForm() {
     start(async () => {
       const res = await changeOwnPassword(oldPw, pw1);
       if (!res.ok) {
-        setMsg({ ok: false, text: t(res.error ?? "error") });
+        setMsg({ ok: false, text: tError(res.error) });
         return;
       }
       setOldPw("");

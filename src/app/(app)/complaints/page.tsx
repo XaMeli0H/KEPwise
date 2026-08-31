@@ -3,6 +3,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
 import { getComplaints, getComplaintDrivers } from "@/lib/complaints/query";
 import { complaintStatsByDriver, monthlyComplaintStats } from "@/lib/complaints/stats";
 import { typeLabel, glsLabel, internalLabel } from "@/lib/complaints/labels";
@@ -118,7 +119,7 @@ function LogTab({
                 <div className="min-w-0">
                   <p className="font-semibold">
                     {c.parcel_number || typeLabel(c.type, locale)}{" "}
-                    <span className="text-xs font-normal text-muted-foreground">· {c.occurred_on}</span>
+                    <span className="text-xs font-normal text-muted-foreground">· {formatDate(c.occurred_on, null, locale)}</span>
                   </p>
                   <p className="truncate text-sm text-muted-foreground">
                     {c.driverName} · {typeLabel(c.type, locale)}

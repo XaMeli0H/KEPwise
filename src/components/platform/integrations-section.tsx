@@ -23,7 +23,7 @@ export interface SecretStatusItem {
 }
 
 function SecretRow({ item }: { item: SecretStatusItem }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [pending, start] = useTransition();
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +66,7 @@ function SecretRow({ item }: { item: SecretStatusItem }) {
             setError(null);
             start(async () => {
               const r = await setPlatformSecret(item.name, value);
-              if (!r.ok) setError(t(r.error ?? "error"));
+              if (!r.ok) setError(tError(r.error));
               else setValue("");
             });
           }}
@@ -82,7 +82,7 @@ function SecretRow({ item }: { item: SecretStatusItem }) {
               setError(null);
               start(async () => {
                 const r = await deletePlatformSecret(item.name);
-                if (!r.ok) setError(t(r.error ?? "error"));
+                if (!r.ok) setError(tError(r.error));
               });
             }}
             className="min-h-9 shrink-0 rounded-lg px-2 text-xs text-danger hover:underline disabled:opacity-50"

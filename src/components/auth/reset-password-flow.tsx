@@ -14,7 +14,7 @@ import { useI18n } from "@/lib/i18n/context";
 type Step = "loading" | "invalid" | "twofa" | "password";
 
 export function ResetPasswordFlow() {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [step, setStep] = useState<Step>("loading");
   const [factorId, setFactorId] = useState<string | null>(null);
   const [pw1, setPw1] = useState("");
@@ -94,7 +94,7 @@ export function ResetPasswordFlow() {
         setError("");
         start(async () => {
           const res = await setInitialPassword(pw1);
-          if (!res.ok) return setError(t(res.error ?? "error"));
+          if (!res.ok) return setError(tError(res.error));
           // Полная перезагрузка — сервер берёт свежие куки сессии, без «мигания».
           window.location.assign("/fleet");
         });

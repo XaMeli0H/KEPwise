@@ -4,6 +4,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { formatDate, formatNumber } from "@/lib/i18n/datetime";
 import { getComplaint } from "@/lib/complaints/query";
 import { typeLabel } from "@/lib/complaints/labels";
 import { getSignedUrls } from "@/lib/storage/client";
@@ -54,7 +55,7 @@ export default async function ComplaintDetailPage({
             {complaint.parcel_number || typeLabel(complaint.type, locale)}
           </h1>
           <p className="text-xs text-muted-foreground">
-            {complaint.occurred_on} · {driverName} · {typeLabel(complaint.type, locale)}
+            {formatDate(complaint.occurred_on, null, locale)} · {driverName} · {typeLabel(complaint.type, locale)}
           </p>
         </div>
         {canEdit && (
@@ -82,7 +83,7 @@ export default async function ComplaintDetailPage({
         )}
         {complaint.value > 0 && (
           <p className="text-muted-foreground">
-            {t(locale, "complaintValue")}: {complaint.value.toFixed(2)} €
+            {t(locale, "complaintValue")}: {formatNumber(complaint.value, locale, 2)} €
           </p>
         )}
       </section>

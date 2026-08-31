@@ -26,7 +26,7 @@ export function FuelEntryForm({
   previousOdometer: number;
   fuelType: VehicleFuelType;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const units = fuelUnitKeys(fuelType);
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
@@ -72,7 +72,7 @@ export function FuelEntryForm({
             inputMode="numeric"
             value={odometer}
             onChange={(e) => setOdometer(e.target.value)}
-            placeholder={`${t("fuelPrevOdometer")}: ${previousOdometer.toLocaleString()}`}
+            placeholder={`${t("fuelPrevOdometer")}: ${previousOdometer.toLocaleString(locale)}`}
             className={field}
             required
           />

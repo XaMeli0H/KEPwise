@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { probeEmailRegistered } from "@/lib/auth/admin-users";
 import { siteOrigin } from "@/lib/actions/team";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { sendEmail } from "@/lib/email/send";
 import { getSessionContext } from "@/lib/auth/session";
 import {
@@ -115,12 +116,19 @@ async function notifyOwnerOfAccess(orgId: string, orgName: string, reason: strin
   const { data: u } = await admin.auth.admin.getUserById(owner.user_id as string);
   const email = u?.user?.email;
   if (!email) return;
+  // Письмо — на языке интерфейса владельца, не на языке оператора платформы.
+  const { data: prof } = await admin
+    .from("profiles")
+    .select("locale")
+    .eq("id", owner.user_id as string)
+    .maybeSingle();
+  const locale = resolveLocale(prof?.locale as string | null | undefined);
   await sendEmail(
     email,
-    `KEPwise: Support-Zugriff auf „${orgName}"`,
-    `<p>Ein KEPwise-Administrator hat auf die Daten Ihrer Firma <b>${orgName}</b> zugegriffen.</p>` +
-      `<p><b>Grund:</b> ${reason}</p>` +
-      `<p>Alle Zugriffe sehen Sie jederzeit in den Einstellungen unter „Zugriff des Anbieters auf Ihre Daten".</p>`,
+    tFormat(locale, "mailAccessSubject", { org: orgName }),
+    `<p>${tFormat(locale, "mailAccessBody1", { org: `<b>${orgName}</b>` })}</p>` +
+      `<p><b>${t(locale, "reasonLabel")}:</b> ${reason}</p>` +
+      `<p>${t(locale, "mailAccessBody2")}</p>`,
   );
 }
 
@@ -182,13 +190,19 @@ async function notifySupportRequest(orgId: string, orgName: string, reason: stri
   const { data: u } = await admin.auth.admin.getUserById(owner.user_id as string);
   const email = u?.user?.email;
   if (!email) return;
+  // Письмо — на языке интерфейса владельца, не на языке оператора платформы.
+  const { data: prof } = await admin
+    .from("profiles")
+    .select("locale")
+    .eq("id", owner.user_id as string)
+    .maybeSingle();
+  const locale = resolveLocale(prof?.locale as string | null | undefined);
   await sendEmail(
     email,
-    `KEPwise: Support-Zugriffsanfrage für „${orgName}"`,
-    `<p>Der KEPwise-Support bittet um Zugriff auf die Daten Ihrer Firma <b>${orgName}</b>, um Ihnen zu helfen.</p>` +
-      `<p><b>Grund:</b> ${reason}</p>` +
-      `<p>Öffnen Sie die App: dort können Sie die Anfrage genehmigen oder ablehnen. ` +
-      `Den Zugriff können Sie jederzeit in den Einstellungen wieder deaktivieren.</p>`,
+    tFormat(locale, "mailRequestSubject", { org: orgName }),
+    `<p>${tFormat(locale, "mailRequestBody1", { org: `<b>${orgName}</b>` })}</p>` +
+      `<p><b>${t(locale, "reasonLabel")}:</b> ${reason}</p>` +
+      `<p>${t(locale, "mailRequestBody2")}</p>`,
   );
 }
 

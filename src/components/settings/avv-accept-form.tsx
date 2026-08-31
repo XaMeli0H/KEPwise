@@ -1,17 +1,18 @@
 "use client";
 
 import { useI18n } from "@/lib/i18n/context";
+import { formatDate } from "@/lib/i18n/datetime";
 
 /**
  * Статус Договора обработки данных (AVV) в настройках. Само согласие даётся на блокирующем
  * экране при входе (AvvGate) — здесь только показываем результат.
  */
 export function AvvAcceptForm({ acceptedAt }: { acceptedAt: string | null }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (acceptedAt) {
     return (
       <p className="text-sm text-success">
-        ✓ {t("dpaAccepted")} {acceptedAt.slice(0, 10)}
+        ✓ {t("dpaAccepted")} {formatDate(acceptedAt, null, locale)}
       </p>
     );
   }

@@ -6,6 +6,7 @@ describe("fuelUnitKeys", () => {
     expect(fuelUnitKeys("electric")).toEqual({
       quantity: "fuelKwh",
       per100: "fuelKwhPer100",
+      unit: "fuelKwh",
     });
   });
 
@@ -13,10 +14,12 @@ describe("fuelUnitKeys", () => {
     expect(fuelUnitKeys("diesel")).toEqual({
       quantity: "fuelLiters",
       per100: "fuelPer100",
+      unit: "fuelLitersUnit",
     });
     expect(fuelUnitKeys("petrol")).toEqual({
       quantity: "fuelLiters",
       per100: "fuelPer100",
+      unit: "fuelLitersUnit",
     });
   });
 

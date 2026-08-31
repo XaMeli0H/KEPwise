@@ -30,7 +30,7 @@ export function ChargesList({
   charges: SubscriptionCharge[];
   locale: string;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [pending, start] = useTransition();
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState("");
@@ -80,7 +80,7 @@ export function ChargesList({
                   status,
                   note: note || null,
                 });
-                if (!r.ok) alert(t(r.error ?? "error"));
+                if (!r.ok) alert(tError(r.error));
                 else {
                   setAmount("");
                   setNote("");
@@ -112,11 +112,11 @@ export function ChargesList({
                   onClick={() =>
                     start(async () => {
                       const r = await deleteSubscriptionCharge(c.id);
-                      if (!r.ok) alert(t(r.error ?? "error"));
+                      if (!r.ok) alert(tError(r.error));
                     })
                   }
                   className="shrink-0 px-1 text-danger hover:underline disabled:opacity-50"
-                  aria-label="delete"
+                  aria-label={t("delete")}
                 >
                   ✕
                 </button>

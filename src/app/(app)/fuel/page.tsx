@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { formatNumber } from "@/lib/i18n/datetime";
 import { getFuelOverview, type FuelMonthRow } from "@/lib/fuel/query";
 import { summarizeFleetFuel } from "@/lib/fuel/calc";
 import { fuelUnitKeys } from "@/lib/fuel/units";
@@ -30,13 +31,13 @@ function Metric({
   return (
     <div className="text-right">
       <p className="text-lg font-semibold">
-        {row.lPer100.toFixed(1)}{" "}
+        {formatNumber(row.lPer100, locale, 1)}{" "}
         <span className="text-xs font-normal text-muted-foreground">{t(locale, units.per100)}</span>
       </p>
       {row.trend && (
         <p className={`text-xs ${trendClass}`}>
           {row.trend.deltaPct > 0 ? "+" : ""}
-          {row.trend.deltaPct.toFixed(1)}%
+          {formatNumber(row.trend.deltaPct, locale, 1)}%
         </p>
       )}
       {row.anomaly && <p className="text-xs text-danger"><AppIcon name="warn" className="inline size-3.5 -translate-y-px" /> {t(locale, "fuelAnomaly")}</p>}
@@ -71,7 +72,7 @@ export default async function FuelPage() {
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
-              <p className="text-2xl font-semibold">{stats.avgLPer100?.toFixed(1) ?? "—"}</p>
+              <p className="text-2xl font-semibold">{stats.avgLPer100 != null ? formatNumber(stats.avgLPer100, locale, 1) : "—"}</p>
               <p className="text-xs text-muted-foreground">{t(locale, "fuelAvg")}</p>
             </div>
             <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
@@ -91,7 +92,7 @@ export default async function FuelPage() {
                 <span className="font-extrabold tracking-wide">{stats.worst.plateNumber}</span>
               </span>
               <span className="flex shrink-0 items-center gap-1.5">
-                <span className="font-semibold">{stats.worst.lPer100.toFixed(1)}</span>
+                <span className="font-semibold">{formatNumber(stats.worst.lPer100, locale, 1)}</span>
                 <span className="text-xs text-muted-foreground">{t(locale, fuelUnitKeys("diesel").per100)}</span>
                 <span className="text-muted-foreground">›</span>
               </span>

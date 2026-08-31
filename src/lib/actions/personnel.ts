@@ -378,6 +378,7 @@ export async function recordAusweisNotice(input: { employee_id: string }) {
     orgAddress,
     employeeName: employee.full_name,
     date: today,
+    uiLocale: session.profile?.locale,
   });
 
   // Снапшот — доказательство того, ЧТО именно было вручено (текст на момент
