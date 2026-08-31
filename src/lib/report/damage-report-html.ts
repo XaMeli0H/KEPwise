@@ -90,18 +90,19 @@ export function photosBlock(locale: Locale, photos?: ReportPhoto[]): string {
 
 // chrome (кнопки «Поделиться»/«←» + скрипты) — только в онлайн-просмотре;
 // скачиваемый/отправляемый файл и снапшот-улика остаются чистыми.
-export function baseDoc(
-  locale: Locale,
-  title: string,
-  body: string,
-  sessionId: string,
-  sha256: string | null | undefined,
-  chrome: { filename: string } | null,
-): string {
-  const chromeHtml = chrome
-    ? `
+export interface ReportChrome {
+  filename: string
+  /** Куда ведёт «←» без истории; по умолчанию срезается хвост /report/… из пути. */
+  backHref?: string
+}
+
+export function reportChromeHtml(locale: Locale, chrome: ReportChrome): string {
+  const backFallback = chrome.backHref
+    ? `'${chrome.backHref}'`
+    : `location.pathname.replace(/\\/report\\/.*$/,'')`
+  return `
 <div class="noprint"><button onclick="__share()">${t(locale, 'dmgShare')}</button></div>
-<div class="noprint" id="__back" style="left:16px;right:auto;display:none"><button style="background:#f0f1f4;color:#3c4453;box-shadow:none" onclick="history.length>1?history.back():location.assign(location.pathname.replace(/\\/report\\/.*$/,''))">←</button></div>
+<div class="noprint" id="__back" style="left:16px;right:auto;display:none"><button style="background:#f0f1f4;color:#3c4453;box-shadow:none" onclick="history.length>1?history.back():location.assign(${backFallback})">←</button></div>
 <script>if(window.self===window.top){document.getElementById('__back').style.display='block'}</script>
 <script>
 async function __share(){
@@ -126,7 +127,17 @@ async function __share(){
   }finally{btn.disabled=false;btn.textContent='${t(locale, 'dmgShare')}'}
 }
 </script>`
-    : ''
+}
+
+export function baseDoc(
+  locale: Locale,
+  title: string,
+  body: string,
+  sessionId: string,
+  sha256: string | null | undefined,
+  chrome: ReportChrome | null,
+): string {
+  const chromeHtml = chrome ? reportChromeHtml(locale, chrome) : ''
   return `<!DOCTYPE html><html lang="${locale}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="only light"><title>${esc(title)}</title>

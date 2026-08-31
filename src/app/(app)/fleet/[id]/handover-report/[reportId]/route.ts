@@ -8,6 +8,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { resolveLocale } from "@/lib/i18n/messages";
+import { reportChromeHtml } from "@/lib/report/damage-report-html";
 
 export async function GET(
   request: Request,
@@ -40,12 +42,20 @@ export async function GET(
 
   const url = new URL(request.url);
   const download = url.searchParams.get("download") === "1";
-  return new NextResponse(await blob.text(), {
+  const filename = `kepwise-handover-${reportId.slice(0, 8)}.html`;
+  const snapshot = await blob.text();
+  // Онлайн-просмотр: впрыскиваем кнопки «Поделиться»/«←» поверх снапшота;
+  // скачиваемый файл остаётся чистым (как подписан).
+  const html = download
+    ? snapshot
+    : snapshot.replace(
+        "</body>",
+        `${reportChromeHtml(resolveLocale(session.profile?.locale), { filename, backHref: `/fleet/${vehicleId}` })}</body>`,
+      );
+  return new NextResponse(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      ...(download
-        ? { "Content-Disposition": `attachment; filename="kepwise-handover-${reportId.slice(0, 8)}.html"` }
-        : {}),
+      ...(download ? { "Content-Disposition": `attachment; filename="${filename}"` } : {}),
     },
   });
 }
