@@ -43,6 +43,7 @@ export function RepairForm({
   const [isService, setIsService] = useState(repair?.is_service ?? false);
   const [laborCost, setLaborCost] = useState(repair?.labor_cost ? String(repair.labor_cost) : "");
   const [partsCost, setPartsCost] = useState(partsCostInitial ? String(partsCostInitial) : "");
+  const [workWarrantyUntil, setWorkWarrantyUntil] = useState(repair?.work_warranty_until ?? "");
   const [error, setError] = useState(false);
 
   const q = vehicleSearch.trim().toLowerCase();
@@ -74,6 +75,7 @@ export function RepairForm({
           isService,
           laborCost: status === "done" ? Number(laborCost) || 0 : undefined,
           partsCost: status === "done" ? Number(partsCost) || 0 : undefined,
+          workWarrantyUntil: workWarrantyUntil || null,
           breakdown,
         });
         if (editing) router.push(`/maintenance/${id}`);
@@ -194,6 +196,18 @@ export function RepairForm({
             />
           </label>
         </div>
+      )}
+
+      {status === "done" && (
+        <label className={label}>
+          {t("wsWorkWarrantyUntil")}
+          <input
+            type="date"
+            value={workWarrantyUntil}
+            onChange={(e) => setWorkWarrantyUntil(e.target.value)}
+            className={field}
+          />
+        </label>
       )}
 
       <label className="flex items-center gap-2 text-sm text-foreground">

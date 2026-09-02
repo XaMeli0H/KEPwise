@@ -21,6 +21,7 @@ import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
 import { isBirthdaySoon } from "@/lib/reminders/birthday";
 import { resolveResponsible } from "@/lib/responsibilities/resolve";
+import { daysUntil as wsDaysUntil, nextCheckDate as wsNextCheckDate } from "@/lib/workshop/logic";
 import { t, tFormat } from "@/lib/i18n/messages";
 import {
   MA_DOCUMENT_TYPES,
@@ -42,7 +43,10 @@ export type ReminderCategory =
   | "inspection"
   | "security"
   | "compliance"
-  | "damage";
+  | "damage"
+  | "stock"
+  | "warranty"
+  | "uvv";
 export type Reminder = {
   key: string;
   category: ReminderCategory;
@@ -93,6 +97,9 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   inspection: "inspection",
   compliance: "compliance",
   damage: "fleet",
+  stock: "fleet",
+  warranty: "fleet",
+  uvv: "fleet",
 };
 
 // Цикл обновления → i18n-ключ maCycle<...>.
@@ -479,5 +486,144 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
   }
 
   // Red first.
+  // 11. Мастерская: остаток ниже минимума. Как и остальные блоки, строки —
+  // фиксированной локалью "de" (getReminders не знает локали зрителя).
+  const [{ data: wsItems }, { data: wsMoves }] = await Promise.all([
+    supabase
+      .from("workshop_items")
+      .select("id, name, unit, min_quantity")
+      .eq("organization_id", orgId)
+      .is("archived_at", null)
+      .gt("min_quantity", 0),
+    supabase
+      .from("workshop_movements")
+      .select("item_id, kind, quantity")
+      .eq("organization_id", orgId),
+  ]);
+  if (wsItems?.length) {
+    const byItem = new Map<string, number>();
+    for (const m of wsMoves ?? []) {
+      const delta = m.kind === "in" ? Number(m.quantity) : -Number(m.quantity);
+      byItem.set(m.item_id, (byItem.get(m.item_id) ?? 0) + delta);
+    }
+    for (const it of wsItems) {
+      const balance = byItem.get(it.id) ?? 0;
+      const min = Number(it.min_quantity);
+      if (balance >= min) continue;
+      out.push({
+        key: `stock-${it.id}`,
+        category: "stock",
+        title: it.name,
+        detail: `${balance} / min ${min}`,
+        href: `/workshop/stock/${it.id}`,
+        severity: "yellow",
+        actionRequired: true,
+      });
+    }
+  }
+
+  // 12. Гарантии: истекают в ближайшие 30 дней (работы из ремонтов + активное
+  // оборудование). Уже истёкшие в колокольчик не сыпем — для них есть сводка.
+  const warrantyCutoff = addDays(today, 30);
+  const [{ data: warrRepairs }, { data: wsEquip }] = await Promise.all([
+    supabase
+      .from("repairs")
+      .select("id, vehicle_id, work_warranty_until, vehicle:vehicles(plate_number, make, model)")
+      .eq("organization_id", orgId)
+      .gte("work_warranty_until", today)
+      .lte("work_warranty_until", warrantyCutoff),
+    supabase
+      .from("workshop_equipment")
+      .select("id, name, warranty_until, uvv_interval_months, status")
+      .eq("organization_id", orgId)
+      .eq("status", "active"),
+  ]);
+  for (const r of (warrRepairs ?? []) as unknown as {
+    id: string;
+    vehicle_id: string;
+    work_warranty_until: string;
+    vehicle: { plate_number: string; make: string; model: string } | null;
+  }[]) {
+    out.push({
+      key: `warranty-repair-${r.id}`,
+      category: "warranty",
+      title: r.vehicle
+        ? vehicleTitle(r.vehicle.plate_number, r.vehicle.make, r.vehicle.model)
+        : t("de", "wsWarrantyWorks"),
+      detail: `${t("de", "wsWarrantyUntil")} ${r.work_warranty_until}`,
+      href: `/fleet/${r.vehicle_id}?tab=repairs`,
+      severity: "yellow",
+      actionRequired: false,
+      daysUntil: wsDaysUntil(r.work_warranty_until, today),
+    });
+  }
+
+  // 13. UVV-проверки оборудования: первая не проведена / скоро / просрочена.
+  const { data: wsChecks } = await supabase
+    .from("workshop_equipment_checks")
+    .select("equipment_id, checked_on")
+    .eq("organization_id", orgId)
+    .order("checked_on", { ascending: false });
+  const lastCheckByEq = new Map<string, string>();
+  for (const c of wsChecks ?? []) {
+    if (!lastCheckByEq.has(c.equipment_id)) lastCheckByEq.set(c.equipment_id, c.checked_on);
+  }
+  for (const eq of (wsEquip ?? []) as {
+    id: string;
+    name: string;
+    warranty_until: string | null;
+    uvv_interval_months: number | null;
+    status: string;
+  }[]) {
+    if (eq.warranty_until && eq.warranty_until >= today && eq.warranty_until <= warrantyCutoff) {
+      out.push({
+        key: `warranty-equipment-${eq.id}`,
+        category: "warranty",
+        title: eq.name,
+        detail: `${t("de", "wsWarrantyUntil")} ${eq.warranty_until}`,
+        href: "/workshop/equipment",
+        severity: "yellow",
+        actionRequired: false,
+        daysUntil: wsDaysUntil(eq.warranty_until, today),
+      });
+    }
+    if (!eq.uvv_interval_months) continue;
+    const last = lastCheckByEq.get(eq.id) ?? null;
+    const next = wsNextCheckDate(last, eq.uvv_interval_months);
+    if (!next) {
+      out.push({
+        key: `uvv-${eq.id}`,
+        category: "uvv",
+        title: eq.name,
+        detail: t("de", "wsCheckFirstDue"),
+        href: "/workshop/equipment",
+        severity: "yellow",
+        actionRequired: true,
+      });
+    } else if (next < today) {
+      out.push({
+        key: `uvv-${eq.id}`,
+        category: "uvv",
+        title: eq.name,
+        detail: `${t("de", "wsCheckOverdue")} · ${next}`,
+        href: "/workshop/equipment",
+        severity: "red",
+        actionRequired: true,
+        daysUntil: wsDaysUntil(next, today),
+      });
+    } else if (next <= addDays(today, 30)) {
+      out.push({
+        key: `uvv-${eq.id}`,
+        category: "uvv",
+        title: eq.name,
+        detail: `${t("de", "wsNextCheck")}: ${next}`,
+        href: "/workshop/equipment",
+        severity: "yellow",
+        actionRequired: true,
+        daysUntil: wsDaysUntil(next, today),
+      });
+    }
+  }
+
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "red" ? -1 : 1));
 }

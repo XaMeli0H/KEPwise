@@ -558,6 +558,147 @@ async function main() {
     }
   }
 
+
+  // ── Мастерская: склад, движения, оборудование, проверки ──────────────────
+  const { count: wsItemCount } = await supabase
+    .from("workshop_items")
+    .select("*", { count: "exact", head: true })
+    .eq("organization_id", orgId);
+
+  if (!wsItemCount) {
+    const { data: adminUser } = await supabase
+      .from("organization_members")
+      .select("user_id")
+      .eq("organization_id", orgId)
+      .eq("is_owner", true)
+      .maybeSingle();
+    const recordedBy = adminUser?.user_id as string;
+    const { data: someVehicles } = await supabase
+      .from("vehicles")
+      .select("id, make, model")
+      .eq("organization_id", orgId)
+      .eq("is_archived", false)
+      .limit(40);
+    const sprinter = { make: "MERCEDES-BENZ", model: "Sprinter" };
+    const transit = { make: "FORD", model: "Transit" };
+    const crafter = { make: "VOLKSWAGEN", model: "Crafter" };
+    const ducato = { make: "FIAT", model: "Ducato" };
+
+    const wsItems = [
+      { name: "Sommerreifen 235/65 R16C", category: "tires", unit: "pcs", min_quantity: 8, compatible_models: [sprinter, crafter], part_number: "SR-23565-16" },
+      { name: "Winterreifen 235/65 R16C", category: "tires", unit: "pcs", min_quantity: 8, compatible_models: [sprinter, crafter], part_number: "WR-23565-16" },
+      { name: "Sommerreifen 215/75 R16C", category: "tires", unit: "pcs", min_quantity: 4, compatible_models: [transit, ducato], part_number: "SR-21575-16" },
+      { name: "Bremsbeläge vorn", category: "brakes", unit: "set", min_quantity: 3, compatible_models: [sprinter], part_number: "BB-SPR-V" },
+      { name: "Bremsbeläge hinten", category: "brakes", unit: "set", min_quantity: 2, compatible_models: [sprinter], part_number: "BB-SPR-H" },
+      { name: "Motoröl 5W-30", category: "fluids", unit: "liter", min_quantity: 20, compatible_models: [], part_number: "OIL-5W30" },
+      { name: "AdBlue", category: "fluids", unit: "liter", min_quantity: 30, compatible_models: [], part_number: "ADBLUE" },
+      { name: "Ölfilter", category: "filters", unit: "pcs", min_quantity: 5, compatible_models: [sprinter, crafter], part_number: "OF-100" },
+      { name: "Scheibenwischer 60cm", category: "consumables", unit: "pcs", min_quantity: 6, compatible_models: [], part_number: "SW-60" },
+      { name: "Glühlampen H7", category: "consumables", unit: "pcs", min_quantity: 10, compatible_models: [], part_number: "H7-12V" },
+    ];
+    const { data: insertedItems, error: wsItemsError } = await supabase
+      .from("workshop_items")
+      .insert(wsItems.map((it) => ({ ...it, organization_id: orgId })))
+      .select("id, name");
+    if (wsItemsError) throw wsItemsError;
+
+    const idByName = new Map((insertedItems ?? []).map((r) => [r.name, r.id]));
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+    const vid = (i: number) => someVehicles?.[i]?.id ?? null;
+    const movements = [
+      // приходы
+      { item: "Sommerreifen 235/65 R16C", kind: "in", quantity: 16, unit_price: 118.5, occurred_on: daysAgo(90) },
+      { item: "Winterreifen 235/65 R16C", kind: "in", quantity: 12, unit_price: 132.0, occurred_on: daysAgo(60) },
+      { item: "Sommerreifen 215/75 R16C", kind: "in", quantity: 8, unit_price: 104.0, occurred_on: daysAgo(90) },
+      { item: "Bremsbeläge vorn", kind: "in", quantity: 6, unit_price: 58.9, occurred_on: daysAgo(45) },
+      { item: "Bremsbeläge hinten", kind: "in", quantity: 4, unit_price: 52.4, occurred_on: daysAgo(45) },
+      { item: "Motoröl 5W-30", kind: "in", quantity: 60, unit_price: 6.8, occurred_on: daysAgo(30) },
+      { item: "AdBlue", kind: "in", quantity: 40, unit_price: 0.9, occurred_on: daysAgo(30) },
+      { item: "Ölfilter", kind: "in", quantity: 10, unit_price: 9.5, occurred_on: daysAgo(30) },
+      { item: "Scheibenwischer 60cm", kind: "in", quantity: 12, unit_price: 7.2, occurred_on: daysAgo(120) },
+      { item: "Glühlampen H7", kind: "in", quantity: 20, unit_price: 3.1, occurred_on: daysAgo(120) },
+      // расходы (частично на машины)
+      { item: "Sommerreifen 235/65 R16C", kind: "out", quantity: 8, vehicle: vid(0), occurred_on: daysAgo(20), note: "Radwechsel" },
+      { item: "Bremsbeläge vorn", kind: "out", quantity: 2, vehicle: vid(1), occurred_on: daysAgo(12) },
+      { item: "Motoröl 5W-30", kind: "out", quantity: 25, vehicle: vid(2), occurred_on: daysAgo(8), note: "Ölwechsel" },
+      { item: "AdBlue", kind: "out", quantity: 15, occurred_on: daysAgo(5) },
+      { item: "Scheibenwischer 60cm", kind: "out", quantity: 8, vehicle: vid(3), occurred_on: daysAgo(3) },
+      { item: "Glühlampen H7", kind: "out", quantity: 14, occurred_on: daysAgo(2) },
+    ];
+    const { error: wsMovesError } = await supabase.from("workshop_movements").insert(
+      movements.map((m) => ({
+        organization_id: orgId,
+        item_id: idByName.get(m.item),
+        kind: m.kind,
+        quantity: m.quantity,
+        unit_price: m.unit_price ?? null,
+        vehicle_id: m.vehicle ?? null,
+        occurred_on: m.occurred_on,
+        note: m.note ?? "",
+        recorded_by: recordedBy,
+      })),
+    );
+    if (wsMovesError) throw wsMovesError;
+
+    // Оборудование: подъёмник (UVV скоро), компрессор (UVV просрочена),
+    // балансировочный станок (без проверок, на гарантии).
+    const { data: insertedEq, error: wsEqError } = await supabase
+      .from("workshop_equipment")
+      .insert([
+        {
+          organization_id: orgId,
+          name: "Hebebühne Consul H300",
+          description: "2-Säulen-Hebebühne, 3t",
+          purchased_on: daysAgo(700),
+          purchase_cost: 6400,
+          supplier: "Consul",
+          serial_number: "CH300-4471",
+          uvv_interval_months: 12,
+        },
+        {
+          organization_id: orgId,
+          name: "Kompressor Atlas 90L",
+          description: "Druckluft für Werkstatt und Reifen",
+          purchased_on: daysAgo(1100),
+          purchase_cost: 890,
+          supplier: "Atlas",
+          serial_number: "AT90-0192",
+          uvv_interval_months: 24,
+        },
+        {
+          organization_id: orgId,
+          name: "Reifenwuchtmaschine RW-200",
+          description: "Auswuchten bis 24 Zoll",
+          purchased_on: daysAgo(90),
+          purchase_cost: 2150,
+          supplier: "ATH-Heinl",
+          serial_number: "RW200-7731",
+          warranty_until: daysAgo(-640), // ещё ~21 месяц гарантии
+        },
+      ])
+      .select("id, name");
+    if (wsEqError) throw wsEqError;
+    const eqByName = new Map((insertedEq ?? []).map((r) => [r.name, r.id]));
+    const { error: wsChecksError } = await supabase.from("workshop_equipment_checks").insert([
+      {
+        organization_id: orgId,
+        equipment_id: eqByName.get("Hebebühne Consul H300"),
+        checked_on: daysAgo(340), // следующая через ~25 дней → «скоро»
+        result: "passed",
+        recorded_by: recordedBy,
+      },
+      {
+        organization_id: orgId,
+        equipment_id: eqByName.get("Kompressor Atlas 90L"),
+        checked_on: daysAgo(800), // 24 мес интервал → просрочена
+        result: "passed",
+        recorded_by: recordedBy,
+      },
+    ]);
+    if (wsChecksError) throw wsChecksError;
+    console.log("Inserted workshop stock, movements, equipment and checks");
+  }
+
   console.log("\nPilot seed complete.");
   console.log("Login: admin@kepwise.local / kepwise-demo");
 }

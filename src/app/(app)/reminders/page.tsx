@@ -31,6 +31,12 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "compliance");
     case "damage":
       return t(l, "damageInspection");
+    case "stock":
+      return t(l, "remCatStock");
+    case "warranty":
+      return t(l, "remCatWarranty");
+    case "uvv":
+      return t(l, "remCatUvv");
   }
 }
 

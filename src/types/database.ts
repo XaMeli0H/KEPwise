@@ -173,6 +173,7 @@ export interface Repair {
   invoice_number: string;
   odometer: number | null;
   comment: string;
+  work_warranty_until: string | null;
   recorded_by: string;
   recorded_at: string;
   updated_at: string;
@@ -187,6 +188,89 @@ export interface RepairPart {
   supplier: string;
   cost: number;
   install_odometer: number | null;
+  created_at: string;
+}
+
+export type WorkshopItemCategory =
+  | "tires"
+  | "brakes"
+  | "fluids"
+  | "filters"
+  | "consumables"
+  | "other";
+export const WORKSHOP_ITEM_CATEGORIES: WorkshopItemCategory[] = [
+  "tires",
+  "brakes",
+  "fluids",
+  "filters",
+  "consumables",
+  "other",
+];
+export type WorkshopItemUnit = "pcs" | "set" | "liter";
+export const WORKSHOP_ITEM_UNITS: WorkshopItemUnit[] = ["pcs", "set", "liter"];
+export type WorkshopMovementKind = "in" | "out";
+export type WorkshopEquipmentStatus = "active" | "retired";
+export type WorkshopCheckResult = "passed" | "issues";
+
+/** Совместимость позиции склада: модель из парка орги; пустой список = подходит всем. */
+export interface CompatibleModel {
+  make: string;
+  model: string;
+}
+
+export interface WorkshopItem {
+  id: string;
+  organization_id: string;
+  name: string;
+  category: WorkshopItemCategory;
+  part_number: string;
+  unit: WorkshopItemUnit;
+  min_quantity: number;
+  compatible_models: CompatibleModel[];
+  note: string;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkshopMovement {
+  id: string;
+  organization_id: string;
+  item_id: string;
+  kind: WorkshopMovementKind;
+  quantity: number;
+  unit_price: number | null;
+  vehicle_id: string | null;
+  note: string;
+  occurred_on: string;
+  recorded_by: string;
+  created_at: string;
+}
+
+export interface WorkshopEquipment {
+  id: string;
+  organization_id: string;
+  name: string;
+  description: string;
+  purchased_on: string | null;
+  purchase_cost: number | null;
+  supplier: string;
+  serial_number: string;
+  warranty_until: string | null;
+  uvv_interval_months: number | null;
+  status: WorkshopEquipmentStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkshopEquipmentCheck {
+  id: string;
+  organization_id: string;
+  equipment_id: string;
+  checked_on: string;
+  result: WorkshopCheckResult;
+  note: string;
+  recorded_by: string;
   created_at: string;
 }
 

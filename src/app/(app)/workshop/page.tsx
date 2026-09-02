@@ -2,15 +2,13 @@ import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { HubLink } from "@/components/ui/hub-link";
-import { ComingSoonItem } from "@/components/ui/coming-soon-item";
 
-// Хаб «Werkstatt» по схеме Миши (колонка 4): ремонты уже живут во вкладке
-// машины; склад, шины, оборудование и проверки — заглушки будущих разделов.
+// Хаб «Werkstatt» по схеме Миши (колонка 4): ремонты живут во вкладке машины;
+// склад, оборудование (вместе с UVV-проверками) и гарантия — свои страницы.
 export default async function WorkshopPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
-  const soon = { badge: t(locale, "comingSoon"), note: t(locale, "comingSoonNote") };
 
   return (
     <div className="space-y-3">
@@ -24,29 +22,29 @@ export default async function WorkshopPage() {
         title={t(locale, "workshopRepairs")}
         desc={t(locale, "workshopRepairsDesc")}
       />
-      <ComingSoonItem
+      <HubLink
+        href="/workshop/stock"
         icon="archive"
         title={t(locale, "workshopStock")}
         desc={t(locale, "workshopStockDesc")}
-        {...soon}
       />
-      <ComingSoonItem
+      <HubLink
+        href="/workshop/equipment"
         icon="package"
         title={t(locale, "workshopEquipment")}
         desc={t(locale, "workshopEquipmentDesc")}
-        {...soon}
       />
-      <ComingSoonItem
+      <HubLink
+        href="/workshop/warranty"
         icon="ok"
         title={t(locale, "workshopWarranty")}
         desc={t(locale, "workshopWarrantyDesc")}
-        {...soon}
       />
-      <ComingSoonItem
+      <HubLink
+        href="/workshop/equipment"
         icon="shield"
         title={t(locale, "workshopUvv")}
         desc={t(locale, "workshopUvvDesc")}
-        {...soon}
       />
     </div>
   );

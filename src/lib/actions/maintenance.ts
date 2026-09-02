@@ -30,6 +30,7 @@ export type RepairInput = {
   invoiceNumber?: string;
   odometer?: number | null;
   comment?: string;
+  workWarrantyUntil?: string | null; // гарантия на выполненную работу
 };
 
 export async function addRepair(input: RepairInput) {
@@ -53,6 +54,7 @@ export async function addRepair(input: RepairInput) {
       invoice_number: input.invoiceNumber ?? "",
       odometer: input.odometer ?? null,
       comment: input.comment ?? "",
+      work_warranty_until: input.workWarrantyUntil || null,
       recorded_by: session.userId,
     })
     .select("id")
@@ -78,6 +80,7 @@ export async function updateRepair(input: { id: string } & Partial<RepairInput>)
   if (input.invoiceNumber !== undefined) patch.invoice_number = input.invoiceNumber;
   if (input.odometer !== undefined) patch.odometer = input.odometer;
   if (input.comment !== undefined) patch.comment = input.comment;
+  if (input.workWarrantyUntil !== undefined) patch.work_warranty_until = input.workWarrantyUntil || null;
   const { error } = await supabase
     .from("repairs")
     .update(patch)
@@ -227,6 +230,7 @@ export async function saveRepair(input: {
   isService: boolean;
   laborCost?: number;
   partsCost?: number; // агрегатная стоимость запчастей (одной строкой)
+  workWarrantyUntil?: string | null; // гарантия на выполненную работу
   breakdown?: boolean;
 }): Promise<string> {
   const session = await requireMaintenanceAccess();
@@ -243,6 +247,9 @@ export async function saveRepair(input: {
         status: input.status,
         is_service: input.isService,
         ...(input.laborCost !== undefined ? { labor_cost: input.laborCost } : {}),
+        ...(input.workWarrantyUntil !== undefined
+          ? { work_warranty_until: input.workWarrantyUntil || null }
+          : {}),
       })
       .eq("id", repairId)
       .eq("organization_id", orgId);
@@ -264,6 +271,7 @@ export async function saveRepair(input: {
         labor_cost: input.laborCost ?? 0,
         invoice_number: "",
         comment: "",
+        work_warranty_until: input.workWarrantyUntil || null,
         recorded_by: session.userId,
       })
       .select("id")

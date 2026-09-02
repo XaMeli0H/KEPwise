@@ -1,0 +1,130 @@
+// Карточка позиции склада: остаток, приход/расход, журнал движений, правка.
+import Link from "next/link";
+import { redirect, notFound } from "next/navigation";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { resolveLocale, t } from "@/lib/i18n/messages";
+import { formatDate, formatNumber } from "@/lib/i18n/datetime";
+import { getStockItem } from "@/lib/workshop/query";
+import { isLowStock } from "@/lib/workshop/logic";
+import { StockItemForm } from "@/components/workshop/stock-item-form";
+import { WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
+import { MovementForm } from "@/components/workshop/movement-form";
+import { ArchiveItemButton } from "@/components/workshop/archive-item-button";
+
+export default async function WorkshopStockItemPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+  if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect("/workshop");
+  const locale = resolveLocale(session.profile?.locale);
+  const canEdit = canEditModule(session, "maintenance");
+
+  const { id } = await params;
+  const data = await getStockItem(session.organization.id, id);
+  if (!data) notFound();
+  const { item, balance, movements, models, vehicles } = data;
+  const low = isLowStock(balance, Number(item.min_quantity));
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="truncate text-xl font-semibold">{item.name}</h1>
+          <p className="text-sm text-muted-foreground">
+            {t(locale, WS_CATEGORY_KEY[item.category])}
+            {item.part_number && ` · ${item.part_number}`}
+          </p>
+        </div>
+        <Link href="/workshop/stock" className="shrink-0 text-sm text-accent underline">
+          {t(locale, "back")}
+        </Link>
+      </div>
+
+      <div className="rounded-2xl bg-card p-4 shadow-sm">
+        <div className="flex items-end justify-between gap-2">
+          <div>
+            <p className="text-xs text-muted-foreground">{t(locale, "wsBalance")}</p>
+            <p className={`text-3xl font-bold tabular-nums ${low ? "text-danger" : ""}`}>
+              {formatNumber(balance, locale, item.unit === "liter" ? 1 : 0)}{" "}
+              <span className="text-base font-normal text-muted-foreground">
+                {t(locale, WS_UNIT_KEY[item.unit])}
+              </span>
+            </p>
+          </div>
+          {Number(item.min_quantity) > 0 && (
+            <p className={`text-sm ${low ? "font-medium text-danger" : "text-muted-foreground"}`}>
+              {low ? t(locale, "wsLowStock") : t(locale, "wsMinQuantity")}:{" "}
+              {formatNumber(Number(item.min_quantity), locale, 0)}
+            </p>
+          )}
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t(locale, "wsCompatibleModels")}:{" "}
+          {item.compatible_models.length === 0
+            ? t(locale, "wsAllModels")
+            : item.compatible_models.map((m) => `${m.make} ${m.model}`).join(", ")}
+        </p>
+        {item.note && <p className="mt-1 text-xs text-muted-foreground">{item.note}</p>}
+        {item.archived_at && (
+          <p className="mt-2 text-xs font-medium text-warning">{t(locale, "archivedLabel")}</p>
+        )}
+      </div>
+
+      {canEdit && !item.archived_at && (
+        <div className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium">
+            {t(locale, "wsMoveIn")} / {t(locale, "wsMoveOut")}
+          </p>
+          <MovementForm itemId={item.id} vehicles={vehicles} />
+        </div>
+      )}
+
+      <div className="rounded-2xl bg-card p-4 shadow-sm">
+        <p className="mb-2 text-sm font-medium">{t(locale, "wsMovements")}</p>
+        {movements.length === 0 && (
+          <p className="text-sm text-muted-foreground">{t(locale, "wsNoMovements")}</p>
+        )}
+        <ul className="divide-y divide-border">
+          {movements.map((m) => (
+            <li key={m.id} className="flex items-center gap-3 py-2 text-sm">
+              <span
+                className={`w-16 shrink-0 text-right font-semibold tabular-nums ${
+                  m.kind === "in" ? "text-success" : "text-danger"
+                }`}
+              >
+                {m.kind === "in" ? "+" : "−"}
+                {formatNumber(m.quantity, locale, item.unit === "liter" ? 1 : 0)}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs text-muted-foreground">
+                  {formatDate(m.occurred_on, null, locale)}
+                  {m.unit_price != null &&
+                    ` · ${formatNumber(m.unit_price, locale, 2)} €`}
+                  {m.vehicleLabel && ` · ${m.vehicleLabel}`}
+                  {m.authorName && ` · ${m.authorName}`}
+                </span>
+                {m.note && <span className="block truncate text-xs text-muted-foreground/80">{m.note}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {canEdit && (
+        <details className="group rounded-2xl bg-card p-4 shadow-sm">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            {t(locale, "edit")}
+            <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
+          </summary>
+          <div className="mt-3 space-y-3">
+            <StockItemForm models={models} item={item} />
+            <ArchiveItemButton itemId={item.id} archived={!!item.archived_at} />
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}

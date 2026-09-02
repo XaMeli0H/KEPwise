@@ -1,0 +1,145 @@
+// Приход/расход по позиции склада. Расход можно привязать к машине (опционально).
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
+import { useI18n } from "@/lib/i18n/context";
+import { addMovement } from "@/lib/actions/workshop";
+import { Spinner } from "@/components/ui/spinner";
+import type { WorkshopMovementKind } from "@/types/database";
+import type { VehicleOption } from "@/lib/workshop/query";
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function MovementForm({
+  itemId,
+  vehicles,
+}: {
+  itemId: string;
+  vehicles: VehicleOption[];
+}) {
+  const { t, tError } = useI18n();
+  const router = useRouter();
+  const [pending, start] = useGuardedSubmit();
+  const [kind, setKind] = useState<WorkshopMovementKind>("in");
+  const [quantity, setQuantity] = useState("");
+  const [unitPrice, setUnitPrice] = useState("");
+  const [vehicleId, setVehicleId] = useState("");
+  const [occurredOn, setOccurredOn] = useState(today);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = Number(quantity);
+    if (!(q > 0) || !occurredOn) return;
+    setError(null);
+    start(async () => {
+      const r = await addMovement({
+        itemId,
+        kind,
+        quantity: q,
+        unitPrice: unitPrice === "" ? null : Number(unitPrice),
+        vehicleId: vehicleId || null,
+        occurredOn,
+        note,
+      });
+      if (!r.ok) {
+        setError(tError(r.error));
+        return;
+      }
+      setQuantity("");
+      setUnitPrice("");
+      setVehicleId("");
+      setNote("");
+      router.refresh();
+    });
+  };
+
+  const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
+  const tabCls = (active: boolean) =>
+    `flex-1 rounded-full px-3 py-2 text-center text-sm font-medium transition ${
+      active ? "bg-accent text-accent-foreground" : "bg-card text-muted-foreground"
+    }`;
+
+  return (
+    <form onSubmit={submit} className="space-y-2">
+      <div className="flex gap-1.5 rounded-full bg-muted p-1">
+        <button type="button" onClick={() => setKind("in")} className={tabCls(kind === "in")}>
+          {t("wsMoveIn")}
+        </button>
+        <button type="button" onClick={() => setKind("out")} className={tabCls(kind === "out")}>
+          {t("wsMoveOut")}
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="space-y-1 text-xs text-muted-foreground">
+          {t("wsMoveQuantity")}
+          <input
+            type="number"
+            min="0"
+            step="0.5"
+            inputMode="decimal"
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            className={field}
+            required
+          />
+        </label>
+        <label className="space-y-1 text-xs text-muted-foreground">
+          {t("repairDate")}
+          <input
+            type="date"
+            value={occurredOn}
+            onChange={(e) => setOccurredOn(e.target.value)}
+            className={field}
+            required
+          />
+        </label>
+      </div>
+      {kind === "in" ? (
+        <label className="block space-y-1 text-xs text-muted-foreground">
+          {t("wsUnitPrice")}
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            inputMode="decimal"
+            value={unitPrice}
+            onChange={(e) => setUnitPrice(e.target.value)}
+            className={field}
+          />
+        </label>
+      ) : (
+        <label className="block space-y-1 text-xs text-muted-foreground">
+          {t("wsMoveVehicle")}
+          <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} className={field}>
+            <option value="">{t("wsNoVehicle")}</option>
+            {vehicles.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.plate_number} · {v.make} {v.model}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className="block space-y-1 text-xs text-muted-foreground">
+        {t("note")}
+        <input value={note} onChange={(e) => setNote(e.target.value)} className={field} />
+      </label>
+      {error && <p className="text-sm text-danger">{error}</p>}
+      <button
+        type="submit"
+        disabled={pending}
+        aria-busy={pending || undefined}
+        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50"
+      >
+        {pending && <Spinner />}
+        {t("save")}
+      </button>
+    </form>
+  );
+}

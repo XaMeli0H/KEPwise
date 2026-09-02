@@ -3,7 +3,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { formatNumber } from "@/lib/i18n/datetime";
+import { formatNumber, formatDate } from "@/lib/i18n/datetime";
 import { getRepair } from "@/lib/maintenance/query";
 import {
   updateRepair,
@@ -103,6 +103,12 @@ export default async function RepairDetailPage({
         <p className="rounded-xl bg-warning/15 px-3 py-2 text-sm text-warning">
           <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "repairWarrantyAlert")}
           {vehicle?.warranty_dealer_name ? `: ${vehicle.warranty_dealer_name}` : ""}
+        </p>
+      )}
+
+      {repair.work_warranty_until && (
+        <p className="rounded-xl bg-success/15 px-3 py-2 text-sm text-success">
+          {t(locale, "wsWorkWarrantyUntil")} {formatDate(repair.work_warranty_until, null, locale)}
         </p>
       )}
 

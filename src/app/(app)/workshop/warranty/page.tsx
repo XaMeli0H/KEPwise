@@ -1,0 +1,96 @@
+// Сводка гарантий: работы из ремонтов + оборудование. Истекающие сверху,
+// истёкшие приглушены в конце.
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { resolveLocale, t } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
+import { getWarrantyOverview, type WarrantyEntry } from "@/lib/workshop/query";
+import { daysUntil } from "@/lib/workshop/logic";
+import type { Locale } from "@/lib/i18n/messages";
+
+function WarrantyList({
+  entries,
+  today,
+  locale,
+}: {
+  entries: WarrantyEntry[];
+  today: string;
+  locale: Locale;
+}) {
+  if (entries.length === 0) {
+    return <p className="text-sm text-muted-foreground">{t(locale, "wsWarrantyNone")}</p>;
+  }
+  const activeFirst = [...entries].sort((a, b) => {
+    const da = daysUntil(a.until, today);
+    const db = daysUntil(b.until, today);
+    const aExp = da < 0 ? 1 : 0;
+    const bExp = db < 0 ? 1 : 0;
+    return aExp - bExp || da - db;
+  });
+  return (
+    <ul className="divide-y divide-border">
+      {activeFirst.map((e) => {
+        const days = daysUntil(e.until, today);
+        const expired = days < 0;
+        return (
+          <li key={e.key}>
+            <Link
+              href={e.href}
+              className={`flex items-center gap-3 py-2.5 ${expired ? "opacity-50" : ""}`}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{e.title}</span>
+                {e.detail && (
+                  <span className="block truncate text-xs text-muted-foreground">{e.detail}</span>
+                )}
+              </span>
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
+                  expired
+                    ? "bg-muted text-muted-foreground"
+                    : days <= 30
+                      ? "bg-warning/15 text-warning"
+                      : "bg-success/15 text-success"
+                }`}
+              >
+                {formatDate(e.until, null, locale)}
+                {expired && ` · ${t(locale, "wsExpired")}`}
+                {!expired && days <= 30 && ` · ${t(locale, "wsExpiresSoon")}`}
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export default async function WorkshopWarrantyPage() {
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+  if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect("/workshop");
+  const locale = resolveLocale(session.profile?.locale);
+  const today = new Date().toISOString().slice(0, 10);
+
+  const { works, equipment } = await getWarrantyOverview(session.organization.id);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">{t(locale, "workshopWarranty")}</h1>
+        <Link href="/workshop" className="shrink-0 text-sm text-accent underline">
+          {t(locale, "back")}
+        </Link>
+      </div>
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <p className="mb-2 text-sm font-medium">{t(locale, "wsWarrantyWorks")}</p>
+        <WarrantyList entries={works} today={today} locale={locale} />
+      </section>
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <p className="mb-2 text-sm font-medium">{t(locale, "wsWarrantyEquipment")}</p>
+        <WarrantyList entries={equipment} today={today} locale={locale} />
+      </section>
+    </div>
+  );
+}
