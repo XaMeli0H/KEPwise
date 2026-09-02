@@ -9,10 +9,12 @@ export function VehicleFilter({
   vehicles,
   value,
   category,
+  basePath = "/workshop/stock",
 }: {
   vehicles: VehicleOption[];
   value: string;
   category: string | null;
+  basePath?: string;
 }) {
   const { t } = useI18n();
   const router = useRouter();
@@ -20,10 +22,11 @@ export function VehicleFilter({
     <select
       value={value}
       onChange={(e) => {
-        const params = new URLSearchParams({ tab: "stock" });
+        const params = new URLSearchParams();
         if (category) params.set("cat", category);
         if (e.target.value) params.set("vehicle", e.target.value);
-        router.push(`/workshop?${params.toString()}`, { scroll: false });
+        const qs = params.toString();
+        router.push(qs ? `${basePath}?${qs}` : basePath, { scroll: false });
       }}
       aria-label={t("wsMoveVehicle")}
       className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm"
