@@ -12,7 +12,11 @@ import type {
   WorkshopMovement,
 } from "@/types/database";
 
-export type StockItemRow = WorkshopItem & { balance: number };
+export type StockItemRow = WorkshopItem & {
+  balance: number;
+  /** Последняя закупочная цена (из прихода) — для оценки стоимости остатка. */
+  lastUnitPrice: number | null;
+};
 
 export type VehicleOption = {
   id: string;
@@ -53,8 +57,9 @@ export async function getStockOverview(orgId: string): Promise<{
       .order("name"),
     supabase
       .from("workshop_movements")
-      .select("item_id, kind, quantity")
-      .eq("organization_id", orgId),
+      .select("item_id, kind, quantity, unit_price, occurred_on")
+      .eq("organization_id", orgId)
+      .order("occurred_on", { ascending: false }),
     supabase
       .from("vehicles")
       .select("id, fleet_number, plate_number, make, model")
@@ -62,15 +67,21 @@ export async function getStockOverview(orgId: string): Promise<{
       .eq("is_archived", false),
   ]);
   const byItem = new Map<string, { kind: "in" | "out"; quantity: number }[]>();
+  const lastPrice = new Map<string, number>();
   for (const m of movements ?? []) {
     const list = byItem.get(m.item_id) ?? [];
     list.push({ kind: m.kind, quantity: Number(m.quantity) });
     byItem.set(m.item_id, list);
+    // движения отсортированы по дате desc — первая встреченная цена прихода = последняя
+    if (m.kind === "in" && m.unit_price != null && !lastPrice.has(m.item_id)) {
+      lastPrice.set(m.item_id, Number(m.unit_price));
+    }
   }
   const rows = ((items ?? []) as WorkshopItem[]).map((it) => ({
     ...it,
     min_quantity: Number(it.min_quantity),
     balance: stockBalance(byItem.get(it.id) ?? []),
+    lastUnitPrice: lastPrice.get(it.id) ?? null,
   }));
   const sortedVehicles = ((vehicles ?? []) as VehicleOption[]).sort((a, b) =>
     compareFleetNumbers(a.fleet_number, b.fleet_number),

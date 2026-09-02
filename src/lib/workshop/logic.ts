@@ -54,3 +54,13 @@ export function itemFitsVehicle(
     (m) => m.make.trim().toLowerCase() === make && m.model.trim().toLowerCase() === model,
   );
 }
+
+/** Оценка стоимости остатков: Σ balance × последняя закупочная цена (без цены — 0). */
+export function stockValue(
+  rows: { balance: number; lastUnitPrice: number | null }[],
+): number {
+  return rows.reduce(
+    (sum, r) => sum + (r.lastUnitPrice != null && r.balance > 0 ? r.balance * r.lastUnitPrice : 0),
+    0,
+  );
+}

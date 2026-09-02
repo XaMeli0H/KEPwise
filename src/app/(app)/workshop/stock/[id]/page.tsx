@@ -38,7 +38,7 @@ export default async function WorkshopStockItemPage({
             {item.part_number && ` · ${item.part_number}`}
           </p>
         </div>
-        <Link href="/workshop/stock" className="shrink-0 text-sm text-accent underline">
+        <Link href="/workshop" className="shrink-0 text-sm text-accent underline">
           {t(locale, "back")}
         </Link>
       </div>

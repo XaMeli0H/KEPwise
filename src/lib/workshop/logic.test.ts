@@ -5,6 +5,7 @@ import {
   itemFitsVehicle,
   nextCheckDate,
   stockBalance,
+  stockValue,
 } from "./logic";
 
 describe("stockBalance", () => {
@@ -82,5 +83,17 @@ describe("itemFitsVehicle", () => {
   });
   it("empty list = универсальная позиция, подходит всем", () => {
     expect(itemFitsVehicle([], { make: "FIAT", model: "Ducato" })).toBe(true);
+  });
+});
+
+describe("stockValue", () => {
+  it("sums balance × last price, skipping unpriced and negative rows", () => {
+    expect(
+      stockValue([
+        { balance: 10, lastUnitPrice: 2.5 },
+        { balance: 4, lastUnitPrice: null },
+        { balance: -2, lastUnitPrice: 100 },
+      ]),
+    ).toBe(25);
   });
 });

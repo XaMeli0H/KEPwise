@@ -4,6 +4,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import Link from "next/link";
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
+import { formatDate } from "@/lib/i18n/datetime";
 import { advanceRepairStage } from "@/lib/actions/maintenance";
 import type { RepairListItem } from "@/lib/maintenance/query";
 import type { RepairStatus, RepairSeverity } from "@/types/database";
@@ -19,7 +20,7 @@ function severityKey(s: RepairSeverity) {
 }
 
 export function RepairsList({ repairs, canEdit = true }: { repairs: RepairListItem[]; canEdit?: boolean }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [q, setQ] = useState("");
 
   const query = q.trim().toLowerCase();
@@ -52,7 +53,7 @@ export function RepairsList({ repairs, canEdit = true }: { repairs: RepairListIt
                   <div className="min-w-0">
                     <p className="text-base font-extrabold tracking-wide">
                       {r.plateNumber || r.fleetNumber}
-                      <span className="text-xs font-normal text-muted-foreground"> · {r.occurred_on}</span>
+                      <span className="text-xs font-normal text-muted-foreground"> · {formatDate(r.occurred_on, null, locale)}</span>
                     </p>
                     <p className="truncate text-sm text-muted-foreground">{r.description}</p>
                     <p className="text-xs text-muted-foreground">
