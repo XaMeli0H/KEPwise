@@ -1,5 +1,4 @@
 // Оборудование мастерской: реестр, гарантия, UVV-проверки с журналом.
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -17,12 +16,7 @@ export default async function WorkshopEquipmentPage() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t(locale, "workshopEquipment")}</h1>
-        <Link href="/workshop" className="shrink-0 text-sm text-accent underline">
-          {t(locale, "back")}
-        </Link>
-      </div>
+      <h1 className="text-xl font-semibold">{t(locale, "workshopEquipment")}</h1>
       <EquipmentSection equipment={equipment} canEdit={canEdit} locale={locale} today={today} />
     </div>
   );

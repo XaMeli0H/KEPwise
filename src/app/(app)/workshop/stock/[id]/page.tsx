@@ -1,5 +1,4 @@
 // Карточка позиции склада: остаток, приход/расход, журнал движений, правка.
-import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -30,17 +29,12 @@ export default async function WorkshopStockItemPage({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h1 className="truncate text-xl font-semibold">{item.name}</h1>
-          <p className="text-sm text-muted-foreground">
-            {t(locale, WS_CATEGORY_KEY[item.category])}
-            {item.part_number && ` · ${item.part_number}`}
-          </p>
-        </div>
-        <Link href="/workshop/stock" className="shrink-0 text-sm text-accent underline">
-          {t(locale, "back")}
-        </Link>
+      <div className="min-w-0">
+        <h1 className="truncate text-xl font-semibold">{item.name}</h1>
+        <p className="text-sm text-muted-foreground">
+          {t(locale, WS_CATEGORY_KEY[item.category])}
+          {item.part_number && ` · ${item.part_number}`}
+        </p>
       </div>
 
       <div className="rounded-2xl bg-card p-4 shadow-sm">
