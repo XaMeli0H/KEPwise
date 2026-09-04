@@ -6,16 +6,16 @@ import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/li
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { getStockOverview } from "@/lib/workshop/query";
-import { isLowStock, itemFitsVehicle, stockValue } from "@/lib/workshop/logic";
-import { WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
+import { isLowStock, itemFitsVehicle, modelKey, stockValue } from "@/lib/workshop/logic";
+import { StockSections } from "@/components/workshop/stock-sections";
+import { WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { StockItemForm } from "@/components/workshop/stock-item-form";
-import { VehicleFilter } from "@/components/workshop/vehicle-filter";
-import { WORKSHOP_ITEM_CATEGORIES, type WorkshopItemCategory } from "@/types/database";
+import { ModelFilter } from "@/components/workshop/model-filter";
 
 export default async function WorkshopStockPage({
   searchParams,
 }: {
-  searchParams: Promise<{ cat?: string; vehicle?: string; archived?: string }>;
+  searchParams: Promise<{ model?: string; archived?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -24,31 +24,18 @@ export default async function WorkshopStockPage({
   const canEdit = canEditModule(session, "maintenance");
 
   const sp = await searchParams;
-  const cat = WORKSHOP_ITEM_CATEGORIES.includes(sp.cat as WorkshopItemCategory)
-    ? (sp.cat as WorkshopItemCategory)
-    : null;
   const showArchived = sp.archived === "1";
 
   const { items, archivedItems, models, vehicles } = await getStockOverview(session.organization.id);
-  const vehicle = vehicles.find((v) => v.id === sp.vehicle) ?? null;
+  // Фильтр по модели парка: совместимость запчасти задана моделью, а не бортом.
+  const model = models.find((m) => modelKey(m) === (sp.model ?? "")) ?? null;
   const base = showArchived ? archivedItems : items;
   const visible = base.filter(
-    (i) => (!cat || i.category === cat) && (!vehicle || itemFitsVehicle(i.compatible_models, vehicle)),
+    (i) => !model || itemFitsVehicle(i.compatible_models, model),
   );
-  const lowCount = items.filter((i) => isLowStock(i.balance, i.min_quantity)).length;
+  const low = items.filter((i) => isLowStock(i.balance, i.min_quantity));
+  const lowCount = low.length;
   const value = stockValue(items);
-
-  const catHref = (c: WorkshopItemCategory | null) => {
-    const p = new URLSearchParams();
-    if (c) p.set("cat", c);
-    if (vehicle) p.set("vehicle", vehicle.id);
-    const qs = p.toString();
-    return qs ? `/workshop/stock?${qs}` : "/workshop/stock";
-  };
-  const chip = (active: boolean) =>
-    `inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border px-3 text-xs font-medium ${
-      active ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card text-muted-foreground"
-    }`;
 
   return (
     <div className="space-y-3">
@@ -69,18 +56,33 @@ export default async function WorkshopStockPage({
         </div>
       </div>
 
-      <VehicleFilter vehicles={vehicles} value={vehicle?.id ?? ""} category={cat} />
+      {lowCount > 0 && !showArchived && (
+        <details className="group overflow-hidden rounded-2xl bg-danger/5 shadow-sm">
+          <summary className="flex cursor-pointer list-none items-center gap-2 p-4 text-sm font-semibold text-danger [&::-webkit-details-marker]:hidden">
+            {t(locale, "wsBuyTitle")} · {lowCount}
+            <span className="ml-auto text-xs transition group-open:rotate-90">›</span>
+          </summary>
+          <ul className="divide-y divide-border px-4 pb-2">
+            {low.map((i) => (
+              <li key={i.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <Link href={`/workshop/stock/${i.id}`} className="min-w-0 flex-1 truncate">
+                  {i.name}
+                </Link>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {tFormat(locale, "wsMissing", {
+                    count: `${formatNumber(Math.max(0, i.min_quantity - i.balance), locale, i.unit === "liter" ? 1 : 0)} ${t(locale, WS_UNIT_KEY[i.unit])}`,
+                  })}
+                  {i.lastUnitPrice != null && ` · ~${formatNumber(i.lastUnitPrice, locale, 2)} €`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-        <Link href={catHref(null)} className={chip(!cat)}>
-          {t(locale, "all")}
-        </Link>
-        {WORKSHOP_ITEM_CATEGORIES.map((c) => (
-          <Link key={c} href={catHref(c)} className={chip(cat === c)}>
-            {t(locale, WS_CATEGORY_KEY[c])}
-          </Link>
-        ))}
-      </div>
+      <ModelFilter models={models} value={sp.model ?? ""} />
+
+      <StockSections items={visible} vehicles={vehicles} canEdit={canEdit} />
 
       {canEdit && !showArchived && (
         <details className="group rounded-2xl bg-card p-4 shadow-sm">
@@ -93,57 +95,6 @@ export default async function WorkshopStockPage({
           </div>
         </details>
       )}
-
-      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-        {t(locale, "repairParts")}
-        {vehicle
-          ? ` · ${vehicle.plate_number} · ${tFormat(locale, "wsFitsCount", { count: String(visible.length) })}`
-          : ` · ${visible.length}`}
-      </p>
-
-      {visible.length === 0 && (
-        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
-          {t(locale, "wsNoItems")}
-        </p>
-      )}
-
-      <div className="space-y-2">
-        {visible.map((item) => {
-          const low = isLowStock(item.balance, item.min_quantity);
-          const digits = item.unit === "liter" ? 1 : 0;
-          return (
-            <Link
-              key={item.id}
-              href={`/workshop/stock/${item.id}`}
-              className={`block rounded-2xl bg-card p-4 shadow-sm transition-transform duration-100 active:scale-[0.99] ${
-                low ? "ring-1 ring-danger/50" : ""
-              }`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold">{item.name}</p>
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {item.compatible_models.length === 0
-                      ? t(locale, "wsAllModels")
-                      : item.compatible_models.map((m) => m.model).join(", ")}
-                    {item.part_number && ` · ${item.part_number}`}
-                    {item.min_quantity > 0 &&
-                      ` · ${t(locale, "wsMinQuantity").toLowerCase()} ${formatNumber(item.min_quantity, locale, 0)}`}
-                  </p>
-                </div>
-                <p className={`shrink-0 text-sm font-semibold tabular-nums ${low ? "text-danger" : "text-success"}`}>
-                  {formatNumber(item.balance, locale, digits)} {t(locale, WS_UNIT_KEY[item.unit])}
-                </p>
-              </div>
-              {low && (
-                <span className="mt-2 inline-block rounded-full bg-danger/15 px-2.5 py-1 text-xs font-medium text-danger">
-                  {t(locale, "wsLowStock")}
-                </span>
-              )}
-            </Link>
-          );
-        })}
-      </div>
 
       {archivedItems.length > 0 && (
         <p className="text-center">

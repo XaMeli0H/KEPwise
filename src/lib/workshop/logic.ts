@@ -64,3 +64,8 @@ export function stockValue(
     0,
   );
 }
+
+/** Ключ модели для URL и сравнения: «mercedes-benz|sprinter». */
+export function modelKey(m: CompatibleModel): string {
+  return `${m.make}|${m.model}`.toLowerCase();
+}

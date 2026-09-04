@@ -4,6 +4,7 @@ import {
   isLowStock,
   itemFitsVehicle,
   nextCheckDate,
+  modelKey,
   stockBalance,
   stockValue,
 } from "./logic";
@@ -95,5 +96,12 @@ describe("stockValue", () => {
         { balance: -2, lastUnitPrice: 100 },
       ]),
     ).toBe(25);
+  });
+});
+
+describe("modelKey", () => {
+  it("normalises make+model to a stable lowercase key", () => {
+    expect(modelKey({ make: "MERCEDES-BENZ", model: "Sprinter" })).toBe("mercedes-benz|sprinter");
+    expect(modelKey({ make: "Ford", model: "Transit" })).toBe(modelKey({ make: "FORD", model: "TRANSIT" }));
   });
 });

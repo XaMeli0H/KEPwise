@@ -2,6 +2,7 @@
 // импорт констант из клиентского модуля в серверную страницу превращает их
 // в client reference (пустые значения) — эти карты нужны обеим сторонам.
 import type { WorkshopItemCategory, WorkshopItemUnit } from "@/types/database";
+import type { AppIconName } from "@/components/ui/app-icon";
 
 export const WS_CATEGORY_KEY: Record<WorkshopItemCategory, string> = {
   tires: "wsCatTires",
@@ -16,4 +17,14 @@ export const WS_UNIT_KEY: Record<WorkshopItemUnit, string> = {
   pcs: "wsUnitPcs",
   set: "wsUnitSet",
   liter: "wsUnitLiter",
+};
+
+/** Иконка категории — визуальный якорь секции склада (в общем стиле набора). */
+export const WS_CATEGORY_ICON: Record<WorkshopItemCategory, AppIconName> = {
+  tires: "tire",
+  brakes: "brake",
+  fluids: "oil",
+  filters: "filter",
+  consumables: "supplies",
+  other: "more",
 };

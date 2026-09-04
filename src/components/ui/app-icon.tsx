@@ -47,7 +47,12 @@ export type AppIconName =
   | "card"
   | "grid"
   | "euro"
-  | "help";
+  | "help"
+  | "tire"
+  | "brake"
+  | "oil"
+  | "filter"
+  | "supplies";
 
 const PATHS: Record<AppIconName, ReactNode> = {
   truck: (
@@ -334,6 +339,34 @@ const PATHS: Record<AppIconName, ReactNode> = {
       <path d="M4 10h12" />
       <path d="M4 14h9" />
       <path d="M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12a7.9 7.9 0 0 0 7.8 8c2 0 3.8-.8 5.2-2" />
+    </>
+  ),
+  tire: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="3.4" />
+      <path d="M12 3v3.2M12 17.8V21M3 12h3.2M17.8 12H21" />
+    </>
+  ),
+  brake: (
+    <>
+      <circle cx="10.5" cy="12" r="7.5" />
+      <circle cx="10.5" cy="12" r="2.2" />
+      <path d="M17.4 8.6h2.1a1.5 1.5 0 0 1 1.5 1.5v3.8a1.5 1.5 0 0 1-1.5 1.5h-2.1" />
+    </>
+  ),
+  oil: <path d="M12 3.2s6.2 6.6 6.2 10.5a6.2 6.2 0 0 1-12.4 0C5.8 9.8 12 3.2 12 3.2z" />,
+  filter: (
+    <>
+      <rect x="6" y="3" width="12" height="18" rx="2.5" />
+      <path d="M6 8.2h12M6 12h12M6 15.8h12" />
+    </>
+  ),
+  supplies: (
+    <>
+      <rect x="2.5" y="4.5" width="19" height="3.6" rx="1" />
+      <path d="M20.4 8.1V19a2 2 0 0 1-2 2H5.6a2 2 0 0 1-2-2V8.1" />
+      <path d="M10 12.4h4" />
     </>
   ),
   help: (

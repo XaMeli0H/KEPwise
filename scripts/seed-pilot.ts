@@ -583,19 +583,61 @@ async function main() {
     const transit = { make: "FORD", model: "Transit" };
     const crafter = { make: "VOLKSWAGEN", model: "Crafter" };
     const ducato = { make: "FIAT", model: "Ducato" };
+    const master = { make: "RENAULT", model: "Master" };
+    const masterE = { make: "RENAULT", model: "Master E-Tech" };
 
-    const wsItems = [
-      { name: "Sommerreifen 235/65 R16C", category: "tires", unit: "pcs", min_quantity: 8, compatible_models: [sprinter, crafter], part_number: "SR-23565-16" },
-      { name: "Winterreifen 235/65 R16C", category: "tires", unit: "pcs", min_quantity: 8, compatible_models: [sprinter, crafter], part_number: "WR-23565-16" },
-      { name: "Sommerreifen 215/75 R16C", category: "tires", unit: "pcs", min_quantity: 4, compatible_models: [transit, ducato], part_number: "SR-21575-16" },
-      { name: "Bremsbeläge vorn", category: "brakes", unit: "set", min_quantity: 3, compatible_models: [sprinter], part_number: "BB-SPR-V" },
-      { name: "Bremsbeläge hinten", category: "brakes", unit: "set", min_quantity: 2, compatible_models: [sprinter], part_number: "BB-SPR-H" },
-      { name: "Motoröl 5W-30", category: "fluids", unit: "liter", min_quantity: 20, compatible_models: [], part_number: "OIL-5W30" },
-      { name: "AdBlue", category: "fluids", unit: "liter", min_quantity: 30, compatible_models: [], part_number: "ADBLUE" },
-      { name: "Ölfilter", category: "filters", unit: "pcs", min_quantity: 5, compatible_models: [sprinter, crafter], part_number: "OF-100" },
-      { name: "Scheibenwischer 60cm", category: "consumables", unit: "pcs", min_quantity: 6, compatible_models: [], part_number: "SW-60" },
-      { name: "Glühlampen H7", category: "consumables", unit: "pcs", min_quantity: 10, compatible_models: [], part_number: "H7-12V" },
+    // Каталог склада: stock — остаток «на полке», used — сколько уже ушло на
+    // машины, price — закупочная цена. Движения генерятся ниже из этих чисел,
+    // поэтому шесть позиций осознанно проваливаются ниже минимума (демо закупок).
+    const CATALOG = [
+      // Шины
+      { name: "Sommerreifen 235/65 R16C", category: "tires", unit: "pcs", min_quantity: 8, compatible_models: [sprinter, crafter], part_number: "SR-23565", stock: 16, used: 8, price: 118.5 },
+      { name: "Winterreifen 235/65 R16C", category: "tires", unit: "pcs", min_quantity: 8, compatible_models: [sprinter, crafter], part_number: "WR-23565", stock: 12, used: 0, price: 132 },
+      { name: "Sommerreifen 215/75 R16C", category: "tires", unit: "pcs", min_quantity: 4, compatible_models: [transit, ducato], part_number: "SR-21575", stock: 8, used: 0, price: 104 },
+      { name: "Winterreifen 215/75 R16C", category: "tires", unit: "pcs", min_quantity: 4, compatible_models: [transit, ducato], part_number: "WR-21575", stock: 2, used: 6, price: 116 },
+      { name: "Sommerreifen 225/65 R16C", category: "tires", unit: "pcs", min_quantity: 4, compatible_models: [master, masterE], part_number: "SR-22565", stock: 6, used: 2, price: 109 },
+      { name: "Winterreifen 225/65 R16C", category: "tires", unit: "pcs", min_quantity: 4, compatible_models: [master, masterE], part_number: "WR-22565", stock: 4, used: 0, price: 121 },
+      // Колодки и тормоза
+      { name: "Bremsbeläge vorn (Sprinter)", category: "brakes", unit: "set", min_quantity: 3, compatible_models: [sprinter], part_number: "BB-SPR-V", stock: 4, used: 2, price: 58.9 },
+      { name: "Bremsbeläge hinten (Sprinter)", category: "brakes", unit: "set", min_quantity: 2, compatible_models: [sprinter], part_number: "BB-SPR-H", stock: 4, used: 0, price: 52.4 },
+      { name: "Bremsbeläge vorn (Transit)", category: "brakes", unit: "set", min_quantity: 2, compatible_models: [transit], part_number: "BB-TRA-V", stock: 1, used: 3, price: 54.2 },
+      { name: "Bremsbeläge vorn (Crafter)", category: "brakes", unit: "set", min_quantity: 2, compatible_models: [crafter], part_number: "BB-CRA-V", stock: 2, used: 0, price: 61 },
+      { name: "Bremsscheiben vorn", category: "brakes", unit: "set", min_quantity: 2, compatible_models: [sprinter, crafter], part_number: "BS-SPR-V", stock: 3, used: 1, price: 96 },
+      // Масла и жидкости
+      { name: "Motoröl 5W-30", category: "fluids", unit: "liter", min_quantity: 20, compatible_models: [], part_number: "OIL-5W30", stock: 35, used: 25, price: 6.8 },
+      { name: "AdBlue", category: "fluids", unit: "liter", min_quantity: 30, compatible_models: [], part_number: "ADBLUE", stock: 25, used: 15, price: 0.9 },
+      { name: "Kühlflüssigkeit G12", category: "fluids", unit: "liter", min_quantity: 10, compatible_models: [], part_number: "COOL-G12", stock: 14, used: 6, price: 4.2 },
+      { name: "Bremsflüssigkeit DOT4", category: "fluids", unit: "liter", min_quantity: 5, compatible_models: [], part_number: "BF-DOT4", stock: 6, used: 2, price: 7.9 },
+      { name: "Scheibenwaschkonzentrat", category: "fluids", unit: "liter", min_quantity: 10, compatible_models: [], part_number: "WW-KONZ", stock: 18, used: 4, price: 2.4 },
+      { name: "Getriebeöl 75W-90", category: "fluids", unit: "liter", min_quantity: 5, compatible_models: [sprinter, crafter], part_number: "GO-7590", stock: 5, used: 0, price: 11.5 },
+      // Фильтры
+      { name: "Ölfilter (Sprinter/Crafter)", category: "filters", unit: "pcs", min_quantity: 5, compatible_models: [sprinter, crafter], part_number: "OF-100", stock: 10, used: 4, price: 9.5 },
+      { name: "Ölfilter (Transit/Ducato)", category: "filters", unit: "pcs", min_quantity: 4, compatible_models: [transit, ducato], part_number: "OF-220", stock: 6, used: 2, price: 8.7 },
+      { name: "Luftfilter (Sprinter)", category: "filters", unit: "pcs", min_quantity: 3, compatible_models: [sprinter], part_number: "LF-310", stock: 3, used: 2, price: 14.3 },
+      { name: "Innenraumfilter", category: "filters", unit: "pcs", min_quantity: 4, compatible_models: [sprinter, crafter], part_number: "IF-450", stock: 7, used: 3, price: 11.2 },
+      { name: "Kraftstofffilter (Sprinter)", category: "filters", unit: "pcs", min_quantity: 3, compatible_models: [sprinter], part_number: "KF-560", stock: 2, used: 3, price: 22.4 },
+      // Расходники
+      { name: "Scheibenwischer 60 cm", category: "consumables", unit: "pcs", min_quantity: 6, compatible_models: [], part_number: "SW-60", stock: 4, used: 8, price: 7.2 },
+      { name: "Scheibenwischer 65 cm", category: "consumables", unit: "pcs", min_quantity: 4, compatible_models: [], part_number: "SW-65", stock: 6, used: 2, price: 8.1 },
+      { name: "Glühlampen H7", category: "consumables", unit: "pcs", min_quantity: 10, compatible_models: [], part_number: "H7-12V", stock: 6, used: 14, price: 3.1 },
+      { name: "Glühlampen W5W", category: "consumables", unit: "pcs", min_quantity: 10, compatible_models: [], part_number: "W5W-12V", stock: 24, used: 6, price: 1.2 },
+      { name: "Sicherungen-Set", category: "consumables", unit: "set", min_quantity: 2, compatible_models: [], part_number: "FUSE-SET", stock: 3, used: 1, price: 12.9 },
+      { name: "Bremsenreiniger 500 ml", category: "consumables", unit: "pcs", min_quantity: 6, compatible_models: [], part_number: "BR-500", stock: 9, used: 5, price: 3.6 },
+      // Прочее
+      { name: "Keilrippenriemen", category: "other", unit: "pcs", min_quantity: 2, compatible_models: [sprinter, crafter], part_number: "KRR-6PK", stock: 3, used: 1, price: 28.5 },
+      { name: "Außenspiegelglas rechts", category: "other", unit: "pcs", min_quantity: 1, compatible_models: [sprinter], part_number: "ASG-R", stock: 2, used: 1, price: 34 },
+      { name: "Türgriff außen", category: "other", unit: "pcs", min_quantity: 1, compatible_models: [sprinter], part_number: "TGA-01", stock: 1, used: 0, price: 41 },
+      { name: "Wischerarm vorn", category: "other", unit: "pcs", min_quantity: 1, compatible_models: [transit], part_number: "WA-TRA", stock: 1, used: 0, price: 26.5 },
     ];
+    // В таблицу — только колонки БД (stock/used/price нужны лишь для движений).
+    const wsItems = CATALOG.map((c) => ({
+      name: c.name,
+      category: c.category,
+      unit: c.unit,
+      min_quantity: c.min_quantity,
+      compatible_models: c.compatible_models,
+      part_number: c.part_number,
+    }));
     const { data: insertedItems, error: wsItemsError } = await supabase
       .from("workshop_items")
       .insert(wsItems.map((it) => ({ ...it, organization_id: orgId })))
@@ -605,26 +647,18 @@ async function main() {
     const idByName = new Map((insertedItems ?? []).map((r) => [r.name, r.id]));
     const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
     const vid = (i: number) => someVehicles?.[i]?.id ?? null;
-    const movements = [
-      // приходы
-      { item: "Sommerreifen 235/65 R16C", kind: "in", quantity: 16, unit_price: 118.5, occurred_on: daysAgo(90) },
-      { item: "Winterreifen 235/65 R16C", kind: "in", quantity: 12, unit_price: 132.0, occurred_on: daysAgo(60) },
-      { item: "Sommerreifen 215/75 R16C", kind: "in", quantity: 8, unit_price: 104.0, occurred_on: daysAgo(90) },
-      { item: "Bremsbeläge vorn", kind: "in", quantity: 6, unit_price: 58.9, occurred_on: daysAgo(45) },
-      { item: "Bremsbeläge hinten", kind: "in", quantity: 4, unit_price: 52.4, occurred_on: daysAgo(45) },
-      { item: "Motoröl 5W-30", kind: "in", quantity: 60, unit_price: 6.8, occurred_on: daysAgo(30) },
-      { item: "AdBlue", kind: "in", quantity: 40, unit_price: 0.9, occurred_on: daysAgo(30) },
-      { item: "Ölfilter", kind: "in", quantity: 10, unit_price: 9.5, occurred_on: daysAgo(30) },
-      { item: "Scheibenwischer 60cm", kind: "in", quantity: 12, unit_price: 7.2, occurred_on: daysAgo(120) },
-      { item: "Glühlampen H7", kind: "in", quantity: 20, unit_price: 3.1, occurred_on: daysAgo(120) },
-      // расходы (частично на машины)
-      { item: "Sommerreifen 235/65 R16C", kind: "out", quantity: 8, vehicle: vid(0), occurred_on: daysAgo(20), note: "Radwechsel" },
-      { item: "Bremsbeläge vorn", kind: "out", quantity: 2, vehicle: vid(1), occurred_on: daysAgo(12) },
-      { item: "Motoröl 5W-30", kind: "out", quantity: 25, vehicle: vid(2), occurred_on: daysAgo(8), note: "Ölwechsel" },
-      { item: "AdBlue", kind: "out", quantity: 15, occurred_on: daysAgo(5) },
-      { item: "Scheibenwischer 60cm", kind: "out", quantity: 8, vehicle: vid(3), occurred_on: daysAgo(3) },
-      { item: "Glühlampen H7", kind: "out", quantity: 14, occurred_on: daysAgo(2) },
-    ];
+    const movements = CATALOG.flatMap((c, idx) => {
+      const rows: {
+        item: string; kind: "in" | "out"; quantity: number;
+        unit_price?: number; vehicle?: string | null; occurred_on: string; note?: string;
+      }[] = [
+        { item: c.name, kind: "in", quantity: c.stock + c.used, unit_price: c.price, occurred_on: daysAgo(60 + (idx % 6) * 11) },
+      ];
+      if (c.used > 0) {
+        rows.push({ item: c.name, kind: "out", quantity: c.used, vehicle: vid(idx % 12), occurred_on: daysAgo(2 + (idx % 21)) });
+      }
+      return rows;
+    });
     const { error: wsMovesError } = await supabase.from("workshop_movements").insert(
       movements.map((m) => ({
         organization_id: orgId,
@@ -664,6 +698,35 @@ async function main() {
           supplier: "Atlas",
           serial_number: "AT90-0192",
           uvv_interval_months: 24,
+        },
+        {
+          organization_id: orgId,
+          name: "Reifenmontiermaschine RM-500",
+          description: "Montage/Demontage bis 24 Zoll",
+          purchased_on: daysAgo(430),
+          purchase_cost: 3250,
+          supplier: "ATH-Heinl",
+          serial_number: "RM500-2210",
+          uvv_interval_months: 12,
+        },
+        {
+          organization_id: orgId,
+          name: "Werkstattwagen mit Werkzeug",
+          description: "7 Schubladen, Grundausstattung",
+          purchased_on: daysAgo(260),
+          purchase_cost: 1180,
+          supplier: "Hazet",
+          serial_number: "HZ-7SD-118",
+        },
+        {
+          organization_id: orgId,
+          name: "Diagnosegerät OBD Pro",
+          description: "Fehlerspeicher, Serviceintervall zurücksetzen",
+          purchased_on: daysAgo(150),
+          purchase_cost: 890,
+          supplier: "Autel",
+          serial_number: "AUT-OBD-4417",
+          warranty_until: daysAgo(-210),
         },
         {
           organization_id: orgId,
