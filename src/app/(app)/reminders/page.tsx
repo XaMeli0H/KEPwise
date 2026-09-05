@@ -37,6 +37,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "remCatWarranty");
     case "uvv":
       return t(l, "remCatUvv");
+    case "card":
+      return t(l, "remCatCard");
   }
 }
 

@@ -1,0 +1,126 @@
+// Форма топливной карты (создание/правка). Провайдер по умолчанию Hoyer.
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
+import { useI18n } from "@/lib/i18n/context";
+import { addCard, updateCard } from "@/lib/actions/cards";
+import { Spinner } from "@/components/ui/spinner";
+import type { FuelCard } from "@/types/database";
+
+export function CardForm({ card }: { card?: FuelCard }) {
+  const { t, tError } = useI18n();
+  const router = useRouter();
+  const [pending, start] = useGuardedSubmit();
+  const [provider, setProvider] = useState(card?.provider ?? "Hoyer");
+  const [cardNumber, setCardNumber] = useState(card?.card_number ?? "");
+  const [validUntil, setValidUntil] = useState(card?.valid_until ?? "");
+  const [norm, setNorm] = useState(card?.consumption_norm != null ? String(card.consumption_norm) : "");
+  const [limit, setLimit] = useState(
+    card?.monthly_limit_liters != null ? String(card.monthly_limit_liters) : "",
+  );
+  const [note, setNote] = useState(card?.note ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cardNumber.trim()) return;
+    setError(null);
+    const input = {
+      provider,
+      cardNumber,
+      validUntil: validUntil || null,
+      consumptionNorm: norm === "" ? null : Number(norm),
+      monthlyLimitLiters: limit === "" ? null : Number(limit),
+      note,
+    };
+    start(async () => {
+      const r = card ? await updateCard(card.id, input) : await addCard(input);
+      if (!r.ok) {
+        setError(tError(r.error));
+        return;
+      }
+      router.refresh();
+      if (!card) {
+        setCardNumber("");
+        setValidUntil("");
+        setNorm("");
+        setLimit("");
+        setNote("");
+      }
+    });
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-2">
+      <div className="grid grid-cols-2 gap-2">
+        <label className="space-y-1 text-xs text-muted-foreground">
+          {t("fcNumber")}
+          <input
+            value={cardNumber}
+            onChange={(e) => setCardNumber(e.target.value)}
+            inputMode="numeric"
+            className={field}
+            required
+          />
+        </label>
+        <label className="space-y-1 text-xs text-muted-foreground">
+          {t("fcProvider")}
+          <input value={provider} onChange={(e) => setProvider(e.target.value)} className={field} />
+        </label>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="space-y-1 text-xs text-muted-foreground">
+          {t("fcValidUntil")}
+          <input
+            type="date"
+            value={validUntil}
+            onChange={(e) => setValidUntil(e.target.value)}
+            className={field}
+          />
+        </label>
+        <label className="space-y-1 text-xs text-muted-foreground">
+          {t("fcNorm")} (l/100km)
+          <input
+            type="number"
+            min="0"
+            step="0.1"
+            inputMode="decimal"
+            value={norm}
+            onChange={(e) => setNorm(e.target.value)}
+            className={field}
+          />
+        </label>
+      </div>
+      <label className="block space-y-1 text-xs text-muted-foreground">
+        {t("fcLimit")} (l)
+        <input
+          type="number"
+          min="0"
+          step="1"
+          inputMode="decimal"
+          value={limit}
+          onChange={(e) => setLimit(e.target.value)}
+          className={field}
+        />
+      </label>
+      <label className="block space-y-1 text-xs text-muted-foreground">
+        {t("note")}
+        <input value={note} onChange={(e) => setNote(e.target.value)} className={field} />
+      </label>
+      {error && <p className="text-sm text-danger">{error}</p>}
+      <button
+        type="submit"
+        disabled={pending}
+        aria-busy={pending || undefined}
+        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50"
+      >
+        {pending && <Spinner />}
+        {t("save")}
+      </button>
+    </form>
+  );
+}

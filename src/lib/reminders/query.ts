@@ -46,7 +46,8 @@ export type ReminderCategory =
   | "damage"
   | "stock"
   | "warranty"
-  | "uvv";
+  | "uvv"
+  | "card";
 export type Reminder = {
   key: string;
   category: ReminderCategory;
@@ -97,6 +98,7 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   inspection: "inspection",
   compliance: "compliance",
   damage: "fleet",
+  card: "fuel",
   stock: "fleet",
   warranty: "fleet",
   uvv: "fleet",
@@ -621,6 +623,55 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         severity: "yellow",
         actionRequired: true,
         daysUntil: wsDaysUntil(next, today),
+      });
+    }
+  }
+
+  // 14. Топливные карты: срок истекает в ближайшие 30 дней или уже вышел, а
+  // также утерянные/заблокированные — их надо перевыпустить.
+  const { data: cards } = await supabase
+    .from("fuel_cards")
+    .select("id, card_number, valid_until, status")
+    .eq("organization_id", orgId)
+    .in("status", ["active", "lost", "blocked"]);
+  for (const c of (cards ?? []) as {
+    id: string; card_number: string; valid_until: string | null; status: string;
+  }[]) {
+    if (c.status === "lost" || c.status === "blocked") {
+      out.push({
+        key: `card-${c.id}`,
+        category: "card",
+        title: c.card_number,
+        detail: t("de", c.status === "lost" ? "fcStLost" : "fcStBlocked"),
+        href: `/cards/registry/${c.id}`,
+        severity: "yellow",
+        actionRequired: true,
+      });
+      continue;
+    }
+    if (!c.valid_until) continue;
+    const days = wsDaysUntil(c.valid_until, today);
+    if (days < 0) {
+      out.push({
+        key: `card-${c.id}`,
+        category: "card",
+        title: c.card_number,
+        detail: tFormat("de", "fcRemExpired", { number: c.card_number }),
+        href: `/cards/registry/${c.id}`,
+        severity: "red",
+        actionRequired: true,
+        daysUntil: days,
+      });
+    } else if (days <= 30) {
+      out.push({
+        key: `card-${c.id}`,
+        category: "card",
+        title: c.card_number,
+        detail: tFormat("de", "fcRemExpiring", { number: c.card_number, days: String(days) }),
+        href: `/cards/registry/${c.id}`,
+        severity: "yellow",
+        actionRequired: true,
+        daysUntil: days,
       });
     }
   }

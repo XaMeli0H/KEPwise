@@ -1,0 +1,194 @@
+// src/lib/actions/cards.ts — топливные карты: реестр, передачи под подпись, PIN.
+// Гард: модуль 'fuel'. Журнал передач append-only (экшенов правки/удаления нет).
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
+import { clearCardPin, revealCardPin, setCardPin } from "@/lib/cards/pins";
+import { assertOwned } from "./ownership";
+import type { FuelCardStatus } from "@/types/database";
+
+async function requireFuelAccess() {
+  const session = await getSessionContext();
+  if (!session?.membership || !session.organization) throw new Error("Unauthorized");
+  if (!canEditModule(session, "fuel")) throw new Error("Forbidden");
+  return session;
+}
+
+// ── Реестр карт ─────────────────────────────────────────────────────────────
+
+export type CardInput = {
+  provider: string;
+  cardNumber: string;
+  validUntil?: string | null;
+  /** Норма расхода по карте, л/100 км. */
+  consumptionNorm?: number | null;
+  /** Месячный лимит, литры. */
+  monthlyLimitLiters?: number | null;
+  note?: string;
+};
+
+export async function addCard(
+  input: CardInput,
+): Promise<{ ok: boolean; id?: string; error?: string }> {
+  const session = await requireFuelAccess();
+  const number = input.cardNumber.trim();
+  if (!number) return { ok: false, error: "error" };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("fuel_cards")
+    .insert({
+      organization_id: session.organization!.id,
+      provider: input.provider.trim() || "Hoyer",
+      card_number: number,
+      valid_until: input.validUntil || null,
+      consumption_norm: input.consumptionNorm ?? null,
+      monthly_limit_liters: input.monthlyLimitLiters ?? null,
+      note: input.note?.trim() ?? "",
+    })
+    .select("id")
+    .single();
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/cards", "layout");
+  return { ok: true, id: data.id as string };
+}
+
+export async function updateCard(
+  id: string,
+  input: CardInput,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requireFuelAccess();
+  const number = input.cardNumber.trim();
+  if (!number) return { ok: false, error: "error" };
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("fuel_cards")
+    .update({
+      provider: input.provider.trim() || "Hoyer",
+      card_number: number,
+      valid_until: input.validUntil || null,
+      consumption_norm: input.consumptionNorm ?? null,
+      monthly_limit_liters: input.monthlyLimitLiters ?? null,
+      note: input.note?.trim() ?? "",
+    })
+    .eq("id", id)
+    .eq("organization_id", session.organization!.id);
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/cards", "layout");
+  return { ok: true };
+}
+
+export async function setCardStatus(
+  id: string,
+  status: FuelCardStatus,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requireFuelAccess();
+  const supabase = await createClient();
+  const patch: Record<string, unknown> = { status };
+  // Утерянная или заблокированная карта ни у кого не «на руках».
+  if (status === "lost" || status === "blocked" || status === "archived") {
+    patch.current_holder_id = null;
+  }
+  const { error } = await supabase
+    .from("fuel_cards")
+    .update(patch)
+    .eq("id", id)
+    .eq("organization_id", session.organization!.id);
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/cards", "layout");
+  return { ok: true };
+}
+
+// ── Передача карты (append-only + актуальный держатель на карте) ────────────
+
+export type HandoverInput = {
+  cardId: string;
+  action: "issued" | "returned";
+  /** Кому выдаём (issued) либо от кого принимаем (returned). */
+  employeeId: string | null;
+  occurredOn: string;
+  signatureDataUrl?: string | null;
+  note?: string;
+};
+
+export async function addCardHandover(
+  input: HandoverInput,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requireFuelAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  await assertOwned(supabase, "fuel_cards", input.cardId, orgId, "notFound");
+  await assertOwned(supabase, "employees", input.employeeId, orgId, "notFound");
+  if (input.action === "issued" && !input.employeeId) return { ok: false, error: "error" };
+
+  let signaturePath: string | null = null;
+  if (input.signatureDataUrl) {
+    const png = parseSignatureDataUrl(input.signatureDataUrl);
+    if (!png) return { ok: false, error: "errSignatureInvalid" };
+    const path = `${orgId}/cards/${input.cardId}/${Date.now()}.png`;
+    const { error: upErr } = await supabase.storage
+      .from("signatures")
+      .upload(path, png, { contentType: "image/png", upsert: false });
+    if (upErr) return { ok: false, error: upErr.message };
+    signaturePath = path;
+  }
+
+  const { error } = await supabase.from("fuel_card_handovers").insert({
+    organization_id: orgId,
+    card_id: input.cardId,
+    action: input.action,
+    employee_id: input.employeeId,
+    occurred_on: input.occurredOn,
+    signature_path: signaturePath,
+    note: input.note?.trim() ?? "",
+    recorded_by: session.userId,
+  });
+  if (error) return { ok: false, error: error.message };
+
+  // Текущий держатель — производная от последней передачи, но храним на карте
+  // ради быстрых списков (как assigned_employee_id у машин).
+  const { error: cardErr } = await supabase
+    .from("fuel_cards")
+    .update({ current_holder_id: input.action === "issued" ? input.employeeId : null })
+    .eq("id", input.cardId)
+    .eq("organization_id", orgId);
+  if (cardErr) return { ok: false, error: cardErr.message };
+
+  revalidatePath("/cards", "layout");
+  return { ok: true };
+}
+
+// ── PIN ─────────────────────────────────────────────────────────────────────
+
+export async function saveCardPin(
+  cardId: string,
+  pin: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requireFuelAccess();
+  const orgId = session.organization!.id;
+  const supabase = await createClient();
+  await assertOwned(supabase, "fuel_cards", cardId, orgId, "notFound");
+  const value = pin.trim();
+  const ok = value
+    ? await setCardPin(orgId, cardId, value, session.userId)
+    : await clearCardPin(orgId, cardId);
+  if (!ok) return { ok: false, error: "error" };
+  revalidatePath("/cards", "layout");
+  return { ok: true };
+}
+
+/** Показать PIN. Факт просмотра пишется в журнал внутри revealCardPin. */
+export async function showCardPin(
+  cardId: string,
+): Promise<{ ok: boolean; pin?: string; error?: string }> {
+  const session = await requireFuelAccess();
+  const orgId = session.organization!.id;
+  const supabase = await createClient();
+  await assertOwned(supabase, "fuel_cards", cardId, orgId, "notFound");
+  const pin = await revealCardPin(orgId, cardId, session.userId);
+  if (!pin) return { ok: false, error: "notFound" };
+  revalidatePath(`/cards/registry/${cardId}`);
+  return { ok: true, pin };
+}

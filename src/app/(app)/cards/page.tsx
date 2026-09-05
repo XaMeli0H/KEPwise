@@ -4,8 +4,9 @@ import { resolveLocale, t } from "@/lib/i18n/messages";
 import { HubLink } from "@/components/ui/hub-link";
 import { ComingSoonItem } from "@/components/ui/coming-soon-item";
 
-// Хаб «Тankkarten» по схеме Миши (колонка 3): живой пункт — учёт заправок и
-// расхода; остальное (карты как объекты, аудит, нормативы, PIN) — заглушки.
+// Хаб «Tankkarten» (колонка 3 схемы Миши): живые пункты — учёт заправок/расхода
+// и реестр карт. Передача карты и PIN живут ВНУТРИ карточки карты, отдельными
+// пунктами меню их не дублируем. Аудит и нормативы ждут импорта выписки Hoyer.
 export default async function CardsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -31,11 +32,11 @@ export default async function CardsPage() {
           desc={t(locale, "cardsFuelDesc")}
         />
       )}
-      <ComingSoonItem
+      <HubLink
+        href="/cards/registry"
         icon="card"
         title={t(locale, "cardsRegistry")}
         desc={t(locale, "cardsRegistryDesc")}
-        {...soon}
       />
       <ComingSoonItem
         icon="chart"
@@ -47,18 +48,6 @@ export default async function CardsPage() {
         icon="gauge"
         title={t(locale, "cardsNorm")}
         desc={t(locale, "cardsNormDesc")}
-        {...soon}
-      />
-      <ComingSoonItem
-        icon="file"
-        title={t(locale, "cardsHandover")}
-        desc={t(locale, "cardsHandoverDesc")}
-        {...soon}
-      />
-      <ComingSoonItem
-        icon="key"
-        title={t(locale, "cardsPin")}
-        desc={t(locale, "cardsPinDesc")}
         {...soon}
       />
     </div>

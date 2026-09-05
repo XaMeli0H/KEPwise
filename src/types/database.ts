@@ -274,6 +274,49 @@ export interface WorkshopEquipmentCheck {
   created_at: string;
 }
 
+export type FuelCardStatus = "active" | "blocked" | "lost" | "archived";
+export const FUEL_CARD_STATUSES: FuelCardStatus[] = ["active", "blocked", "lost", "archived"];
+export type FuelCardHandoverAction = "issued" | "returned";
+
+export interface FuelCard {
+  id: string;
+  organization_id: string;
+  provider: string;
+  card_number: string;
+  valid_until: string | null;
+  status: FuelCardStatus;
+  /** Норма расхода по карте, л/100 км. */
+  consumption_norm: number | null;
+  /** Месячный лимит, литры; расход считается за текущий календарный месяц. */
+  monthly_limit_liters: number | null;
+  /** Текущий держатель-водитель; null — карта на базе. */
+  current_holder_id: string | null;
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FuelCardHandover {
+  id: string;
+  organization_id: string;
+  card_id: string;
+  action: FuelCardHandoverAction;
+  employee_id: string | null;
+  occurred_on: string;
+  signature_path: string | null;
+  note: string;
+  recorded_by: string;
+  created_at: string;
+}
+
+export interface FuelCardPinAccess {
+  id: string;
+  organization_id: string;
+  card_id: string;
+  user_id: string;
+  occurred_at: string;
+}
+
 export type ComplaintType = "damage" | "loss" | "delay" | "other";
 export type ComplaintGlsStatus = "open" | "submitted" | "accepted" | "rejected";
 export type ComplaintInternalStatus = "open" | "in_progress" | "resolved";

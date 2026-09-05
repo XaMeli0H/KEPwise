@@ -762,6 +762,151 @@ async function main() {
     console.log("Inserted workshop stock, movements, equipment and checks");
   }
 
+
+  // ── Топливные карты Hoyer: реестр, передачи, PIN ─────────────────────────
+  const { count: cardCount } = await supabase
+    .from("fuel_cards")
+    .select("*", { count: "exact", head: true })
+    .eq("organization_id", orgId);
+
+  if (!cardCount) {
+    const { data: owner } = await supabase
+      .from("organization_members")
+      .select("user_id")
+      .eq("organization_id", orgId)
+      .eq("is_owner", true)
+      .maybeSingle();
+    const by = owner?.user_id as string;
+    const { data: cardDrivers } = await supabase
+      .from("employees")
+      .select("id, full_name")
+      .eq("organization_id", orgId)
+      .eq("is_driver", true)
+      .is("archived_at", null)
+      .order("employee_code")
+      .limit(8);
+    const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+    const drv = (i: number) => cardDrivers?.[i]?.id ?? null;
+
+    // Состояния подобраны так, чтобы на экране сразу были видны все случаи:
+    // обычные карты на руках, одна скоро истекает, одна просрочена,
+    // одна заблокирована, одна утеряна и одна свободная на базе.
+    const cards = [
+      { card_number: "7008 4412 0001", valid_until: day(500), holder: drv(0), status: "active", pin: "4417", norm: 9.5, limit: 200 },
+      { card_number: "7008 4412 0002", valid_until: day(430), holder: drv(1), status: "active", pin: "8123", norm: 9.8, limit: 160 },
+      { card_number: "7008 4412 0003", valid_until: day(365), holder: drv(2), status: "active", pin: null, norm: 10.2, limit: 220 },
+      { card_number: "7008 4412 0004", valid_until: day(21), holder: drv(3), status: "active", pin: "2290", norm: 9.0, limit: 180 },
+      { card_number: "7008 4412 0005", valid_until: day(-12), holder: drv(4), status: "active", pin: null, norm: 9.4, limit: 200 },
+      { card_number: "7008 4412 0006", valid_until: day(280), holder: null, status: "blocked", pin: null },
+      { card_number: "7008 4412 0007", valid_until: day(310), holder: null, status: "lost", pin: null },
+      { card_number: "7008 4412 0008", valid_until: day(600), holder: null, status: "active", pin: "5561" },
+    ];
+    const { data: insertedCards, error: cardsError } = await supabase
+      .from("fuel_cards")
+      .insert(
+        cards.map((c) => ({
+          organization_id: orgId,
+          provider: "Hoyer",
+          card_number: c.card_number,
+          valid_until: c.valid_until,
+          status: c.status,
+          consumption_norm: (c as { norm?: number }).norm ?? null,
+          monthly_limit_liters: (c as { limit?: number }).limit ?? null,
+          current_holder_id: c.holder,
+        })),
+      )
+      .select("id, card_number");
+    if (cardsError) throw cardsError;
+    const cardIdByNumber = new Map((insertedCards ?? []).map((c) => [c.card_number, c.id]));
+
+    // История передач: у кого карта на руках — была выдача; у утерянной ещё и
+    // возврат «в никуда» не пишем, достаточно статуса.
+    const handovers = cards
+      .filter((c) => c.holder)
+      .map((c, i) => ({
+        organization_id: orgId,
+        card_id: cardIdByNumber.get(c.card_number),
+        action: "issued" as const,
+        employee_id: c.holder,
+        occurred_on: day(-40 - i * 9),
+        note: "",
+        recorded_by: by,
+      }));
+    if (handovers.length) {
+      const { error: hError } = await supabase.from("fuel_card_handovers").insert(handovers);
+      if (hError) throw hError;
+    }
+
+    const pins = cards
+      .filter((c) => c.pin)
+      .map((c) => ({
+        card_id: cardIdByNumber.get(c.card_number),
+        organization_id: orgId,
+        pin: c.pin as string,
+        updated_by: by,
+      }));
+    if (pins.length) {
+      const { error: pError } = await supabase.from("fuel_card_pins").insert(pins);
+      if (pError) throw pError;
+    }
+    console.log("Inserted fuel cards, handovers and PINs");
+
+    // Записи топлива по машинам держателей — чтобы на карте была видна полоса
+    // «факт против нормы». Два месяца на машину: базовый и текущий.
+    const { count: fuelCount } = await supabase
+      .from("fuel_entries")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!fuelCount) {
+      const { data: holderVehicles } = await supabase
+        .from("vehicles")
+        .select("id, assigned_employee_id, current_odometer")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .not("assigned_employee_id", "is", null);
+      // Целевой расход по каждому водителю: один заметно выше нормы (демо
+      // перерасхода), остальные в пределах.
+      const targets = [8.9, 12.4, 9.6, 8.6, 10.1, 9.2, 8.4, 9.9];
+      const monthStart = (back: number) => {
+        const d = new Date();
+        d.setUTCDate(1);
+        d.setUTCMonth(d.getUTCMonth() - back);
+        return d.toISOString().slice(0, 10);
+      };
+      const entries: Record<string, unknown>[] = [];
+      (holderVehicles ?? []).forEach((v) => {
+        const idx = (cardDrivers ?? []).findIndex((d) => d.id === v.assigned_employee_id);
+        if (idx < 0) return; // машины без карты не сидим
+        const target = targets[idx % targets.length];
+        const km = 1400 + idx * 60;
+        const base = (v.current_odometer as number) - km;
+        entries.push({
+          organization_id: orgId,
+          vehicle_id: v.id,
+          period_month: monthStart(1),
+          odometer: base,
+          liters: Math.round(((target * km) / 100) * 0.98 * 10) / 10,
+          recorded_by: by,
+          comment: "",
+        });
+        entries.push({
+          organization_id: orgId,
+          vehicle_id: v.id,
+          period_month: monthStart(0),
+          odometer: v.current_odometer,
+          liters: Math.round(((target * km) / 100) * 10) / 10,
+          recorded_by: by,
+          comment: "",
+        });
+      });
+      if (entries.length) {
+        const { error: fErr } = await supabase.from("fuel_entries").insert(entries);
+        if (fErr) throw fErr;
+        console.log("Inserted", entries.length, "fuel entries for card holders");
+      }
+    }
+  }
+
   console.log("\nPilot seed complete.");
   console.log("Login: admin@kepwise.local / kepwise-demo");
 }
