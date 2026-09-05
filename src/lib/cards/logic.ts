@@ -50,12 +50,6 @@ export function overspendPct(actual: number | null, norm: number | null): number
   return Math.round(((actual - norm) / norm) * 100);
 }
 
-/** Доля нормы, израсходованная фактом (для полосы), 0…100+. */
-export function normProgress(actual: number | null, norm: number | null): number | null {
-  if (actual == null || norm == null || norm <= 0) return null;
-  return Math.round((actual / norm) * 100);
-}
-
 /** Первое число текущего месяца в ISO — граница, на которой лимит обнуляется. */
 export function monthStart(todayIso: string): string {
   return `${todayIso.slice(0, 7)}-01`;
@@ -65,4 +59,14 @@ export function monthStart(todayIso: string): string {
 export function limitProgress(spent: number, limit: number | null): number | null {
   if (limit == null || limit <= 0) return null;
   return Math.round((spent / limit) * 100);
+}
+
+/**
+ * Цвет полосы лимита по порогам: спокойно до 80 %, предупреждение на подходе,
+ * тревога за границей. Полоса — единственный прогресс в строке карты, поэтому
+ * цвет читается однозначно.
+ */
+export function limitTone(pct: number): "success" | "warning" | "danger" {
+  if (pct > 100) return "danger";
+  return pct >= 80 ? "warning" : "success";
 }

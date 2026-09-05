@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fcNoNormData: "Keine Verbrauchsdaten",
+    fcNoVehicle: "ohne Fahrzeug",
     fcLimit: "Monatslimit",
     fcLimitRow: "Limit · {spent} von {limit} l",
     fcLimitOver: "Limit überschritten",
@@ -58,7 +60,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     fcHistoryHint: "Bis zum Hoyer-Import: Verbrauch des Fahrzeugs, das der Karteninhaber fährt.",
     fcNorm: "Norm",
     fcNormLabel: "Norm {norm} l/100 km · {month}",
-    fcNoConsumption: "Kein Verbrauch erfasst",
     fcNotIssued: "Nicht ausgegeben · auf Lager",
     fcNeedAttention: "{count} brauchen Aufmerksamkeit",
     fcCardsCount: "{count} Karten",
@@ -1270,6 +1271,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fcNoNormData: "Нет данных о расходе",
+    fcNoVehicle: "без машины",
     fcLimit: "Лимит месяца",
     fcLimitRow: "Лимит · {spent} из {limit} л",
     fcLimitOver: "Лимит превышен",
@@ -1279,7 +1282,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     fcHistoryHint: "До импорта выписки Hoyer — расход машины, на которой ездит держатель карты.",
     fcNorm: "Норма",
     fcNormLabel: "Норма {norm} л/100 км · {month}",
-    fcNoConsumption: "Расход не заведён",
     fcNotIssued: "Не выдана · на базе",
     fcNeedAttention: "{count} требуют внимания",
     fcCardsCount: "{count} карт",
@@ -2491,6 +2493,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fcNoNormData: "Fără date de consum",
+    fcNoVehicle: "fără mașină",
     fcLimit: "Limită lunară",
     fcLimitRow: "Limită · {spent} din {limit} l",
     fcLimitOver: "Limită depășită",
@@ -2500,7 +2504,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     fcHistoryHint: "Până la importul Hoyer: consumul vehiculului condus de deținătorul cardului.",
     fcNorm: "Normă",
     fcNormLabel: "Normă {norm} l/100 km · {month}",
-    fcNoConsumption: "Consum neînregistrat",
     fcNotIssued: "Nepredat · la bază",
     fcNeedAttention: "{count} necesită atenție",
     fcCardsCount: "{count} carduri",
@@ -3712,6 +3715,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fcNoNormData: "No consumption data",
+    fcNoVehicle: "no vehicle",
     fcLimit: "Monthly limit",
     fcLimitRow: "Limit · {spent} of {limit} l",
     fcLimitOver: "Limit exceeded",
@@ -3721,7 +3726,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     fcHistoryHint: "Until the Hoyer import: consumption of the vehicle the cardholder drives.",
     fcNorm: "Norm",
     fcNormLabel: "Norm {norm} l/100 km · {month}",
-    fcNoConsumption: "No consumption yet",
     fcNotIssued: "Not issued · at base",
     fcNeedAttention: "{count} need attention",
     fcCardsCount: "{count} cards",
@@ -4933,6 +4937,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fcNoNormData: "Tüketim verisi yok",
+    fcNoVehicle: "araç yok",
     fcLimit: "Aylık limit",
     fcLimitRow: "Limit · {limit} l içinde {spent} l",
     fcLimitOver: "Limit aşıldı",
@@ -4942,7 +4948,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     fcHistoryHint: "Hoyer içe aktarımına kadar: kart sahibinin kullandığı aracın tüketimi.",
     fcNorm: "Norm",
     fcNormLabel: "Norm {norm} l/100 km · {month}",
-    fcNoConsumption: "Tüketim yok",
     fcNotIssued: "Teslim edilmedi · depoda",
     fcNeedAttention: "{count} dikkat gerektiriyor",
     fcCardsCount: "{count} kart",
@@ -6154,6 +6159,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fcNoNormData: "Brak danych o zużyciu",
+    fcNoVehicle: "bez pojazdu",
     fcLimit: "Limit miesięczny",
     fcLimitRow: "Limit · {spent} z {limit} l",
     fcLimitOver: "Limit przekroczony",
@@ -6163,7 +6170,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     fcHistoryHint: "Do importu Hoyer: zużycie pojazdu, którym jeździ posiadacz karty.",
     fcNorm: "Norma",
     fcNormLabel: "Norma {norm} l/100 km · {month}",
-    fcNoConsumption: "Brak danych o zużyciu",
     fcNotIssued: "Niewydana · na bazie",
     fcNeedAttention: "{count} wymaga uwagi",
     fcCardsCount: "{count} kart",

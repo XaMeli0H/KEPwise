@@ -5,8 +5,8 @@ import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/li
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { getCard } from "@/lib/cards/query";
-import { daysUntilExpiry } from "@/lib/cards/logic";
-import { FC_HEALTH_KEY, FC_HEALTH_TONE, TONE_PILL } from "@/lib/cards/labels";
+import { daysUntilExpiry, limitProgress, limitTone } from "@/lib/cards/logic";
+import { FC_HEALTH_KEY, FC_HEALTH_TONE, TONE_PILL, TONE_RAIL } from "@/lib/cards/labels";
 import { CardForm } from "@/components/cards/card-form";
 import { CardHandoverForm } from "@/components/cards/card-handover-form";
 import { CardPinBox } from "@/components/cards/card-pin-box";
@@ -27,6 +27,7 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
   const { card, handovers, pinAccess, hasPin, drivers, months, years } = data;
   const tone = FC_HEALTH_TONE[card.health];
   const days = daysUntilExpiry(card.valid_until, today);
+  const limitPct = limitProgress(card.spentThisMonth, card.monthly_limit_liters);
 
   return (
     <div className="space-y-3">
@@ -51,13 +52,22 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
             {days != null && days >= 0 && ` · ${days} ${t(locale, "daysShort")}`}
           </p>
         )}
-        {card.monthly_limit_liters != null && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            {tFormat(locale, "fcLimitRow", {
-              spent: formatNumber(card.spentThisMonth, locale, 0),
-              limit: formatNumber(card.monthly_limit_liters, locale, 0),
-            })}
-          </p>
+        {limitPct != null && (
+          <>
+            {/* Та же полоса, что в списке: только месячный лимит. */}
+            <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className={`h-full rounded-full ${TONE_RAIL[limitTone(limitPct)]}`}
+                style={{ width: `${Math.min(100, limitPct)}%` }}
+              />
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {tFormat(locale, "fcLimitRow", {
+                spent: formatNumber(card.spentThisMonth, locale, 0),
+                limit: formatNumber(card.monthly_limit_liters ?? 0, locale, 0),
+              })}
+            </p>
+          </>
         )}
         {card.note && <p className="mt-1 text-xs text-muted-foreground">{card.note}</p>}
       </div>

@@ -6,7 +6,7 @@ import {
   needsAttention,
   limitProgress,
   monthStart,
-  normProgress,
+  limitTone,
   overspendPct,
 } from "./logic";
 
@@ -56,7 +56,7 @@ describe("maskCardNumber", () => {
   });
 });
 
-describe("overspendPct / normProgress", () => {
+describe("overspendPct", () => {
   it("computes deviation from the norm", () => {
     expect(overspendPct(12.4, 9.8)).toBe(27);
     expect(overspendPct(8.9, 9.5)).toBe(-6);
@@ -66,11 +66,6 @@ describe("overspendPct / normProgress", () => {
     expect(overspendPct(null, 9.5)).toBeNull();
     expect(overspendPct(9.5, null)).toBeNull();
     expect(overspendPct(9.5, 0)).toBeNull();
-  });
-  it("progress is the share of the norm used", () => {
-    expect(normProgress(9.5, 9.5)).toBe(100);
-    expect(normProgress(12.4, 9.8)).toBe(127);
-    expect(normProgress(null, 9.5)).toBeNull();
   });
 });
 
@@ -84,5 +79,15 @@ describe("monthStart / limitProgress", () => {
     expect(limitProgress(240, 200)).toBe(120);
     expect(limitProgress(0, 200)).toBe(0);
     expect(limitProgress(50, null)).toBeNull();
+  });
+});
+
+describe("limitTone", () => {
+  it("stays calm well inside the limit and warns near the edge", () => {
+    expect(limitTone(0)).toBe("success");
+    expect(limitTone(79)).toBe("success");
+    expect(limitTone(80)).toBe("warning");
+    expect(limitTone(100)).toBe("warning");
+    expect(limitTone(101)).toBe("danger");
   });
 });
