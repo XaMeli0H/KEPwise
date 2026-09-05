@@ -11,13 +11,6 @@ import { daysUntilExpiry, limitProgress, limitTone, overspendPct } from "@/lib/c
 import { FC_HEALTH_KEY, FC_HEALTH_TONE, TONE_PILL, TONE_RAIL } from "@/lib/cards/labels";
 import type { CardRow } from "@/lib/cards/query";
 
-/** «2026-09» → «сентябрь» на языке пользователя. */
-function monthName(ym: string, locale: Locale): string {
-  const d = new Date(`${ym}-01T00:00:00Z`);
-  if (Number.isNaN(d.getTime())) return ym;
-  return new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" }).format(d);
-}
-
 /** Последние 4 знака номера отдельно — маска рисуется точками, как в макете. */
 function tail(cardNumber: string): string {
   const clean = cardNumber.replace(/\s+/g, "");
@@ -37,7 +30,7 @@ export function CardLine({
   const pct = overspendPct(card.actualConsumption, card.consumption_norm);
   const over = pct != null && pct > 0;
   const days = daysUntilExpiry(card.valid_until, today);
-  const limitPct = limitProgress(card.spentThisMonth, card.monthly_limit_liters);
+  const limitPct = limitProgress(card.spentInMonth, card.monthly_limit_liters);
   const overLimit = limitPct != null && limitPct > 100;
 
   // Карта у водителя, а расход считается по машине. Если машина не закреплена,
@@ -90,7 +83,7 @@ export function CardLine({
           </div>
           <p className={`mt-2 text-xs ${overLimit ? "font-medium text-danger" : "text-muted-foreground"}`}>
             {tFormat(locale, "fcLimitRow", {
-              spent: formatNumber(card.spentThisMonth, locale, 0),
+              spent: formatNumber(card.spentInMonth, locale, 0),
               limit: formatNumber(card.monthly_limit_liters ?? 0, locale, 0),
             })}
             {overLimit && ` · ${t(locale, "fcLimitOver")}`}
@@ -99,15 +92,13 @@ export function CardLine({
       )}
 
       {/* Норма против факта — отношение, а не прогресс: число с бейджем.
-          Месяц подписан, потому что факт берётся за последний месяц с
-          заправками и может отличаться от месяца лимита. */}
+          Месяц не дублируем: он один на весь список, в переключателе сверху. */}
       {!dim && (
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <span className="truncate text-xs text-muted-foreground">
             {card.consumption_norm != null && card.actualConsumption != null
-              ? tFormat(locale, "fcNormLabel", {
+              ? tFormat(locale, "fcNormOnly", {
                   norm: formatNumber(card.consumption_norm, locale, 1),
-                  month: card.actualMonth ? monthName(card.actualMonth, locale) : "",
                 })
               : t(locale, "fcNoNormData")}
           </span>

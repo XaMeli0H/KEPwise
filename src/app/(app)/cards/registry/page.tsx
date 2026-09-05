@@ -9,6 +9,8 @@ import { needsAttention, overspendPct } from "@/lib/cards/logic";
 import { CardForm } from "@/components/cards/card-form";
 import { CardLine } from "@/components/cards/card-line";
 import { FleetSearchList } from "@/components/fleet/fleet-search-list";
+import { MonthSwitcher } from "@/components/cards/month-switcher";
+import { formatNumber } from "@/lib/i18n/datetime";
 import { FC_HEALTH_KEY } from "@/lib/cards/labels";
 
 type Filter = "all" | "overspend" | "expiring" | "blocked";
@@ -16,7 +18,7 @@ type Filter = "all" | "overspend" | "expiring" | "blocked";
 export default async function CardsRegistryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ f?: string }>;
+  searchParams: Promise<{ f?: string; m?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -28,8 +30,10 @@ export default async function CardsRegistryPage({
   const sp = await searchParams;
   const filter: Filter =
     sp.f === "overspend" || sp.f === "expiring" || sp.f === "blocked" ? sp.f : "all";
+  // Месяц из адреса — только строгий «YYYY-MM», иначе текущий.
+  const requested = /^\d{4}-\d{2}$/.test(sp.m ?? "") ? sp.m : undefined;
 
-  const { cards } = await getCards(session.organization.id, today);
+  const { cards, months, month } = await getCards(session.organization.id, today, requested);
   const attention = cards.filter((c) => needsAttention(c.health)).length;
   const isOver = (c: (typeof cards)[number]) => {
     const pct = overspendPct(c.actualConsumption, c.consumption_norm);
@@ -47,7 +51,10 @@ export default async function CardsRegistryPage({
     `inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border px-3 text-xs font-medium ${
       active ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card text-muted-foreground"
     }`;
-  const href = (f: Filter) => (f === "all" ? "/cards/registry" : `/cards/registry?f=${f}`);
+  // Месяц переживает смену фильтра — иначе выбор сбрасывался бы на каждый чип.
+  const href = (f: Filter) =>
+    `/cards/registry?${new URLSearchParams(f === "all" ? { m: month } : { f, m: month })}`;
+  const monthLiters = visible.reduce((sum, c) => sum + c.spentInMonth, 0);
 
   return (
     <div className="space-y-3">
@@ -58,6 +65,8 @@ export default async function CardsRegistryPage({
           {attention > 0 && ` · ${tFormat(locale, "fcNeedAttention", { count: String(attention) })}`}
         </p>
       </div>
+
+      <MonthSwitcher months={months} current={month} filter={filter} locale={locale} />
 
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
         <Link href={href("all")} className={chip(filter === "all")}>
@@ -73,6 +82,12 @@ export default async function CardsRegistryPage({
           {t(locale, "fcFilterBlocked")}
         </Link>
       </div>
+
+      {monthLiters > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {tFormat(locale, "fcMonthTotal", { liters: formatNumber(monthLiters, locale, 0) })}
+        </p>
+      )}
 
       <FleetSearchList
         cards={visible.map((c) => ({

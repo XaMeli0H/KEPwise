@@ -1,9 +1,9 @@
 // I/O-слой топливных карт: реестр и карточка карты одним заходом.
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
-import { getFuelOverview } from "@/lib/fuel/query";
+import { getFuelMonthsByVehicle, getFuelOverview } from "@/lib/fuel/query";
 import { litersPer100 } from "@/lib/fuel/calc";
-import { cardHealth, monthStart, type CardHealth } from "./logic";
+import { cardHealth, type CardHealth } from "./logic";
 import type { FuelCard, FuelCardHandover, FuelCardPinAccess } from "@/types/database";
 
 export type DriverOption = { id: string; full_name: string };
@@ -13,19 +13,20 @@ export type CardRow = FuelCard & {
   health: CardHealth;
   /** Машина держателя — расход считаем по ней. */
   plateNumber: string | null;
-  /** Факт л/100 км за последний месяц с данными; null — данных нет. */
+  /** Факт л/100 км за ВЫБРАННЫЙ месяц; null — за этот месяц данных нет. */
   actualConsumption: number | null;
-  /** Месяц факта (YYYY-MM) — подпись под полосой. */
-  actualMonth: string | null;
-  /** Литры за ТЕКУЩИЙ календарный месяц — счётчик месячного лимита. */
-  spentThisMonth: number;
+  /** Литры за ВЫБРАННЫЙ месяц — счётчик месячного лимита. */
+  spentInMonth: number;
 };
 
 export async function getCards(
   orgId: string,
   today: string,
-): Promise<{ cards: CardRow[]; drivers: DriverOption[] }> {
+  /** Месяц «YYYY-MM», за который показываем цифры. По умолчанию текущий. */
+  month?: string,
+): Promise<{ cards: CardRow[]; drivers: DriverOption[]; months: string[]; month: string }> {
   const supabase = await createClient();
+  const selected = month ?? today.slice(0, 7);
   const [{ data: cards }, { data: employees }, { data: vehicles }, fuel] = await Promise.all([
     supabase
       .from("fuel_cards")
@@ -44,19 +45,8 @@ export async function getCards(
       .select("id, plate_number, assigned_employee_id")
       .eq("organization_id", orgId)
       .eq("is_archived", false),
-    getFuelOverview(orgId),
+    getFuelMonthsByVehicle(orgId),
   ]);
-  // Расход текущего месяца — счётчик лимита. 1-го числа запись за новый месяц
-  // ещё не создана, поэтому счётчик обнуляется сам.
-  const { data: monthEntries } = await supabase
-    .from("fuel_entries")
-    .select("vehicle_id, liters")
-    .eq("organization_id", orgId)
-    .eq("period_month", monthStart(today));
-  const spentByVehicle = new Map<string, number>();
-  for (const e of monthEntries ?? []) {
-    spentByVehicle.set(e.vehicle_id, (spentByVehicle.get(e.vehicle_id) ?? 0) + Number(e.liters));
-  }
   const names = new Map((employees ?? []).map((e) => [e.id as string, e.full_name as string]));
   // Карта у водителя, а расход считается по машине — связываем через закрепление.
   const vehicleByDriver = new Map(
@@ -64,11 +54,13 @@ export async function getCards(
       .filter((v) => v.assigned_employee_id)
       .map((v) => [v.assigned_employee_id as string, v as { id: string; plate_number: string }]),
   );
-  const fuelByVehicle = new Map(fuel.map((f) => [f.vehicleId, f]));
+  // Текущий месяц всегда в списке, даже если заправок ещё нет: именно с него
+  // начинается новый лимит, и его пустая полоса — валидное состояние.
+  const months = [...new Set([today.slice(0, 7), selected, ...fuel.months])].sort().reverse();
   return {
     cards: ((cards ?? []) as FuelCard[]).map((c) => {
       const vehicle = c.current_holder_id ? vehicleByDriver.get(c.current_holder_id) : undefined;
-      const latest = vehicle ? (fuelByVehicle.get(vehicle.id)?.latest ?? null) : null;
+      const row = vehicle ? (fuel.byVehicle.get(vehicle.id)?.get(selected) ?? null) : null;
       return {
         ...c,
         consumption_norm: c.consumption_norm == null ? null : Number(c.consumption_norm),
@@ -77,14 +69,15 @@ export async function getCards(
         holderName: c.current_holder_id ? (names.get(c.current_holder_id) ?? null) : null,
         health: cardHealth(c.status, c.valid_until, today),
         plateNumber: vehicle?.plate_number ?? null,
-        actualConsumption: latest?.lPer100 ?? null,
-        actualMonth: latest?.periodMonth?.slice(0, 7) ?? null,
-        spentThisMonth: vehicle ? (spentByVehicle.get(vehicle.id) ?? 0) : 0,
+        actualConsumption: row?.lPer100 ?? null,
+        spentInMonth: row?.liters ?? 0,
       };
     }),
     drivers: ((employees ?? []) as { id: string; full_name: string; is_driver: boolean }[])
       .filter((e) => e.is_driver)
       .map((e) => ({ id: e.id, full_name: e.full_name })),
+    months,
+    month: selected,
   };
 }
 
@@ -210,9 +203,7 @@ export async function getCard(
       health: cardHealth(c.status, c.valid_until, today),
       plateNumber: vehicle?.plate_number ?? null,
       actualConsumption: latest?.lPer100 ?? null,
-      actualMonth: latest?.periodMonth?.slice(0, 7) ?? null,
-      spentThisMonth:
-        months.find((m) => m.month === today.slice(0, 7))?.liters ?? 0,
+      spentInMonth: months.find((m) => m.month === today.slice(0, 7))?.liters ?? 0,
     },
     handovers: hs.map((h) => ({
       ...h,

@@ -154,6 +154,30 @@ export async function getFuelOverview(orgId: string): Promise<VehicleFuel[]> {
   });
 }
 
+/**
+ * Помесячные показатели по каждой машине: vehicleId → «YYYY-MM» → строка месяца.
+ * Нужно там, где месяц выбирает пользователь (например, реестр топливных карт),
+ * а не только последний с данными. Плюс список месяцев, где вообще есть записи.
+ */
+export async function getFuelMonthsByVehicle(
+  orgId: string,
+): Promise<{ byVehicle: Map<string, Map<string, FuelMonthRow>>; months: string[] }> {
+  const { vehicles, entries } = await loadOrg(orgId);
+  const grouped = groupByVehicle(entries);
+  const byVehicle = new Map<string, Map<string, FuelMonthRow>>();
+  const months = new Set<string>();
+  for (const v of vehicles) {
+    const perMonth = new Map<string, FuelMonthRow>();
+    for (const r of computeRows(v, grouped.get(v.id) ?? [])) {
+      const ym = r.periodMonth.slice(0, 7);
+      perMonth.set(ym, r);
+      months.add(ym);
+    }
+    byVehicle.set(v.id, perMonth);
+  }
+  return { byVehicle, months: [...months].sort().reverse() };
+}
+
 /** Flat per-month rows across all vehicles — for the CSV export. */
 export async function getFuelReport(orgId: string) {
   const { vehicles, entries } = await loadOrg(orgId);

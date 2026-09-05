@@ -50,11 +50,6 @@ export function overspendPct(actual: number | null, norm: number | null): number
   return Math.round(((actual - norm) / norm) * 100);
 }
 
-/** Первое число текущего месяца в ISO — граница, на которой лимит обнуляется. */
-export function monthStart(todayIso: string): string {
-  return `${todayIso.slice(0, 7)}-01`;
-}
-
 /** Доля выбранного месячного лимита в процентах; null — лимит не задан. */
 export function limitProgress(spent: number, limit: number | null): number | null {
   if (limit == null || limit <= 0) return null;

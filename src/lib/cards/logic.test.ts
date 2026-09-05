@@ -5,7 +5,6 @@ import {
   maskCardNumber,
   needsAttention,
   limitProgress,
-  monthStart,
   limitTone,
   overspendPct,
 } from "./logic";
@@ -69,11 +68,7 @@ describe("overspendPct", () => {
   });
 });
 
-describe("monthStart / limitProgress", () => {
-  it("month start is the 1st of the current month", () => {
-    expect(monthStart("2026-09-05")).toBe("2026-09-01");
-    expect(monthStart("2026-01-31")).toBe("2026-01-01");
-  });
+describe("limitProgress", () => {
   it("limit progress is the share used", () => {
     expect(limitProgress(100, 200)).toBe(50);
     expect(limitProgress(240, 200)).toBe(120);

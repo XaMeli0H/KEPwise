@@ -27,7 +27,7 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
   const { card, handovers, pinAccess, hasPin, drivers, months, years } = data;
   const tone = FC_HEALTH_TONE[card.health];
   const days = daysUntilExpiry(card.valid_until, today);
-  const limitPct = limitProgress(card.spentThisMonth, card.monthly_limit_liters);
+  const limitPct = limitProgress(card.spentInMonth, card.monthly_limit_liters);
 
   return (
     <div className="space-y-3">
@@ -63,7 +63,7 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
               {tFormat(locale, "fcLimitRow", {
-                spent: formatNumber(card.spentThisMonth, locale, 0),
+                spent: formatNumber(card.spentInMonth, locale, 0),
                 limit: formatNumber(card.monthly_limit_liters ?? 0, locale, 0),
               })}
             </p>
