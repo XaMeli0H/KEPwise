@@ -417,13 +417,17 @@ export function ImportWizard() {
           <AppIcon name="download" className="size-4" />
           {t("tplDownload")}
         </p>
+        {/* Порядок не формальность: водителя можно выбрать из списка, только
+            если сотрудники уже загружены, а карту выдать — если есть и водитель,
+            и машина. Поэтому шаги пронумерованы. */}
         <div className="flex flex-wrap gap-2">
-          {TEMPLATE_SHEETS.map((sheet) => (
+          {TEMPLATE_SHEETS.map((sheet, i) => (
             <a
               key={sheet.key}
               href={`/api/import/template?sheet=${sheet.key}`}
               className="min-h-11 flex-1 rounded-xl border border-border px-3 py-2.5 text-center text-sm font-medium"
             >
+              <span className="mr-1.5 text-muted-foreground">{i + 1}</span>
               {t(sheet.titleKey)}
             </a>
           ))}

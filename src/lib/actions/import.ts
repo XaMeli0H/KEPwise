@@ -736,8 +736,13 @@ export async function importAll(payload: ImportPayload): Promise<ImportSummary> 
   }
 
   // Закрепление машины из листа сотрудников — только когда обе стороны на месте.
+  // Считаем и обновлённые строки: у вернувшейся выгрузки inserted = 0, и по
+  // одному только inserted проход молча пропускался — «Машина» из файла тогда
+  // никуда не приезжала.
   const withVehicle = payload.employees.filter((e) => e.vehicle_ref);
-  if (withVehicle.length && summary.employees?.inserted && canEditModule(session, "fleet")) {
+  const employeesTouched =
+    (summary.employees?.inserted ?? 0) + (summary.employees?.updated ?? 0);
+  if (withVehicle.length && employeesTouched && summary.employees && canEditModule(session, "fleet")) {
     await assignVehicles(supabase, orgId, withVehicle, summary.employees.errors);
   }
 

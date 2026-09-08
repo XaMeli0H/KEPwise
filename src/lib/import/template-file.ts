@@ -254,7 +254,17 @@ export async function buildTemplateWorkbook(
   const title = help.getCell(3, 1);
   title.value = t(locale, "tplHelpIntro");
   title.font = { bold: true, size: 14, color: { argb: BRAND_NAVY } };
-  (["tplHelpRow1", "tplHelpRow2", "tplHelpRow3", "tplHelpRow4", "tplHelpRow5", "tplHelpRow6"] as const).forEach(
+  // Порядок заполнения — первым пунктом: без него водителей и машин ещё нет в
+  // выпадающих списках следующего файла.
+  ([
+    "tplHelpRow0",
+    "tplHelpRow1",
+    "tplHelpRow2",
+    "tplHelpRow3",
+    "tplHelpRow4",
+    "tplHelpRow5",
+    "tplHelpRow6",
+  ] as const).forEach(
     (key, i) => {
       const cell = help.getCell(5 + i, 1);
       cell.value = `•  ${t(locale, key)}`;
