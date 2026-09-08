@@ -3,12 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { parsePersonalIds, type PersonalIds } from "@/lib/personnel/ids";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import type { EmploymentType } from "@/types/database";
 
 async function requireEmployeeAccess() {
   const session = await getSessionContext();
-  if (!session?.membership || !session.organization) {
+  if (!hasOrgContext(session)) {
     throw new Error("Unauthorized");
   }
   const canAccess =

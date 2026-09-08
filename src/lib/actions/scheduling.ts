@@ -3,7 +3,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import { assertOwned } from "./ownership";
@@ -11,7 +11,7 @@ import type { LeaveStatus, LeaveType } from "@/types/database";
 
 async function requireSchedulingAccess() {
   const session = await getSessionContext();
-  if (!session?.membership || !session.organization) {
+  if (!hasOrgContext(session)) {
     throw new Error("Unauthorized");
   }
   const canAccess =

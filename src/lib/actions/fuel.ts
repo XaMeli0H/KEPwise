@@ -3,12 +3,12 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { assertOwned } from "./ownership";
 
 async function requireFuelAccess() {
   const session = await getSessionContext();
-  if (!session?.membership || !session.organization) {
+  if (!hasOrgContext(session)) {
     throw new Error("Unauthorized");
   }
   if (!canEditModule(session, "fuel")) {

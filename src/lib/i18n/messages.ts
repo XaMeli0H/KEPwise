@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    accessReasonRequiredHint: "Ohne Grund ist kein Zugriff möglich — der Kunde sieht ihn im Protokoll",
     personalIdsInvalid: "Bitte prüf die eingegebenen Nummern",
     invalidBic: "Der BIC besteht aus 8 oder 11 Zeichen",
     invalidIban: "Die IBAN stimmt nicht — prüf die Ziffern",
@@ -796,7 +797,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     reportProblem: "Problem melden",
     send: "Senden",
     notFound: "Nicht gefunden",
-    supportDisabledMsg: "Der Kunde hat dem Support-Zugriff nicht zugestimmt",
+    supportDisabledMsg: "Der Kunde hat den Support-Zugriff deaktiviert",
     supportDisable: "Zugriff deaktivieren",
     supportEnabled: "Support-Zugriff ist aktiv",
     supportConsentLabel: "Ich willige in die Verarbeitung meiner Daten zum Zweck des Supports ein",
@@ -1286,6 +1287,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    accessReasonRequiredHint: "Без причины вход невозможен — клиент увидит её в журнале",
     personalIdsInvalid: "Проверь введённые номера",
     invalidBic: "BIC — это 8 или 11 символов",
     invalidIban: "IBAN не сходится — проверь цифры",
@@ -2033,7 +2035,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     reportProblem: "Сообщить о проблеме",
     send: "Отправить",
     notFound: "Не найдено",
-    supportDisabledMsg: "Клиент не дал согласие на доступ поддержки",
+    supportDisabledMsg: "Клиент отключил доступ поддержки",
     supportDisable: "Отключить доступ",
     supportEnabled: "Доступ поддержки включён",
     supportConsentLabel: "Я даю согласие на обработку моих данных для оказания поддержки",
@@ -2523,6 +2525,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    accessReasonRequiredHint: "Fără motiv accesul nu este posibil — clientul îl vede în jurnal",
     personalIdsInvalid: "Verifică numerele introduse",
     invalidBic: "BIC-ul are 8 sau 11 caractere",
     invalidIban: "IBAN-ul nu se verifică — verifică cifrele",
@@ -3270,7 +3273,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     reportProblem: "Raportează o problemă",
     send: "Trimite",
     notFound: "Negăsit",
-    supportDisabledMsg: "Clientul nu a permis accesul suportului",
+    supportDisabledMsg: "Clientul a dezactivat accesul suportului",
     supportDisable: "Dezactivează accesul",
     supportEnabled: "Accesul suportului este activ",
     supportConsentLabel: "Sunt de acord cu prelucrarea datelor mele în scopul suportului",
@@ -3760,6 +3763,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    accessReasonRequiredHint: "A reason is required — the customer sees it in the access log",
     personalIdsInvalid: "Please check the numbers you entered",
     invalidBic: "A BIC is 8 or 11 characters long",
     invalidIban: "This IBAN does not check out — verify the digits",
@@ -4507,7 +4511,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     reportProblem: "Report a problem",
     send: "Send",
     notFound: "Not found",
-    supportDisabledMsg: "Customer has not granted support access",
+    supportDisabledMsg: "The customer has turned off support access",
     supportDisable: "Disable access",
     supportEnabled: "Support access is on",
     supportConsentLabel: "I consent to processing my data for support purposes",
@@ -4997,6 +5001,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    accessReasonRequiredHint: "Gerekçe olmadan giriş yapılamaz — müşteri bunu kayıtta görür",
     personalIdsInvalid: "Girilen numaraları kontrol et",
     invalidBic: "BIC 8 veya 11 karakterdir",
     invalidIban: "IBAN doğrulanmadı — rakamları kontrol et",
@@ -5744,7 +5749,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     reportProblem: "Sorun bildir",
     send: "Gönder",
     notFound: "Bulunamadı",
-    supportDisabledMsg: "Müşteri destek erişimine izin vermedi",
+    supportDisabledMsg: "Müşteri destek erişimini kapattı",
     supportDisable: "Erişimi kapat",
     supportEnabled: "Destek erişimi açık",
     supportConsentLabel: "Destek amacıyla verilerimin işlenmesine onay veriyorum",
@@ -6234,6 +6239,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    accessReasonRequiredHint: "Bez powodu dostęp nie jest możliwy — klient zobaczy go w dzienniku",
     personalIdsInvalid: "Sprawdź wprowadzone numery",
     invalidBic: "BIC ma 8 lub 11 znaków",
     invalidIban: "IBAN się nie zgadza — sprawdź cyfry",
@@ -6981,7 +6987,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     reportProblem: "Zgłoś problem",
     send: "Wyślij",
     notFound: "Nie znaleziono",
-    supportDisabledMsg: "Klient nie wyraził zgody na dostęp wsparcia",
+    supportDisabledMsg: "Klient wyłączył dostęp wsparcia",
     supportDisable: "Wyłącz dostęp",
     supportEnabled: "Dostęp wsparcia włączony",
     supportConsentLabel: "Wyrażam zgodę na przetwarzanie moich danych w celu wsparcia",

@@ -38,7 +38,7 @@ const SECTIONS: { h: string; p: string[] }[] = [
     h: "§ 3 Weisungsrecht (Art. 28 Abs. 3 lit. a)",
     p: [
       "(1) Der Auftragsverarbeiter verarbeitet personenbezogene Daten ausschließlich auf dokumentierte Weisung des Verantwortlichen, einschließlich der bestimmungsgemäßen Nutzung der Funktionen von KEPwise, sofern keine gesetzliche Pflicht zur Verarbeitung besteht.",
-      "(2) Support-/Administrationszugriffe des Auftragsverarbeiters auf Kundendaten erfolgen nur zweckgebunden, nur nach Freigabe durch den Verantwortlichen (Support-Zugriff ist standardmäßig deaktiviert), mit dokumentiertem Grund und werden protokolliert; das Protokoll ist dem Verantwortlichen einsehbar.",
+      "(2) Support-/Administrationszugriffe des Auftragsverarbeiters auf Kundendaten erfolgen ausschließlich zweckgebunden zur Einrichtung, Wartung und Störungsbehebung. Der Support-Zugriff ist ab Einrichtung des Mandanten aktiv; der Verantwortliche kann ihn jederzeit in den Einstellungen deaktivieren. Ist er deaktiviert, erfolgt ein Zugriff nur nach vorheriger Freigabe durch den Verantwortlichen und mit dokumentiertem Grund. Jeder Zugriff wird protokolliert; das Protokoll ist dem Verantwortlichen jederzeit einsehbar.",
       "(3) Hält der Auftragsverarbeiter eine Weisung für rechtswidrig, informiert er den Verantwortlichen unverzüglich.",
     ],
   },

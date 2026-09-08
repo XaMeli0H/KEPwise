@@ -42,7 +42,12 @@ export const getSessionContext = cache(
       const cookieOrg = cookieStore.get("kepwise-active-org")?.value;
       if (cookieOrg) {
         const { data } = await supabase.from("organizations").select("*").eq("id", cookieOrg).maybeSingle();
-        if (data) {
+        // Клиент вправе отозвать доступ в любой момент, а кука активной орг живёт
+        // 30 дней. Без этой проверки оператор, вошедший ДО отключения, продолжал
+        // бы открывать страницы клиента — обещание «выключил и всё» не работало.
+        // Своя организация под тумблер не попадает: там членство, а не поддержка.
+        const ownOrg = membership?.organization_id === data?.id;
+        if (data && (ownOrg || data.support_access_enabled)) {
           organization = data;
           activeOrgId = data.id as string;
         }
@@ -167,6 +172,24 @@ export function canSeeAiUsage(session: SessionContext): boolean {
 }
 
 // Гейт биллинга: может ли активная орг ВООБЩЕ писать (создавать/редактировать).
+/**
+ * Есть ли кому действовать в активной организации.
+ *
+ * Раньше каждый гард требовал членства — и платформенный админ, вошедший в
+ * компанию клиента, упирался в «Unauthorized» ещё до проверки прав на модуль:
+ * членства в чужой орге у него нет по устройству. Режим поддержки заменяет
+ * членство ровно для этого случая. Права на конкретный модуль по-прежнему
+ * решает canEditModule — здесь только вопрос «есть ли субъект действия».
+ */
+export type OrgSessionContext = SessionContext & {
+  organization: NonNullable<SessionContext["organization"]>;
+};
+
+export function hasOrgContext(session: SessionContext | null): session is OrgSessionContext {
+  if (!session?.organization) return false;
+  return Boolean(session.membership) || session.supportMode;
+}
+
 // Персонал платформы (и режим поддержки) никогда не гейтится биллингом. Полный доступ
 // только при accessLevel 'full' (trial/active/grace). read_only/blocked ⇒ запись закрыта.
 // Нет billing-контекста (кабинет платформы без активной орг) — не блокируем.

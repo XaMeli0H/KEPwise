@@ -4,7 +4,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
 import { clearCardPin, revealCardPin, setCardPin } from "@/lib/cards/pins";
 import { assertOwned } from "./ownership";
@@ -12,7 +12,7 @@ import type { FuelCardStatus } from "@/types/database";
 
 async function requireFuelAccess() {
   const session = await getSessionContext();
-  if (!session?.membership || !session.organization) throw new Error("Unauthorized");
+  if (!hasOrgContext(session)) throw new Error("Unauthorized");
   if (!canEditModule(session, "fuel")) throw new Error("Forbidden");
   return session;
 }

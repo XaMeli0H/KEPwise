@@ -111,8 +111,8 @@ async function main() {
   } else {
     const { data: nord, error: nordError } = await supabase
       .from("organizations")
-      // support_access_enabled: без согласия клиента хост не войдёт даже наблюдателем —
-      // для демо-организации включаем сразу.
+      // support_access_enabled с миграции 082 и так true по умолчанию; оставляем
+      // явно, чтобы сид не зависел от дефолта схемы.
       .insert({ name: "Demo Nord", vehicle_limit: 10, support_access_enabled: true, carrier: "DPD" })
       .select("id")
       .single();

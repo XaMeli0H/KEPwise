@@ -141,6 +141,7 @@ export default async function AppLayout({
         supportMode={session.supportMode}
         supportExpiresAt={session.supportExpiresAt}
         activeOrgId={session.organization?.id ?? null}
+        supportAccessEnabled={session.organization?.support_access_enabled ?? false}
         supportReasonPrefill={lastEnterReason}
         feedbackCount={feedbackCount}
         reminderCount={reminderCount}

@@ -59,6 +59,11 @@ function DialogBody({
           placeholder={t("accessReasonPrompt")}
           className="min-h-9 w-full rounded-xl border border-border bg-background px-3 py-2 text-sm"
         />
+        {/* Кнопка отключена, пока поле пустое. Без этой строки отключённая
+            кнопка выглядит как «приложение не пускает». */}
+        {!reason.trim() && (
+          <p className="text-xs text-muted-foreground">{t("accessReasonRequiredHint")}</p>
+        )}
         <div className="flex justify-end gap-2 text-sm">
           <button
             type="button"

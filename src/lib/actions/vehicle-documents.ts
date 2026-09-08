@@ -4,7 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { assertOwned } from "./ownership";
 import type { VehicleDocumentType } from "@/types/database";
@@ -14,7 +14,7 @@ const DOC_MAX_BYTES = 15 * 1024 * 1024;
 
 async function requireVehicleDocAccess() {
   const session = await getSessionContext();
-  if (!session?.membership || !session.organization) throw new Error("Unauthorized");
+  if (!hasOrgContext(session)) throw new Error("Unauthorized");
   const ok =
     canEditModule(session, "fleet") ||
     canEditModule(session, "maintenance");

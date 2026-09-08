@@ -3,7 +3,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, canEditModule, isAdmin } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, isAdmin } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { MA_DOCUMENT_TYPES } from "@/types/database";
@@ -11,7 +11,7 @@ import type { MaDocumentType, MaRegistrationStatus } from "@/types/database";
 
 async function requireComplianceAccess() {
   const session = await getSessionContext();
-  if (!session?.membership || !session.organization) {
+  if (!hasOrgContext(session)) {
     throw new Error("Unauthorized");
   }
   if (!canEditModule(session, "compliance")) throw new Error("Forbidden");

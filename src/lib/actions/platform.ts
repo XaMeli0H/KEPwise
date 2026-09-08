@@ -53,6 +53,51 @@ async function setActiveOrgCookie(orgId: string): Promise<void> {
 }
 
 // Войти как организация (платформенный админ). Ставит куку + пишет аудит.
+// Служебная причина для журнала, когда клиент держит доступ открытым и мы не
+// спрашиваем её у оператора. Пустую строку БД не примет (check в миграции 060).
+const DEFAULT_ACCESS_REASON = "Доступ открыт клиентом";
+
+/**
+ * Открыть режим поддержки, если активного нет. Идемпотентно: повторный вызов
+ * при живой сессии ничего не делает, поэтому годится и для входа, и для
+ * автопродления из оболочки.
+ */
+async function ensureSupportSession(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  adminUserId: string,
+  orgId: string,
+  reason: string,
+): Promise<void> {
+  const { data: live } = await supabase
+    .from("platform_support_sessions")
+    .select("id")
+    .eq("admin_user_id", adminUserId)
+    .eq("organization_id", orgId)
+    .is("ended_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .limit(1)
+    .maybeSingle();
+  if (live) return;
+
+  const { error } = await supabase.from("platform_support_sessions").insert({
+    admin_user_id: adminUserId,
+    organization_id: orgId,
+    reason,
+  });
+  // Молчать нельзя: без сессии запись в чужой орге тихо отвергается RLS, и это
+  // выглядит как «кнопка не срабатывает».
+  if (error) {
+    console.error("[platform/ensureSupportSession] insert failed:", orgId, error.message);
+    return;
+  }
+  await supabase.from("platform_access_log").insert({
+    admin_user_id: adminUserId,
+    organization_id: orgId,
+    action: "support_start",
+    reason,
+  });
+}
+
 export async function setActiveOrg(
   orgId: string,
   reason: string,
@@ -73,9 +118,6 @@ export async function setActiveOrg(
     revalidatePath("/", "layout");
     return { ok: true };
   }
-  // DSGVO: доступ провайдера к данным клиента — только с указанной причиной (под журнал).
-  const why = reason?.trim();
-  if (!why) return { ok: false, error: "accessReasonPrompt" };
   const { data: org } = await supabase
     .from("organizations")
     .select("id, name, support_access_enabled")
@@ -85,6 +127,12 @@ export async function setActiveOrg(
   // Доступ по согласию: клиент может отключить поддержку провайдера.
   if (!org.support_access_enabled) return { ok: false, error: "supportDisabledMsg" };
 
+  // Клиент держит доступ открытым — значит уже разрешил, и причину на каждый
+  // заход не спрашиваем (см. entryNeedsReason). В журнал всё равно пишем: он
+  // виден клиенту и заменяет письмо. БД требует непустую строку — ставим
+  // служебную пометку.
+  const why = reason?.trim() || DEFAULT_ACCESS_REASON;
+
   await setActiveOrgCookie(orgId);
   await supabase.from("platform_access_log").insert({
     admin_user_id: session.userId,
@@ -92,44 +140,14 @@ export async function setActiveOrg(
     action: "enter_org",
     reason: why,
   });
-  // Уведомить владельца компании о заходе (best-effort; работает при настроенном Resend).
-  notifyOwnerOfAccess(orgId, org.name as string, why).catch(() => {});
+  // Права на редактирование — сразу: отдельный клик «включить поддержку» был
+  // ритуалом, а не решением, раз доступ уже открыт. TTL 60 минут и запись в
+  // журнале остаются, продление берёт на себя оболочка.
+  await ensureSupportSession(supabase, session.userId, orgId, why);
+  // Письма о заходе при открытом доступе не шлём — иначе клиент тонет в спаме
+  // и перестаёт их читать. Прозрачность держит журнал в его настройках.
   revalidatePath("/", "layout");
   return { ok: true };
-}
-
-// Письмо владельцу компании при заходе провайдера в его данные (прозрачность).
-async function notifyOwnerOfAccess(orgId: string, orgName: string, reason: string): Promise<void> {
-  let admin;
-  try {
-    admin = createAdminClient();
-  } catch {
-    return;
-  }
-  const { data: owner } = await admin
-    .from("organization_members")
-    .select("user_id")
-    .eq("organization_id", orgId)
-    .eq("is_owner", true)
-    .maybeSingle();
-  if (!owner) return;
-  const { data: u } = await admin.auth.admin.getUserById(owner.user_id as string);
-  const email = u?.user?.email;
-  if (!email) return;
-  // Письмо — на языке интерфейса владельца, не на языке оператора платформы.
-  const { data: prof } = await admin
-    .from("profiles")
-    .select("locale")
-    .eq("id", owner.user_id as string)
-    .maybeSingle();
-  const locale = resolveLocale(prof?.locale as string | null | undefined);
-  await sendEmail(
-    email,
-    tFormat(locale, "mailAccessSubject", { org: orgName }),
-    `<p>${tFormat(locale, "mailAccessBody1", { org: `<b>${orgName}</b>` })}</p>` +
-      `<p><b>${t(locale, "reasonLabel")}:</b> ${reason}</p>` +
-      `<p>${t(locale, "mailAccessBody2")}</p>`,
-  );
 }
 
 // Запрос на наблюдение: согласие клиента выключено — вместо отказа оператор
@@ -213,8 +231,6 @@ export async function startSupportSession(
   reason: string,
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requirePlatform();
-  const why = reason?.trim();
-  if (!why) return { ok: false, error: "accessReasonPrompt" };
   const supabase = await createClient();
   const { data: org } = await supabase
     .from("organizations")
@@ -224,18 +240,10 @@ export async function startSupportSession(
   if (!org) return { ok: false, error: "notFound" };
   if (!org.support_access_enabled) return { ok: false, error: "supportDisabledMsg" };
 
-  const { error } = await supabase.from("platform_support_sessions").insert({
-    admin_user_id: session.userId,
-    organization_id: orgId,
-    reason: why,
-  });
-  if (error) return { ok: false, error: error.message };
-  await supabase.from("platform_access_log").insert({
-    admin_user_id: session.userId,
-    organization_id: orgId,
-    action: "support_start",
-    reason: why,
-  });
+  // Причина обязательна, только когда её осмысленно спрашивать. При открытом
+  // доступе оболочка продлевает сессию сама и причины не имеет — ставим ту же
+  // служебную пометку, что и при входе.
+  await ensureSupportSession(supabase, session.userId, orgId, reason?.trim() || DEFAULT_ACCESS_REASON);
   revalidatePath("/", "layout");
   return { ok: true };
 }

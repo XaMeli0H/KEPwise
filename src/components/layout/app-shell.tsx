@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { clearActiveOrg, startSupportSession, endSupportSession } from "@/lib/actions/platform";
+import { shouldRenewSupport } from "@/lib/platform/support-request";
 import { AccessReasonDialog } from "@/components/platform/access-reason-dialog";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 
@@ -51,6 +52,7 @@ export function AppShell({
   supportMode = false,
   supportExpiresAt = null,
   activeOrgId = null,
+  supportAccessEnabled = false,
   supportReasonPrefill = "",
   feedbackCount = 0,
   reminderCount = 0,
@@ -63,6 +65,7 @@ export function AppShell({
   supportMode?: boolean;
   supportExpiresAt?: string | null;
   activeOrgId?: string | null;
+  supportAccessEnabled?: boolean;
   supportReasonPrefill?: string;
   feedbackCount?: number;
   reminderCount?: number;
@@ -87,6 +90,20 @@ export function AppShell({
   }, [supportExpiresAt]);
   const minsLeft = minutesLeft(supportExpiresAt);
   const supportActive = Boolean(supportMode && minsLeft > 0);
+
+  // Автопродление режима поддержки. TTL сессии — час (миграция 060), а занесение
+  // данных у клиента длится дольше. Истёкшая сессия не даёт ошибки: RLS молча
+  // перестаёт пропускать запись, и это выглядит как «кнопка не работает».
+  // Пока клиент держит доступ открытым, продлеваем сами. Ref держит момент, за
+  // который уже продлевали, чтобы тик раз в 30 с не слал запрос повторно.
+  const renewedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeOrgId) return;
+    if (!shouldRenewSupport({ observerMode, supportEnabled: supportAccessEnabled, minutesLeft: minsLeft })) return;
+    if (renewedFor.current === supportExpiresAt) return;
+    renewedFor.current = supportExpiresAt;
+    void startSupportSession(activeOrgId, "");
+  }, [activeOrgId, observerMode, supportAccessEnabled, minsLeft, supportExpiresAt]);
 
   // Свайп от левого края вправо → назад (как в Telegram/iOS). Edge-свайп, чтобы
   // не конфликтовать с горизонтальной прокруткой чипов внутри страницы.

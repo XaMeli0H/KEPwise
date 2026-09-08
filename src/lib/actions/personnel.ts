@@ -3,7 +3,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { renderAusweisNoticeHtml } from "@/lib/report/ausweis-notice-html";
@@ -12,7 +12,7 @@ import type { DocumentType, EmploymentType } from "@/types/database";
 
 async function requirePersonnelAccess() {
   const session = await getSessionContext();
-  if (!session?.membership || !session.organization) {
+  if (!hasOrgContext(session)) {
     throw new Error("Unauthorized");
   }
   const canAccess =
@@ -29,7 +29,7 @@ async function requirePersonnelAccess() {
 // fleet-редактора мимо app-гарда прямо на RLS-отказ.
 async function requireSickLeaveAccess() {
   const session = await getSessionContext();
-  if (!session?.membership || !session.organization) {
+  if (!hasOrgContext(session)) {
     throw new Error("Unauthorized");
   }
   const canAccess =
@@ -348,7 +348,7 @@ export async function restoreEmployee(input: { id: string }) {
 // уперся бы в неё с 500 и файлом-сиротой в бакете.
 export async function recordAusweisNotice(input: { employee_id: string }) {
   const session = await getSessionContext();
-  if (!session?.membership || !session.organization) throw new Error("Unauthorized");
+  if (!hasOrgContext(session)) throw new Error("Unauthorized");
   if (!canEditModule(session, "hr") && !canEditModule(session, "compliance")) {
     throw new Error("Forbidden");
   }

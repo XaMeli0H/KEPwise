@@ -20,3 +20,36 @@ export function supportEntryState(opts: {
   if (opts.requestPending) return "pending";
   return "request";
 }
+
+/**
+ * Нужен ли диалог причины перед входом.
+ *
+ * Причина существует ради клиента: он видит её в журнале и понимает, зачем
+ * провайдер заходил. Пока клиент держит доступ открытым, он это уже разрешил —
+ * спрашивать причину на каждый заход значит превращать её в формальность, а
+ * клиента заваливать письмами. Причина остаётся там, где она содержательна:
+ * когда доступа нет и его надо запросить.
+ */
+export function entryNeedsReason(state: SupportEntryState): state is "request" {
+  return state === "request";
+}
+
+/** За сколько минут до конца часа сессия поддержки продлевается сама. */
+export const SUPPORT_RENEW_THRESHOLD_MIN = 5;
+
+/**
+ * Пора ли продлить режим поддержки.
+ *
+ * TTL сессии — 60 минут (ограничение в БД, миграция 060). Занесение данных у
+ * клиента длится дольше, а истёкшая сессия не даёт ошибки: RLS просто перестаёт
+ * пропускать запись, и это выглядит как «кнопка не срабатывает». Поэтому пока
+ * клиент держит доступ открытым, сессия продлевается сама.
+ */
+export function shouldRenewSupport(opts: {
+  observerMode: boolean;
+  supportEnabled: boolean;
+  minutesLeft: number;
+}): boolean {
+  if (!opts.observerMode || !opts.supportEnabled) return false;
+  return opts.minutesLeft <= SUPPORT_RENEW_THRESHOLD_MIN;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canAdmin, canEditModule, canWrite, hasModuleAccess } from "@/lib/auth/session";
+import { canAdmin, canEditModule, canWrite, hasModuleAccess, hasOrgContext } from "@/lib/auth/session";
 import type { AccessLevel, BillingContext, SessionContext } from "@/types/database";
 
 const base: SessionContext = {
@@ -106,5 +106,31 @@ describe("гейт биллинга (read-only при неоплате)", () => 
 
   it("нет billing-контекста ⇒ не гейтим (grandfathered/кабинет)", () => {
     expect(canWrite(member({ fleet: "edit" }))).toBe(true);
+  });
+});
+
+describe("hasOrgContext — есть ли кому действовать в организации", () => {
+  it("обычный участник работает в своей организации", () => {
+    expect(hasOrgContext(member({ fleet: "edit" }))).toBe(true);
+  });
+
+  it("платформенный админ-наблюдатель без сессии поддержки — не действует", () => {
+    expect(hasOrgContext({ ...base, isPlatformAdmin: true, observerMode: true })).toBe(false);
+  });
+
+  it("режим поддержки заменяет членство: провайдер работает в чужой компании", () => {
+    expect(
+      hasOrgContext({ ...base, isPlatformAdmin: true, observerMode: true, supportMode: true }),
+    ).toBe(true);
+  });
+
+  it("без организации действовать негде даже в режиме поддержки", () => {
+    expect(
+      hasOrgContext({ ...base, organization: null, supportMode: true }),
+    ).toBe(false);
+  });
+
+  it("нет сессии — нет контекста", () => {
+    expect(hasOrgContext(null)).toBe(false);
   });
 });

@@ -24,6 +24,7 @@ import { Category } from "@/components/platform/category";
 import { supportEntryState } from "@/lib/platform/support-request";
 import { CredentialField } from "@/components/settings/credential-field";
 import { AccessReasonDialog } from "@/components/platform/access-reason-dialog";
+import { entryNeedsReason } from "@/lib/platform/support-request";
 import {
   SubscriptionRow,
   initialSubForm,
@@ -302,7 +303,10 @@ export function OrgRow({
               type="button"
               disabled={pending || isActive}
               onClick={() => {
-                if (entry === "own") {
+                // Причину спрашиваем только там, где она содержательна: когда
+                // доступа нет и его надо запросить. При открытом доступе клиент
+                // уже разрешил — входим сразу, как в свою организацию.
+                if (!entryNeedsReason(entry)) {
                   start(async () => {
                     const r = await setActiveOrg(org.id, "");
                     if (!r.ok) alert(tError(r.error));
