@@ -52,7 +52,8 @@ export default async function ToolsPage() {
       {canSchedule && <HubLink href="/scheduling" icon="calendar" title={t(locale, "scheduling")} />}
       {canInspection && <HubLink href="/inspection" icon="inspection" title={t(locale, "walkaround")} />}
       {(admin || canFuel) && <HubLink href="/import" icon="import" title={t(locale, "importNav")} />}
-      <HubLink href="/reminders" icon="bell" title={t(locale, "notifications")} />
+      {/* Уведомлений здесь нет намеренно: колокольчик в шапке виден на любом
+          экране, а второй вход в тот же раздел только удлиняет список. */}
       <ComingSoonItem
         icon="file"
         title={t(locale, "toolsUhb")}

@@ -43,8 +43,13 @@ export const MARKER_SHEET = "_kepwise";
 
 /** Сколько строк подготовить под данные (списки и рамка тянутся на них). */
 const DATA_ROWS = 300;
-/** Первая колонка листа-маркера, отданная под значения перечислений. */
-const OPTIONS_COL = 4;
+/**
+ * Первая колонка под значения выпадающих списков. Они лежат в скрытых колонках
+ * ТОГО ЖЕ листа, далеко справа: ссылка на другой лист в проверке — ровно то, на
+ * чём Google Sheets вис при загрузке файла. Заодно так безопаснее: вставка
+ * широкого блока данных до этих колонок не достанет.
+ */
+const OPTIONS_COL = 40;
 /** Насколько назад предлагаем годы выпуска. */
 const YEARS_BACK = 25;
 /** Единый вид даты во всех локалях: разбор всё равно принимает и другие. */
@@ -115,26 +120,30 @@ export async function buildTemplateWorkbook(
   wb.creator = "KEPwise";
   wb.created = new Date();
 
-  // Значения перечислений копим здесь: лист-маркер создаётся последним, чтобы
-  // оказаться в конце книги, — формула ссылается на него просто по имени.
-  const optionColumns: string[][] = [];
-  const ranges = new Map<string, string>();
-  const rangeFor = (options: TemplateOption[]): string => {
-    const labels = options.map((o) => (o.labelKey ? t(locale, o.labelKey) : o.value));
-    const cacheKey = labels.join(" ");
-    const cached = ranges.get(cacheKey);
-    if (cached) return cached;
-    const letter = colLetter(OPTIONS_COL + optionColumns.length);
-    optionColumns.push(labels);
-    const range = `${MARKER_SHEET}!$${letter}$1:$${letter}$${labels.length}`;
-    ranges.set(cacheKey, range);
-    return range;
-  };
 
   for (const sheet of sheets) {
     const ws = wb.addWorksheet(t(locale, sheet.titleKey), {
       views: [{ state: "frozen", ySplit: HEADER_ROW }],
     });
+
+    // Значения списков — в скрытых колонках этого же листа (см. OPTIONS_COL).
+    const ranges = new Map<string, string>();
+    let nextOptionCol = OPTIONS_COL;
+    const rangeFor = (options: TemplateOption[]): string => {
+      const labels = options.map((o) => (o.labelKey ? t(locale, o.labelKey) : o.value));
+      const cacheKey = labels.join(" ");
+      const cached = ranges.get(cacheKey);
+      if (cached) return cached;
+      const at = nextOptionCol++;
+      const letter = colLetter(at);
+      labels.forEach((label, i) => {
+        ws.getCell(i + 1, at).value = label;
+      });
+      ws.getColumn(at).hidden = true;
+      const range = `$${letter}$1:$${letter}$${labels.length}`;
+      ranges.set(cacheKey, range);
+      return range;
+    };
 
     sheet.columns.forEach((col, i) => {
       const at = i + 1;
@@ -223,9 +232,11 @@ export async function buildTemplateWorkbook(
     header.border = { bottom: { style: "medium", color: { argb: BRAND_BLUE } } };
     ws.properties.tabColor = { argb: BRAND_BLUE };
     ws.getRow(1).hidden = true;
+    // Фильтр по всему полю данных, а не по одной строке шапки: диапазон из
+    // единственной строки чужие редакторы читают как порчу.
     ws.autoFilter = {
       from: { row: HEADER_ROW, column: 1 },
-      to: { row: HEADER_ROW, column: sheet.columns.length },
+      to: { row: HEADER_ROW + DATA_ROWS, column: sheet.columns.length },
     };
   }
 
@@ -253,19 +264,15 @@ export async function buildTemplateWorkbook(
     },
   );
 
-  const marker = wb.addWorksheet(MARKER_SHEET);
+  // Служебный лист: только подпись файла, версия и соответствие имён листов.
+  // Состояние — обычное `hidden`: `veryHidden` знает только Excel, а Google
+  // Sheets на таком листе спотыкался при загрузке. Клиент теперь может его
+  // показать, но сломать нечего: разбор переживает и потерю маркера.
+  const marker = wb.addWorksheet(MARKER_SHEET, { state: "hidden" });
   marker.getRow(1).values = [TEMPLATE_MAGIC, TEMPLATE_VERSION, locale];
   sheets.forEach((sheet, idx) => {
     marker.getRow(2 + idx).values = [sheet.key, t(locale, sheet.titleKey)];
   });
-  optionColumns.forEach((labels, idx) => {
-    labels.forEach((label, r) => {
-      marker.getCell(r + 1, OPTIONS_COL + idx).value = label;
-    });
-  });
-  // Служебный лист: `veryHidden` не показать через меню «Показать лист»,
-  // поэтому клиент не откроет и не сломает его случайно.
-  marker.state = "veryHidden";
 
   const buf = await wb.xlsx.writeBuffer();
   return Buffer.from(buf);

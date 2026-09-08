@@ -35,7 +35,7 @@ describe("buildTemplateWorkbook", () => {
       t("de", "tplHelp"),
       MARKER_SHEET,
     ]);
-    expect(wb.getWorksheet(MARKER_SHEET)?.state).toBe("veryHidden");
+    expect(wb.getWorksheet(MARKER_SHEET)?.state).toBe("hidden");
   });
 
   it("names the sheets in the language of whoever downloads it", async () => {
@@ -62,7 +62,7 @@ describe("buildTemplateWorkbook", () => {
     expect(ws.getColumn(1).hidden).toBe(true);
   });
 
-  it("locks every enum column to a list on the marker sheet", async () => {
+  it("keeps every list on the sheet that uses it", async () => {
     const wb = await load("de");
     for (const sheet of TEMPLATE_SHEETS) {
       const ws = wb.getWorksheet(t("de", sheet.titleKey))!;
@@ -70,21 +70,28 @@ describe("buildTemplateWorkbook", () => {
         if (col.type !== "enum" && col.type !== "bool") return;
         const dv = ws.getCell(3, i + 1).dataValidation;
         expect(dv?.type, `${sheet.key}.${col.key}`).toBe("list");
-        expect(dv?.formulae?.[0]).toContain(MARKER_SHEET);
+        // Ссылка на ЧУЖОЙ лист — то, из-за чего Google Sheets вис на загрузке.
+        expect(dv?.formulae?.[0], `${sheet.key}.${col.key}`).not.toContain("!");
       });
     }
   });
 
+  it("hides the marker sheet with a state every editor understands", async () => {
+    const wb = await load("de");
+    // `veryHidden` знает только Excel; Google Sheets на таком листе спотыкался.
+    expect(wb.getWorksheet(MARKER_SHEET)?.state).toBe("hidden");
+  });
+
   it("offers the localized values, commas and all", async () => {
     const wb = await load("de");
-    const marker = wb.getWorksheet(MARKER_SHEET)!;
+    const ws = wb.getWorksheet(t("de", "fleet"))!;
     const values: string[] = [];
-    marker.eachRow((row) => {
+    ws.eachRow((row) => {
       row.eachCell((cell) => {
         if (typeof cell.value === "string") values.push(cell.value);
       });
     });
-    // Значения перечислений живут диапазоном на листе-маркере, а не строкой
+    // Значения живут диапазоном в скрытых колонках самого листа, а не строкой
     // через запятую: подпись с запятой такую строку разрывает.
     expect(values).toContain(t("de", "atBase"));
   });
@@ -148,9 +155,8 @@ describe("buildTemplateWorkbook", () => {
     // Справочника всех марок мира нет — список подсказывает, но не запирает.
     expect(dv?.showErrorMessage).toBeFalsy();
 
-    const marker = wb.getWorksheet(MARKER_SHEET)!;
     const values: string[] = [];
-    marker.eachRow((row) => row.eachCell((c) => typeof c.value === "string" && values.push(c.value)));
+    ws.eachRow((row) => row.eachCell((c) => typeof c.value === "string" && values.push(c.value)));
     expect(values).toContain("Ford");
     expect(values).toContain("Klaus Vogel");
   });
@@ -175,9 +181,8 @@ describe("buildTemplateWorkbook", () => {
     const ws = wb.getWorksheet(t("de", "fleet"))!;
     const at = templateSheet("vehicles")!.columns.findIndex((c) => c.key === "make") + 1;
     expect(ws.getCell(3, at).dataValidation?.type).toBe("list");
-    const marker = wb.getWorksheet(MARKER_SHEET)!;
     const values: string[] = [];
-    marker.eachRow((row) => row.eachCell((c) => typeof c.value === "string" && values.push(c.value)));
+    ws.eachRow((row) => row.eachCell((c) => typeof c.value === "string" && values.push(c.value)));
     expect(values).toContain("Mercedes-Benz");
   });
 
@@ -186,9 +191,8 @@ describe("buildTemplateWorkbook", () => {
     const ws = wb.getWorksheet(t("de", "fleet"))!;
     const at = templateSheet("vehicles")!.columns.findIndex((c) => c.key === "year") + 1;
     expect(ws.getCell(3, at).dataValidation?.type).toBe("list");
-    const marker = wb.getWorksheet(MARKER_SHEET)!;
     const values: string[] = [];
-    marker.eachRow((row) => row.eachCell((c) => values.push(String(c.value))));
+    ws.eachRow((row) => row.eachCell((c) => values.push(String(c.value))));
     expect(values).toContain(String(new Date().getFullYear()));
   });
 
