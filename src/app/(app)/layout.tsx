@@ -2,6 +2,9 @@ import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/layout/app-shell";
+import { BirthdayBanner } from "@/components/personnel/birthday-banner";
+import { AnniversaryBanner } from "@/components/personnel/anniversary-banner";
+import { anniversaryPeople, birthdayPeople, todayIso } from "@/lib/personnel/celebrations";
 import { RouteProgress } from "@/components/layout/route-progress";
 import { CanEditProvider } from "@/lib/auth/can-edit";
 import { I18nProvider } from "@/lib/i18n/context";
@@ -111,6 +114,28 @@ export default async function AppLayout({
   // чтобы владелец не пропустил его (баннер ниже показывается на каждой странице).
   if (supportRequest) reminderCount += 1;
 
+  // Именинники: плашка видна на любом экране, поэтому список читаем в оболочке.
+  // Видят её только те, кому вообще открыт раздел сотрудников.
+  let birthdayNames: string[] = [];
+  let anniversaries: { name: string; years: number }[] = [];
+  const orgToday = todayIso(session.organization?.timezone ?? null);
+  if (
+    session.organization &&
+    (isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "fleet"))
+  ) {
+    const supabase = await createClient();
+    const { data } = await supabase
+      .from("employees")
+      .select("id, full_name, birth_date, employed_since")
+      .eq("organization_id", session.organization.id)
+      .is("archived_at", null);
+    birthdayNames = birthdayPeople(data ?? [], orgToday).map((e) => e.full_name);
+    anniversaries = anniversaryPeople(data ?? [], orgToday).map(({ person, years }) => ({
+      name: person.full_name,
+      years,
+    }));
+  }
+
   // Блокирующий экран при входе: владелец/админ должен принять Договор обработки данных (AVV)
   // до начала работы. Платформенного админа и обычных сотрудников не блокируем.
   const needsAvv =
@@ -146,6 +171,8 @@ export default async function AppLayout({
         feedbackCount={feedbackCount}
         reminderCount={reminderCount}
       >
+        <BirthdayBanner names={birthdayNames} locale={locale} />
+        <AnniversaryBanner people={anniversaries} today={orgToday} />
         {supportRequest && (
           <SupportRequestBanner
             requestId={supportRequest.id}

@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    anniversaryToday: "Jubiläum im Unternehmen",
+    birthdayToday: "Geburtstag",
     tplHelpRow0: "Reihenfolge: 1 Mitarbeiter → 2 Fuhrpark → 3 Karten. Sonst stehen Fahrer und Fahrzeuge noch nicht in den Auswahllisten.",
     tplUntouched: "Einträge im System, die in dieser Datei fehlen: {count}. Der Import löscht nichts — wer wirklich raus soll, wird in seiner Karte archiviert.",
     importUpdated: "Aktualisiert",
@@ -1316,6 +1318,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    anniversaryToday: "Годовщина в компании",
+    birthdayToday: "День рождения",
     tplHelpRow0: "Порядок: 1 сотрудники → 2 автопарк → 3 карты. Иначе водителей и машин ещё нет в выпадающих списках.",
     tplUntouched: "Записей в системе, которых нет в этом файле: {count}. Импорт ничего не удаляет — кого надо убрать, архивируй в его карточке.",
     importUpdated: "Обновлено",
@@ -2583,6 +2587,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    anniversaryToday: "Aniversare în companie",
+    birthdayToday: "Zi de naștere",
     tplHelpRow0: "Ordinea: 1 angajați → 2 flotă → 3 carduri. Altfel șoferii și vehiculele încă nu apar în liste.",
     tplUntouched: "Înregistrări în sistem care lipsesc din acest fișier: {count}. Importul nu șterge nimic — cine trebuie scos se arhivează în fișa lui.",
     importUpdated: "Actualizate",
@@ -3850,6 +3856,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    anniversaryToday: "Work anniversary",
+    birthdayToday: "Birthday",
     tplHelpRow0: "Order: 1 employees → 2 fleet → 3 cards. Otherwise drivers and vehicles are not yet in the dropdowns.",
     tplUntouched: "Records in the system that are missing from this file: {count}. Import deletes nothing — archive anyone who should go in their own card.",
     importUpdated: "Updated",
@@ -5117,6 +5125,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    anniversaryToday: "Şirkette yıl dönümü",
+    birthdayToday: "Doğum günü",
     tplHelpRow0: "Sıra: 1 çalışanlar → 2 filo → 3 kartlar. Aksi halde sürücüler ve araçlar listelerde henüz yoktur.",
     tplUntouched: "Sistemde olup bu dosyada olmayan kayıtlar: {count}. İçe aktarma hiçbir şeyi silmez — çıkarılacak kişiyi kendi kartında arşivle.",
     importUpdated: "Güncellendi",
@@ -6384,6 +6394,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    anniversaryToday: "Rocznica w firmie",
+    birthdayToday: "Urodziny",
     tplHelpRow0: "Kolejność: 1 pracownicy → 2 flota → 3 karty. Inaczej kierowców i pojazdów jeszcze nie ma na listach.",
     tplUntouched: "Rekordy w systemie, których nie ma w tym pliku: {count}. Import niczego nie usuwa — kogo trzeba usunąć, zarchiwizuj w jego karcie.",
     importUpdated: "Zaktualizowano",

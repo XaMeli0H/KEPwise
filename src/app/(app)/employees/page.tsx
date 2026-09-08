@@ -7,6 +7,8 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
 import { onboardingProgress } from "@/lib/personnel/onboarding";
+import { anniversaryPeople, birthdayPeople, todayIso, yearsLabel } from "@/lib/personnel/celebrations";
+import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
 import { TourManager } from "@/components/personnel/tour-manager";
 import { documentStatus } from "@/lib/personnel/documents";
 import { absentEmployeesInRange, type AbsencePeriod } from "@/lib/scheduling/absence";
@@ -132,8 +134,22 @@ export default async function EmployeesPage({
     { n: sickN, key: "onSick", cls: "text-danger", status: "sick" },
   ];
 
+  // Именинники — наверх списка: если человека поздравляют, он должен попасться
+  // на глаза первым, а не потеряться на букву «Я».
+  const orgToday = todayIso(session.organization.timezone);
+  const celebrating = new Set(birthdayPeople(active, orgToday).map((e) => e.id));
+  const tenure = new Map(
+    anniversaryPeople(active, orgToday).map(({ person, years }) => [person.id, years]),
+  );
+
   // Roster filtered by the tapped status chip (toggle: tap again to clear).
-  const shown = statusFilter ? active.filter((e) => statusOf(e.id) === statusFilter) : active;
+  const filtered = statusFilter ? active.filter((e) => statusOf(e.id) === statusFilter) : active;
+  // Наверх — сначала именинники, потом годовщины: день рождения личнее.
+  const shown = [
+    ...filtered.filter((e) => celebrating.has(e.id)),
+    ...filtered.filter((e) => !celebrating.has(e.id) && tenure.has(e.id)),
+    ...filtered.filter((e) => !celebrating.has(e.id) && !tenure.has(e.id)),
+  ];
 
   function names(list: Employee[], max = 4) {
     const shown = list.slice(0, max);
@@ -156,6 +172,8 @@ export default async function EmployeesPage({
     const prog = onboardingProgress(e.onboarding);
     const chip = CHIP[statusOf(e.id)];
     const veh = vehByEmp.get(e.id);
+    const birthday = celebrating.has(e.id);
+    const years = tenure.get(e.id) ?? null;
     const sub = [e.is_driver ? t(locale, "driver") : null, veh, e.employee_code]
       .filter(Boolean)
       .join(" · ");
@@ -163,21 +181,49 @@ export default async function EmployeesPage({
       <Link
         key={e.id}
         href={`/employees/${e.id}`}
-        className="flex items-center gap-3 rounded-2xl bg-card p-3 shadow-sm"
+        className={
+          // Праздничная карточка: у дня рождения тёплая рамка, у годовщины —
+          // зелёная. Возраст не показываем нигде, стаж — наоборот, называем.
+          birthday
+            ? "relative flex items-center gap-3 overflow-hidden rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-card to-fuchsia-500/10 p-3 shadow-sm"
+            : years
+              ? "relative flex items-center gap-3 overflow-hidden rounded-2xl border border-emerald-400/40 bg-gradient-to-r from-emerald-500/15 via-card to-sky-500/10 p-3 shadow-sm"
+              : "flex items-center gap-3 rounded-2xl bg-card p-3 shadow-sm"
+        }
       >
         {e.photo_path && photoUrls.get(e.photo_path) ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={photoUrls.get(e.photo_path)} alt={e.full_name} className="size-12 shrink-0 rounded-full object-cover" />
+          <img
+            src={photoUrls.get(e.photo_path)}
+            alt={e.full_name}
+            className={`size-12 shrink-0 rounded-full object-cover ${birthday ? "ring-2 ring-amber-400/70" : ""}`}
+          />
         ) : (
           <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
             {initials(e.full_name)}
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{e.full_name}</p>
+          <p className="truncate font-medium">
+            {birthday && <span className="mr-1" aria-hidden>🎂</span>}
+            {!birthday && years && <span className="mr-1" aria-hidden>🎉</span>}
+            {e.full_name}
+          </p>
           {sub && <p className="truncate text-xs text-muted-foreground">{sub}</p>}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
+          {/* Праздник не должен прятать статус: именинник может быть в отпуске
+              или на больничном, и диспетчеру важнее это. Показываем оба. */}
+          {birthday && (
+            <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+              {t(locale, "birthdayToday")}
+            </span>
+          )}
+          {years && (
+            <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+              {yearsLabel(years, locale)}
+            </span>
+          )}
           <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${chip.cls}`}>
             {t(locale, chip.key)}
           </span>
@@ -194,6 +240,7 @@ export default async function EmployeesPage({
 
   return (
     <div className="space-y-4">
+      {(celebrating.size > 0 || tenure.size > 0) && <BirthdayConfetti today={orgToday} />}
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{t(locale, "employees")}</h1>
         {canEdit && (
