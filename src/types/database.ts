@@ -485,6 +485,15 @@ export interface Employee {
   /** Уволен с (дата); null = работает. Питает среднегодовые PQ-KEP-счётчики. */
   employed_until: string | null;
   notes: string;
+  /** Steuerliche Identifikationsnummer — 11 цифр без разделителей. */
+  tax_id: string;
+  /** Sozialversicherungsnummer, она же Rentenversicherungsnummer — один номер DRV. */
+  social_security_number: string;
+  /** Krankenkasse — название кассы свободным текстом. */
+  health_insurance: string;
+  /** IBAN без пробелов, верхний регистр. */
+  iban: string;
+  bic: string;
   vacation_days_per_year: number | null;
   vacation_days_adjustment: number;
   photo_path: string | null;

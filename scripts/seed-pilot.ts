@@ -201,11 +201,36 @@ async function main() {
     .eq("organization_id", orgId);
 
   if (!employeeCount) {
+    // Кадровые номера — синтетические, но формально валидные: IBAN проходит mod-97,
+    // иначе демо спотыкается о собственную проверку в форме.
+    const IBANS = [
+      "DE84370400445320130000",
+      "DE89370400445320130007",
+      "DE94370400445320130014",
+      "DE02370400445320130021",
+      "DE07370400445320130028",
+      "DE12370400445320130035",
+      "DE17370400445320130042",
+      "DE22370400445320130049",
+    ];
+    const KRANKENKASSEN = [
+      "AOK Bayern",
+      "Techniker Krankenkasse",
+      "Barmer",
+      "DAK-Gesundheit",
+      "IKK classic",
+      "Knappschaft",
+    ];
     const employees = DRIVER_NAMES.map((name, i) => ({
       organization_id: orgId,
       full_name: name,
       employee_code: `D${String(i + 1).padStart(2, "0")}`,
       is_driver: true,
+      tax_id: String(12_345_678_901 + i * 137),
+      social_security_number: `${String(12 + (i % 8)).padStart(2, "0")}${String(190555 + i).padStart(6, "0")}${name.trim().slice(-1).toUpperCase().replace(/[^A-Z]/, "M")}${String(100 + i).slice(0, 3)}`,
+      health_insurance: KRANKENKASSEN[i % KRANKENKASSEN.length],
+      iban: IBANS[i % IBANS.length],
+      bic: "COBADEFFXXX",
     }));
     await supabase.from("employees").insert(employees);
     console.log("Inserted", employees.length, "employees");

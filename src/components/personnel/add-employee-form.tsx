@@ -7,6 +7,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { addEmployeeFormAction, type AddEmployeeState } from "@/lib/actions/employees";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
+import { PersonalIdsFields } from "./personal-ids-fields";
 
 export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSuccess?: boolean }) {
   const { t } = useI18n();
@@ -48,6 +49,7 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
         <Label htmlFor="employee_code">{t("employeeCode")}</Label>
         <Input id="employee_code" name="employee_code" />
       </div>
+      <PersonalIdsFields />
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor="birth_date">{t("birthDate")}</Label>

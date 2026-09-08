@@ -22,6 +22,8 @@ import { EmployeeTourForm } from "@/components/personnel/employee-tour-form";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
+import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
+import { formatIban, formatSvNumber, formatTaxId, parsePersonalIds } from "@/lib/personnel/ids";
 import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
 import { MODULE_LABEL } from "@/lib/team/module-access";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
@@ -142,6 +144,10 @@ export default async function EmployeeDetailPage({
     "use server";
     const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
     const adjustRaw = String(formData.get("vacation_days_adjustment") ?? "").trim();
+    // Браузер не пускает форму с кривым номером (PersonalIdsFields), но запрос
+    // можно и подделать — на сервере проверяем ещё раз и падаем громко.
+    const personalIds = parsePersonalIds(formData);
+    if (!personalIds.valid) throw new Error("personalIdsInvalid");
     await setEmployeeDetails({
       employee_id: id,
       employment_type: String(formData.get("employment_type")) as EmploymentType,
@@ -154,6 +160,7 @@ export default async function EmployeeDetailPage({
       employed_until: String(formData.get("employed_until") ?? "").trim() || null,
       notes: String(formData.get("notes") ?? "").trim(),
       is_flex: formData.get("is_flex") === "on",
+      personal_ids: personalIds.values,
       vacation_days_per_year: vacationRaw ? Number(vacationRaw) : null,
       vacation_days_adjustment_delta: adjustRaw ? Number(adjustRaw) : 0,
     });
@@ -180,6 +187,18 @@ export default async function EmployeeDetailPage({
         }]
       : []),
     ...(e.address ? [{ label: t(locale, "address"), value: e.address }] : []),
+    ...(e.tax_id ? [{ label: t(locale, "taxId"), value: formatTaxId(e.tax_id) }] : []),
+    ...(e.social_security_number
+      ? [{
+          label: t(locale, "socialSecurityNumber"),
+          value: formatSvNumber(e.social_security_number),
+        }]
+      : []),
+    ...(e.health_insurance
+      ? [{ label: t(locale, "healthInsurance"), value: e.health_insurance }]
+      : []),
+    ...(e.iban ? [{ label: t(locale, "ibanLabel"), value: formatIban(e.iban) }] : []),
+    ...(e.bic ? [{ label: t(locale, "bicLabel"), value: e.bic }] : []),
   ];
 
   const { data: orgVehicles } = await supabase
@@ -391,6 +410,7 @@ export default async function EmployeeDetailPage({
             <Label htmlFor="address">{t(locale, "address")}</Label>
             <Input id="address" name="address" defaultValue={e.address} />
           </div>
+          <PersonalIdsFields values={e} />
           <div className="grid grid-cols-2 gap-2">
             <div>
               <Label htmlFor="birth_date">{t(locale, "birthDate")}</Label>

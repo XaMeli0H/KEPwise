@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { parsePersonalIds, type PersonalIds } from "@/lib/personnel/ids";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import type { EmploymentType } from "@/types/database";
 
@@ -39,7 +40,10 @@ export async function createEmployee(input: {
 
 // Form action for useActionState: returns an error key instead of throwing, so a
 // duplicate employee_code shows a friendly message instead of a 500.
-export type AddEmployeeState = { error?: "codeTaken" | "addFailed"; ok?: boolean };
+export type AddEmployeeState = {
+  error?: "codeTaken" | "addFailed" | "personalIdsInvalid";
+  ok?: boolean;
+};
 
 export async function addEmployeeFormAction(
   _prev: AddEmployeeState,
@@ -56,6 +60,10 @@ export async function addEmployeeFormAction(
   const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
   const adjustRaw = String(formData.get("vacation_days_adjustment") ?? "").trim();
   if (!fullName) return { error: "addFailed" };
+  // Кадровые номера проверяем и на сервере: браузерная проверка снимается
+  // отключённым JS или подделанным запросом.
+  const personalIds = parsePersonalIds(formData);
+  if (!personalIds.valid) return { error: "personalIdsInvalid" };
   const { error } = await supabase.from("employees").insert({
     organization_id: session.organization!.id,
     full_name: fullName,
@@ -70,6 +78,7 @@ export async function addEmployeeFormAction(
     notes: String(formData.get("notes") ?? "").trim(),
     vacation_days_per_year: vacationRaw ? Number(vacationRaw) : null,
     vacation_days_adjustment: adjustRaw ? Number(adjustRaw) : 0,
+    ...personalIds.values,
   });
   if (error) {
     return { error: error.code === "23505" ? "codeTaken" : "addFailed" };
@@ -92,6 +101,11 @@ export async function setEmployeeDetails(input: {
   employed_since?: string | null;
   employed_until?: string | null;
   notes?: string;
+  /**
+   * Кадровые номера одним блоком — уже нормализованные и проверенные
+   * parsePersonalIds на границе с формой.
+   */
+  personal_ids?: PersonalIds;
   /** FLEX-водитель («универсальный»): ездит по разным турам со своей машиной. */
   is_flex?: boolean;
   vacation_days_per_year?: number | null;
@@ -115,6 +129,7 @@ export async function setEmployeeDetails(input: {
   if (input.employed_since !== undefined) patch.employed_since = input.employed_since || null;
   if (input.employed_until !== undefined) patch.employed_until = input.employed_until || null;
   if (input.notes !== undefined) patch.notes = input.notes;
+  if (input.personal_ids !== undefined) Object.assign(patch, input.personal_ids);
   if (input.is_flex !== undefined) patch.is_flex = input.is_flex;
   if (input.vacation_days_per_year !== undefined)
     patch.vacation_days_per_year = input.vacation_days_per_year;
