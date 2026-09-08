@@ -24,10 +24,18 @@ import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
 import { formatIban, formatSvNumber, formatTaxId, parsePersonalIds } from "@/lib/personnel/ids";
-import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
+import { adjustmentForBalance, remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
+import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { MODULE_LABEL } from "@/lib/team/module-access";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
-import type { Employee, EmployeeAusweisNotice, EmployeeDocument, EmploymentType, SickLeave } from "@/types/database";
+import type {
+  Employee,
+  EmployeeAusweisNotice,
+  EmployeeDocument,
+  EmploymentType,
+  JobRole,
+  SickLeave,
+} from "@/types/database";
 
 const EMPLOYMENT_KEY: Record<EmploymentType, string> = {
   full_time: "fullTime",
@@ -133,17 +141,30 @@ export default async function EmployeeDetailPage({
   const locale = resolveLocale(session.profile?.locale);
   const today = new Date().toISOString().slice(0, 10);
   const year = Number(today.slice(0, 4));
-  const remaining = remainingVacation(
-    e.vacation_days_per_year,
-    ((vacationLeaves as VacationLeaveLite[] | null) ?? []),
-    year,
-    { employedSince: e.employed_since, adjustment: e.vacation_days_adjustment },
-  );
+  const leavesThisYear = (vacationLeaves as VacationLeaveLite[] | null) ?? [];
+  const vacationOpts = {
+    employedSince: e.employed_since,
+    prorated: e.vacation_prorated,
+  };
+  const remaining = remainingVacation(e.vacation_days_per_year, leavesThisYear, year, {
+    ...vacationOpts,
+    adjustment: e.vacation_days_adjustment,
+  });
 
   async function updateDetails(formData: FormData) {
     "use server";
     const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
-    const adjustRaw = String(formData.get("vacation_days_adjustment") ?? "").trim();
+    const balanceRaw = String(formData.get("vacation_balance") ?? "").trim();
+    const prorated = formData.get("vacation_prorated") !== null;
+    const entitlement = vacationRaw ? Number(vacationRaw) : null;
+    // Форма спрашивает готовый остаток — служебную поправку считаем сами,
+    // от лимита и уже заведённых отпусков этого года.
+    const adjustment = balanceRaw
+      ? adjustmentForBalance(Number(balanceRaw), entitlement, leavesThisYear, year, {
+          employedSince: String(formData.get("employed_since") ?? "").trim() || null,
+          prorated,
+        })
+      : 0;
     // Браузер не пускает форму с кривым номером (PersonalIdsFields), но запрос
     // можно и подделать — на сервере проверяем ещё раз и падаем громко.
     const personalIds = parsePersonalIds(formData);
@@ -161,8 +182,10 @@ export default async function EmployeeDetailPage({
       notes: String(formData.get("notes") ?? "").trim(),
       is_flex: formData.get("is_flex") === "on",
       personal_ids: personalIds.values,
-      vacation_days_per_year: vacationRaw ? Number(vacationRaw) : null,
-      vacation_days_adjustment_delta: adjustRaw ? Number(adjustRaw) : 0,
+      job_role: String(formData.get("job_role") ?? e.job_role) as JobRole,
+      vacation_days_per_year: entitlement,
+      vacation_prorated: prorated,
+      vacation_days_adjustment: adjustment,
     });
   }
 
@@ -174,9 +197,13 @@ export default async function EmployeeDetailPage({
 
   const employeeFacts: { label: string; value: string }[] = [
     { label: t(locale, "employmentType"), value: t(locale, EMPLOYMENT_KEY[e.employment_type]) },
-    ...(e.is_driver
-      ? [{ label: t(locale, "role"), value: e.is_flex ? `${t(locale, "driver")} · FLEX` : t(locale, "driver") }]
-      : []),
+    {
+      label: t(locale, "jobRole"),
+      value:
+        e.is_driver && e.is_flex
+          ? `${t(locale, JOB_ROLE_KEY[e.job_role])} · FLEX`
+          : t(locale, JOB_ROLE_KEY[e.job_role]),
+    },
     ...(e.phone ? [{ label: t(locale, "phone"), value: e.phone }] : []),
     ...(e.birth_date ? [{ label: t(locale, "birthDate"), value: e.birth_date }] : []),
     ...(e.employed_since ? [{ label: t(locale, "employedSince"), value: e.employed_since }] : []),
@@ -379,6 +406,16 @@ export default async function EmployeeDetailPage({
         </div>
         <form action={updateDetails} className="space-y-3">
           <div>
+            <Label htmlFor="job_role">{t(locale, "jobRole")}</Label>
+            <Select id="job_role" name="job_role" defaultValue={e.job_role}>
+              {JOB_ROLE_ORDER.map((role) => (
+                <option key={role} value={role}>
+                  {t(locale, JOB_ROLE_KEY[role])}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
             <Label htmlFor="employment_type">{t(locale, "employmentType")}</Label>
             <Select id="employment_type" name="employment_type" defaultValue={e.employment_type}>
               <option value="full_time">{t(locale, "fullTime")}</option>
@@ -438,24 +475,29 @@ export default async function EmployeeDetailPage({
               />
             </div>
             <div>
-              <Label htmlFor="vacation_days_adjustment">{t(locale, "vacationAdjustment")}</Label>
+              <Label htmlFor="vacation_balance">{t(locale, "vacationBalance")}</Label>
               <Input
-                id="vacation_days_adjustment"
-                name="vacation_days_adjustment"
+                id="vacation_balance"
+                name="vacation_balance"
                 type="number"
                 inputMode="numeric"
-                defaultValue=""
-                placeholder="0"
+                defaultValue={remaining ?? ""}
               />
               <p className="mt-1 text-[11px] text-muted-foreground">
-                {t(locale, "vacationAdjustmentHint")}
-                {e.vacation_days_adjustment
-                  ? ` · ${tFormat(locale, "vacationAdjustmentCurrent", {
-                      value: e.vacation_days_adjustment > 0 ? `+${e.vacation_days_adjustment}` : String(e.vacation_days_adjustment),
-                    })}`
-                  : ""}
+                {t(locale, "vacationBalanceHint")}
               </p>
             </div>
+          </div>
+          <div>
+            <Checkbox
+              id="vacation_prorated"
+              name="vacation_prorated"
+              defaultChecked={e.vacation_prorated}
+              label={t(locale, "vacationProrated")}
+            />
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {t(locale, "vacationProratedHint")}
+            </p>
           </div>
           {remaining !== null && (
             <p className="text-xs text-muted-foreground">

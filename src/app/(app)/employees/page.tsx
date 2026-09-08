@@ -15,6 +15,7 @@ import { absentEmployeesInRange, type AbsencePeriod } from "@/lib/scheduling/abs
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { t, resolveLocale } from "@/lib/i18n/messages";
+import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import type { Employee, EmployeeDocument } from "@/types/database";
 
 function initials(name: string): string {
@@ -174,7 +175,9 @@ export default async function EmployeesPage({
     const veh = vehByEmp.get(e.id);
     const birthday = celebrating.has(e.id);
     const years = tenure.get(e.id) ?? null;
-    const sub = [e.is_driver ? t(locale, "driver") : null, veh, e.employee_code]
+    // Должность в подписи вместо прежнего «Водитель / ничего»: теперь по списку
+    // видно и диспетчера, и бухгалтера, а не только тех, кто за рулём.
+    const sub = [t(locale, JOB_ROLE_KEY[e.job_role]), veh, e.employee_code]
       .filter(Boolean)
       .join(" · ");
     return (

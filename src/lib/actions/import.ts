@@ -14,6 +14,7 @@ import { t, resolveLocale } from "@/lib/i18n/messages";
 import { zoneLabelKey } from "@/lib/fleet/damage-marks";
 import { aggregateFuelMonths } from "@/lib/import/aggregate";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
+import { isJobRole } from "@/lib/personnel/job-roles";
 import {
   normalizeBic,
   normalizeIban,
@@ -120,8 +121,10 @@ async function importEmployees(
         birth_date: r.birth_date,
         employed_since: r.employed_since,
         employment_type: r.employment_type,
+        job_role: isJobRole(r.job_role) ? r.job_role : undefined,
         is_flex: r.is_flex,
         vacation_days_per_year: r.vacation_days_per_year,
+        vacation_prorated: r.vacation_prorated,
         notes: r.notes,
         tax_id: r.tax_id ? normalizeTaxId(r.tax_id) : undefined,
         social_security_number: r.social_security_number
@@ -161,10 +164,12 @@ async function importEmployees(
         birth_date: r.birth_date ?? null,
         employed_since: r.employed_since ?? null,
         employment_type: r.employment_type ?? "unknown",
-        is_driver: true,
+        // is_driver производный — его выставит триггер по должности.
+        job_role: isJobRole(r.job_role) ? r.job_role : "driver",
         is_active: true,
         is_flex: r.is_flex ?? false,
         vacation_days_per_year: r.vacation_days_per_year ?? null,
+        vacation_prorated: r.vacation_prorated ?? true,
         notes: r.notes ?? "",
         // Кадровые номера приводим к каноническому виду теми же функциями,
         // что и форма карточки: в базе они лежат нормализованными.

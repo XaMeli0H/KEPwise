@@ -225,7 +225,8 @@ async function main() {
       organization_id: orgId,
       full_name: name,
       employee_code: `D${String(i + 1).padStart(2, "0")}`,
-      is_driver: true,
+      // Должность, а не флаг: is_driver производный, его ставит триггер (086).
+      job_role: "driver",
       tax_id: String(12_345_678_901 + i * 137),
       social_security_number: `${String(12 + (i % 8)).padStart(2, "0")}${String(190555 + i).padStart(6, "0")}${name.trim().slice(-1).toUpperCase().replace(/[^A-Z]/, "M")}${String(100 + i).slice(0, 3)}`,
       health_insurance: KRANKENKASSEN[i % KRANKENKASSEN.length],

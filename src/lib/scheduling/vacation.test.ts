@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { vacationDaysUsed, remainingVacation, proratedEntitlement } from "./vacation";
+import {
+  vacationDaysUsed,
+  remainingVacation,
+  proratedEntitlement,
+  adjustmentForBalance,
+} from "./vacation";
 
 const v = (starts_on: string, ends_on: string, status: "planned" | "approved" = "approved") => ({
   leave_type: "vacation" as const,
@@ -79,5 +84,40 @@ describe("proratedEntitlement", () => {
   });
   it("null entitlement stays null", () => {
     expect(proratedEntitlement(null, "2026-07-01", 2026)).toBeNull();
+  });
+});
+
+describe("proratedEntitlement with prorated=false", () => {
+  it("gives the full annual entitlement from the first day", () => {
+    expect(proratedEntitlement(24, "2026-07-01", 2026, { prorated: false })).toBe(24);
+  });
+
+  it("still gives nothing for years before the hire year", () => {
+    expect(proratedEntitlement(24, "2026-07-01", 2025, { prorated: false })).toBe(0);
+  });
+});
+
+describe("adjustmentForBalance", () => {
+  it("returns the delta that makes the shown balance equal the entered one", () => {
+    // Лимит 24, принят в июле → 12 дней; отгуляно 5 → система считает 7.
+    // Человек говорит «на самом деле 10» → поправка +3.
+    const delta = adjustmentForBalance(10, 24, [v("2026-03-02", "2026-03-06")], 2026, {
+      employedSince: "2026-07-01",
+    });
+    expect(delta).toBe(3);
+  });
+
+  it("round-trips: applying the delta reproduces the entered balance", () => {
+    const leaves = [v("2026-03-02", "2026-03-06")];
+    const delta = adjustmentForBalance(10, 24, leaves, 2026, { employedSince: "2026-07-01" });
+    expect(remainingVacation(24, leaves, 2026, { employedSince: "2026-07-01", adjustment: delta })).toBe(10);
+  });
+
+  it("returns 0 when there is no entitlement to correct", () => {
+    expect(adjustmentForBalance(10, null, [], 2026)).toBe(0);
+  });
+
+  it("can be negative when the real balance is lower", () => {
+    expect(adjustmentForBalance(20, 30, [], 2026)).toBe(-10);
   });
 });

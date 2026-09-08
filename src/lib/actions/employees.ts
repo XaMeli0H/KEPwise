@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { parsePersonalIds, type PersonalIds } from "@/lib/personnel/ids";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
-import type { EmploymentType } from "@/types/database";
+import { JOB_ROLES, type EmploymentType, type JobRole } from "@/types/database";
+import { adjustmentForBalance } from "@/lib/scheduling/vacation";
 
 async function requireEmployeeAccess() {
   const session = await getSessionContext();
@@ -22,15 +23,20 @@ export async function createEmployee(input: {
   full_name: string;
   employee_code?: string;
   is_driver?: boolean;
+  job_role?: JobRole;
 }) {
   const session = await requireEmployeeAccess();
   const supabase = await createClient();
+
+  // is_driver производный: его выставит триггер по job_role. Старые вызовы
+  // передают только флаг — переводим его в должность.
+  const jobRole: JobRole = input.job_role ?? (input.is_driver === false ? "office" : "driver");
 
   const { error } = await supabase.from("employees").insert({
     organization_id: session.organization!.id,
     full_name: input.full_name,
     employee_code: input.employee_code ?? null,
-    is_driver: input.is_driver ?? true,
+    job_role: jobRole,
   });
 
   if (error) throw new Error(error.message);
@@ -58,7 +64,9 @@ export async function addEmployeeFormAction(
   const birth = String(formData.get("birth_date") ?? "").trim();
   const employedSince = String(formData.get("employed_since") ?? "").trim();
   const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
-  const adjustRaw = String(formData.get("vacation_days_adjustment") ?? "").trim();
+  const balanceRaw = String(formData.get("vacation_balance") ?? "").trim();
+  const prorated = formData.get("vacation_prorated") !== null;
+  const jobRole = String(formData.get("job_role") ?? "driver") as JobRole;
   if (!fullName) return { error: "addFailed" };
   // Кадровые номера проверяем и на сервере: браузерная проверка снимается
   // отключённым JS или подделанным запросом.
@@ -72,12 +80,20 @@ export async function addEmployeeFormAction(
     phone: String(formData.get("phone") ?? "").trim(),
     address: String(formData.get("address") ?? "").trim(),
     employee_code: code || null,
-    is_driver: true,
+    job_role: JOB_ROLES.includes(jobRole) ? jobRole : "driver",
     birth_date: birth || null,
     employed_since: employedSince || null,
     notes: String(formData.get("notes") ?? "").trim(),
     vacation_days_per_year: vacationRaw ? Number(vacationRaw) : null,
-    vacation_days_adjustment: adjustRaw ? Number(adjustRaw) : 0,
+    vacation_prorated: prorated,
+    // Отпусков у нового сотрудника ещё нет, поэтому поправка = введённый
+    // остаток минус то, что начислено на сегодня.
+    vacation_days_adjustment: balanceRaw
+      ? adjustmentForBalance(Number(balanceRaw), vacationRaw ? Number(vacationRaw) : null, [], new Date().getFullYear(), {
+          employedSince: employedSince || null,
+          prorated,
+        })
+      : 0,
     ...personalIds.values,
   });
   if (error) {
@@ -108,10 +124,14 @@ export async function setEmployeeDetails(input: {
   personal_ids?: PersonalIds;
   /** FLEX-водитель («универсальный»): ездит по разным турам со своей машиной. */
   is_flex?: boolean;
+  job_role?: JobRole;
   vacation_days_per_year?: number | null;
-  // Дельта к накопленной корректировке остатка: +N добавит дни, −N убавит.
-  // Поле в форме всегда стартует с 0, прибавляется к текущему значению.
-  vacation_days_adjustment_delta?: number;
+  vacation_prorated?: boolean;
+  /**
+   * Готовая поправка остатка, уже посчитанная из введённого остатка
+   * (adjustmentForBalance). Форма спрашивает остаток, а не дельту.
+   */
+  vacation_days_adjustment?: number;
 }) {
   const session = await requireEmployeeAccess();
   const supabase = await createClient();
@@ -131,19 +151,14 @@ export async function setEmployeeDetails(input: {
   if (input.notes !== undefined) patch.notes = input.notes;
   if (input.personal_ids !== undefined) Object.assign(patch, input.personal_ids);
   if (input.is_flex !== undefined) patch.is_flex = input.is_flex;
+  if (input.job_role !== undefined && JOB_ROLES.includes(input.job_role)) {
+    patch.job_role = input.job_role;
+  }
   if (input.vacation_days_per_year !== undefined)
     patch.vacation_days_per_year = input.vacation_days_per_year;
-  if (input.vacation_days_adjustment_delta) {
-    // Прибавляем дельту к текущему накопленному значению (read-modify-write).
-    const { data: cur } = await supabase
-      .from("employees")
-      .select("vacation_days_adjustment")
-      .eq("id", input.employee_id)
-      .eq("organization_id", session.organization!.id)
-      .single();
-    const base = Number(cur?.vacation_days_adjustment ?? 0);
-    patch.vacation_days_adjustment = base + input.vacation_days_adjustment_delta;
-  }
+  if (input.vacation_prorated !== undefined) patch.vacation_prorated = input.vacation_prorated;
+  if (input.vacation_days_adjustment !== undefined)
+    patch.vacation_days_adjustment = input.vacation_days_adjustment;
   const { error } = await supabase
     .from("employees")
     .update(patch)

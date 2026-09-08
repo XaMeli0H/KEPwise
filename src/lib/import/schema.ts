@@ -1,6 +1,8 @@
 // src/lib/import/schema.ts — shared shapes for import candidates (client + server).
 import type {
+  EmploymentType,
   FuelCardStatus,
+  JobRole,
   VehicleClass,
   VehicleFuelType,
   VehicleStatus,
@@ -75,7 +77,10 @@ export type EmployeeCandidate = Dup & {
   employee_code?: string;
   phone?: string;
   employed_since?: string; // YYYY-MM-DD
-  employment_type?: "full_time" | "part_time" | "mini_job" | "unknown";
+  // Весь перечень, а не три значения: шаблон предлагает все семь, и узкий тип
+  // молча ронял бы «Geschäftsführer» при возврате выгруженного файла.
+  employment_type?: EmploymentType;
+  job_role?: JobRole;
   ausweis_number?: string; // → employee_documents (doc_type 'ausweis')
   vehicle_ref?: string; // закреплённая машина (номер/бортовой)
   // Поля шаблонного импорта (см. комментарий у VehicleCandidate).
@@ -86,6 +91,7 @@ export type EmployeeCandidate = Dup & {
   is_flex?: boolean;
   tour_number?: string; // тур — свойство водителя, а не машины
   vacation_days_per_year?: number;
+  vacation_prorated?: boolean;
   tax_id?: string;
   social_security_number?: string;
   health_insurance?: string;

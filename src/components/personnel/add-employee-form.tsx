@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { addEmployeeFormAction, type AddEmployeeState } from "@/lib/actions/employees";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { Input, Label } from "@/components/ui/input";
+import { Checkbox, Input, Label, Select } from "@/components/ui/input";
+import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { PersonalIdsFields } from "./personal-ids-fields";
 
 export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSuccess?: boolean }) {
@@ -49,6 +50,16 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
         <Label htmlFor="employee_code">{t("employeeCode")}</Label>
         <Input id="employee_code" name="employee_code" />
       </div>
+      <div>
+        <Label htmlFor="job_role">{t("jobRole")}</Label>
+        <Select id="job_role" name="job_role" defaultValue="driver">
+          {JOB_ROLE_ORDER.map((role) => (
+            <option key={role} value={role}>
+              {t(JOB_ROLE_KEY[role])}
+            </option>
+          ))}
+        </Select>
+      </div>
       <PersonalIdsFields />
       <div className="grid grid-cols-2 gap-2">
         <div>
@@ -72,16 +83,24 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
           />
         </div>
         <div>
-          <Label htmlFor="vacation_days_adjustment">{t("vacationAdjustment")}</Label>
+          <Label htmlFor="vacation_balance">{t("vacationBalance")}</Label>
           <Input
-            id="vacation_days_adjustment"
-            name="vacation_days_adjustment"
+            id="vacation_balance"
+            name="vacation_balance"
             type="number"
             inputMode="numeric"
-            placeholder="0"
           />
-          <p className="mt-1 text-[11px] text-muted-foreground">{t("vacationAdjustmentHint")}</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">{t("vacationBalanceHint")}</p>
         </div>
+      </div>
+      <div>
+        <Checkbox
+          id="vacation_prorated"
+          name="vacation_prorated"
+          defaultChecked
+          label={t("vacationProrated")}
+        />
+        <p className="mt-1 text-[11px] text-muted-foreground">{t("vacationProratedHint")}</p>
       </div>
       <div>
         <Label htmlFor="notes">{t("notes")}</Label>

@@ -4,6 +4,8 @@
 // i18n-ключом подписи (шапка на языке скачавшего) и типом значения.
 // Без I/O и без React — модуль читают и серверные роуты, и тесты.
 
+import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
+
 /** Листы шаблона: по одному на направление, которое клиент заполняет отдельно. */
 export type TemplateSheetKey = "employees" | "vehicles" | "cards";
 
@@ -76,6 +78,12 @@ const EMPLOYMENT_OPTIONS: TemplateOption[] = [
   { value: "borrowed", labelKey: "maBorrowed" },
   { value: "managing_director", labelKey: "maManagingDir" },
 ];
+
+// Должности — весь список JobRole. Подписи те же, что в карточке сотрудника.
+const JOB_ROLE_OPTIONS: TemplateOption[] = JOB_ROLE_ORDER.map((role) => ({
+  value: role,
+  labelKey: JOB_ROLE_KEY[role],
+}));
 
 // Класс делит парк ровно там, где проходит граница прав и правил: 3,5 т.
 // Остальные классы не предлагаем, но принимаем при разборе — см. `accepts`.
@@ -176,11 +184,19 @@ const EMPLOYEE_COLUMNS: TemplateColumn[] = [
     width: 16,
     options: EMPLOYMENT_OPTIONS,
   },
+  {
+    key: "job_role",
+    labelKey: "jobRole",
+    type: "enum",
+    width: 20,
+    options: JOB_ROLE_OPTIONS,
+  },
   { key: "tour_number", labelKey: "tour", type: "text", width: 12 },
   { key: "is_flex", labelKey: "tplFlex", type: "bool", width: 10 },
   { key: "vehicle_ref", labelKey: "tplVehicleRef", type: "text", width: 18, suggest: "plates" },
   { key: "ausweis_number", labelKey: "tplAusweisNo", type: "text", width: 16 },
   { key: "vacation_days_per_year", labelKey: "vacationEntitlement", type: "number", width: 14 },
+  { key: "vacation_prorated", labelKey: "vacationProrated", type: "bool", width: 14 },
   { key: "tax_id", labelKey: "taxId", type: "text", width: 18 },
   { key: "social_security_number", labelKey: "socialSecurityNumber", type: "text", width: 20 },
   { key: "health_insurance", labelKey: "healthInsurance", type: "text", width: 20 },

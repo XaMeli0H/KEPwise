@@ -71,6 +71,28 @@ describe("parseTemplateWorkbook", () => {
     ]);
   });
 
+  it("returns the job role and the pro-rata switch the way the card stores them", async () => {
+    // Правило проекта: поле, появившееся у сотрудника, должно пережить круг
+    // «выгрузка → Excel → загрузка». Здесь его и сторожим.
+    const parsed = await parseTemplateWorkbook(
+      await filled({
+        employees: [
+          {
+            first_name: "Ute",
+            last_name: "Berg",
+            job_role: t("de", "jobRoleAccountant"),
+            vacation_prorated: "Nein",
+          },
+        ],
+      }),
+    );
+    expect(parsed?.result.employees[0]).toMatchObject({
+      full_name: "Ute Berg",
+      job_role: "accountant",
+      vacation_prorated: false,
+    });
+  });
+
   it("reads vehicles with German numbers and dropdown values", async () => {
     const parsed = await parseTemplateWorkbook(
       await filled({

@@ -20,6 +20,35 @@ export type EmploymentType =
   | "managing_director" // Geschäftsführer ausführend tätig (PQ-KEP)
   | "unknown";
 
+/**
+ * Должность сотрудника. Одна на человека; совместительство пишется в заметки.
+ * `is_driver` — производный флаг, его держит в согласии триггер в БД (086).
+ */
+export type JobRole =
+  | "driver"
+  | "dispatcher"
+  | "fleet_manager"
+  | "mechanic"
+  | "warehouse"
+  | "accountant"
+  | "hr"
+  | "office"
+  | "management"
+  | "other";
+
+export const JOB_ROLES: JobRole[] = [
+  "driver",
+  "dispatcher",
+  "fleet_manager",
+  "mechanic",
+  "warehouse",
+  "accountant",
+  "hr",
+  "office",
+  "management",
+  "other",
+];
+
 export type DocumentType = "contract" | "ausweis" | "drivers_license" | "other";
 
 export type LeaveType = "vacation" | "unpaid" | "other";
@@ -372,6 +401,12 @@ export const VEHICLE_DOCUMENT_TYPES: VehicleDocumentType[] = [
   "other",
 ];
 
+/** Тип полиса КАСКО/ОСАГО по-немецки: обязательная + два вида каско. */
+export type InsuranceKind = "haftpflicht" | "teilkasko" | "vollkasko";
+export const INSURANCE_KINDS: InsuranceKind[] = ["haftpflicht", "teilkasko", "vollkasko"];
+
+export type PremiumPeriod = "month" | "year";
+
 export interface VehicleDocument {
   id: string;
   organization_id: string;
@@ -381,6 +416,13 @@ export interface VehicleDocument {
   number: string | null;
   issued_on: string | null;
   expires_on: string | null;
+  /** Дальше — только для doc_type = 'insurance'; у прочих документов пусто. */
+  insurance_kind: InsuranceKind | null;
+  /** Selbstbeteiligung, евро. */
+  deductible: number | null;
+  /** Стоимость полиса, евро за premium_period. */
+  premium: number | null;
+  premium_period: PremiumPeriod | null;
   file_path: string | null;
   retention_until: string | null;
   created_at: string;
@@ -471,7 +513,9 @@ export interface Employee {
   organization_id: string;
   full_name: string;
   employee_code: string | null;
+  /** Производное от job_role — поддерживается триггером в БД, руками не пишется. */
   is_driver: boolean;
+  job_role: JobRole;
   /** FLEX-водитель («универсальный»): перемещается по разным турам со своей машиной. */
   is_flex: boolean;
   is_active: boolean;
@@ -495,7 +539,10 @@ export interface Employee {
   iban: string;
   bic: string;
   vacation_days_per_year: number | null;
+  /** Служебная поправка остатка: считается из введённого остатка, не вводится руками. */
   vacation_days_adjustment: number;
+  /** За год приёма начислять пропорционально (1/12 за месяц). */
+  vacation_prorated: boolean;
   photo_path: string | null;
   // Привязанный аккаунт (organization_members.user_id); null = без доступа в приложение.
   user_id: string | null;

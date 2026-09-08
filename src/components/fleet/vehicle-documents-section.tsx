@@ -2,7 +2,9 @@
 import { addVehicleDocument, updateVehicleDocument, deleteVehicleDocument } from "@/lib/actions/vehicle-documents";
 import { documentStatus, type DocumentStatus } from "@/lib/personnel/documents";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { Input, Label, Select } from "@/components/ui/input";
+import { Input, Label } from "@/components/ui/input";
+import { VehicleDocTypeFields } from "./insurance-fields";
+import { insuranceFields } from "@/lib/fleet/insurance";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { VehicleDocument, VehicleDocumentType } from "@/types/database";
 
@@ -38,6 +40,32 @@ const STATUS_BADGE: Record<DocumentStatus, string> = {
   no_expiry: "bg-muted text-muted-foreground",
 };
 
+
+// Короткая строчка под страховкой: вид полиса, франшиза, цена. Раскрывать
+// карточку ради этих трёх чисел не нужно — их и спрашивают чаще всего.
+const KIND_KEY: Record<string, string> = {
+  haftpflicht: "insHaftpflicht",
+  teilkasko: "insTeilkasko",
+  vollkasko: "insVollkasko",
+};
+
+function insuranceSummary(doc: VehicleDocument, locale: Locale): string {
+  // Копейки показываем, только если они есть: «500 €», но «89,90 €», а не «89,9 €».
+  const euro = (n: number) =>
+    `${n.toLocaleString(locale, {
+      minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+      maximumFractionDigits: 2,
+    })} €`;
+  const parts = [
+    doc.insurance_kind ? t(locale, KIND_KEY[doc.insurance_kind]) : null,
+    doc.deductible != null ? `${t(locale, "deductible").replace(" (€)", "")} ${euro(doc.deductible)}` : null,
+    doc.premium != null
+      ? `${euro(doc.premium)} ${t(locale, doc.premium_period === "month" ? "perMonth" : "perYear")}`
+      : null,
+  ].filter(Boolean);
+  return parts.join(" · ");
+}
+
 export function VehicleDocumentsSection({
   vehicleId,
   documents,
@@ -62,9 +90,16 @@ export function VehicleDocumentsSection({
     "use server";
     const field = (key: string) => String(formData.get(key) ?? "").trim() || null;
     const file = formData.get("file");
+    const docType = String(formData.get("doc_type"));
     await addVehicleDocument({
       vehicle_id: vehicleId,
-      doc_type: String(formData.get("doc_type")) as VehicleDocumentType,
+      doc_type: docType as VehicleDocumentType,
+      insurance: insuranceFields(docType, {
+        insurance_kind: field("insurance_kind"),
+        deductible: field("deductible"),
+        premium: field("premium"),
+        premium_period: field("premium_period"),
+      }),
       provider: field("provider"),
       number: field("number"),
       issued_on: field("issued_on"),
@@ -97,6 +132,9 @@ export function VehicleDocumentsSection({
               <p className="pl-5 text-xs text-muted-foreground">
                 {doc.expires_on ?? t(locale, "docIndefinite")}
               </p>
+              {doc.doc_type === "insurance" && insuranceSummary(doc, locale) && (
+                <p className="pl-5 text-xs text-muted-foreground">{insuranceSummary(doc, locale)}</p>
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {scanUrl && (
@@ -124,10 +162,17 @@ export function VehicleDocumentsSection({
                 "use server";
                 const field = (k: string) => String(formData.get(k) ?? "").trim() || null;
                 const file = formData.get("file");
+                const docType = String(formData.get("doc_type"));
                 await updateVehicleDocument({
                   id: doc.id,
                   vehicle_id: vehicleId,
-                  doc_type: String(formData.get("doc_type")) as VehicleDocumentType,
+                  doc_type: docType as VehicleDocumentType,
+                  insurance: insuranceFields(docType, {
+                    insurance_kind: field("insurance_kind"),
+                    deductible: field("deductible"),
+                    premium: field("premium"),
+                    premium_period: field("premium_period"),
+                  }),
                   provider: field("provider"),
                   number: field("number"),
                   issued_on: field("issued_on"),
@@ -137,18 +182,11 @@ export function VehicleDocumentsSection({
               }}
               className="space-y-2"
             >
-              <Select name="doc_type" defaultValue={doc.doc_type}>
-                <option value="registration">{t(locale, "vdocRegistration")}</option>
-                <option value="accounting_control">{t(locale, "vdocAccounting")}</option>
-                <option value="insurance">{t(locale, "vdocInsurance")}</option>
-                <option value="tuv_hu">{t(locale, "vdocTuvHu")}</option>
-                <option value="leasing">{t(locale, "vdocLeasing")}</option>
-                <option value="other">{t(locale, "otherDoc")}</option>
-              </Select>
-              <div className="grid grid-cols-2 gap-2">
-                <Input name="provider" defaultValue={doc.provider ?? ""} placeholder={t(locale, "provider")} />
-                <Input name="number" defaultValue={doc.number ?? ""} placeholder={t(locale, "docNumber")} />
-              </div>
+              <VehicleDocTypeFields
+                idPrefix={`doc-${doc.id}`}
+                defaultType={doc.doc_type}
+                defaults={doc}
+              />
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <Input name="issued_on" type="date" defaultValue={doc.issued_on ?? ""} />
@@ -221,27 +259,7 @@ export function VehicleDocumentsSection({
       {showAdd && canEdit && (
         <form action={addDoc} className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}>
           <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addDocument")}</p>
-          <div>
-            <Label htmlFor="doc_type">{t(locale, "documentType")}</Label>
-            <Select id="doc_type" name="doc_type" defaultValue="registration">
-              <option value="registration">{t(locale, "vdocRegistration")}</option>
-              <option value="accounting_control">{t(locale, "vdocAccounting")}</option>
-              <option value="insurance">{t(locale, "vdocInsurance")}</option>
-              <option value="tuv_hu">{t(locale, "vdocTuvHu")}</option>
-              <option value="leasing">{t(locale, "vdocLeasing")}</option>
-              <option value="other">{t(locale, "otherDoc")}</option>
-            </Select>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <Label htmlFor="provider">{t(locale, "provider")}</Label>
-              <Input id="provider" name="provider" />
-            </div>
-            <div>
-              <Label htmlFor="number">{t(locale, "docNumber")}</Label>
-              <Input id="number" name="number" />
-            </div>
-          </div>
+          <VehicleDocTypeFields idPrefix="new-doc" />
           <div className="grid grid-cols-2 gap-2">
             <div>
               <Label htmlFor="issued_on">{t(locale, "issuedOn")}</Label>

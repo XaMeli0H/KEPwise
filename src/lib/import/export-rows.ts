@@ -33,7 +33,7 @@ export async function exportRows(
         await supabase
           .from("employees")
           .select(
-            "id, full_name, first_name, last_name, employee_code, phone, address, birth_date, employed_since, employment_type, is_flex, vacation_days_per_year, tax_id, social_security_number, health_insurance, iban, bic, notes",
+            "id, full_name, first_name, last_name, employee_code, phone, address, birth_date, employed_since, employment_type, job_role, is_flex, vacation_days_per_year, vacation_prorated, tax_id, social_security_number, health_insurance, iban, bic, notes",
           )
           .eq("organization_id", orgId)
           .is("archived_at", null)
@@ -93,11 +93,14 @@ export async function exportRows(
         birth_date: e.birth_date,
         employed_since: e.employed_since,
         employment_type: e.employment_type === "unknown" ? null : e.employment_type,
+        job_role: e.job_role,
         tour_number: tourByEmployee.get(e.id),
         is_flex: e.is_flex ? "true" : null,
         vehicle_ref: plateByEmployee.get(e.id),
         ausweis_number: ausweisByEmployee.get(e.id),
         vacation_days_per_year: e.vacation_days_per_year,
+        // asRow выбрасывает пустое, поэтому «нет» пишем строкой, а не false.
+        vacation_prorated: e.vacation_prorated ? "true" : "false",
         tax_id: e.tax_id,
         social_security_number: e.social_security_number,
         health_insurance: e.health_insurance,

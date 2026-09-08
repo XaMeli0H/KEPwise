@@ -263,7 +263,7 @@ async function main() {
         organization_id: orgId,
         full_name: name,
         employee_code: `F-${String(i + 1).padStart(2, "0")}`,
-        is_driver: true,
+        job_role: "driver",
         employment_type: "full_time",
         employed_since: plusDays(-(400 - i * 30)),
         birth_date: i === 7 ? soonBirthday : `${birthYears[i]}-${birthDays[i]}`,
