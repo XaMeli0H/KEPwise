@@ -25,7 +25,7 @@ import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, monthLabel, type Period
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import type { Employee, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
+import type { Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
 import { resolveVehicleStage, STAGE_LABEL_KEY } from "@/lib/fleet/stage";
 
 const PERIOD_LABEL: Record<Period, string> = {
@@ -34,6 +34,9 @@ const PERIOD_LABEL: Record<Period, string> = {
   year: "periodYear",
   all: "periodAll",
 };
+
+/** Сотрудник в этой странице нужен только как ссылка: подпись, аватар. */
+type EmployeeRef = { id: string; full_name: string; photo_path: string | null };
 
 export default async function VehicleDetailPage({
   params,
@@ -68,7 +71,12 @@ export default async function VehicleDetailPage({
   const [{ data: vehicle }, { data: health }, { data: employees }] = await Promise.all([
     supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).single(),
     supabase.from("vehicle_health").select("*").eq("id", id).maybeSingle(),
-    supabase.from("employees").select("*").eq("organization_id", orgId).eq("is_active", true),
+    // Только id и имя — строки уходят в клиентский VehicleForm (см. scheduling).
+    supabase
+      .from("employees")
+      .select("id, full_name, photo_path")
+      .eq("organization_id", orgId)
+      .eq("is_active", true),
   ]);
 
   let replacement = null;
@@ -105,7 +113,9 @@ export default async function VehicleDetailPage({
   const history = tab === "vehicle" ? await getVehicleHistory(orgId, id, locale) : null;
 
   const driver = v.assigned_employee_id
-    ? (employees as Employee[] | null)?.find((e) => e.id === v.assigned_employee_id) ?? null
+    ? (employees as EmployeeRef[] | null)?.find(
+        (e) => e.id === v.assigned_employee_id,
+      ) ?? null
     : null;
   const driverName = driver?.full_name ?? null;
 
@@ -359,7 +369,11 @@ export default async function VehicleDetailPage({
               ✕ {t(locale, "cancel")}
             </Link>
           </div>
-          <VehicleForm vehicle={v} employees={(employees as Employee[]) ?? []} occupiedBy={occupiedBy} />
+          <VehicleForm
+            vehicle={v}
+            employees={(employees as EmployeeRef[]) ?? []}
+            occupiedBy={occupiedBy}
+          />
         </div>
       )}
 

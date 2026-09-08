@@ -4,7 +4,7 @@ import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { VehicleForm } from "@/components/fleet/vehicle-form";
 import { getDriverOccupancy } from "@/lib/fleet/occupancy";
 import { t, resolveLocale } from "@/lib/i18n/messages";
-import type { Employee } from "@/types/database";
+
 
 export default async function NewVehiclePage() {
   const session = await getSessionContext();
@@ -14,9 +14,11 @@ export default async function NewVehiclePage() {
   }
 
   const supabase = await createClient();
+  // Только id и имя — строки уходят в клиентский VehicleForm, а с select("*")
+  // в payload попадали бы кадровые номера и реквизиты сотрудников.
   const { data: employees } = await supabase
     .from("employees")
-    .select("*")
+    .select("id, full_name")
     .eq("organization_id", session.organization.id)
     .eq("is_active", true)
     .order("full_name");
@@ -27,7 +29,7 @@ export default async function NewVehiclePage() {
   return (
     <div>
       <h1 className="mb-4 text-xl font-semibold">{t(locale, "addVehicle")}</h1>
-      <VehicleForm employees={(employees as Employee[]) ?? []} occupiedBy={occupiedBy} />
+      <VehicleForm employees={(employees as { id: string; full_name: string }[]) ?? []} occupiedBy={occupiedBy} />
     </div>
   );
 }

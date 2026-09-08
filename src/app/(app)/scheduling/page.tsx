@@ -11,7 +11,7 @@ import { YearPlanGrid } from "@/components/scheduling/year-plan-grid";
 import { LeaveManager } from "@/components/scheduling/leave-manager";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import type { Employee, Leave, SickLeave } from "@/types/database";
+import type { Leave, SickLeave } from "@/types/database";
 
 function pad(n: number): string {
   return String(n).padStart(2, "0");
@@ -42,14 +42,17 @@ export default async function SchedulingPage({
   const orgId = session.organization.id;
 
   const [{ data: employees }, { data: leaves }, { data: sick }] = await Promise.all([
-    supabase.from("employees").select("*").eq("organization_id", orgId).order("full_name"),
+    // Только id и имя: строки уходят пропсами в клиентские компоненты, то есть
+    // в RSC-payload страницы. С select("*") туда попадали бы и кадровые номера
+    // с реквизитами — их видел бы диспетчер, которому карточка сотрудника закрыта.
+    supabase.from("employees").select("id, full_name").eq("organization_id", orgId).order("full_name"),
     supabase.from("leaves").select("*").eq("organization_id", orgId),
     supabase.from("sick_leaves").select("*").eq("organization_id", orgId),
   ]);
 
   const locale = resolveLocale(session.profile?.locale);
 
-  const empList = (employees as Employee[] | null) ?? [];
+  const empList = (employees as { id: string; full_name: string }[] | null) ?? [];
   const nameById = new Map(empList.map((e) => [e.id, e.full_name]));
 
   const absences: AbsencePeriod[] = [

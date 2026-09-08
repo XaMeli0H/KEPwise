@@ -5,7 +5,7 @@ import { LeaveEmployeeFilter } from "./leave-employee-filter";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { t, type Locale } from "@/lib/i18n/messages";
-import type { Employee, Leave, LeaveType } from "@/types/database";
+import type { Leave, LeaveType } from "@/types/database";
 
 const TYPE_KEY: Record<LeaveType, string> = {
   vacation: "vacation",
@@ -22,7 +22,7 @@ export function LeaveManager({
   filterEmployeeId = "",
   canEdit = true,
 }: {
-  employees: Employee[];
+  employees: { id: string; full_name: string }[];
   leaves: Leave[];
   locale: Locale;
   showAddForm?: boolean;

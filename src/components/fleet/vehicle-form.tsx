@@ -20,7 +20,7 @@ import {
   findModel,
   generationLabel,
 } from "@/lib/fleet/vehicle-catalog";
-import type { Employee, Vehicle, VehicleFuelType } from "@/types/database";
+import type { Vehicle, VehicleFuelType } from "@/types/database";
 
 const OTHER = "__other__";
 const MAKES = listMakes();
@@ -32,7 +32,8 @@ export function VehicleForm({
   occupiedBy = {},
 }: {
   vehicle?: Vehicle;
-  employees: Employee[];
+  /** Только выпадающий список водителей — реквизиты сотрудника сюда не тянем. */
+  employees: { id: string; full_name: string }[];
   /** employeeId -> fleet_number авто, за которым он уже закреплён (без текущего). */
   occupiedBy?: Record<string, string>;
 }) {
