@@ -44,7 +44,10 @@ export async function buildWorkbook(
 const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-export function xlsxResponse(buffer: ExcelJS.Buffer, filename: string): Response {
+export function xlsxResponse(
+  buffer: ExcelJS.Buffer | Buffer,
+  filename: string,
+): Response {
   return new Response(buffer as ArrayBuffer, {
     headers: {
       "Content-Type": XLSX_MIME,

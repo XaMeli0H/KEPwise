@@ -1,5 +1,11 @@
 // src/lib/import/schema.ts — shared shapes for import candidates (client + server).
-import type { VehicleClass, VehicleFuelType } from "@/types/database";
+import type {
+  FuelCardStatus,
+  VehicleClass,
+  VehicleFuelType,
+  VehicleStatus,
+  VehicleType,
+} from "@/types/database";
 import type {
   DamageSeverity,
   DamageType,
@@ -10,14 +16,30 @@ import type {
 export const IMPORT_SECTIONS = [
   "vehicles",
   "employees",
+  "cards",
   "fuel",
   "leaves",
   "damages",
 ] as const;
 export type ImportSection = (typeof IMPORT_SECTIONS)[number];
 
-/** Серверные пометки анализа: дубль и список незаполненных полезных полей. */
-type Dup = { duplicate?: boolean; missing?: string[] };
+/**
+ * Серверные пометки анализа: дубль, список незаполненных полезных полей и —
+ * для шаблонного разбора — номер строки в файле. По нему предпросмотр находит
+ * строку, к которой относится замечание, и даёт исправить ячейку на месте.
+ */
+type Dup = {
+  duplicate?: boolean;
+  missing?: string[];
+  row?: number;
+  /**
+   * Идентификатор записи из нашей же выгрузки. Есть — строку надо обновить,
+   * нет — завести. Чужому идентификатору не верим: разметка дублей отбрасывает
+   * тот, которого нет в этой организации.
+   */
+  record_id?: string;
+  update?: boolean;
+};
 
 export type VehicleCandidate = Dup & {
   fleet_number?: string;
@@ -34,6 +56,18 @@ export type VehicleCandidate = Dup & {
   tuv_until?: string; // YYYY-MM-DD → vehicle_documents (tuv_hu)
   driver_ref?: string; // имя/код водителя → vehicles.assigned_employee_id
   tour_number?: string; // → tours (создаётся при отсутствии) + vehicles.tour_id
+  // Ниже — поля, которые заполняет только шаблонный импорт: у ИИ-разбора
+  // произвольного файла для них нет надёжного источника.
+  vehicle_type?: VehicleType;
+  status?: VehicleStatus;
+  last_service_odometer?: number;
+  service_interval_km?: number;
+  warranty_dealer_name?: string;
+  postal_code?: string;
+  has_scanner?: boolean;
+  has_fire_extinguisher?: boolean;
+  has_cargo_net?: boolean;
+  has_blaue_mappe?: boolean;
 };
 
 export type EmployeeCandidate = Dup & {
@@ -44,6 +78,31 @@ export type EmployeeCandidate = Dup & {
   employment_type?: "full_time" | "part_time" | "mini_job" | "unknown";
   ausweis_number?: string; // → employee_documents (doc_type 'ausweis')
   vehicle_ref?: string; // закреплённая машина (номер/бортовой)
+  // Поля шаблонного импорта (см. комментарий у VehicleCandidate).
+  first_name?: string;
+  last_name?: string;
+  address?: string;
+  birth_date?: string; // YYYY-MM-DD
+  is_flex?: boolean;
+  tour_number?: string; // тур — свойство водителя, а не машины
+  vacation_days_per_year?: number;
+  tax_id?: string;
+  social_security_number?: string;
+  health_insurance?: string;
+  iban?: string;
+  bic?: string;
+  notes?: string;
+};
+
+export type FuelCardCandidate = Dup & {
+  card_number?: string;
+  provider?: string;
+  valid_until?: string; // YYYY-MM-DD
+  status?: FuelCardStatus;
+  consumption_norm?: number;
+  monthly_limit_liters?: number;
+  holder_ref?: string; // держатель: имя/код сотрудника
+  note?: string;
 };
 
 export type FuelCandidate = Dup & {
@@ -78,17 +137,43 @@ export type AnalyzeResult = {
   notes: string;
   vehicles: VehicleCandidate[];
   employees: EmployeeCandidate[];
+  cards: FuelCardCandidate[];
   fuel: FuelCandidate[];
   leaves: LeaveCandidate[];
   damages: DamageCandidate[];
 };
 
+/**
+ * Что шаблонный разбор не смог взять. Тип живёт здесь, а не рядом с разбором:
+ * его показывает клиентский предпросмотр, а `template-parse.ts` тянет exceljs.
+ */
+export type TemplateIssue = {
+  sheet: "employees" | "vehicles" | "cards";
+  /** Номер строки в файле — тот же, что видит клиент в Excel. */
+  row: number;
+  column: string;
+  /**
+   * `required` — строка пропущена, `value` — значение не разобрано и поле
+   * оставлено пустым, `duplicate` — водитель уже занят, `suspect` — значение
+   * взято как есть, но похоже на опечатку и человеку стоит на него взглянуть.
+   */
+  reason: "required" | "value" | "duplicate" | "suspect";
+};
+
 export type SectionSummary = {
   inserted: number;
+  /** Сколько строк обновлено — это строки, вернувшиеся из нашей выгрузки. */
+  updated?: number;
   skipped: number;
   /** Что пропущено именно как дубль (человекочитаемые ссылки). */
   duplicates: string[];
   errors: string[];
+  /**
+   * Что реально создано: id и подпись. Нужны, чтобы из отчёта об импорте можно
+   * было открыть карточку и дозаполнить или поправить — после записи правки
+   * идут уже в карточке, а не в мастере.
+   */
+  created?: { id: string; label: string }[];
 };
 
 export type ImportSummary = Partial<Record<ImportSection, SectionSummary>>;
@@ -97,6 +182,7 @@ export type ImportSummary = Partial<Record<ImportSection, SectionSummary>>;
 export type ImportPayload = {
   vehicles: VehicleCandidate[];
   employees: EmployeeCandidate[];
+  cards: FuelCardCandidate[];
   fuel: FuelCandidate[];
   leaves: LeaveCandidate[];
   damages: DamageCandidate[];

@@ -119,16 +119,17 @@ export default async function EmployeesPage({
   const docList = active.filter((e) => docWarn.has(e.id));
   const obList = active.filter((e) => onboardingProgress(e.onboarding).percent < 100);
 
+  // Светофор: работает — зелёный, в отпуске — жёлтый, на больничном — красный.
   const CHIP: Record<Status, { key: string; cls: string }> = {
     available: { key: "available", cls: "bg-success/15 text-success" },
-    vacation: { key: "vacation", cls: "bg-accent/15 text-accent" },
-    sick: { key: "onSick", cls: "bg-warning/15 text-warning" },
+    vacation: { key: "vacation", cls: "bg-warning/15 text-warning" },
+    sick: { key: "onSick", cls: "bg-danger/15 text-danger" },
   };
 
   const summary: { n: number; key: string; cls: string; status: Status }[] = [
     { n: availN, key: "available", cls: "text-success", status: "available" },
-    { n: vacN, key: "vacation", cls: "text-accent", status: "vacation" },
-    { n: sickN, key: "onSick", cls: "text-warning", status: "sick" },
+    { n: vacN, key: "vacation", cls: "text-warning", status: "vacation" },
+    { n: sickN, key: "onSick", cls: "text-danger", status: "sick" },
   ];
 
   // Roster filtered by the tapped status chip (toggle: tap again to clear).

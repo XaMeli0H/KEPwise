@@ -13,6 +13,13 @@ import type { SessionContext } from "@/types/database";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { zoneLabelKey } from "@/lib/fleet/damage-marks";
 import { aggregateFuelMonths } from "@/lib/import/aggregate";
+import { recordVehicleCatalog } from "@/lib/import/catalog";
+import {
+  normalizeBic,
+  normalizeIban,
+  normalizeSvNumber,
+  normalizeTaxId,
+} from "@/lib/personnel/ids";
 import type {
   ImportPayload,
   ImportSummary,
@@ -22,14 +29,40 @@ import type {
   FuelCandidate,
   LeaveCandidate,
   DamageCandidate,
+  FuelCardCandidate,
 } from "@/lib/import/schema";
 
 const norm = (s: string) => s.toUpperCase().replace(/\s+/g, "");
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 
+/**
+ * Обновление строки, вернувшейся из нашей выгрузки. Пишем ТОЛЬКО заполненные
+ * поля: пустая ячейка ничего не стирает — иначе одно случайное удаление в Excel
+ * вычистило бы данные в базе. Чтобы очистить поле, есть карточка.
+ * `organization_id` в условии обязателен: идентификатор пришёл из файла.
+ */
+async function updateRow(
+  supabase: Db,
+  table: "employees" | "vehicles" | "fuel_cards",
+  orgId: string,
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<string | null> {
+  const clean = Object.fromEntries(
+    Object.entries(patch).filter(([, v]) => v !== undefined && v !== null && v !== ""),
+  );
+  if (!Object.keys(clean).length) return null;
+  const { error } = await supabase
+    .from(table)
+    .update(clean)
+    .eq("id", id)
+    .eq("organization_id", orgId);
+  return error ? error.message : null;
+}
+
 function section(): SectionSummary {
-  return { inserted: 0, skipped: 0, duplicates: [], errors: [] };
+  return { inserted: 0, skipped: 0, duplicates: [], errors: [], created: [] };
 }
 
 async function employeeMap(supabase: Db, orgId: string): Promise<Map<string, string>> {
@@ -67,11 +100,44 @@ async function importEmployees(
   const orgId = session.organization!.id;
   const existing = await employeeMap(supabase, orgId);
   const seen = new Set<string>();
+  // Тур — свойство водителя: номер из строки сотрудника ведёт к tours.
+  const tourOf = new Map<string, string>();
 
   for (const r of rows) {
     const name = r.full_name?.trim();
     if (!name) {
       out.skipped++;
+      continue;
+    }
+    if (r.update && r.record_id) {
+      const err = await updateRow(supabase, "employees", orgId, r.record_id, {
+        full_name: name,
+        first_name: r.first_name,
+        last_name: r.last_name,
+        employee_code: r.employee_code,
+        phone: r.phone,
+        address: r.address,
+        birth_date: r.birth_date,
+        employed_since: r.employed_since,
+        employment_type: r.employment_type,
+        is_flex: r.is_flex,
+        vacation_days_per_year: r.vacation_days_per_year,
+        notes: r.notes,
+        tax_id: r.tax_id ? normalizeTaxId(r.tax_id) : undefined,
+        social_security_number: r.social_security_number
+          ? normalizeSvNumber(r.social_security_number)
+          : undefined,
+        health_insurance: r.health_insurance,
+        iban: r.iban ? normalizeIban(r.iban) : undefined,
+        bic: r.bic ? normalizeBic(r.bic) : undefined,
+      });
+      if (err) {
+        out.errors.push(`${name}: ${err}`);
+        out.skipped++;
+      } else {
+        out.updated = (out.updated ?? 0) + 1;
+        out.created?.push({ id: r.record_id, label: name });
+      }
       continue;
     }
     const key = norm(name);
@@ -86,13 +152,27 @@ async function importEmployees(
       .insert({
         organization_id: orgId,
         full_name: name,
+        first_name: r.first_name ?? "",
+        last_name: r.last_name ?? "",
         employee_code: r.employee_code?.trim() || key.slice(0, 12),
         // phone/text-поля в employees not null default '' — null их ломает
         phone: r.phone ?? "",
+        address: r.address ?? "",
+        birth_date: r.birth_date ?? null,
         employed_since: r.employed_since ?? null,
         employment_type: r.employment_type ?? "unknown",
         is_driver: true,
         is_active: true,
+        is_flex: r.is_flex ?? false,
+        vacation_days_per_year: r.vacation_days_per_year ?? null,
+        notes: r.notes ?? "",
+        // Кадровые номера приводим к каноническому виду теми же функциями,
+        // что и форма карточки: в базе они лежат нормализованными.
+        tax_id: normalizeTaxId(r.tax_id ?? ""),
+        social_security_number: normalizeSvNumber(r.social_security_number ?? ""),
+        health_insurance: r.health_insurance ?? "",
+        iban: normalizeIban(r.iban ?? ""),
+        bic: normalizeBic(r.bic ?? ""),
       })
       .select("id")
       .single();
@@ -102,6 +182,8 @@ async function importEmployees(
       continue;
     }
     out.inserted++;
+    out.created?.push({ id: inserted.id, label: name });
+    if (r.tour_number?.trim()) tourOf.set(r.tour_number.trim(), inserted.id);
     if (r.ausweis_number) {
       // Ausweis — документ сотрудника; ошибка не валит импорт.
       const { error: docErr } = await supabase.from("employee_documents").insert({
@@ -111,6 +193,21 @@ async function importEmployees(
         number: r.ausweis_number,
       });
       if (docErr) out.errors.push(`${name} (Ausweis): ${docErr.message}`);
+    }
+  }
+
+  if (tourOf.size) {
+    const tours = await ensureTours(supabase, orgId, [...tourOf.keys()], out.errors);
+    for (const [number, employeeId] of tourOf) {
+      const tourId = tours.get(norm(number));
+      if (!tourId) continue;
+      // Ответственный за тур — один; занятый тур не перехватываем.
+      const { error } = await supabase
+        .from("tours")
+        .update({ assigned_employee_id: employeeId })
+        .eq("id", tourId)
+        .is("assigned_employee_id", null);
+      if (error) out.errors.push(`Tour ${number}: ${error.message}`);
     }
   }
   return out;
@@ -150,6 +247,9 @@ async function importVehiclesSection(
 ): Promise<SectionSummary> {
   const out = section();
   const orgId = session.organization!.id;
+  // Названия заведённой техники уходят в общий справочник: следующей компании
+  // они подскажутся сами (миграция 084).
+  const added: { make?: string; model?: string }[] = [];
 
   // Дубликаты ловим по госномеру: номер в парке теперь выдаёт БД автоматически
   // (миграция 063), в файле его может не быть вовсе.
@@ -173,6 +273,37 @@ async function importVehiclesSection(
       out.skipped++;
       continue;
     }
+    if (r.update && r.record_id) {
+      const err = await updateRow(supabase, "vehicles", orgId, r.record_id, {
+        plate_number: r.plate_number,
+        make: r.make,
+        model: r.model,
+        year: r.year,
+        vin: r.vin,
+        vehicle_class: r.vehicle_class,
+        fuel_type: r.fuel_type,
+        current_odometer: r.current_odometer,
+        last_service_odometer: r.last_service_odometer,
+        service_interval_km: r.service_interval_km,
+        avg_fuel_consumption: r.avg_fuel_consumption,
+        status: r.status,
+        warranty_expires_at: r.warranty_until,
+        postal_code: r.postal_code,
+        has_scanner: r.has_scanner,
+        has_fire_extinguisher: r.has_fire_extinguisher,
+        has_cargo_net: r.has_cargo_net,
+        has_blaue_mappe: r.has_blaue_mappe,
+      });
+      if (err) {
+        out.errors.push(`${fleet}: ${err}`);
+        out.skipped++;
+      } else {
+        out.updated = (out.updated ?? 0) + 1;
+        out.created?.push({ id: r.record_id, label: fleet });
+        added.push({ make: r.make, model: r.model });
+      }
+      continue;
+    }
     const key = norm(fleet);
     if (taken.has(key) || seen.has(key)) {
       out.duplicates.push(fleet);
@@ -182,30 +313,36 @@ async function importVehiclesSection(
     seen.add(key);
     const odo = r.current_odometer ?? 0;
     const driverId = r.driver_ref ? employees.get(norm(r.driver_ref)) : undefined;
+    // Одна запись на две попытки вставки (вторая — без водителя, см. ниже).
+    const values = {
+      organization_id: orgId,
+      plate_number: r.plate_number || fleet,
+      vehicle_type: r.vehicle_type ?? "van",
+      vehicle_class: r.vehicle_class ?? "N1",
+      fuel_type: r.fuel_type ?? "diesel",
+      make: r.make ?? "",
+      model: r.model ?? "",
+      year: r.year ?? null,
+      vin: r.vin ?? null,
+      current_odometer: odo,
+      last_service_odometer: r.last_service_odometer ?? odo,
+      service_interval_km: r.service_interval_km ?? 30000,
+      status: r.status ?? "active",
+      avg_fuel_consumption: r.avg_fuel_consumption ?? null,
+      warranty_expires_at: r.warranty_until ?? null,
+      warranty_dealer_name: r.warranty_dealer_name ?? null,
+      postal_code: r.postal_code ?? null,
+      has_scanner: r.has_scanner ?? false,
+      has_fire_extinguisher: r.has_fire_extinguisher ?? false,
+      has_cargo_net: r.has_cargo_net ?? false,
+      has_blaue_mappe: r.has_blaue_mappe ?? false,
+    };
     const { data: inserted, error } = await supabase
       .from("vehicles")
       .insert({
-        organization_id: orgId,
-        plate_number: r.plate_number || fleet,
-        vehicle_type: "van",
-        vehicle_class: r.vehicle_class ?? "N1",
-        fuel_type: r.fuel_type ?? "diesel",
-        make: r.make ?? "",
-        model: r.model ?? "",
-        year: r.year ?? null,
-        vin: r.vin ?? null,
-        current_odometer: odo,
-        last_service_odometer: odo,
-        service_interval_km: 30000,
-        status: "active",
-        avg_fuel_consumption: r.avg_fuel_consumption ?? null,
-        warranty_expires_at: r.warranty_until ?? null,
+        ...values,
         assigned_employee_id: driverId ?? null,
         tour_id: r.tour_number ? (tours.get(norm(r.tour_number)) ?? null) : null,
-        has_scanner: false,
-        has_fire_extinguisher: false,
-        has_cargo_net: false,
-        has_blaue_mappe: false,
       })
       .select("id")
       .single();
@@ -214,27 +351,7 @@ async function importVehiclesSection(
       // валить всю строку — пробуем без закрепления.
       if (driverId && error?.message.includes("vehicles_unique_active_driver")) {
         out.errors.push(`${fleet}: driver already assigned elsewhere`);
-        const { error: retryErr } = await supabase.from("vehicles").insert({
-          organization_id: orgId,
-          plate_number: r.plate_number || fleet,
-          vehicle_type: "van",
-          vehicle_class: r.vehicle_class ?? "N1",
-          fuel_type: r.fuel_type ?? "diesel",
-          make: r.make ?? "",
-          model: r.model ?? "",
-          year: r.year ?? null,
-          vin: r.vin ?? null,
-          current_odometer: odo,
-          last_service_odometer: odo,
-          service_interval_km: 30000,
-          status: "active",
-          avg_fuel_consumption: r.avg_fuel_consumption ?? null,
-          warranty_expires_at: r.warranty_until ?? null,
-          has_scanner: false,
-          has_fire_extinguisher: false,
-          has_cargo_net: false,
-          has_blaue_mappe: false,
-        });
+        const { error: retryErr } = await supabase.from("vehicles").insert(values);
         if (retryErr) {
           out.errors.push(`${fleet}: ${retryErr.message}`);
           out.skipped++;
@@ -248,6 +365,8 @@ async function importVehiclesSection(
       continue;
     }
     out.inserted++;
+    out.created?.push({ id: inserted.id, label: fleet });
+    added.push({ make: r.make, model: r.model });
     if (r.tuv_until) {
       // TÜV/HU — срок в документах ТС; ошибка не валит импорт.
       const { error: docErr } = await supabase.from("vehicle_documents").insert({
@@ -259,7 +378,120 @@ async function importVehiclesSection(
       if (docErr) out.errors.push(`${fleet} (TÜV): ${docErr.message}`);
     }
   }
+
+  await recordVehicleCatalog(supabase, orgId, added);
   return out;
+}
+
+async function importCardsSection(
+  supabase: Db,
+  session: SessionContext,
+  rows: FuelCardCandidate[],
+  employees: Map<string, string>,
+): Promise<SectionSummary> {
+  const out = section();
+  const orgId = session.organization!.id;
+
+  const { data: existing } = await supabase
+    .from("fuel_cards")
+    .select("card_number")
+    .eq("organization_id", orgId);
+  const taken = new Set((existing ?? []).map((c) => norm(c.card_number ?? "")));
+  const seen = new Set<string>();
+
+  for (const r of rows) {
+    const number = r.card_number?.trim();
+    if (!number) {
+      out.skipped++;
+      continue;
+    }
+    if (r.update && r.record_id) {
+      const err = await updateRow(supabase, "fuel_cards", orgId, r.record_id, {
+        card_number: number,
+        provider: r.provider,
+        valid_until: r.valid_until,
+        status: r.status,
+        consumption_norm: r.consumption_norm,
+        monthly_limit_liters: r.monthly_limit_liters,
+        note: r.note,
+      });
+      if (err) {
+        out.errors.push(`${number}: ${err}`);
+        out.skipped++;
+      } else {
+        out.updated = (out.updated ?? 0) + 1;
+        out.created?.push({ id: r.record_id, label: number });
+      }
+      continue;
+    }
+    const key = norm(number);
+    if (taken.has(key) || seen.has(key)) {
+      out.duplicates.push(number);
+      out.skipped++;
+      continue;
+    }
+    seen.add(key);
+    const holderId = r.holder_ref ? employees.get(norm(r.holder_ref)) : undefined;
+    if (r.holder_ref && !holderId) {
+      out.errors.push(`${number}: employee not found — ${r.holder_ref}`);
+    }
+    // Держателя проставляем прямо в карте, но записи в журнал передач НЕ
+    // делаем: передача — это подпись сотрудника, выдумывать её нельзя.
+    const { data: inserted, error } = await supabase
+      .from("fuel_cards")
+      .insert({
+        organization_id: orgId,
+        provider: r.provider?.trim() || "Hoyer",
+        card_number: number,
+        valid_until: r.valid_until ?? null,
+        status: r.status ?? "active",
+        consumption_norm: r.consumption_norm ?? null,
+        monthly_limit_liters: r.monthly_limit_liters ?? null,
+        current_holder_id: holderId ?? null,
+        note: r.note ?? "",
+      })
+      .select("id")
+      .single();
+    if (error || !inserted) {
+      out.errors.push(`${number}: ${error?.message ?? "insert failed"}`);
+      out.skipped++;
+      continue;
+    }
+    out.inserted++;
+    out.created?.push({ id: inserted.id, label: number });
+  }
+  return out;
+}
+
+/**
+ * «Закреплённая машина» из листа сотрудников. Отдельным проходом — машина
+ * могла приехать тем же импортом, уже после сотрудников. Занятую машину не
+ * перехватываем: один водитель — одна машина.
+ */
+async function assignVehicles(
+  supabase: Db,
+  orgId: string,
+  rows: EmployeeCandidate[],
+  errors: string[],
+): Promise<void> {
+  const employees = await employeeMap(supabase, orgId);
+  const vehicles = await vehicleMap(supabase, orgId);
+  for (const r of rows) {
+    if (!r.vehicle_ref || !r.full_name) continue;
+    const employeeId = employees.get(norm(r.full_name));
+    const vehicleId = vehicles.get(norm(r.vehicle_ref));
+    if (!employeeId) continue;
+    if (!vehicleId) {
+      errors.push(`${r.full_name}: vehicle not found — ${r.vehicle_ref}`);
+      continue;
+    }
+    const { error } = await supabase
+      .from("vehicles")
+      .update({ assigned_employee_id: employeeId })
+      .eq("id", vehicleId)
+      .is("assigned_employee_id", null);
+    if (error) errors.push(`${r.vehicle_ref}: ${error.message}`);
+  }
 }
 
 async function importFuelSection(
@@ -493,7 +725,7 @@ export async function importAll(payload: ImportPayload): Promise<ImportSummary> 
 
   // Карта сотрудников — после их импорта (для закрепления водителей и отпусков)
   const employees =
-    payload.vehicles.length || payload.leaves.length
+    payload.vehicles.length || payload.leaves.length || payload.cards.length
       ? await employeeMap(supabase, orgId)
       : new Map<string, string>();
 
@@ -501,6 +733,18 @@ export async function importAll(payload: ImportPayload): Promise<ImportSummary> 
     summary.vehicles = canEditModule(session, "fleet")
       ? await importVehiclesSection(supabase, session, payload.vehicles, employees)
       : denied(payload.vehicles);
+  }
+
+  // Закрепление машины из листа сотрудников — только когда обе стороны на месте.
+  const withVehicle = payload.employees.filter((e) => e.vehicle_ref);
+  if (withVehicle.length && summary.employees?.inserted && canEditModule(session, "fleet")) {
+    await assignVehicles(supabase, orgId, withVehicle, summary.employees.errors);
+  }
+
+  if (payload.cards.length) {
+    summary.cards = canEditModule(session, "fuel")
+      ? await importCardsSection(supabase, session, payload.cards, employees)
+      : denied(payload.cards);
   }
 
   const vehicles =

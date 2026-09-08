@@ -22,13 +22,14 @@ export default async function ImportPage() {
     <div>
       <h1 className="mb-1 text-xl font-semibold">{t(locale, "importTitle")}</h1>
       <p className="mb-4 text-sm text-muted-foreground">{t(locale, "importDesc")}</p>
-      {configured ? (
-        <ImportWizard />
-      ) : (
-        <p className="rounded-2xl bg-card p-6 text-sm text-warning">
+      {/* Без ключа ИИ разбор чужих файлов не работает, но шаблонный — работает:
+          мастер показываем всегда, предупреждение ставим над ним. */}
+      {!configured && (
+        <p className="mb-4 rounded-2xl bg-card p-4 text-sm text-warning">
           {t(locale, "importNotConfigured")}
         </p>
       )}
+      <ImportWizard />
     </div>
   );
 }

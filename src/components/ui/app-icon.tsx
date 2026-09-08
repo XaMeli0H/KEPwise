@@ -52,7 +52,8 @@ export type AppIconName =
   | "brake"
   | "oil"
   | "filter"
-  | "supplies";
+  | "supplies"
+  | "download";
 
 const PATHS: Record<AppIconName, ReactNode> = {
   truck: (
@@ -312,6 +313,13 @@ const PATHS: Record<AppIconName, ReactNode> = {
   ),
   chevron: <path d="m6 9 6 6 6-6" />,
   // Смартфон со стрелкой загрузки — установка PWA (не путать с "import").
+  download: (
+    <>
+      <path d="M12 3v12" />
+      <path d="m8 11 4 4 4-4" />
+      <path d="M4 19h16" />
+    </>
+  ),
   install: (
     <>
       <rect x="6" y="2.5" width="12" height="19" rx="2.5" />

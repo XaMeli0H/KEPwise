@@ -7,6 +7,7 @@
 
 import { useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
+import { tFormat } from "@/lib/i18n/messages";
 import { Button } from "@/components/ui/button";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { importAll } from "@/lib/actions/import";
@@ -17,10 +18,21 @@ import {
   type AnalyzeResult,
   type ImportSummary,
   type ImportPayload,
+  type TemplateIssue,
 } from "@/lib/import/schema";
+import { TEMPLATE_SHEETS } from "@/lib/import/template-schema";
+import { coerceCell, looksWrong } from "@/lib/import/values";
 import { MISSING_FIELD_LABEL_KEYS } from "@/lib/import/completeness";
 
-type Annotated = { duplicate?: boolean; missing?: string[] };
+type Annotated = { duplicate?: boolean; missing?: string[]; update?: boolean };
+
+// Ответ анализа: шаблонная ветка добавляет к результату разбор построчных ошибок.
+type Analyzed = AnalyzeResult & {
+  issues?: TemplateIssue[];
+  source?: "template";
+  /** Сколько записей раздела не вернулось в файле — их импорт не трогает. */
+  untouched?: Partial<Record<ImportSection, number>>;
+};
 
 // Адаптивный вход: таблицы, документы, текст и фото/скриншоты таблиц.
 // HEIC с айфона конвертируется на клиенте перед отправкой.
@@ -32,14 +44,23 @@ const isImage = (f: File) =>
 const SECTION_TITLE_KEY: Record<ImportSection, string> = {
   vehicles: "importSecVehicles",
   employees: "importSecEmployees",
+  cards: "importSecCards",
   fuel: "importSecFuel",
   leaves: "importSecLeaves",
   damages: "importSecDamages",
 };
 
+/** Куда вести из отчёта, чтобы поправить запись после импорта. */
+const SECTION_HREF: Partial<Record<ImportSection, (id: string) => string>> = {
+  employees: (id) => `/employees/${id}`,
+  vehicles: (id) => `/fleet/${id}`,
+  cards: (id) => `/cards/registry/${id}`,
+};
+
 const SECTION_ICON: Record<ImportSection, AppIconName> = {
   vehicles: "truck",
   employees: "users",
+  cards: "card",
   fuel: "fuel",
   leaves: "calendar",
   damages: "wrench",
@@ -67,6 +88,16 @@ function rowText(sectionKey: ImportSection, row: Record<string, unknown>): strin
         p(row.employee_code),
         p(row.employed_since),
         p(row.vehicle_ref),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "cards":
+      return [
+        p(row.card_number),
+        p(row.provider),
+        p(row.valid_until),
+        p(row.holder_ref),
+        p(row.monthly_limit_liters) && `${p(row.monthly_limit_liters)} L`,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -101,11 +132,114 @@ function rowText(sectionKey: ImportSection, row: Record<string, unknown>): strin
   }
 }
 
+type Translate = (key: string) => string;
+
+const ISSUE_REASON_KEY: Record<TemplateIssue["reason"], string> = {
+  required: "tplIssueRequired",
+  value: "tplIssueValue",
+  duplicate: "tplIssueDuplicateDriver",
+  suspect: "tplIssueSuspect",
+};
+
+function sheetTitle(sheet: TemplateIssue["sheet"], t: Translate): string {
+  const found = TEMPLATE_SHEETS.find((s) => s.key === sheet);
+  return found ? t(found.titleKey) : sheet;
+}
+
+/**
+ * Памятка «дозаполнить» называет поля своими именами (`odometer`), а в машинах
+ * колонка зовётся иначе — сводим одно к другому, иначе поле не найдётся.
+ */
+function missingColumn(sheet: TemplateIssue["sheet"], field: string): string {
+  if (sheet === "vehicles" && field === "odometer") return "current_odometer";
+  return field;
+}
+
+function columnOf(sheet: TemplateIssue["sheet"], key: string) {
+  return TEMPLATE_SHEETS.find((s) => s.key === sheet)?.columns.find((c) => c.key === key);
+}
+
+function columnTitle(sheet: TemplateIssue["sheet"], key: string, t: Translate): string {
+  const col = columnOf(sheet, key);
+  return col ? t(col.labelKey) : key;
+}
+
+/**
+ * Замечание с полем ввода: опечатку правят здесь же, не возвращаясь в Excel.
+ * Значение уходит через тот же `coerceCell`, что и разбор файла, поэтому в базу
+ * попадёт ровно то, что человек видит. Пустая строка очищает ячейку.
+ */
+function IssueRow({
+  issue,
+  value,
+  onCommit,
+  t,
+}: {
+  issue: TemplateIssue;
+  value: unknown;
+  onCommit: (text: string) => boolean;
+  t: Translate;
+}) {
+  const [text, setText] = useState(value == null ? "" : String(value));
+  const [bad, setBad] = useState(false);
+  const editable = issue.reason !== "required";
+  return (
+    <li className="border-t border-warning/20 py-1.5 first:border-t-0">
+      <p className="text-muted-foreground">
+        {sheetTitle(issue.sheet, t)} · {t("tplRow")} {issue.row} ·{" "}
+        <b className="font-medium">{columnTitle(issue.sheet, issue.column, t)}</b> —{" "}
+        {t(ISSUE_REASON_KEY[issue.reason])}
+      </p>
+      {editable && (
+        <input
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setBad(false);
+          }}
+          onBlur={() => setBad(!onCommit(text))}
+          className={`mt-1 min-h-9 w-full rounded-lg border bg-card px-2 text-xs ${
+            bad ? "border-danger" : "border-border"
+          }`}
+        />
+      )}
+    </li>
+  );
+}
+
+/** Пустое поле строки: подпись сверху, значение уходит тем же разбором. */
+function FillField({
+  label,
+  onCommit,
+}: {
+  label: string;
+  onCommit: (text: string) => boolean;
+}) {
+  const [text, setText] = useState("");
+  const [bad, setBad] = useState(false);
+  return (
+    <label className="flex flex-col gap-0.5">
+      <span className="text-[10px] uppercase tracking-wide">{label}</span>
+      <input
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setBad(false);
+        }}
+        onBlur={() => text.trim() && setBad(!onCommit(text))}
+        className={`min-h-8 w-28 rounded-lg border bg-card px-2 text-xs ${
+          bad ? "border-danger" : "border-border"
+        }`}
+      />
+    </label>
+  );
+}
+
 export function ImportWizard() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [files, setFiles] = useState<File[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
-  const [result, setResult] = useState<AnalyzeResult | null>(null);
+  const [result, setResult] = useState<Analyzed | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Исключённые строки: "section:index"
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
@@ -149,7 +283,7 @@ export function ImportWizard() {
         setError(t(map[data?.error] ?? "importFailed"));
         return;
       }
-      const analyzed = data as AnalyzeResult;
+      const analyzed = data as Analyzed;
       // Дубли исключаем сразу — их видно по бейджу, галочку вернуть нельзя
       const pre = new Set<string>();
       for (const s of IMPORT_SECTIONS) {
@@ -164,6 +298,71 @@ export function ImportWizard() {
     } finally {
       setAnalyzing(false);
     }
+  }
+
+  /** Строка кандидата, к которой относится замечание (по номеру строки файла). */
+  function rowOf(issue: TemplateIssue): Record<string, unknown> | undefined {
+    const rows = result?.[issue.sheet] as Record<string, unknown>[] | undefined;
+    return rows?.find((r) => r.row === issue.row);
+  }
+
+  /**
+   * Правка одной ячейки в предпросмотре. Значение проходит через тот же
+   * `coerceCell`, что и разбор файла, поэтому в базу уйдёт ровно то, что видно.
+   * Возвращает false, если прочитать введённое не удалось.
+   */
+  function applyValue(
+    sheet: TemplateIssue["sheet"],
+    rowNumber: number,
+    columnKey: string,
+    text: string,
+  ): boolean {
+    const col = columnOf(sheet, columnKey);
+    if (!col || !result) return false;
+    const { value, error } = coerceCell(col, text);
+    if (error) return false;
+
+    setResult((prev) => {
+      if (!prev) return prev;
+      const rows = prev[sheet] as Record<string, unknown>[];
+      const next = rows.map((r) => {
+        if (r.row !== rowNumber) return r;
+        const patched = { ...r, [columnKey]: value };
+        if (value === undefined) delete patched[columnKey];
+        // Приложение хранит и составное имя — держим его в согласии с частями.
+        if (sheet === "employees" && (columnKey === "first_name" || columnKey === "last_name")) {
+          const full = [patched.first_name, patched.last_name]
+            .filter((v) => typeof v === "string" && v.trim())
+            .join(" ");
+          if (full) patched.full_name = full;
+        }
+        // Заполненное поле уходит из памятки «дозаполнить вручную».
+        const missing = (r.missing as string[] | undefined)?.filter(
+          (f) => missingColumn(sheet, f) !== columnKey || value === undefined,
+        );
+        if (missing?.length) patched.missing = missing;
+        else delete patched.missing;
+        return patched;
+      });
+
+      // Замечание снимаем, только если оно действительно исчерпано.
+      const taken =
+        typeof value === "string" &&
+        next.some((r) => r.row !== rowNumber && String(r[columnKey] ?? "") === value);
+      const solved = value !== undefined && !looksWrong(columnKey, value);
+      const issues = (prev.issues ?? []).filter(
+        (x) =>
+          !(
+            x.sheet === sheet &&
+            x.row === rowNumber &&
+            x.column === columnKey &&
+            solved &&
+            !(x.reason === "duplicate" && taken)
+          ),
+      );
+      return { ...prev, [sheet]: next, issues };
+    });
+    return true;
   }
 
   function toggle(key: string) {
@@ -211,6 +410,28 @@ export function ImportWizard() {
 
   return (
     <div className="space-y-4">
+      <div className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+        {/* Одна дорога вместо двух: файл всегда приходит с данными компании.
+            У новой компании их просто нет — и файл приходит пустым бланком. */}
+        <p className="flex items-center gap-2 text-sm font-medium">
+          <AppIcon name="download" className="size-4" />
+          {t("tplDownload")}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {TEMPLATE_SHEETS.map((sheet) => (
+            <a
+              key={sheet.key}
+              href={`/api/import/template?sheet=${sheet.key}`}
+              className="min-h-11 flex-1 rounded-xl border border-border px-3 py-2.5 text-center text-sm font-medium"
+            >
+              {t(sheet.titleKey)}
+            </a>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">{t("tplExportHint")}</p>
+        <p className="text-xs text-muted-foreground">{t("tplOrderHint")}</p>
+      </div>
+
       <div className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
         <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-dashed border-border px-4 py-3 text-center text-sm text-muted-foreground">
           <input
@@ -239,7 +460,9 @@ export function ImportWizard() {
         <>
           <div className="rounded-2xl bg-card p-4 text-sm shadow-sm">
             <span className="text-muted-foreground">
-              {t("importConfidence")}: {Math.round(result.confidence * 100)}%
+              {result.source === "template"
+                ? t("tplParsed")
+                : `${t("importConfidence")}: ${Math.round(result.confidence * 100)}%`}
             </span>
             {result.notes && (
               <p className="mt-1 text-xs text-muted-foreground">
@@ -249,11 +472,42 @@ export function ImportWizard() {
             {selectedCount === 0 && (
               <p className="mt-2 text-sm text-muted-foreground">{t("importNoRows")}</p>
             )}
+            {result.untouched && Object.values(result.untouched).some(Boolean) && (
+              // Удалённая из файла строка не удаляет запись — говорим об этом
+              // прямо, иначе человек уверен, что удалил.
+              <p className="mt-2 rounded-xl bg-muted p-2 text-xs text-muted-foreground">
+                {tFormat(locale, "tplUntouched", {
+                  count: String(
+                    Object.values(result.untouched).reduce((sum, n) => sum + (n ?? 0), 0),
+                  ),
+                })}
+              </p>
+            )}
+            {result.issues && result.issues.length > 0 && (
+              <details className="mt-2 rounded-xl bg-warning/10 p-2 text-xs" open>
+                <summary className="cursor-pointer font-medium text-warning">
+                  {t("tplIssues")} ({result.issues.length})
+                </summary>
+                <ul className="mt-1">
+                  {result.issues.slice(0, 30).map((issue) => (
+                    <IssueRow
+                      key={`${issue.sheet}:${issue.row}:${issue.column}:${issue.reason}`}
+                      issue={issue}
+                      value={rowOf(issue)?.[issue.column]}
+                      onCommit={(text) => applyValue(issue.sheet, issue.row, issue.column, text)}
+                      t={t}
+                    />
+                  ))}
+                </ul>
+              </details>
+            )}
           </div>
 
           {IMPORT_SECTIONS.map((s) => {
             const rows = result[s];
             if (!rows.length) return null;
+            const isTemplate =
+              result.source === "template" && TEMPLATE_SHEETS.some((sh) => sh.key === s);
             const active = rows.filter((_, i) => !excluded.has(`${s}:${i}`)).length;
             return (
               <details key={s} className="rounded-2xl bg-card p-4 shadow-sm" open>
@@ -265,7 +519,7 @@ export function ImportWizard() {
                   {rows.map((row, i) => {
                     const key = `${s}:${i}`;
                     const off = excluded.has(key);
-                    const { duplicate: dup, missing } = row as Annotated;
+                    const { duplicate: dup, missing, update } = row as Annotated;
                     return (
                       <li
                         key={key}
@@ -284,13 +538,41 @@ export function ImportWizard() {
                               {t("importDuplicate")}
                             </span>
                           )}
+                          {update && (
+                            // Строка вернулась из выгрузки: не дубль, её обновят.
+                            <span className="mr-1.5 rounded-md bg-accent/15 px-1.5 py-0.5 font-medium text-accent">
+                              {t("importWillUpdate")}
+                            </span>
+                          )}
                           {rowText(s, row as Record<string, unknown>)}
                           {!dup && missing && missing.length > 0 && (
+                            // Пустые поля дозаполняем здесь же: возвращаться в
+                            // Excel ради телефона или пробега — лишний круг.
+                            // Когда поля показаны, слова «дозаполнить» лишние:
+                            // подпись над полем говорит то же, а строка списка
+                            // из-за неё переносилась и раздувала список.
                             <span className="ml-1.5 text-muted-foreground">
-                              ✎ {t("importFillLater")}:{" "}
-                              {missing
-                                .map((f) => t(MISSING_FIELD_LABEL_KEYS[f] ?? f))
-                                .join(", ")}
+                              {!isTemplate && `✎ ${t("importFillLater")}:`}
+                              {isTemplate ? (
+                                <span className="mt-1 flex flex-wrap gap-1.5">
+                                  {missing.map((f) => (
+                                    <FillField
+                                      key={f}
+                                      label={t(MISSING_FIELD_LABEL_KEYS[f] ?? f)}
+                                      onCommit={(text) =>
+                                        applyValue(
+                                          s as TemplateIssue["sheet"],
+                                          (row as { row?: number }).row ?? -1,
+                                          missingColumn(s as TemplateIssue["sheet"], f),
+                                          text,
+                                        )
+                                      }
+                                    />
+                                  ))}
+                                </span>
+                              ) : (
+                                <> {missing.map((f) => t(MISSING_FIELD_LABEL_KEYS[f] ?? f)).join(", ")}</>
+                              )}
                             </span>
                           )}
                         </span>
@@ -334,9 +616,29 @@ export function ImportWizard() {
               <div key={s} className="border-t border-border pt-2 first:border-t-0">
                 <p>
                   <AppIcon name={SECTION_ICON[s]} className="inline size-4 -translate-y-px" />{" "}
-                  {t(SECTION_TITLE_KEY[s])} — {t("importInserted")}: <b>{sec.inserted}</b> ·{" "}
-                  {t("importSkipped")}: {sec.skipped}
+                  {t(SECTION_TITLE_KEY[s])} — {t("importInserted")}: <b>{sec.inserted}</b>
+                  {sec.updated ? (
+                    <>
+                      {" · "}
+                      {t("importUpdated")}: <b>{sec.updated}</b>
+                    </>
+                  ) : null}{" "}
+                  · {t("importSkipped")}: {sec.skipped}
                 </p>
+                {sec.created && sec.created.length > 0 && SECTION_HREF[s] && (
+                  // После записи правки идут в карточке — даём туда прямой путь.
+                  <p className="mt-1 flex flex-wrap gap-1.5">
+                    {sec.created.slice(0, 40).map((rec) => (
+                      <a
+                        key={rec.id}
+                        href={SECTION_HREF[s]!(rec.id)}
+                        className="rounded-lg border border-border px-2 py-0.5 text-xs"
+                      >
+                        {rec.label}
+                      </a>
+                    ))}
+                  </p>
+                )}
                 {sec.duplicates.length > 0 && (
                   <p className="text-xs text-warning">
                     🔁 {t("importDuplicatesSkipped")}: {sec.duplicates.join(", ")}

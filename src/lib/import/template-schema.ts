@@ -1,0 +1,262 @@
+// src/lib/import/template-schema.ts — словарь колонок нашего шаблона импорта.
+// Единственный источник правды и для генератора xlsx, и для разбора заполненного
+// файла: колонка описана техническим ключом (он попадает в скрытый лист-маркер),
+// i18n-ключом подписи (шапка на языке скачавшего) и типом значения.
+// Без I/O и без React — модуль читают и серверные роуты, и тесты.
+
+/** Листы шаблона: по одному на направление, которое клиент заполняет отдельно. */
+export type TemplateSheetKey = "employees" | "vehicles" | "cards";
+
+export type TemplateColumnType = "text" | "number" | "date" | "bool" | "enum";
+
+/**
+ * Значение перечисления. В файл пишем локализованную подпись (`labelKey`), при
+ * разборе принимаем и её в любой из 6 локалей, и каноническое `value`.
+ * Без `labelKey` подпись — само значение (классы N1…M1 одинаковы везде).
+ */
+export type TemplateOption = { value: string; labelKey?: string };
+
+export type TemplateColumn = {
+  /** Технический ключ = имя поля кандидата импорта. */
+  key: string;
+  /** Ключ i18n для шапки. */
+  labelKey: string;
+  type: TemplateColumnType;
+  /** Обязательная колонка: без неё строку не опознать. Ровно одна на лист. */
+  required?: true;
+  /** Ширина колонки в xlsx (символы). */
+  width: number;
+  /** Только для `type: "enum"`. */
+  options?: TemplateOption[];
+  /**
+   * Значения, которые разбор принимает, но список их не предлагает: старые
+   * файлы и ручной ввод не должны ломаться из-за того, что мы упростили список.
+   */
+  accepts?: TemplateOption[];
+  /** Служебная колонка: в файле есть, но от глаз скрыта. */
+  hidden?: true;
+  /**
+   * Список-подсказка из данных самой организации (марки её парка, её водители).
+   * В отличие от `enum` он НЕ запирает ячейку: клиент выбирает из списка или
+   * вписывает своё — справочника всех марок мира у нас нет и быть не может.
+   */
+  suggest?: TemplateSuggest;
+};
+
+/** Откуда генератор берёт значения списка-подсказки. */
+export type TemplateSuggest = "makes" | "models" | "years" | "drivers" | "plates";
+
+export type TemplateSheet = {
+  key: TemplateSheetKey;
+  /** Ключ i18n для имени листа. */
+  titleKey: string;
+  columns: TemplateColumn[];
+};
+
+/**
+ * Версия шаблона. Пишется в лист-маркер; разбор старых файлов остаётся
+ * возможным, пока технические ключи колонок не менялись.
+ */
+export const TEMPLATE_VERSION = 1;
+
+/** Подписи логических колонок — те же «Да/Нет», что и в приложении. */
+export const BOOL_OPTIONS: TemplateOption[] = [
+  { value: "true", labelKey: "yes" },
+  { value: "false", labelKey: "no" },
+];
+
+// Весь перечень EmploymentType, кроме «unknown»: это не выбор, а отсутствие
+// ответа — пустая ячейка. Подписи PQ-KEP уже есть в приложении.
+const EMPLOYMENT_OPTIONS: TemplateOption[] = [
+  { value: "full_time", labelKey: "fullTime" },
+  { value: "part_time", labelKey: "partTime" },
+  { value: "mini_job", labelKey: "miniJob" },
+  { value: "temporary", labelKey: "maTemporary" },
+  { value: "lent_out", labelKey: "maLentOut" },
+  { value: "borrowed", labelKey: "maBorrowed" },
+  { value: "managing_director", labelKey: "maManagingDir" },
+];
+
+// Класс делит парк ровно там, где проходит граница прав и правил: 3,5 т.
+// Остальные классы не предлагаем, но принимаем при разборе — см. `accepts`.
+const VEHICLE_CLASS_OPTIONS: TemplateOption[] = [
+  { value: "N1", labelKey: "tplClassUpTo35" },
+  { value: "N2", labelKey: "tplClassOver35" },
+];
+
+const FUEL_OPTIONS: TemplateOption[] = [
+  { value: "diesel", labelKey: "fuelDiesel" },
+  { value: "petrol", labelKey: "fuelPetrol" },
+  { value: "electric", labelKey: "fuelElectric" },
+];
+
+const VEHICLE_STATUS_OPTIONS: TemplateOption[] = [
+  { value: "active", labelKey: "active" },
+  { value: "at_base", labelKey: "atBase" },
+  { value: "in_maintenance", labelKey: "inMaintenance" },
+  { value: "out_of_service", labelKey: "outOfService" },
+  { value: "reserved", labelKey: "reserved" },
+];
+
+const CARD_STATUS_OPTIONS: TemplateOption[] = [
+  { value: "active", labelKey: "fcStActive" },
+  { value: "blocked", labelKey: "fcStBlocked" },
+  { value: "lost", labelKey: "fcStLost" },
+  { value: "archived", labelKey: "fcStArchived" },
+];
+
+/**
+ * Базовый список марок и моделей лёгкого коммерческого транспорта. Не претендует
+ * на полноту — это подсказка: список не запирает ячейку, своё вписать можно.
+ * К нему генератор добавляет то, что уже заведено в парке самой организации.
+ */
+export const BASE_MAKES = [
+  "Citroën",
+  "Fiat",
+  "Ford",
+  "Hyundai",
+  "Iveco",
+  "MAN",
+  "Maxus",
+  "Mercedes-Benz",
+  "Nissan",
+  "Opel",
+  "Peugeot",
+  "Renault",
+  "Toyota",
+  "Volkswagen",
+];
+
+export const BASE_MODELS = [
+  "Boxer",
+  "Combo",
+  "Crafter",
+  "Daily",
+  "Ducato",
+  "eSprinter",
+  "Jumper",
+  "Master",
+  "Movano",
+  "Proace",
+  "Sprinter",
+  "TGE",
+  "Transit",
+  "Transit Custom",
+  "Transporter",
+  "Vito",
+  "Vivaro",
+];
+
+/**
+ * Скрытая первая колонка каждого листа: идентификатор записи. Пустая в чистом
+ * шаблоне и заполненная в выгрузке — по ней возвращённый файл понимает, что
+ * строку надо ОБНОВИТЬ, а не завести заново.
+ */
+const RECORD_ID: TemplateColumn = {
+  key: "record_id",
+  labelKey: "tplRecordId",
+  type: "text",
+  width: 10,
+  hidden: true,
+};
+
+const EMPLOYEE_COLUMNS: TemplateColumn[] = [
+  RECORD_ID,
+  { key: "first_name", labelKey: "firstName", type: "text", required: true, width: 18 },
+  { key: "last_name", labelKey: "lastName", type: "text", width: 18 },
+  { key: "employee_code", labelKey: "employeeCode", type: "text", width: 14 },
+  { key: "phone", labelKey: "phone", type: "text", width: 18 },
+  { key: "address", labelKey: "address", type: "text", width: 30 },
+  { key: "birth_date", labelKey: "birthDate", type: "date", width: 14 },
+  { key: "employed_since", labelKey: "employedSince", type: "date", width: 14 },
+  {
+    key: "employment_type",
+    labelKey: "employmentType",
+    type: "enum",
+    width: 16,
+    options: EMPLOYMENT_OPTIONS,
+  },
+  { key: "tour_number", labelKey: "tour", type: "text", width: 12 },
+  { key: "is_flex", labelKey: "tplFlex", type: "bool", width: 10 },
+  { key: "vehicle_ref", labelKey: "tplVehicleRef", type: "text", width: 18, suggest: "plates" },
+  { key: "ausweis_number", labelKey: "tplAusweisNo", type: "text", width: 16 },
+  { key: "vacation_days_per_year", labelKey: "vacationEntitlement", type: "number", width: 14 },
+  { key: "tax_id", labelKey: "taxId", type: "text", width: 18 },
+  { key: "social_security_number", labelKey: "socialSecurityNumber", type: "text", width: 20 },
+  { key: "health_insurance", labelKey: "healthInsurance", type: "text", width: 20 },
+  { key: "iban", labelKey: "ibanLabel", type: "text", width: 26 },
+  { key: "bic", labelKey: "bicLabel", type: "text", width: 14 },
+  { key: "notes", labelKey: "notes", type: "text", width: 30 },
+];
+
+const VEHICLE_COLUMNS: TemplateColumn[] = [
+  RECORD_ID,
+  { key: "plate_number", labelKey: "plateNumber", type: "text", required: true, width: 16 },
+  { key: "make", labelKey: "make", type: "text", width: 16, suggest: "makes" },
+  { key: "model", labelKey: "model", type: "text", width: 16, suggest: "models" },
+  { key: "year", labelKey: "year", type: "number", width: 10, suggest: "years" },
+  { key: "vin", labelKey: "vin", type: "text", width: 22 },
+  {
+    key: "vehicle_class",
+    labelKey: "vehicleClass",
+    type: "enum",
+    width: 14,
+    options: VEHICLE_CLASS_OPTIONS,
+    accepts: [{ value: "N3" }, { value: "M1" }, { value: "other", labelKey: "optionOther" }],
+  },
+  { key: "fuel_type", labelKey: "fuelType", type: "enum", width: 14, options: FUEL_OPTIONS },
+  { key: "current_odometer", labelKey: "odometer", type: "number", width: 14 },
+  { key: "last_service_odometer", labelKey: "lastServiceKm", type: "number", width: 16 },
+  { key: "service_interval_km", labelKey: "serviceInterval", type: "number", width: 16 },
+  { key: "avg_fuel_consumption", labelKey: "avgConsumption", type: "number", width: 16 },
+  { key: "status", labelKey: "status", type: "enum", width: 16, options: VEHICLE_STATUS_OPTIONS },
+  { key: "driver_ref", labelKey: "driver", type: "text", width: 20, suggest: "drivers" },
+  { key: "tour_number", labelKey: "tour", type: "text", width: 12 },
+  { key: "tuv_until", labelKey: "vdocTuvHu", type: "date", width: 14 },
+  { key: "warranty_until", labelKey: "warranty", type: "date", width: 14 },
+  { key: "postal_code", labelKey: "postalCode", type: "text", width: 10 },
+  { key: "has_scanner", labelKey: "scanner", type: "bool", width: 10 },
+  { key: "has_fire_extinguisher", labelKey: "fireExtinguisher", type: "bool", width: 12 },
+  { key: "has_cargo_net", labelKey: "cargoNet", type: "bool", width: 12 },
+  { key: "has_blaue_mappe", labelKey: "blaueMappe", type: "bool", width: 12 },
+];
+
+const CARD_COLUMNS: TemplateColumn[] = [
+  RECORD_ID,
+  { key: "card_number", labelKey: "fcNumber", type: "text", required: true, width: 22 },
+  { key: "provider", labelKey: "fcProvider", type: "text", width: 14 },
+  { key: "valid_until", labelKey: "fcValidUntil", type: "date", width: 14 },
+  { key: "status", labelKey: "status", type: "enum", width: 14, options: CARD_STATUS_OPTIONS },
+  { key: "consumption_norm", labelKey: "fcNorm", type: "number", width: 14 },
+  { key: "monthly_limit_liters", labelKey: "fcLimit", type: "number", width: 16 },
+  { key: "holder_ref", labelKey: "driver", type: "text", width: 20, suggest: "drivers" },
+  { key: "note", labelKey: "note", type: "text", width: 30 },
+];
+
+export const TEMPLATE_SHEETS: TemplateSheet[] = [
+  { key: "employees", titleKey: "employees", columns: EMPLOYEE_COLUMNS },
+  { key: "vehicles", titleKey: "fleet", columns: VEHICLE_COLUMNS },
+  { key: "cards", titleKey: "fcTitle", columns: CARD_COLUMNS },
+];
+
+export function templateSheet(key: TemplateSheetKey): TemplateSheet | undefined {
+  return TEMPLATE_SHEETS.find((s) => s.key === key);
+}
+
+/**
+ * Все i18n-ключи, которые генератор пишет в файл: имена листов, шапки колонок и
+ * подписи значений. Тест держит их паритет по 6 локалям — без него шаблон на
+ * польском вышел бы с пустой шапкой.
+ */
+export function labelKeysOf(): string[] {
+  const keys = new Set<string>();
+  for (const sheet of TEMPLATE_SHEETS) {
+    keys.add(sheet.titleKey);
+    for (const col of sheet.columns) {
+      keys.add(col.labelKey);
+      const options = col.type === "bool" ? BOOL_OPTIONS : (col.options ?? []);
+      for (const o of options) if (o.labelKey) keys.add(o.labelKey);
+    }
+  }
+  return [...keys];
+}

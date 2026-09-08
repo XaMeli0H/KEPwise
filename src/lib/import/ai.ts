@@ -275,6 +275,9 @@ function normalize(raw: Record<string, unknown>): AnalyzeResult {
     notes: str(raw.notes) ?? "",
     vehicles,
     employees,
+    // Топливные карты приходят только из нашего шаблона (детерминированный
+    // разбор); у ИИ-ветки для них нет ни схемы, ни надёжного источника.
+    cards: [],
     fuel,
     leaves,
     damages,

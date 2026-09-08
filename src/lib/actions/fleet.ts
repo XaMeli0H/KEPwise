@@ -6,6 +6,7 @@ import { getSessionContext, canEditModule, isAdmin } from "@/lib/auth/session";
 import { resolvePostalZone } from "@/lib/fleet/geozone";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
+import { recordVehicleCatalog } from "@/lib/import/catalog";
 import type {
   VehicleStatus,
   VehicleType,
@@ -197,6 +198,11 @@ export async function createVehicle(
     .single();
 
   if (error) return { ok: false, error: error.message };
+  // Марка и модель, заведённые руками, тоже пополняют общий справочник —
+  // подсказки в шаблоне импорта растут от любого способа ввода.
+  await recordVehicleCatalog(supabase, session.organization!.id, [
+    { make: input.make, model: input.model },
+  ]);
   if (input.assigned_employee_id) {
     await syncVehicleAssignment(
       supabase,

@@ -1,0 +1,264 @@
+// src/lib/import/values.ts — как читается значение одной ячейки шаблона.
+// Модуль общий для сервера и браузера: разбор файла и правка опечатки прямо в
+// предпросмотре обязаны понимать значение ОДИНАКОВО, иначе исправленная строка
+// уедет в базу не такой, какой её видел человек. Поэтому здесь нет ни exceljs,
+// ни обращений к сети — только чистые функции.
+import { LOCALES, t } from "@/lib/i18n/messages";
+import {
+  isValidBic,
+  isValidIban,
+  isValidSvNumber,
+  isValidTaxId,
+  normalizeBic,
+  normalizeIban,
+  normalizeSvNumber,
+  normalizeTaxId,
+} from "@/lib/personnel/ids";
+import { BASE_MAKES, BASE_MODELS, type TemplateColumn } from "./template-schema";
+
+/** Значение ячейки в том виде, в каком его отдаёт Excel или поле ввода. */
+export type Raw = string | number | boolean | Date | null;
+
+export const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Ключ сравнения написаний: без регистра, пробелов и дефисов. Объявлен здесь, а
+ * не рядом с использованием: словари ниже строятся на нём при загрузке модуля.
+ */
+export const spellingKey = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+export function isEmpty(raw: Raw): boolean {
+  return raw == null || (typeof raw === "string" && raw.trim() === "");
+}
+
+/** «187.430» → 187430, «1.234,56» → 1234.56, «9,4» → 9.4, «187 430 km» → 187430. */
+export function parseNumber(raw: Raw): number | null {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  if (!s) return null;
+  const head = s.match(/^[-+]?[\d.,\s ]+/);
+  if (!head) return null;
+  // Хвост допускаем только как единицу измерения («km», «l», «€»), не как текст.
+  const tail = s.slice(head[0].length).trim();
+  if (tail && !/^[\p{L}%€/.²³ ]{1,12}$/u.test(tail)) return null;
+
+  let core = head[0].replace(/[\s ]/g, "");
+  const dots = core.includes(".");
+  const commas = core.includes(",");
+  if (dots && commas) {
+    // Разделитель дробной части — тот, что стоит правее.
+    const decimal = core.lastIndexOf(",") > core.lastIndexOf(".") ? "," : ".";
+    const thousands = decimal === "," ? "." : ",";
+    core = core.split(thousands).join("").replace(decimal, ".");
+  } else if (commas) {
+    core = core.replace(",", ".");
+  } else if (dots) {
+    // Точка перед ровно тремя цифрами — разделитель тысяч («187.430»),
+    // иначе дробная часть («12.5»).
+    const thousands = /^[-+]?\d{1,3}(\.\d{3})+$/.test(core);
+    if (thousands) core = core.split(".").join("");
+  }
+  const n = Number(core);
+  return Number.isFinite(n) ? n : null;
+}
+
+
+function iso(y: number, m: number, d: number): string | null {
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return dt.toISOString().slice(0, 10);
+}
+
+/** Дату принимаем и как значение Excel, и как «15.03.2021» / «15/03/2021». */
+export function parseDate(raw: Raw): string | null {
+  if (raw instanceof Date) return raw.toISOString().slice(0, 10);
+  if (typeof raw === "number") {
+    // Серийная дата Excel: отсчёт от 30.12.1899.
+    const ms = Date.UTC(1899, 11, 30) + raw * 86_400_000;
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) return iso(+isoMatch[1], +isoMatch[2], +isoMatch[3]);
+  const dmy = s.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,4})$/);
+  if (dmy) {
+    const year = +dmy[3];
+    return iso(year < 100 ? 2000 + year : year, +dmy[2], +dmy[1]);
+  }
+  return null;
+}
+
+
+const TRUE_WORDS = new Set(["true", "wahr", "x", "✓", "✔", "1", "ja", "yes"]);
+const FALSE_WORDS = new Set(["false", "falsch", "0", "-", "no", "nein"]);
+for (const locale of LOCALES) {
+  TRUE_WORDS.add(norm(t(locale, "yes")));
+  FALSE_WORDS.add(norm(t(locale, "no")));
+}
+
+/** «Ja» / «да» / «x» / 1 → true. Пусто → null (поле просто не заполнено). */
+export function parseBool(raw: Raw): boolean | null {
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "number") return raw !== 0;
+  if (typeof raw !== "string") return null;
+  const s = norm(raw);
+  if (!s) return null;
+  if (TRUE_WORDS.has(s)) return true;
+  if (FALSE_WORDS.has(s)) return false;
+  return null;
+}
+
+
+/** Подпись значения в любой из 6 локалей или каноническое значение. */
+export function enumLookup(col: TemplateColumn): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const o of [...(col.options ?? []), ...(col.accepts ?? [])]) {
+    map.set(norm(o.value), o.value);
+    if (o.labelKey) for (const locale of LOCALES) map.set(norm(t(locale, o.labelKey)), o.value);
+  }
+  return map;
+}
+
+/** Расстояние Левенштейна — сколько правок отделяет одно слово от другого. */
+function distance(a: string, b: string): number {
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let diagonal = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const current = prev[j];
+      prev[j] = Math.min(
+        prev[j] + 1,
+        prev[j - 1] + 1,
+        diagonal + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+      diagonal = current;
+    }
+  }
+  return prev[b.length];
+}
+
+/** Слова для сверки написания: всё название целиком и его первое слово. */
+function spellingTokens(values: string[]): string[] {
+  const out = new Set<string>();
+  for (const v of values) {
+    out.add(spellingKey(v));
+    const [first] = v.split(/[\s-]+/);
+    if (first) out.add(spellingKey(first));
+  }
+  return [...out];
+}
+
+const MAKE_TOKENS = spellingTokens(BASE_MAKES);
+const MODEL_TOKENS = spellingTokens(BASE_MODELS);
+/** Короткие слова не проверяем: у них любая опечатка «похожа» на другое слово. */
+const MIN_SPELL_LENGTH = 5;
+
+/**
+ * Написано почти как знакомая марка, но не так? Скорее опечатка. Незнакомое
+ * название опечаткой НЕ считаем — справочник заведомо неполный.
+ */
+function misspelled(value: string, tokens: string[]): boolean {
+  const key = spellingKey(value);
+  if (key.length < MIN_SPELL_LENGTH || tokens.includes(key)) return false;
+  return tokens.some((token) => token.length >= MIN_SPELL_LENGTH && distance(key, token) <= 2);
+}
+
+/**
+ * Похоже на опечатку? Значение всё равно берём — человек решит сам, но в
+ * предпросмотре получит указание на конкретную ячейку. Проверяем только то,
+ * в чём уверены: контрольная сумма IBAN, длина VIN, форматы кадровых номеров.
+ */
+export function looksWrong(key: string, value: string | number | boolean): boolean {
+  if (typeof value === "boolean") return false;
+  const text = String(value).trim();
+  if (!text) return false;
+  switch (key) {
+    // Проверки ждут канонический вид — нормализуем ровно как форма карточки.
+    case "iban":
+      return !isValidIban(normalizeIban(text));
+    case "bic":
+      return !isValidBic(normalizeBic(text));
+    case "tax_id":
+      return !isValidTaxId(normalizeTaxId(text));
+    case "social_security_number":
+      return !isValidSvNumber(normalizeSvNumber(text));
+    case "vin":
+      // VIN всегда 17 знаков, без I, O и Q — их путают с единицей и нулём.
+      return !/^[A-HJ-NPR-Z0-9]{17}$/i.test(text.replace(/\s+/g, ""));
+    case "phone":
+      return /[A-Za-zА-Яа-я]/.test(text);
+    case "year":
+      return typeof value === "number" && (value < 1950 || value > new Date().getFullYear() + 1);
+    case "current_odometer":
+      return typeof value === "number" && value > 2_000_000;
+    case "make":
+      return misspelled(text, MAKE_TOKENS);
+    case "model":
+      return misspelled(text, MODEL_TOKENS);
+    default:
+      return false;
+  }
+}
+
+
+const KNOWN_SPELLING: Record<string, Map<string, string>> = {
+  make: new Map(BASE_MAKES.map((v) => [spellingKey(v), v])),
+  model: new Map(BASE_MODELS.map((v) => [spellingKey(v), v])),
+};
+
+/**
+ * Приводит текст к принятому виду там, где вид однозначен: госномер и VIN —
+ * всегда прописными, известную марку или модель подтягиваем к её обычному
+ * написанию («ford» → «Ford»). Имена людей НЕ трогаем: «van der Berg» и
+ * «O'Brien» — не ошибки, а выправленное имя человека выглядит оскорбительно.
+ */
+export function canonicalText(key: string, value: string): string {
+  if (key === "plate_number" || key === "vehicle_ref" || key === "vin") {
+    return value.toUpperCase();
+  }
+  const known = KNOWN_SPELLING[key]?.get(spellingKey(value));
+  return known ?? value;
+}
+
+/**
+ * Делит составное имя для выгрузки, когда в карточке заполнено только оно.
+ * Режем по ПЕРВОМУ пробелу: составные фамилии («van der Berg») должны остаться
+ * целыми, а разбирать их правильно всё равно некому — если что, человек поправит
+ * в файле, для того выгрузка и нужна.
+ */
+export function splitFullName(full: string): { first: string; last: string } {
+  const parts = full.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return { first: "", last: "" };
+  return { first: parts[0], last: parts.slice(1).join(" ") };
+}
+
+/** Разобранное значение ячейки: пусто, значение или «прочитать не смог». */
+export type Coerced = { value?: string | number | boolean; error?: true };
+
+/** Единственное место, где решается, чем стало содержимое ячейки. */
+export function coerceCell(col: TemplateColumn, raw: Raw): Coerced {
+  if (isEmpty(raw)) return {};
+  switch (col.type) {
+    case "text":
+      return { value: canonicalText(col.key, String(raw).trim()) };
+    case "number": {
+      const n = parseNumber(raw);
+      return n == null ? { error: true } : { value: n };
+    }
+    case "date": {
+      const d = parseDate(raw);
+      return d == null ? { error: true } : { value: d };
+    }
+    case "bool": {
+      const b = parseBool(raw);
+      return b == null ? { error: true } : { value: b };
+    }
+    default: {
+      const value = enumLookup(col).get(norm(String(raw)));
+      return value == null ? { error: true } : { value };
+    }
+  }
+}

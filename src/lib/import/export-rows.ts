@@ -1,0 +1,177 @@
+// src/lib/import/export-rows.ts — выгрузка того, что уже заведено, в форме шаблона.
+//
+// Смысл: клиент качает не пустой бланк, а свои данные, дозаполняет пробелы в
+// Excel и возвращает тот же файл. Скрытая колонка `record_id` делает возврат
+// безопасным — строка обновится, а не задвоится.
+//
+// Всё читается запросами с явной привязкой к организации: RLS это и так
+// закрывает, но выгрузка уходит человеку файлом, и полагаться на один слой тут
+// нельзя.
+import type { createClient } from "@/lib/supabase/server";
+import type { TemplateRows } from "./template-file";
+import type { TemplateSheetKey } from "./template-schema";
+import { splitFullName } from "./values";
+
+type Db = Awaited<ReturnType<typeof createClient>>;
+
+/** Дата в БД хранится как YYYY-MM-DD; в файл отдаём её же — разбор поймёт. */
+const asRow = (o: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== ""));
+
+export async function exportRows(
+  supabase: Db,
+  orgId: string,
+  only: TemplateSheetKey[],
+): Promise<TemplateRows> {
+  const out: TemplateRows = {};
+  const wants = (key: TemplateSheetKey) => only.includes(key);
+
+  // Имена сотрудников нужны и машинам (водитель), и картам (держатель).
+  const needEmployees = wants("employees") || wants("vehicles") || wants("cards");
+  const employees = needEmployees
+    ? (
+        await supabase
+          .from("employees")
+          .select(
+            "id, full_name, first_name, last_name, employee_code, phone, address, birth_date, employed_since, employment_type, is_flex, vacation_days_per_year, tax_id, social_security_number, health_insurance, iban, bic, notes",
+          )
+          .eq("organization_id", orgId)
+          .is("archived_at", null)
+          .order("full_name")
+      ).data ?? []
+    : [];
+  const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
+
+  const needVehicles = wants("vehicles") || wants("employees");
+  const vehicles = needVehicles
+    ? (
+        await supabase
+          .from("vehicles")
+          .select(
+            "id, plate_number, make, model, year, vin, vehicle_class, fuel_type, current_odometer, last_service_odometer, service_interval_km, avg_fuel_consumption, status, assigned_employee_id, warranty_expires_at, postal_code, has_scanner, has_fire_extinguisher, has_cargo_net, has_blaue_mappe",
+          )
+          .eq("organization_id", orgId)
+          .eq("is_archived", false)
+          .order("plate_number")
+      ).data ?? []
+    : [];
+
+  const tours = needVehicles
+    ? ((await supabase.from("tours").select("tour_number, assigned_employee_id").eq("organization_id", orgId)).data ?? [])
+    : [];
+  const tourByEmployee = new Map(
+    tours.filter((t) => t.assigned_employee_id).map((t) => [t.assigned_employee_id!, t.tour_number]),
+  );
+
+  if (wants("employees")) {
+    // Ausweis и закреплённая машина живут в соседних таблицах — подтягиваем,
+    // иначе выгрузка выглядела бы беднее карточки.
+    const docs =
+      (
+        await supabase
+          .from("employee_documents")
+          .select("employee_id, number")
+          .eq("organization_id", orgId)
+          .eq("doc_type", "ausweis")
+      ).data ?? [];
+    const ausweisByEmployee = new Map(docs.filter((d) => d.number).map((d) => [d.employee_id, d.number!]));
+    const plateByEmployee = new Map(
+      vehicles.filter((v) => v.assigned_employee_id).map((v) => [v.assigned_employee_id!, v.plate_number]),
+    );
+
+    out.employees = employees.map((e) => {
+      // В старых карточках заполнено только составное имя. Подставлять его
+      // целиком в «Имя» нельзя: возврат файла записал бы фамилию в имя.
+      const split = splitFullName(e.full_name ?? "");
+      return asRow({
+        record_id: e.id,
+        first_name: e.first_name || split.first,
+        last_name: e.last_name || split.last,
+        employee_code: e.employee_code,
+        phone: e.phone,
+        address: e.address,
+        birth_date: e.birth_date,
+        employed_since: e.employed_since,
+        employment_type: e.employment_type === "unknown" ? null : e.employment_type,
+        tour_number: tourByEmployee.get(e.id),
+        is_flex: e.is_flex ? "true" : null,
+        vehicle_ref: plateByEmployee.get(e.id),
+        ausweis_number: ausweisByEmployee.get(e.id),
+        vacation_days_per_year: e.vacation_days_per_year,
+        tax_id: e.tax_id,
+        social_security_number: e.social_security_number,
+        health_insurance: e.health_insurance,
+        iban: e.iban,
+        bic: e.bic,
+        notes: e.notes,
+      });
+    });
+  }
+
+  if (wants("vehicles")) {
+    const tuv =
+      (
+        await supabase
+          .from("vehicle_documents")
+          .select("vehicle_id, expires_on")
+          .eq("organization_id", orgId)
+          .eq("doc_type", "tuv_hu")
+      ).data ?? [];
+    const tuvByVehicle = new Map(tuv.filter((d) => d.expires_on).map((d) => [d.vehicle_id, d.expires_on!]));
+
+    out.vehicles = vehicles.map((v) =>
+      asRow({
+        record_id: v.id,
+        plate_number: v.plate_number,
+        make: v.make,
+        model: v.model,
+        year: v.year,
+        vin: v.vin,
+        vehicle_class: v.vehicle_class,
+        fuel_type: v.fuel_type,
+        current_odometer: v.current_odometer,
+        last_service_odometer: v.last_service_odometer,
+        service_interval_km: v.service_interval_km,
+        avg_fuel_consumption: v.avg_fuel_consumption,
+        status: v.status,
+        driver_ref: v.assigned_employee_id ? nameById.get(v.assigned_employee_id) : null,
+        tour_number: v.assigned_employee_id ? tourByEmployee.get(v.assigned_employee_id) : null,
+        tuv_until: tuvByVehicle.get(v.id),
+        warranty_until: v.warranty_expires_at,
+        postal_code: v.postal_code,
+        has_scanner: v.has_scanner ? "true" : null,
+        has_fire_extinguisher: v.has_fire_extinguisher ? "true" : null,
+        has_cargo_net: v.has_cargo_net ? "true" : null,
+        has_blaue_mappe: v.has_blaue_mappe ? "true" : null,
+      }),
+    );
+  }
+
+  if (wants("cards")) {
+    const cards =
+      (
+        await supabase
+          .from("fuel_cards")
+          .select(
+            "id, card_number, provider, valid_until, status, consumption_norm, monthly_limit_liters, current_holder_id, note",
+          )
+          .eq("organization_id", orgId)
+          .order("card_number")
+      ).data ?? [];
+    out.cards = cards.map((c) =>
+      asRow({
+        record_id: c.id,
+        card_number: c.card_number,
+        provider: c.provider,
+        valid_until: c.valid_until,
+        status: c.status,
+        consumption_norm: c.consumption_norm,
+        monthly_limit_liters: c.monthly_limit_liters,
+        holder_ref: c.current_holder_id ? nameById.get(c.current_holder_id) : null,
+        note: c.note,
+      }),
+    );
+  }
+
+  return out;
+}
