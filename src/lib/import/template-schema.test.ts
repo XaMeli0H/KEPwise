@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { LOCALES, messages } from "@/lib/i18n/messages";
 import type { EmploymentType } from "@/types/database";
 import {
@@ -129,5 +130,45 @@ describe("labels", () => {
         expect(messages[locale][key], `${key} отсутствует в ${locale}`).toBeTruthy();
       }
     }
+  });
+});
+
+/**
+ * Поля сущности, которые в шаблон импорта НЕ идут, и почему. Список правится
+ * осознанно: новое поле в базе роняет тест, пока не решено, входит оно в файл
+ * или нет. Иначе поле, добавленное в карточку, молча терялось бы при возврате
+ * выгруженного файла — ни ошибки, ни строки в отчёте.
+ */
+const NOT_IN_TEMPLATE: Record<string, string[]> = {
+  Employee: [
+    "id", "organization_id", "created_at", "updated_at", // служебное
+    "full_name", // собирается из имени и фамилии
+    "is_driver", "is_active", // выводятся из данных, а не заполняются в файле
+    "employed_until", "vacation_days_adjustment", // события, а не свойства
+    "photo_path", "user_id", "onboarding", // файлы, доступ, прогресс — не для Excel
+    "archived_at", "archived_by", "archive_reason", // архив — только из карточки
+  ],
+  FuelCard: [
+    "id", "organization_id", "created_at", "updated_at",
+    "current_holder_id", // в файле держатель указывается именем (holder_ref)
+  ],
+};
+
+/** Имена полей интерфейса из `src/types/database.ts`. */
+function fieldsOf(name: string): string[] {
+  const src = readFileSync("src/types/database.ts", "utf8");
+  const body = src.slice(src.indexOf(`export interface ${name} {`));
+  return [...body.slice(0, body.indexOf("\n}")).matchAll(/^\s{2}(\w+)[?]?:/gm)].map((m) => m[1]);
+}
+
+describe("поля сущностей и колонки шаблона", () => {
+  it.each([
+    ["Employee", "employees"],
+    ["FuelCard", "cards"],
+  ] as const)("%s: каждое поле либо в шаблоне, либо в списке исключений", (type, sheet) => {
+    const columns = new Set(templateSheet(sheet)!.columns.map((c) => c.key));
+    const excluded = new Set(NOT_IN_TEMPLATE[type]);
+    const forgotten = fieldsOf(type).filter((f) => !columns.has(f) && !excluded.has(f));
+    expect(forgotten, `поле есть в базе, но не проведено через импорт`).toEqual([]);
   });
 });
