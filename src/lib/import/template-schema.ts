@@ -237,6 +237,7 @@ const VEHICLE_COLUMNS: TemplateColumn[] = [
   { key: "last_service_odometer", labelKey: "lastServiceKm", type: "number", width: 16 },
   { key: "service_interval_km", labelKey: "serviceInterval", type: "number", width: 16 },
   { key: "avg_fuel_consumption", labelKey: "avgConsumption", type: "number", width: 16 },
+  { key: "tank_liters", labelKey: "tankLiters", type: "number", width: 12 },
   { key: "status", labelKey: "status", type: "enum", width: 16, options: VEHICLE_STATUS_OPTIONS },
   { key: "driver_ref", labelKey: "driver", type: "text", width: 20, suggest: "drivers" },
   { key: "tour_number", labelKey: "tour", type: "text", width: 12 },

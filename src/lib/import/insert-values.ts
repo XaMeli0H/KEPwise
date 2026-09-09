@@ -58,13 +58,16 @@ export function vehicleValues(orgId: string, r: VehicleCandidate, fleet: string)
   put(out, "model", r.model);
   put(out, "year", r.year);
   put(out, "vin", r.vin);
+  put(out, "tank_liters", r.tank_liters);
   put(out, "vehicle_type", r.vehicle_type);
   put(out, "vehicle_class", r.vehicle_class);
   put(out, "fuel_type", r.fuel_type);
   put(out, "current_odometer", r.current_odometer);
   put(out, "last_service_odometer", r.last_service_odometer);
   put(out, "service_interval_km", r.service_interval_km);
-  put(out, "status", r.status);
+  // Статус: если в файле не сказано — «активна». Умолчание схемы («на базе»)
+  // здесь неверно: машины заводят файлом, чтобы они сразу поехали.
+  out.status = r.status ?? "active";
   put(out, "avg_fuel_consumption", r.avg_fuel_consumption);
   put(out, "warranty_expires_at", r.warranty_until);
   put(out, "warranty_dealer_name", r.warranty_dealer_name);

@@ -22,6 +22,13 @@ export async function exportRows(
   supabase: Db,
   orgId: string,
   only: TemplateSheetKey[],
+  /**
+   * Есть ли у скачивающего право кадров. Без него кадровые номера и реквизиты
+   * в файл не попадают: посмотреть их по одному в карточке — одно, а унести
+   * файлом по всему штату — другое. Пустая колонка при возврате файла ничего
+   * не стирает, так что импорт от этого не страдает.
+   */
+  withPersonalIds = true,
 ): Promise<TemplateRows> {
   const out: TemplateRows = {};
   const wants = (key: TemplateSheetKey) => only.includes(key);
@@ -48,7 +55,7 @@ export async function exportRows(
         await supabase
           .from("vehicles")
           .select(
-            "id, plate_number, make, model, year, vin, vehicle_class, fuel_type, current_odometer, last_service_odometer, service_interval_km, avg_fuel_consumption, status, assigned_employee_id, warranty_expires_at, postal_code, has_scanner, has_fire_extinguisher, has_cargo_net, has_blaue_mappe",
+            "id, plate_number, make, model, year, vin, tank_liters, vehicle_class, fuel_type, current_odometer, last_service_odometer, service_interval_km, avg_fuel_consumption, status, assigned_employee_id, warranty_expires_at, postal_code, has_scanner, has_fire_extinguisher, has_cargo_net, has_blaue_mappe",
           )
           .eq("organization_id", orgId)
           .eq("is_archived", false)
@@ -80,6 +87,15 @@ export async function exportRows(
     );
 
     out.employees = employees.map((e) => {
+      const personal = withPersonalIds
+        ? {
+            tax_id: e.tax_id,
+            social_security_number: e.social_security_number,
+            health_insurance: e.health_insurance,
+            iban: e.iban,
+            bic: e.bic,
+          }
+        : {};
       // В старых карточках заполнено только составное имя. Подставлять его
       // целиком в «Имя» нельзя: возврат файла записал бы фамилию в имя.
       const split = splitFullName(e.full_name ?? "");
@@ -101,11 +117,7 @@ export async function exportRows(
         vacation_days_per_year: e.vacation_days_per_year,
         // asRow выбрасывает пустое, поэтому «нет» пишем строкой, а не false.
         vacation_prorated: e.vacation_prorated ? "true" : "false",
-        tax_id: e.tax_id,
-        social_security_number: e.social_security_number,
-        health_insurance: e.health_insurance,
-        iban: e.iban,
-        bic: e.bic,
+        ...personal,
         notes: e.notes,
       });
     });
@@ -144,6 +156,7 @@ export async function exportRows(
         model: v.model,
         year: v.year,
         vin: v.vin,
+        tank_liters: v.tank_liters,
         vehicle_class: v.vehicle_class,
         fuel_type: v.fuel_type,
         current_odometer: v.current_odometer,

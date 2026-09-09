@@ -71,7 +71,8 @@ export async function GET(req: Request) {
     locale,
     await suggestionsFor(orgId),
     only ? [only] : undefined,
-    await exportRows(supabase, orgId, sheets),
+    // Кадровые номера и реквизиты — только тем, у кого есть право кадров.
+    await exportRows(supabase, orgId, sheets, isAdmin(session) || hasModuleAccess(session, "hr")),
   );
   const name = only
     ? `kepwise-${only}-${locale}.xlsx`

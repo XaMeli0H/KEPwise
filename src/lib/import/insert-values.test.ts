@@ -23,7 +23,17 @@ describe("значения вставки берутся только из фа�
 
   it("у машины с одним госномером не появляется ни пробег, ни класс, ни топливо", () => {
     const v = vehicleValues("org-1", {}, "B-KEP 1001");
-    expect(Object.keys(v).sort()).toEqual(["organization_id", "plate_number"]);
+    // Статус — единственное осознанное исключение из правила «только из файла»:
+    // машины заводят файлом, чтобы они сразу поехали, а умолчание схемы —
+    // «на базе». Решение пользователя от 09.09.
+    expect(Object.keys(v).sort()).toEqual(["organization_id", "plate_number", "status"]);
+    expect(v.status).toBe("active");
+  });
+
+  it("статус из файла важнее умолчания", () => {
+    expect(vehicleValues("org-1", { status: "in_maintenance" }, "B-KEP 1").status).toBe(
+      "in_maintenance",
+    );
   });
 
   it("не выдаёт последнее ТО за текущий пробег", () => {

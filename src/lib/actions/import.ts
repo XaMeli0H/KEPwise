@@ -313,6 +313,7 @@ async function importVehiclesSection(
         model: r.model,
         year: r.year,
         vin: r.vin,
+        tank_liters: r.tank_liters,
         vehicle_class: r.vehicle_class,
         fuel_type: r.fuel_type,
         current_odometer: r.current_odometer,

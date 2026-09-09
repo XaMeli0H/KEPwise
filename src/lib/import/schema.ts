@@ -54,6 +54,8 @@ export type VehicleCandidate = Dup & {
   fleet_number?: string;
   plate_number?: string;
   vin?: string;
+  /** Объём бака в литрах — нужен для перевода процентов топлива в литры. */
+  tank_liters?: number;
   make?: string;
   model?: string;
   vehicle_class?: VehicleClass;
