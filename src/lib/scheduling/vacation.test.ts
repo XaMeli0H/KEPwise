@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
+  leaveDays,
+  splitPaidUnpaid,
   vacationDaysUsed,
   remainingVacation,
   proratedEntitlement,
@@ -119,5 +121,107 @@ describe("adjustmentForBalance", () => {
 
   it("can be negative when the real balance is lower", () => {
     expect(adjustmentForBalance(20, 30, [], 2026)).toBe(-10);
+  });
+});
+
+describe("границы отпускного расчёта", () => {
+  it("приём 1 января даёт полный лимит уже в год приёма", () => {
+    expect(proratedEntitlement(24, "2026-01-01", 2026)).toBe(24);
+  });
+
+  it("приём 31 декабря даёт один месяц из двенадцати", () => {
+    expect(proratedEntitlement(24, "2026-12-31", 2026)).toBe(2);
+  });
+
+  it("год после приёма — всегда полный лимит, пропорция уже не при чём", () => {
+    expect(proratedEntitlement(24, "2026-07-01", 2027)).toBe(24);
+    expect(proratedEntitlement(24, "2026-07-01", 2027, { prorated: false })).toBe(24);
+  });
+
+  it("нулевой лимит остаётся нулём и не превращается в null", () => {
+    expect(proratedEntitlement(0, "2026-07-01", 2026)).toBe(0);
+    expect(remainingVacation(0, [], 2026)).toBe(0);
+  });
+
+  it("кривая дата приёма не роняет расчёт", () => {
+    expect(proratedEntitlement(24, "не дата", 2026)).toBe(24);
+    expect(proratedEntitlement(24, "", 2026)).toBe(24);
+  });
+
+  it("остаток можно выставить в ноль", () => {
+    // Частый случай: человек отгулял всё, но прошлые отпуска в системе не заведены.
+    const delta = adjustmentForBalance(0, 24, [], 2026);
+    expect(delta).toBe(-24);
+    expect(remainingVacation(24, [], 2026, { adjustment: delta })).toBe(0);
+  });
+
+  it("остаток можно выставить отрицательным — отгулял вперёд", () => {
+    const delta = adjustmentForBalance(-3, 24, [], 2026);
+    expect(remainingVacation(24, [], 2026, { adjustment: delta })).toBe(-3);
+  });
+
+  it("выключенная пропорция и заведённые отпуска считаются вместе", () => {
+    // Принят в июле, лимит 24 без пропорции, отгулял 5 дней в марте → 19.
+    expect(
+      remainingVacation(24, [v("2026-03-02", "2026-03-06")], 2026, {
+        employedSince: "2026-07-01",
+        prorated: false,
+      }),
+    ).toBe(19);
+  });
+
+  it("поправка пересчитывается от того же режима, в каком показана", () => {
+    // Ловушка: посчитать поправку с пропорцией, а показать без неё — и цифра
+    // в карточке разойдётся с введённой.
+    const opts = { employedSince: "2026-07-01", prorated: false };
+    const delta = adjustmentForBalance(10, 24, [], 2026, opts);
+    expect(remainingVacation(24, [], 2026, { ...opts, adjustment: delta })).toBe(10);
+  });
+});
+
+describe("leaveDays", () => {
+  it("считает дни включительно — один день это один день", () => {
+    expect(leaveDays("2026-07-01", "2026-07-01")).toBe(1);
+    expect(leaveDays("2026-07-01", "2026-07-05")).toBe(5);
+  });
+
+  it("через границу месяца и года", () => {
+    expect(leaveDays("2026-12-28", "2027-01-03")).toBe(7);
+  });
+
+  it("конец раньше начала — не отпуск", () => {
+    expect(leaveDays("2026-07-05", "2026-07-01")).toBe(0);
+  });
+
+  it("пустая или кривая дата даёт ноль", () => {
+    expect(leaveDays("", "2026-07-05")).toBe(0);
+    expect(leaveDays("2026-07-01", "не дата")).toBe(0);
+  });
+});
+
+describe("splitPaidUnpaid", () => {
+  it("хватает остатка — весь отпуск оплачиваемый", () => {
+    expect(splitPaidUnpaid(10, 24)).toEqual({ paid: 10, unpaid: 0 });
+  });
+
+  it("не хватает — остаток оплачивается, хвост за свой счёт", () => {
+    expect(splitPaidUnpaid(21, 18)).toEqual({ paid: 18, unpaid: 3 });
+  });
+
+  it("остатка нет вовсе — весь отпуск за свой счёт", () => {
+    expect(splitPaidUnpaid(5, 0)).toEqual({ paid: 0, unpaid: 5 });
+  });
+
+  it("остаток уже отрицательный — оплачиваемых дней не появляется", () => {
+    // Человек отгулял вперёд; новый отпуск целиком за свой счёт.
+    expect(splitPaidUnpaid(5, -3)).toEqual({ paid: 0, unpaid: 5 });
+  });
+
+  it("лимит не задан — делить нечего, предупреждать не о чем", () => {
+    expect(splitPaidUnpaid(5, null)).toBeNull();
+  });
+
+  it("дней ноль — предупреждать не о чем", () => {
+    expect(splitPaidUnpaid(0, 10)).toBeNull();
   });
 });

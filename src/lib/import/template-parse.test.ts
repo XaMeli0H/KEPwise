@@ -93,6 +93,30 @@ describe("parseTemplateWorkbook", () => {
     });
   });
 
+  it("marks a cell the client emptied in a row that came from our export", async () => {
+    // Файл всегда уходит заполненным, поэтому опустевшая ячейка в вернувшейся
+    // строке — просьба стереть значение, а не отсутствие данных.
+    const parsed = await parseTemplateWorkbook(
+      await filled({
+        employees: [
+          { record_id: "11111111-1111-1111-1111-111111111111", first_name: "Ute", last_name: "Berg" },
+        ],
+      }),
+    );
+    expect(parsed?.result.employees[0].cleared).toContain("phone");
+    // Имя и служебные колонки в очистку не попадают никогда.
+    expect(parsed?.result.employees[0].cleared).not.toContain("first_name");
+    expect(parsed?.result.employees[0].cleared).not.toContain("record_id");
+  });
+
+  it("does not treat an empty cell as a request to clear in a foreign row", async () => {
+    // Без record_id строка не из нашей выгрузки: пусто там значит «не знаю».
+    const parsed = await parseTemplateWorkbook(
+      await filled({ employees: [{ first_name: "Ute", last_name: "Berg" }] }),
+    );
+    expect(parsed?.result.employees[0].cleared).toBeUndefined();
+  });
+
   it("reads vehicles with German numbers and dropdown values", async () => {
     const parsed = await parseTemplateWorkbook(
       await filled({
@@ -122,6 +146,37 @@ describe("parseTemplateWorkbook", () => {
       status: "at_base",
       has_scanner: true,
       tuv_until: "2027-03-15",
+    });
+  });
+
+  it("carries the insurance policy through the vehicle sheet", async () => {
+    // Полис живёт в документах авто, но в файле стоит рядом с машиной — как
+    // ТÜV. Без этого возврат выгруженного файла терял бы страховку молча.
+    const parsed = await parseTemplateWorkbook(
+      await filled({
+        vehicles: [
+          {
+            plate_number: "B-KEP 1001",
+            insurer: "HUK-COBURG",
+            policy_number: "VS-4711-2026",
+            insurance_kind: t("de", "insVollkasko"),
+            insurance_until: "31.03.2027",
+            deductible: "500",
+            premium: "89,90",
+            premium_period: t("de", "perMonth"),
+          },
+        ],
+      }),
+    );
+    expect(parsed?.result.vehicles[0]).toMatchObject({
+      plate_number: "B-KEP 1001",
+      insurer: "HUK-COBURG",
+      policy_number: "VS-4711-2026",
+      insurance_kind: "vollkasko",
+      insurance_until: "2027-03-31",
+      deductible: 500,
+      premium: 89.9,
+      premium_period: "month",
     });
   });
 

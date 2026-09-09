@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+import { cardValues, employeeValues, policyValues, vehicleValues } from "./insert-values";
+
+/**
+ * Главный инвариант импорта: файл — единственный источник данных. Если колонки
+ * в файле не было, приложение не должно подставлять ни выдуманную константу,
+ * ни значение из соседнего поля. Пустое место закрывает значение по умолчанию
+ * из миграции — один источник правды, а не два.
+ *
+ * Поводом стал табельный номер: импорт лепил его из имени («Ilie Zastinceanu»
+ * → «ILIEZASTINCE»), и в карточке это выглядело как настоящий номер.
+ */
+describe("значения вставки берутся только из файла", () => {
+  it("у сотрудника с одним именем не появляется ничего лишнего", () => {
+    const v = employeeValues("org-1", {}, "Ilie Zastinceanu");
+    expect(Object.keys(v).sort()).toEqual(["full_name", "organization_id"]);
+  });
+
+  it("табельный номер не лепится из имени", () => {
+    const v = employeeValues("org-1", {}, "Ilie Zastinceanu");
+    expect(v.employee_code).toBeUndefined();
+  });
+
+  it("у машины с одним госномером не появляется ни пробег, ни класс, ни топливо", () => {
+    const v = vehicleValues("org-1", {}, "B-KEP 1001");
+    expect(Object.keys(v).sort()).toEqual(["organization_id", "plate_number"]);
+  });
+
+  it("не выдаёт последнее ТО за текущий пробег", () => {
+    // Было: last_service_odometer ?? current_odometer — машина выглядела
+    // только что обслуженной, и следующее ТО отодвигалось на целый интервал.
+    const v = vehicleValues("org-1", { current_odometer: 120_000 }, "B-KEP 1001");
+    expect(v.current_odometer).toBe(120_000);
+    expect(v.last_service_odometer).toBeUndefined();
+  });
+
+  it("у карты не выдумывается поставщик топлива", () => {
+    // Было: provider || "Hoyer" — карта Aral приезжала в базу как Hoyer.
+    const v = cardValues("org-1", {}, "7042 1234 5678");
+    expect(Object.keys(v).sort()).toEqual(["card_number", "organization_id"]);
+  });
+
+  it("заполненное в файле доходит до базы как есть", () => {
+    const v = employeeValues(
+      "org-1",
+      { employee_code: " D-07 ", phone: "+49 170 1", job_role: "accountant", is_flex: true },
+      "Ute Berg",
+    );
+    expect(v).toMatchObject({
+      full_name: "Ute Berg",
+      employee_code: "D-07",
+      phone: "+49 170 1",
+      job_role: "accountant",
+      is_flex: true,
+    });
+  });
+
+  it("значение одного поля не подставляется в другое", () => {
+    // Ловит целый класс ошибок: любое поле, взявшее чужое значение.
+    const r = {
+      employee_code: "КОД",
+      phone: "ТЕЛЕФОН",
+      address: "АДРЕС",
+      notes: "ЗАМЕТКИ",
+      first_name: "ИМЯ",
+      last_name: "ФАМИЛИЯ",
+    };
+    const v = employeeValues("org-1", r, "ПОЛНОЕ ИМЯ");
+    for (const [key, value] of Object.entries(v)) {
+      if (typeof value !== "string") continue;
+      const source = r[key as keyof typeof r];
+      if (source === undefined) continue;
+      expect(value, `${key} взял чужое значение`).toBe(source);
+    }
+  });
+
+  it("должность из файла не проходит, если её нет в списке", () => {
+    const v = employeeValues("org-1", { job_role: "ceo" as never }, "Ute Berg");
+    expect(v.job_role).toBeUndefined();
+  });
+});
+
+describe("ноль и «нет» — это данные, а не пустота", () => {
+  it("нулевой пробег доезжает до базы", () => {
+    // 0 — законное значение: новая машина с завода. Если его отбросить,
+    // сработает умолчание схемы — совпадёт случайно, но это уже не данные.
+    const v = vehicleValues("org-1", { current_odometer: 0 }, "B-KEP 1");
+    expect(v.current_odometer).toBe(0);
+  });
+
+  it("«не FLEX» доезжает до базы", () => {
+    const v = employeeValues("org-1", { is_flex: false }, "Ute Berg");
+    expect(v.is_flex).toBe(false);
+  });
+
+  it("нулевой лимит отпуска — это ноль дней, а не «не знаю»", () => {
+    const v = employeeValues("org-1", { vacation_days_per_year: 0 }, "Ute Berg");
+    expect(v.vacation_days_per_year).toBe(0);
+  });
+
+  it("строка из одних пробелов считается пустотой", () => {
+    const v = employeeValues("org-1", { phone: "   ", notes: "\t" }, "Ute Berg");
+    expect(v.phone).toBeUndefined();
+    expect(v.notes).toBeUndefined();
+  });
+
+  it("пробелы по краям срезаются, а не уезжают в базу", () => {
+    const v = employeeValues("org-1", { phone: "  +49 170 1  " }, "Ute Berg");
+    expect(v.phone).toBe("+49 170 1");
+  });
+
+  it("госномер берётся из ярлыка строки, если своей колонки нет", () => {
+    // plate_number not null и без умолчания — без подстановки машину не завести.
+    expect(vehicleValues("org-1", {}, "  B-KEP 7 ").plate_number).toBe("B-KEP 7");
+  });
+});
+
+describe("полис из строки файла", () => {
+  it("пусто в файле — значит писать нечего", () => {
+    expect(policyValues({})).toEqual({});
+    expect(policyValues({ plate_number: "B-KEP 1", make: "Ford" })).toEqual({});
+  });
+
+  it("переносит колонки файла в имена документа", () => {
+    expect(
+      policyValues({
+        insurer: "HUK-COBURG",
+        policy_number: "VS-4711",
+        insurance_kind: "vollkasko",
+        insurance_until: "2027-03-31",
+        deductible: 500,
+        premium: 89.9,
+        premium_period: "month",
+      }),
+    ).toEqual({
+      provider: "HUK-COBURG",
+      number: "VS-4711",
+      insurance_kind: "vollkasko",
+      expires_on: "2027-03-31",
+      deductible: 500,
+      premium: 89.9,
+      premium_period: "month",
+    });
+  });
+
+  it("нулевая франшиза — это значение, а не пустота", () => {
+    expect(policyValues({ deductible: 0 }).deductible).toBe(0);
+  });
+
+  it("одного номера полиса достаточно, чтобы завести документ", () => {
+    expect(policyValues({ policy_number: "VS-1" })).toEqual({ number: "VS-1" });
+  });
+});

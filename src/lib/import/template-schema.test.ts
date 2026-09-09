@@ -148,10 +148,39 @@ const NOT_IN_TEMPLATE: Record<string, string[]> = {
     "photo_path", "user_id", "onboarding", // файлы, доступ, прогресс — не для Excel
     "archived_at", "archived_by", "archive_reason", // архив — только из карточки
   ],
+  Vehicle: [
+    "id", "organization_id", "created_at", "updated_at", // служебное
+    "fleet_number", // номер в парке выдаёт БД (миграция 063)
+    "vehicle_type", // делим только по классу: до 3,5 т и после
+    "assigned_employee_id", // водитель указывается именем (driver_ref)
+    "gls_tour_number", "tour_id", // тур — свойство водителя, не машины
+    "geo_zone", "equipment_custom", "replacement_suggested_vehicle_id", // не для Excel
+    "warranty_expires_at", // в файле зовётся warranty_until
+    "warranty_dealer_name", // заменено на «гарантия да/нет»
+    "is_archived", "archived_at", "archived_by", "archive_reason", // архив — из карточки
+    "photo_path", "image_key", // файлы
+  ],
+  VehicleDocument: [
+    "id", "organization_id", "vehicle_id", "created_at", "updated_at", // служебное
+    "doc_type", // тип задан самой колонкой листа, отдельного поля не нужно
+    "issued_on", "file_path", "retention_until", // дата выдачи и скан — из карточки
+  ],
   FuelCard: [
     "id", "organization_id", "created_at", "updated_at",
     "current_holder_id", // в файле держатель указывается именем (holder_ref)
   ],
+};
+
+/**
+ * Колонка файла названа иначе, чем поле базы: в листе машины страховка соседствует
+ * с ТÜV, поэтому «provider» там был бы непонятен.
+ */
+const ALIASES: Record<string, Record<string, string>> = {
+  VehicleDocument: {
+    provider: "insurer",
+    number: "policy_number",
+    expires_on: "insurance_until",
+  },
 };
 
 /** Имена полей интерфейса из `src/types/database.ts`. */
@@ -165,10 +194,18 @@ describe("поля сущностей и колонки шаблона", () => {
   it.each([
     ["Employee", "employees"],
     ["FuelCard", "cards"],
+    ["Vehicle", "vehicles"],
+    // Документы авто попадают в лист машины отдельными колонками — так уже
+    // сделано с ТÜV. Сторож не покрывал этот тип, и страховка (087) молча
+    // выпала из круга «выгрузка → Excel → загрузка».
+    ["VehicleDocument", "vehicles"],
   ] as const)("%s: каждое поле либо в шаблоне, либо в списке исключений", (type, sheet) => {
     const columns = new Set(templateSheet(sheet)!.columns.map((c) => c.key));
     const excluded = new Set(NOT_IN_TEMPLATE[type]);
-    const forgotten = fieldsOf(type).filter((f) => !columns.has(f) && !excluded.has(f));
+    const alias = ALIASES[type] ?? {};
+    const forgotten = fieldsOf(type).filter(
+      (f) => !columns.has(f) && !columns.has(alias[f] ?? f) && !excluded.has(f),
+    );
     expect(forgotten, `поле есть в базе, но не проведено через импорт`).toEqual([]);
   });
 });

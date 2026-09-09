@@ -46,6 +46,18 @@ const DRIVER_NAMES = [
   "Adrian Costea", "Razvan Pavel", "Victor Dumitru",
 ];
 
+// Курьерская фирма — это не только водители. Без этих людей должности,
+// заведённые миграцией 086, негде посмотреть после сброса базы: список из
+// десяти ролей есть, а данных под него нет.
+const OFFICE_STAFF: { name: string; role: string }[] = [
+  { name: "Petra Lange", role: "dispatcher" },
+  { name: "Jens Wolter", role: "fleet_manager" },
+  { name: "Halil Demir", role: "mechanic" },
+  { name: "Agnieszka Nowak", role: "accountant" },
+  { name: "Sabine Kern", role: "hr" },
+  { name: "Tomasz Wójcik", role: "warehouse" },
+];
+
 const MAKES = ["Mercedes-Benz", "Ford", "Volkswagen", "Fiat", "Renault"];
 const MODELS = ["Sprinter", "Transit", "Crafter", "Ducato", "Master"];
 // Часть парка — электрическая (для демонстрации фильтра по типу топлива).
@@ -232,9 +244,30 @@ async function main() {
       health_insurance: KRANKENKASSEN[i % KRANKENKASSEN.length],
       iban: IBANS[i % IBANS.length],
       bic: "COBADEFFXXX",
+      // Отпуск: 24 дня — типовой договор, 30 — у двоих «стажистов».
+      vacation_days_per_year: i % 7 === 0 ? 30 : 24,
+      // Одному отключаем пропорцию за год приёма: галочку тоже надо видеть.
+      vacation_prorated: i !== 2,
     }));
-    await supabase.from("employees").insert(employees);
-    console.log("Inserted", employees.length, "employees");
+    const office = OFFICE_STAFF.map((person, i) => ({
+      organization_id: orgId,
+      full_name: person.name,
+      employee_code: `B${String(i + 1).padStart(2, "0")}`,
+      job_role: person.role,
+      health_insurance: KRANKENKASSEN[i % KRANKENKASSEN.length],
+      vacation_days_per_year: 28,
+      vacation_prorated: true,
+    }));
+    // Двумя вставками, а не одной: PostgREST в пакете строит ОДИН INSERT по
+    // объединению ключей и подставляет NULL там, где ключа в строке нет, —
+    // значение по умолчанию из схемы не применяется. Офисный штат без
+    // кадровых номеров в общем пакете ронял вставку по not null tax_id.
+    for (const [what, rows] of [["drivers", employees], ["office", office]] as const) {
+      const { error: empErr } = await supabase.from("employees").insert(rows);
+      // Ошибку проверяем: без этого сид рапортует «Inserted N», а в базе пусто.
+      if (empErr) throw new Error(`employees insert failed (${what}): ${empErr.message}`);
+    }
+    console.log("Inserted", employees.length + office.length, "employees");
   }
 
   // ——— Marktzugang (Postgesetz §§ 4–6): категории занятости, профиль,
@@ -264,12 +297,19 @@ async function main() {
               : i === 4
                 ? "unknown"
                 : "full_time";
+      // Двоим ставим годовщину ровно на сегодня — иначе праздничную плашку и
+      // закрепление в первой строке после сида увидеть негде. Годовщины
+      // отмечаются каждый год, поэтому берём некруглые 3 и 7 лет.
+      const yearsAgo = (n: number) => {
+        const d = new Date();
+        d.setFullYear(d.getFullYear() - n);
+        return d.toISOString().slice(0, 10);
+      };
+      const employedSince =
+        i === 0 ? yearsAgo(3) : i === 1 ? yearsAgo(7) : i % 2 === 0 ? "2024-03-01" : "2025-02-01";
       await supabase
         .from("employees")
-        .update({
-          employment_type,
-          employed_since: i % 2 === 0 ? "2024-03-01" : "2025-02-01",
-        })
+        .update({ employment_type, employed_since: employedSince })
         .eq("id", list[i].id);
     }
 
@@ -506,6 +546,54 @@ async function main() {
     const { error } = await supabase.from("vehicles").insert(vehicles);
     if (error) throw error;
     console.log("Inserted 35 vehicles");
+  }
+
+  // ——— Документы авто: страховка и техосмотр ———
+  // Без этого блок «Документы» в карточке машины после сида пустой, и увидеть
+  // страховку (миграция 087) можно только заведя её руками.
+  {
+    const { count } = await supabase
+      .from("vehicle_documents")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!count) {
+      const { data: fleet } = await supabase
+        .from("vehicles")
+        .select("id")
+        .eq("organization_id", orgId)
+        .order("plate_number");
+      const KINDS = ["haftpflicht", "teilkasko", "vollkasko"] as const;
+      const INSURERS = ["HUK-COBURG", "Allianz", "AXA", "R+V"];
+      // Сроки раскидываем от «истёк на прошлой неделе» до «через год»: парк, где
+      // просрочено всё, выглядит поломкой, а не демонстрацией напоминаний.
+      const inDays = (n: number) =>
+        new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+      const docs = (fleet ?? []).flatMap((v, i) => [
+        {
+          organization_id: orgId,
+          vehicle_id: v.id,
+          doc_type: "insurance",
+          provider: INSURERS[i % INSURERS.length],
+          number: `VS-${4700 + i}-${new Date().getFullYear()}`,
+          insurance_kind: KINDS[i % KINDS.length],
+          // Франшиза только у каско: у обязательной её не бывает.
+          deductible: i % 3 === 0 ? null : [150, 300, 500, 1000][i % 4],
+          premium: 59 + (i % 7) * 12.5,
+          premium_period: i % 4 === 0 ? "year" : "month",
+          // Один полис просрочен, два истекают на днях, остальные в порядке.
+          expires_on: inDays(i === 0 ? -6 : i < 3 ? 9 + i * 5 : 40 + ((i * 37) % 320)),
+        },
+        {
+          organization_id: orgId,
+          vehicle_id: v.id,
+          doc_type: "tuv_hu",
+          expires_on: inDays(i === 1 ? -20 : i < 5 ? 14 + i * 6 : 60 + ((i * 53) % 540)),
+        },
+      ]);
+      const { error: docErr } = await supabase.from("vehicle_documents").insert(docs);
+      if (docErr) console.log("vehicle documents skipped:", docErr.message);
+      else console.log("Inserted", docs.length, "vehicle documents (insurance + TÜV)");
+    }
   }
 
   // Телематика намеренно НЕ сидится: по умолчанию «Нет» — пробеги вручную,

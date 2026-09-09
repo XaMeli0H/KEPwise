@@ -12,6 +12,7 @@ import { LeaveManager } from "@/components/scheduling/leave-manager";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import type { Leave, SickLeave } from "@/types/database";
+import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
 
 function pad(n: number): string {
   return String(n).padStart(2, "0");
@@ -45,15 +46,52 @@ export default async function SchedulingPage({
     // Только id и имя: строки уходят пропсами в клиентские компоненты, то есть
     // в RSC-payload страницы. С select("*") туда попадали бы и кадровые номера
     // с реквизитами — их видел бы диспетчер, которому карточка сотрудника закрыта.
-    supabase.from("employees").select("id, full_name").eq("organization_id", orgId).order("full_name"),
+    // Плюс поля отпускного расчёта: остаток считаем здесь, а наружу отдаём
+    // только число — кадровые номера и реквизиты в payload по-прежнему не едут.
+    supabase
+      .from("employees")
+      .select("id, full_name, vacation_days_per_year, vacation_days_adjustment, vacation_prorated, employed_since")
+      .eq("organization_id", orgId)
+      .order("full_name"),
     supabase.from("leaves").select("*").eq("organization_id", orgId),
     supabase.from("sick_leaves").select("*").eq("organization_id", orgId),
   ]);
 
   const locale = resolveLocale(session.profile?.locale);
 
-  const empList = (employees as { id: string; full_name: string }[] | null) ?? [];
-  const nameById = new Map(empList.map((e) => [e.id, e.full_name]));
+  type EmployeeRow = {
+    id: string;
+    full_name: string;
+    vacation_days_per_year: number | null;
+    vacation_days_adjustment: number;
+    vacation_prorated: boolean;
+    employed_since: string | null;
+  };
+  const rows = (employees as EmployeeRow[] | null) ?? [];
+  const nameById = new Map(rows.map((e) => [e.id, e.full_name]));
+
+  // Остаток на текущий год — тот же расчёт, что в карточке сотрудника.
+  const thisYear = new Date().getFullYear();
+  const leavesByEmployee = new Map<string, VacationLeaveLite[]>();
+  for (const l of (leaves as Leave[] | null) ?? []) {
+    const list = leavesByEmployee.get(l.employee_id) ?? [];
+    list.push(l);
+    leavesByEmployee.set(l.employee_id, list);
+  }
+  const empList = rows.map((e) => ({
+    id: e.id,
+    full_name: e.full_name,
+    remaining: remainingVacation(
+      e.vacation_days_per_year,
+      leavesByEmployee.get(e.id) ?? [],
+      thisYear,
+      {
+        employedSince: e.employed_since,
+        adjustment: e.vacation_days_adjustment,
+        prorated: e.vacation_prorated,
+      },
+    ),
+  }));
 
   const absences: AbsencePeriod[] = [
     ...((leaves as Leave[] | null) ?? []).map((l) => ({

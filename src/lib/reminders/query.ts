@@ -270,6 +270,16 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
   }
 
   // 6. Документы авто: истекают/истекли + отсутствует прописка (Zulassung).
+  // Подписи те же, что в карточке машины.
+  const VDOC_NAME_KEY: Record<string, string> = {
+    registration: "vdocRegistration",
+    accounting_control: "vdocAccounting",
+    insurance: "vdocInsurance",
+    tuv_hu: "vdocTuvHu",
+    leasing: "vdocLeasing",
+    other: "otherDoc",
+  };
+
   const [{ data: vDocs }, { data: activeVehicles }] = await Promise.all([
     supabase
       .from("vehicle_documents")
@@ -295,7 +305,10 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         key: `vdoc-${d.id}`,
         category: "document",
         title: fleetById.get(d.vehicle_id) ?? "",
-        detail: d.expires_on,
+        // Без названия документа строка читалась как «что-то истекло»: у машины
+        // их несколько, а просроченная страховка и просроченный ТÜV — разные
+        // по тяжести вещи.
+        detail: `${t("de", VDOC_NAME_KEY[d.doc_type] ?? "otherDoc")} · ${d.expires_on}`,
         href: `/fleet/${d.vehicle_id}`,
         severity: expired ? "red" : "yellow",
         actionRequired: true,

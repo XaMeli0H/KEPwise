@@ -16,6 +16,7 @@ import {
   type TemplateColumn,
   type TemplateSheet,
 } from "./template-schema";
+import { clearableColumns } from "./clearing";
 
 export type { TemplateIssue };
 
@@ -184,6 +185,7 @@ export async function parseTemplateWorkbook(buf: Buffer): Promise<TemplateParse 
     const { columns, firstDataRow } = layoutOf(ws, sheet);
     if (!columns.size) continue;
     const required = sheet.columns.find((c) => c.required)!;
+    const clearable = new Set(clearableColumns(sheet.key));
     // Один водитель — одна машина: повтор в файле оставляем без закрепления,
     // иначе запись упёрлась бы в уникальный индекс уже в базе.
     const driverAt = new Map<string, number>();
@@ -195,8 +197,15 @@ export async function parseTemplateWorkbook(buf: Buffer): Promise<TemplateParse 
 
       // Строку разбираем теми же функциями, что и правку в предпросмотре, —
       // иначе исправленное значение уехало бы в базу не таким, как показано.
-      const candidate: Record<string, string | number | boolean> = { row: r };
+      const candidate: Record<string, string | number | boolean | string[]> = { row: r };
+      // Опустевшие ячейки запоминаем отдельно: в строке из нашей выгрузки это
+      // просьба стереть значение, а не отсутствие данных (см. clearing.ts).
+      const emptied: string[] = [];
       for (const { col, raw } of cells) {
+        if (isEmpty(raw)) {
+          if (clearable.has(col.key)) emptied.push(col.key);
+          continue;
+        }
         const { value, error } = coerceCell(col, raw);
         if (error) issues.push({ sheet: sheet.key, row: r, column: col.key, reason: "value" });
         else if (value !== undefined) candidate[col.key] = value;
@@ -208,7 +217,7 @@ export async function parseTemplateWorkbook(buf: Buffer): Promise<TemplateParse 
       }
 
       for (const [key, value] of Object.entries(candidate)) {
-        if (key !== "row" && looksWrong(key, value)) {
+        if (key !== "row" && !Array.isArray(value) && looksWrong(key, value)) {
           issues.push({ sheet: sheet.key, row: r, column: key, reason: "suspect" });
         }
       }
@@ -221,6 +230,11 @@ export async function parseTemplateWorkbook(buf: Buffer): Promise<TemplateParse 
         } else {
           driverAt.set(driver, r);
         }
+      }
+
+      // Стирать разрешено только по строке, которую человек получил заполненной.
+      if (typeof candidate.record_id === "string" && emptied.length) {
+        candidate.cleared = emptied;
       }
 
       if (sheet.key === "employees") {

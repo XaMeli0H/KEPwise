@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  pickPersonalIds,
   formatIban,
   formatTaxId,
   parsePersonalIds,
@@ -171,5 +172,52 @@ describe("parsePersonalIds", () => {
 
   it("does not judge the health insurance name", () => {
     expect(parsePersonalIds(form({ health_insurance: "Techniker Krankenkasse" })).valid).toBe(true);
+  });
+});
+
+describe("pickPersonalIds — фильтр на границе server action", () => {
+  it("оставляет ровно пять известных полей", () => {
+    const out = pickPersonalIds({
+      tax_id: "12345678901",
+      social_security_number: "12190555M123",
+      health_insurance: "AOK",
+      iban: "DE89370400440532013000",
+      bic: "COBADEFFXXX",
+    });
+    expect(Object.keys(out!).sort()).toEqual([
+      "bic",
+      "health_insurance",
+      "iban",
+      "social_security_number",
+      "tax_id",
+    ]);
+  });
+
+  it("выбрасывает всё постороннее — action вызывают и мимо формы", () => {
+    // Именно так подделанный запрос перевешивал бы связку сотрудник↔аккаунт,
+    // минуя админский гард с 2FA.
+    const out = pickPersonalIds({
+      tax_id: "12345678901",
+      user_id: "00000000-0000-0000-0000-000000000000",
+      archived_at: "2020-01-01",
+      is_active: false,
+      organization_id: "чужая",
+    });
+    expect(out).not.toHaveProperty("user_id");
+    expect(out).not.toHaveProperty("archived_at");
+    expect(out).not.toHaveProperty("is_active");
+    expect(out).not.toHaveProperty("organization_id");
+    expect(out!.tax_id).toBe("12345678901");
+  });
+
+  it("нестроковое значение отбрасывается, а не приводится к строке", () => {
+    const out = pickPersonalIds({ tax_id: 12345678901, iban: null, bic: { a: 1 } });
+    expect(out).toEqual({});
+  });
+
+  it("не объект — значит нечего писать", () => {
+    expect(pickPersonalIds(undefined)).toBeUndefined();
+    expect(pickPersonalIds(null)).toBeUndefined();
+    expect(pickPersonalIds("tax_id=1")).toBeUndefined();
   });
 });

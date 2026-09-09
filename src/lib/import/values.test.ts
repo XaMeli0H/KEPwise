@@ -143,3 +143,39 @@ describe("splitFullName", () => {
     expect(splitFullName("  ")).toEqual({ first: "", last: "" });
   });
 });
+
+describe("подозрительные значения, найденные ночным прогоном", () => {
+  it("1234 дня отпуска — это опечатка, а не отпуск", () => {
+    // Реальный случай: «1.234» в немецкой записи разобралось в 1234 и молча
+    // легло в карточку. Столько дней не бывает ни при каком договоре.
+    expect(looksWrong("vacation_days_per_year", 1234)).toBe(true);
+    expect(looksWrong("vacation_days_per_year", 61)).toBe(true);
+  });
+
+  it("нормальные отпускные цифры сомнений не вызывают", () => {
+    for (const days of [0, 20, 24, 28, 30, 60]) {
+      expect(looksWrong("vacation_days_per_year", days), `${days}`).toBe(false);
+    }
+  });
+
+  it("отрицательный отпуск подозрителен", () => {
+    expect(looksWrong("vacation_days_per_year", -5)).toBe(true);
+  });
+
+  it("имя целиком строчными — почти всегда небрежность", () => {
+    expect(looksWrong("first_name", "ute")).toBe(true);
+    expect(looksWrong("last_name", "berg")).toBe(true);
+  });
+
+  it("нормальные и составные имена не трогаем", () => {
+    expect(looksWrong("first_name", "Ute")).toBe(false);
+    expect(looksWrong("last_name", "van der Berg")).toBe(false);
+    expect(looksWrong("last_name", "O'Brien")).toBe(false);
+    expect(looksWrong("last_name", "Müller-Lüdenscheidt")).toBe(false);
+  });
+
+  it("фамилия капсом — обычная запись в документах, не придираемся", () => {
+    // В немецких и румынских документах фамилия часто набрана заглавными.
+    expect(looksWrong("last_name", "BERG")).toBe(false);
+  });
+});

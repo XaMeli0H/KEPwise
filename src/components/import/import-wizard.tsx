@@ -243,6 +243,9 @@ export function ImportWizard() {
   const [error, setError] = useState<string | null>(null);
   // Исключённые строки: "section:index"
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  // Опустевшая ячейка в строке нашей выгрузки стирает значение. По умолчанию
+  // так и есть — но человек, собравший файл из кусков, может это отключить.
+  const [keepEmptied, setKeepEmptied] = useState(false);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   // «Дозаполнить вручную»: импортированные строки с пустыми полезными полями
   const [fillLater, setFillLater] = useState<string[]>([]);
@@ -374,6 +377,19 @@ export function ImportWizard() {
     });
   }
 
+  // Сколько строк придут со стиранием — считаем по тем, что реально уйдут.
+  const clearingRows = result
+    ? IMPORT_SECTIONS.reduce(
+        (sum, s) =>
+          sum +
+          result[s].filter(
+            (row, i) =>
+              !excluded.has(`${s}:${i}`) && ((row as { cleared?: string[] }).cleared?.length ?? 0) > 0,
+          ).length,
+        0,
+      )
+    : 0;
+
   const selectedCount = result
     ? IMPORT_SECTIONS.reduce(
         (sum, s) => sum + result[s].filter((_, i) => !excluded.has(`${s}:${i}`)).length,
@@ -387,7 +403,16 @@ export function ImportWizard() {
       const payload = Object.fromEntries(
         IMPORT_SECTIONS.map((s) => [
           s,
-          result[s].filter((_, i) => !excluded.has(`${s}:${i}`)),
+          result[s]
+            .filter((_, i) => !excluded.has(`${s}:${i}`))
+            .map((row) => {
+              if (!keepEmptied) return row;
+              // Отказались стирать — снимаем пометку, строка обновится обычным
+              // порядком, пустые ячейки просто не тронут базу.
+              const rest = { ...(row as Record<string, unknown>) };
+              delete rest.cleared;
+              return rest;
+            }),
         ]),
       ) as unknown as ImportPayload;
       // Памятка «дозаполнить»: что из импортируемого осталось с пустыми полями
@@ -486,6 +511,24 @@ export function ImportWizard() {
                   ),
                 })}
               </p>
+            )}
+            {clearingRows > 0 && (
+              // Стирание — единственное необратимое, что делает импорт. Поэтому
+              // о нём говорим до записи и даём отказаться одной галочкой.
+              <div className="mt-2 rounded-xl bg-warning/10 p-2 text-xs">
+                <p className="text-warning">
+                  {tFormat(locale, "tplClearing", { count: String(clearingRows) })}
+                </p>
+                <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    className="size-4 rounded"
+                    checked={keepEmptied}
+                    onChange={(ev) => setKeepEmptied(ev.target.checked)}
+                  />
+                  {t("tplClearingKeep")}
+                </label>
+              </div>
             )}
             {result.issues && result.issues.length > 0 && (
               <details className="mt-2 rounded-xl bg-warning/10 p-2 text-xs" open>

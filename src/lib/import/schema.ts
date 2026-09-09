@@ -2,7 +2,9 @@
 import type {
   EmploymentType,
   FuelCardStatus,
+  InsuranceKind,
   JobRole,
+  PremiumPeriod,
   VehicleClass,
   VehicleFuelType,
   VehicleStatus,
@@ -41,6 +43,11 @@ type Dup = {
    */
   record_id?: string;
   update?: boolean;
+  /**
+   * Колонки, которые человек опустошил в вернувшейся строке нашей выгрузки, —
+   * просьба стереть значение. Заполняется только при наличии record_id.
+   */
+  cleared?: string[];
 };
 
 export type VehicleCandidate = Dup & {
@@ -70,6 +77,14 @@ export type VehicleCandidate = Dup & {
   has_fire_extinguisher?: boolean;
   has_cargo_net?: boolean;
   has_blaue_mappe?: boolean;
+  // Полис: в базе это строка vehicle_documents, в файле — колонки машины.
+  insurer?: string;
+  policy_number?: string;
+  insurance_kind?: InsuranceKind;
+  insurance_until?: string; // YYYY-MM-DD
+  deductible?: number;
+  premium?: number;
+  premium_period?: PremiumPeriod;
 };
 
 export type EmployeeCandidate = Dup & {

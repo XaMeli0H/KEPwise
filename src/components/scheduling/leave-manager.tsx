@@ -2,9 +2,10 @@
 import Link from "next/link";
 import { addLeave, deleteLeave } from "@/lib/actions/scheduling";
 import { LeaveEmployeeFilter } from "./leave-employee-filter";
+import { LeaveSplitHint } from "./leave-split-hint";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label, Select } from "@/components/ui/input";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { Leave, LeaveType } from "@/types/database";
 
 const TYPE_KEY: Record<LeaveType, string> = {
@@ -22,7 +23,8 @@ export function LeaveManager({
   filterEmployeeId = "",
   canEdit = true,
 }: {
-  employees: { id: string; full_name: string }[];
+  /** `remaining` — остаток отпуска на сегодня; null, если лимит не задан. */
+  employees: { id: string; full_name: string; remaining?: number | null }[];
   leaves: Leave[];
   locale: Locale;
   showAddForm?: boolean;
@@ -128,7 +130,11 @@ export function LeaveManager({
           <Select id="employee_id" name="employee_id" required>
             {employees.map((e) => (
               <option key={e.id} value={e.id}>
-                {e.full_name}
+                {/* Остаток прямо в списке: решение «дать отпуск» принимают
+                    здесь, а цифра до сих пор жила только в карточке. */}
+                {e.remaining == null
+                  ? e.full_name
+                  : `${e.full_name} · ${tFormat(locale, "vacationLeft", { days: e.remaining })}`}
               </option>
             ))}
           </Select>
@@ -151,6 +157,9 @@ export function LeaveManager({
             <Input id="ends_on" name="ends_on" type="date" required />
           </div>
         </div>
+        <LeaveSplitHint
+          remainingById={Object.fromEntries(employees.map((e) => [e.id, e.remaining ?? null]))}
+        />
         <SubmitButton className="w-full">
           {t(locale, "save")}
         </SubmitButton>

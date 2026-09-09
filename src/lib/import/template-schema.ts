@@ -92,6 +92,18 @@ const VEHICLE_CLASS_OPTIONS: TemplateOption[] = [
   { value: "N2", labelKey: "tplClassOver35" },
 ];
 
+// Виды полиса пишутся по-немецки во всех локалях — это отраслевой термин.
+const INSURANCE_KIND_OPTIONS: TemplateOption[] = [
+  { value: "haftpflicht", labelKey: "insHaftpflicht" },
+  { value: "teilkasko", labelKey: "insTeilkasko" },
+  { value: "vollkasko", labelKey: "insVollkasko" },
+];
+
+const PREMIUM_PERIOD_OPTIONS: TemplateOption[] = [
+  { value: "month", labelKey: "perMonth" },
+  { value: "year", labelKey: "perYear" },
+];
+
 const FUEL_OPTIONS: TemplateOption[] = [
   { value: "diesel", labelKey: "fuelDiesel" },
   { value: "petrol", labelKey: "fuelPetrol" },
@@ -229,6 +241,27 @@ const VEHICLE_COLUMNS: TemplateColumn[] = [
   { key: "driver_ref", labelKey: "driver", type: "text", width: 20, suggest: "drivers" },
   { key: "tour_number", labelKey: "tour", type: "text", width: 12 },
   { key: "tuv_until", labelKey: "vdocTuvHu", type: "date", width: 14 },
+  // Страховка живёт в документах авто, но в файле её держат рядом с машиной —
+  // как и ТÜV. Иначе полис не переживает круг «выгрузка → Excel → загрузка».
+  { key: "insurer", labelKey: "insurer", type: "text", width: 18 },
+  { key: "policy_number", labelKey: "policyNumber", type: "text", width: 18 },
+  {
+    key: "insurance_kind",
+    labelKey: "insuranceKind",
+    type: "enum",
+    width: 18,
+    options: INSURANCE_KIND_OPTIONS,
+  },
+  { key: "insurance_until", labelKey: "insuranceUntil", type: "date", width: 14 },
+  { key: "deductible", labelKey: "deductible", type: "number", width: 14 },
+  { key: "premium", labelKey: "insurancePremium", type: "number", width: 14 },
+  {
+    key: "premium_period",
+    labelKey: "premiumPeriod",
+    type: "enum",
+    width: 12,
+    options: PREMIUM_PERIOD_OPTIONS,
+  },
   { key: "warranty_until", labelKey: "warranty", type: "date", width: 14 },
   { key: "postal_code", labelKey: "postalCode", type: "text", width: 10 },
   { key: "has_scanner", labelKey: "scanner", type: "bool", width: 10 },

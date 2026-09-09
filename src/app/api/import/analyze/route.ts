@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { detectKind, extract } from "@/lib/import/extract";
 import { parseTemplateWorkbook, type TemplateParse } from "@/lib/import/template-parse";
 import { applyCatalogSpelling, listVehicleCatalog } from "@/lib/import/catalog";
+import { clearableColumns, pruneCleared } from "@/lib/import/clearing";
 import { analyze, importConfigured } from "@/lib/import/ai";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import {
@@ -14,6 +15,7 @@ import {
   type ExistingData,
 } from "@/lib/import/duplicates";
 import { markMissing } from "@/lib/import/completeness";
+import type { AnalyzeResult } from "@/lib/import/schema";
 import { logAiUsage } from "@/lib/ai/usage-log";
 
 // Существующие данные организации для разметки дублей в предпросмотре.
@@ -91,6 +93,46 @@ async function loadExisting(
   };
 }
 
+
+/**
+ * Текущие значения очищаемых колонок для строк, вернувшихся из нашей выгрузки.
+ * Нужны, чтобы «будет стёрто» в предпросмотре считалось по тому, что реально
+ * заполнено, а не по каждой пустой ячейке файла.
+ */
+async function loadClearable(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  result: AnalyzeResult,
+): Promise<void> {
+  const TABLES = {
+    employees: "employees",
+    vehicles: "vehicles",
+    cards: "fuel_cards",
+  } as const;
+
+  for (const sheet of ["employees", "vehicles", "cards"] as const) {
+    const rows = result[sheet] as { record_id?: string; cleared?: string[] }[];
+    const ids = [...new Set(rows.filter((r) => r.cleared?.length && r.record_id).map((r) => r.record_id!))];
+    if (!ids.length) continue;
+    // Имена колонок берём из словаря очистки — лишнего из базы не тянем.
+    const columns = clearableColumns(sheet);
+    // В базе гарантия ТО зовётся иначе, чем колонка файла.
+    const dbColumns = columns.map((c) => (c === "warranty_until" ? "warranty_expires_at" : c));
+    const { data } = await supabase
+      .from(TABLES[sheet])
+      .select(["id", ...dbColumns].join(", "))
+      .eq("organization_id", orgId)
+      .in("id", ids);
+    const current = new Map<string, Record<string, unknown>>(
+      ((data ?? []) as unknown as Record<string, unknown>[]).map((row) => [
+        String(row.id),
+        { ...row, warranty_until: row.warranty_expires_at },
+      ]),
+    );
+    pruneCleared(rows, current);
+  }
+}
+
 /**
  * Наш шаблон разбираем без ИИ. Условие строгое: КАЖДЫЙ файл загрузки должен
  * быть нашим шаблоном. Смешанную загрузку отдаём ИИ целиком — иначе часть
@@ -166,6 +208,8 @@ export async function POST(req: Request) {
     );
     const existing = await loadExisting(supabase, orgId);
     const result = markMissing(markDuplicates(template.result, existing));
+    // Только после разметки дублей известно, какой record_id признан своим.
+    await loadClearable(supabase, orgId, result);
     return Response.json({
       ...result,
       issues: template.issues,

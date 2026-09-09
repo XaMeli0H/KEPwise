@@ -194,6 +194,15 @@ export function looksWrong(key: string, value: string | number | boolean): boole
       return typeof value === "number" && (value < 1950 || value > new Date().getFullYear() + 1);
     case "current_odometer":
       return typeof value === "number" && value > 2_000_000;
+    case "vacation_days_per_year":
+      // Тридцать дней — щедрый договор, шестьдесят — предел воображения.
+      // Больше означает опечатку: «1.234» из немецкой записи разбирается в 1234.
+      return typeof value === "number" && (value < 0 || value > 60);
+    case "first_name":
+    case "last_name":
+      // Имя целиком строчными — небрежность при копировании. Заглавными не
+      // придираемся: в немецких и румынских документах так пишут фамилии.
+      return /\p{Ll}/u.test(text) && text === text.toLocaleLowerCase();
     case "make":
       return misspelled(text, MAKE_TOKENS);
     case "model":

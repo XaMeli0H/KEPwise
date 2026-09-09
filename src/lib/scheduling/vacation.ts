@@ -11,6 +11,10 @@ export interface VacationLeaveLite {
 }
 
 /** Кол-во календарных дней между from и to включительно (0, если to < from). */
+export function leaveDays(fromIso: string, toIso: string): number {
+  return daysInclusive(fromIso, toIso);
+}
+
 function daysInclusive(fromIso: string, toIso: string): number {
   const from = Date.parse(`${fromIso}T00:00:00Z`);
   const to = Date.parse(`${toIso}T00:00:00Z`);
@@ -111,4 +115,23 @@ export function adjustmentForBalance(
   const computed = remainingVacation(entitlement, leaves, year, { ...opts, adjustment: 0 });
   if (computed == null) return 0; // лимит не задан — поправлять нечего
   return balance - computed;
+}
+
+/**
+ * Как разложится новый отпуск, если дней просят больше, чем осталось: сколько
+ * оплачивается, а сколько уходит за свой счёт (unbezahlter Urlaub).
+ *
+ * Ничего не запрещает — только считает. Решение остаётся за человеком: отпуск
+ * за свой счёт законен, надо лишь не узнать об этом из расчётного листка.
+ *
+ * null, если предупреждать не о чем: лимит не задан или дней ноль.
+ */
+export function splitPaidUnpaid(
+  days: number,
+  remaining: number | null,
+): { paid: number; unpaid: number } | null {
+  if (remaining == null || days <= 0) return null;
+  // Отрицательный остаток — уже отгуляно вперёд, оплачиваемых дней не осталось.
+  const paid = Math.min(days, Math.max(0, remaining));
+  return { paid, unpaid: days - paid };
 }

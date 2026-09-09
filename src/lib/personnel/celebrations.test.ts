@@ -69,6 +69,13 @@ describe("anniversaryYears", () => {
     expect(anniversaryYears("2021-03-15", "2026-04-15")).toBeNull();
   });
 
+  it("celebrates EVERY year, not just the round ones", () => {
+    // Требование пользователя: третий и седьмой год — такой же повод, как пятый.
+    for (const years of [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 17]) {
+      expect(anniversaryYears(`${2026 - years}-06-10`, "2026-06-10"), `${years}`).toBe(years);
+    }
+  });
+
   it("does not celebrate the hire day itself", () => {
     // Ноль лет — это день приёма, а не годовщина.
     expect(anniversaryYears("2026-09-08", "2026-09-08")).toBeNull();

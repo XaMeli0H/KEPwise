@@ -122,6 +122,20 @@ export async function exportRows(
       ).data ?? [];
     const tuvByVehicle = new Map(tuv.filter((d) => d.expires_on).map((d) => [d.vehicle_id, d.expires_on!]));
 
+    // Полис — тоже документ авто, но в файле стоит рядом с машиной. Берём
+    // самый поздний по сроку: у машины бывает старый и продлённый.
+    const policies =
+      (
+        await supabase
+          .from("vehicle_documents")
+          .select("vehicle_id, provider, number, expires_on, insurance_kind, deductible, premium, premium_period")
+          .eq("organization_id", orgId)
+          .eq("doc_type", "insurance")
+          .order("expires_on", { ascending: false, nullsFirst: false })
+      ).data ?? [];
+    const policyByVehicle = new Map<string, (typeof policies)[number]>();
+    for (const p of policies) if (!policyByVehicle.has(p.vehicle_id)) policyByVehicle.set(p.vehicle_id, p);
+
     out.vehicles = vehicles.map((v) =>
       asRow({
         record_id: v.id,
@@ -140,6 +154,13 @@ export async function exportRows(
         driver_ref: v.assigned_employee_id ? nameById.get(v.assigned_employee_id) : null,
         tour_number: v.assigned_employee_id ? tourByEmployee.get(v.assigned_employee_id) : null,
         tuv_until: tuvByVehicle.get(v.id),
+        insurer: policyByVehicle.get(v.id)?.provider,
+        policy_number: policyByVehicle.get(v.id)?.number,
+        insurance_kind: policyByVehicle.get(v.id)?.insurance_kind,
+        insurance_until: policyByVehicle.get(v.id)?.expires_on,
+        deductible: policyByVehicle.get(v.id)?.deductible,
+        premium: policyByVehicle.get(v.id)?.premium,
+        premium_period: policyByVehicle.get(v.id)?.premium_period,
         warranty_until: v.warranty_expires_at,
         postal_code: v.postal_code,
         has_scanner: v.has_scanner ? "true" : null,

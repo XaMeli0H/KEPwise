@@ -15,6 +15,8 @@ import { DocumentsSection } from "@/components/personnel/documents-section";
 import { AusweisNoticeSection } from "@/components/personnel/ausweis-notice-section";
 import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
+import { AbsenceHistorySection } from "@/components/personnel/absence-history-section";
+import { absenceHistory } from "@/lib/personnel/absence-history";
 import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
 import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
 import { EmployeeVehicleForm } from "@/components/personnel/employee-vehicle-form";
@@ -25,6 +27,7 @@ import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
 import { formatIban, formatSvNumber, formatTaxId, parsePersonalIds } from "@/lib/personnel/ids";
 import { adjustmentForBalance, remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
+import { parseNumber } from "@/lib/import/values";
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { MODULE_LABEL } from "@/lib/team/module-access";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
@@ -98,7 +101,8 @@ export default async function EmployeeDetailPage({
         .order("starts_on", { ascending: false }),
       supabase
         .from("leaves")
-        .select("leave_type, status, starts_on, ends_on")
+        // id и вид нужны ленте отсутствий, статус — расчёту остатка.
+        .select("id, leave_type, status, starts_on, ends_on")
         .eq("employee_id", id)
         .eq("organization_id", orgId),
     ]);
@@ -142,6 +146,12 @@ export default async function EmployeeDetailPage({
   const today = new Date().toISOString().slice(0, 10);
   const year = Number(today.slice(0, 4));
   const leavesThisYear = (vacationLeaves as VacationLeaveLite[] | null) ?? [];
+  // Отпуска и больничные одной лентой: вопрос у руководителя один — сколько
+  // человека не было и почему.
+  const absences = absenceHistory(
+    (vacationLeaves as { id: string; leave_type: string; starts_on: string; ends_on: string }[] | null) ?? [],
+    (sickLeaves as SickLeave[] | null) ?? [],
+  );
   const vacationOpts = {
     employedSince: e.employed_since,
     prorated: e.vacation_prorated,
@@ -156,15 +166,21 @@ export default async function EmployeeDetailPage({
     const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
     const balanceRaw = String(formData.get("vacation_balance") ?? "").trim();
     const prorated = formData.get("vacation_prorated") !== null;
-    const entitlement = vacationRaw ? Number(vacationRaw) : null;
+    // Через parseNumber, а не Number(): «12,5» и «двадцать» иначе дают NaN,
+    // а колонка integer not null — запись падает пятисоткой.
+    const entitlement = vacationRaw ? (parseNumber(vacationRaw) ?? null) : null;
     // Форма спрашивает готовый остаток — служебную поправку считаем сами,
     // от лимита и уже заведённых отпусков этого года.
-    const adjustment = balanceRaw
-      ? adjustmentForBalance(Number(balanceRaw), entitlement, leavesThisYear, year, {
+    // Колонка поправки — целая: половинных дней система не знает (см. отчёт
+    // ночного прогона). Округляем на границе, чтобы не ронять запись.
+    const balance = balanceRaw ? parseNumber(balanceRaw) : null;
+    const adjustment = balance != null
+      ? adjustmentForBalance(balance, entitlement, leavesThisYear, year, {
           employedSince: String(formData.get("employed_since") ?? "").trim() || null,
           prorated,
         })
       : 0;
+    const adjustmentDays = Math.round(adjustment);
     // Браузер не пускает форму с кривым номером (PersonalIdsFields), но запрос
     // можно и подделать — на сервере проверяем ещё раз и падаем громко.
     const personalIds = parsePersonalIds(formData);
@@ -183,9 +199,9 @@ export default async function EmployeeDetailPage({
       is_flex: formData.get("is_flex") === "on",
       personal_ids: personalIds.values,
       job_role: String(formData.get("job_role") ?? e.job_role) as JobRole,
-      vacation_days_per_year: entitlement,
+      vacation_days_per_year: entitlement == null ? null : Math.round(entitlement),
       vacation_prorated: prorated,
-      vacation_days_adjustment: adjustment,
+      vacation_days_adjustment: adjustmentDays,
     });
   }
 
@@ -587,6 +603,10 @@ export default async function EmployeeDetailPage({
         unlinkedMembers={unlinkedMembers}
         canManage={canManageAccess}
       />
+
+      <div className="mb-4">
+        <AbsenceHistorySection history={absences} locale={locale} />
+      </div>
 
       <DocumentsSection
         employeeId={id}

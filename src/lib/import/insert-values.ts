@@ -1,0 +1,115 @@
+// src/lib/import/insert-values.ts — что именно импорт кладёт в базу.
+//
+// Правило одно: **пишем только то, что было в файле**. Колонки, которых человек
+// не заполнил, не упоминаем вовсе — их закроет значение по умолчанию из
+// миграции. Так у каждого умолчания один хозяин (схема), а не два, и импорт
+// физически не может выдумать данные.
+//
+// Поводом стал табельный номер: импорт собирал его из имени
+// («Ilie Zastinceanu» → «ILIEZASTINCE») и в карточке это выглядело настоящим.
+// Той же породы были «последнее ТО = текущий пробег» (машина выглядела только
+// что обслуженной) и «поставщик = Hoyer» у любой карты.
+//
+// Без I/O, поэтому инвариант проверяется тестом, а не глазами.
+import { isJobRole } from "@/lib/personnel/job-roles";
+import { normalizeBic, normalizeIban, normalizeSvNumber, normalizeTaxId } from "@/lib/personnel/ids";
+import type { EmployeeCandidate, FuelCardCandidate, VehicleCandidate } from "./schema";
+
+type Values = Record<string, unknown>;
+
+/** Кладёт пару в объект, только если значение действительно есть. */
+function put(out: Values, key: string, value: unknown) {
+  if (value === undefined || value === null) return;
+  if (typeof value === "string" && !value.trim()) return;
+  out[key] = typeof value === "string" ? value.trim() : value;
+}
+
+export function employeeValues(orgId: string, r: EmployeeCandidate, fullName: string): Values {
+  const out: Values = { organization_id: orgId, full_name: fullName };
+  put(out, "first_name", r.first_name);
+  put(out, "last_name", r.last_name);
+  put(out, "employee_code", r.employee_code);
+  put(out, "phone", r.phone);
+  put(out, "address", r.address);
+  put(out, "birth_date", r.birth_date);
+  put(out, "employed_since", r.employed_since);
+  put(out, "employment_type", r.employment_type);
+  // Должность вне списка — не наша, лучше дефолт схемы, чем чужое значение.
+  if (isJobRole(r.job_role)) out.job_role = r.job_role;
+  put(out, "is_flex", r.is_flex);
+  put(out, "vacation_days_per_year", r.vacation_days_per_year);
+  put(out, "vacation_prorated", r.vacation_prorated);
+  put(out, "notes", r.notes);
+  // Кадровые номера приводим к каноническому виду теми же функциями, что и
+  // форма карточки: в базе они лежат нормализованными.
+  put(out, "tax_id", r.tax_id && normalizeTaxId(r.tax_id));
+  put(out, "social_security_number", r.social_security_number && normalizeSvNumber(r.social_security_number));
+  put(out, "health_insurance", r.health_insurance);
+  put(out, "iban", r.iban && normalizeIban(r.iban));
+  put(out, "bic", r.bic && normalizeBic(r.bic));
+  return out;
+}
+
+export function vehicleValues(orgId: string, r: VehicleCandidate, fleet: string): Values {
+  // Госномер not null и без умолчания — единственное поле, которое подставляем
+  // из ярлыка строки: без него машину вообще не завести.
+  const out: Values = { organization_id: orgId, plate_number: (r.plate_number || fleet).trim() };
+  put(out, "make", r.make);
+  put(out, "model", r.model);
+  put(out, "year", r.year);
+  put(out, "vin", r.vin);
+  put(out, "vehicle_type", r.vehicle_type);
+  put(out, "vehicle_class", r.vehicle_class);
+  put(out, "fuel_type", r.fuel_type);
+  put(out, "current_odometer", r.current_odometer);
+  put(out, "last_service_odometer", r.last_service_odometer);
+  put(out, "service_interval_km", r.service_interval_km);
+  put(out, "status", r.status);
+  put(out, "avg_fuel_consumption", r.avg_fuel_consumption);
+  put(out, "warranty_expires_at", r.warranty_until);
+  put(out, "warranty_dealer_name", r.warranty_dealer_name);
+  put(out, "postal_code", r.postal_code);
+  put(out, "has_scanner", r.has_scanner);
+  put(out, "has_fire_extinguisher", r.has_fire_extinguisher);
+  put(out, "has_cargo_net", r.has_cargo_net);
+  put(out, "has_blaue_mappe", r.has_blaue_mappe);
+  return out;
+}
+
+export function cardValues(
+  orgId: string,
+  r: FuelCardCandidate,
+  cardNumber: string,
+  holderId?: string,
+): Values {
+  const out: Values = { organization_id: orgId, card_number: cardNumber };
+  put(out, "provider", r.provider);
+  put(out, "valid_until", r.valid_until);
+  put(out, "status", r.status);
+  put(out, "consumption_norm", r.consumption_norm);
+  put(out, "monthly_limit_liters", r.monthly_limit_liters);
+  put(out, "current_holder_id", holderId);
+  put(out, "note", r.note);
+  return out;
+}
+
+/**
+ * Поля полиса из строки листа машин. В базе страховка — строка
+ * `vehicle_documents`, в файле — колонки рядом с машиной (как ТÜV), поэтому
+ * имена приходится переводить: `insurer` → `provider`, `policy_number` →
+ * `number`, `insurance_until` → `expires_on`.
+ *
+ * Пустой объект значит, что про страховку в файле не сказано ничего, — тогда
+ * документ не трогаем вовсе.
+ */
+export function policyValues(r: VehicleCandidate): Values {
+  const out: Values = {};
+  put(out, "provider", r.insurer);
+  put(out, "number", r.policy_number);
+  put(out, "insurance_kind", r.insurance_kind);
+  put(out, "expires_on", r.insurance_until);
+  put(out, "deductible", r.deductible);
+  put(out, "premium", r.premium);
+  put(out, "premium_period", r.premium_period);
+  return out;
+}

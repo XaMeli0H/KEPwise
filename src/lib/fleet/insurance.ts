@@ -4,6 +4,7 @@
 // Без I/O: одну и ту же функцию зовут серверное действие карточки и разбор
 // импорта, поэтому решение о том, что попадёт в базу, принимается в одном месте.
 import { INSURANCE_KINDS, type InsuranceKind, type PremiumPeriod } from "@/types/database";
+import { parseNumber } from "@/lib/import/values";
 
 export interface InsuranceValues {
   insurance_kind: InsuranceKind | null;
@@ -12,24 +13,13 @@ export interface InsuranceValues {
   premium_period: PremiumPeriod | null;
 }
 
-/**
- * Сумма из формы. Принимает и немецкую запись («1.234,56»), которую копируют из
- * письма страховщика, и обычную («1234.56»), и с валютой. Отрицательное и
- * нечисловое — null: в базе на это стоит check-constraint, лучше не доводить.
- */
 export function parseAmount(raw: string | null | undefined): number | null {
-  const s = String(raw ?? "").replace(/[\s€]/g, "");
-  if (!s) return null;
-  // Последний разделитель считаем десятичным: «1.234,56» и «1,234.56» оба живые.
-  const lastComma = s.lastIndexOf(",");
-  const lastDot = s.lastIndexOf(".");
-  let normalized = s;
-  if (lastComma > lastDot) normalized = s.replace(/\./g, "").replace(",", ".");
-  else if (lastDot > lastComma) normalized = s.replace(/,/g, "");
-  else normalized = s.replace(",", ".");
-  const n = Number(normalized);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return n;
+  // Числа разбирает тот же код, что и импорт: «1.234,56», «1,234.56», «89,90 €»
+  // и километры с единицей измерения. Второй парсер в проекте рано или поздно
+  // разошёлся бы с первым — а разошлись бы деньги.
+  const n = parseNumber(String(raw ?? ""));
+  if (n === null || n < 0) return null;
+  return n === 0 ? 0 : n; // «-0» в базе выглядел бы дико
 }
 
 function asKind(value: unknown): InsuranceKind | null {
@@ -63,5 +53,34 @@ export function insuranceFields(
     premium,
     // Период без цены ничего не значит — не храним.
     premium_period: premium == null ? null : period,
+  };
+}
+
+/**
+ * Фильтр на границе server action. `addVehicleDocument` и
+ * `updateVehicleDocument` экспортированы с `"use server"` — их зовут и мимо
+ * формы. Раньше объект `insurance` расплющивался в insert ПОСЛЕ
+ * `organization_id` и `vehicle_id`, то есть перекрывал ровно те поля, которые
+ * проверил гард: документ можно было перевесить на чужую машину или подменить
+ * путь к скану.
+ *
+ * Здесь остаются только четыре страховых поля, каждое — приведённое к своему
+ * типу. Всё прочее до базы не доходит.
+ */
+export function pickInsurance(value: unknown): InsuranceValues {
+  const src = (value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}) as Record<string, unknown>;
+  const amount = (v: unknown): number | null => {
+    if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? v : null;
+    if (typeof v === "string") return parseAmount(v);
+    return null;
+  };
+  const premium = amount(src.premium);
+  return {
+    insurance_kind: asKind(src.insurance_kind),
+    deductible: amount(src.deductible),
+    premium,
+    premium_period: premium == null ? null : src.premium_period === "month" ? "month" : "year",
   };
 }

@@ -127,3 +127,32 @@ export function parsePersonalIds(formData: FormData): { values: PersonalIds; val
     isValidBic(values.bic);
   return { values, valid };
 }
+
+/** Ровно те пять колонок, что составляют блок кадровых номеров. */
+const PERSONAL_ID_KEYS = [
+  "tax_id",
+  "social_security_number",
+  "health_insurance",
+  "iban",
+  "bic",
+] as const;
+
+/**
+ * Фильтр на границе server action. Действие экспортировано с `"use server"`,
+ * значит его зовут и мимо формы — произвольным HTTP-запросом. Тип `PersonalIds`
+ * в рантайме не существует, поэтому `Object.assign(patch, input.personal_ids)`
+ * позволял записать в карточку ЛЮБУЮ колонку: `user_id` (связка с учётной
+ * записью, закрытая админским гардом с 2FA), `archived_at`, `is_active`.
+ *
+ * Отсюда белый список: всё, чего в нём нет, до базы не доходит.
+ */
+export function pickPersonalIds(value: unknown): Partial<PersonalIds> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const src = value as Record<string, unknown>;
+  const out: Partial<PersonalIds> = {};
+  for (const key of PERSONAL_ID_KEYS) {
+    const v = src[key];
+    if (typeof v === "string") out[key] = v;
+  }
+  return out;
+}

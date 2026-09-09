@@ -2,10 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { parsePersonalIds, type PersonalIds } from "@/lib/personnel/ids";
+import { parsePersonalIds, pickPersonalIds, type PersonalIds } from "@/lib/personnel/ids";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { JOB_ROLES, type EmploymentType, type JobRole } from "@/types/database";
 import { adjustmentForBalance } from "@/lib/scheduling/vacation";
+import { parseNumber } from "@/lib/import/values";
+
+/** Отпуск считается целыми днями — колонка integer. */
+const roundOrNull = (n: number | null) => (n == null ? null : Math.round(n));
 
 async function requireEmployeeAccess() {
   const session = await getSessionContext();
@@ -84,15 +88,20 @@ export async function addEmployeeFormAction(
     birth_date: birth || null,
     employed_since: employedSince || null,
     notes: String(formData.get("notes") ?? "").trim(),
-    vacation_days_per_year: vacationRaw ? Number(vacationRaw) : null,
+    vacation_days_per_year: vacationRaw ? roundOrNull(parseNumber(vacationRaw)) : null,
     vacation_prorated: prorated,
     // Отпусков у нового сотрудника ещё нет, поэтому поправка = введённый
     // остаток минус то, что начислено на сегодня.
-    vacation_days_adjustment: balanceRaw
-      ? adjustmentForBalance(Number(balanceRaw), vacationRaw ? Number(vacationRaw) : null, [], new Date().getFullYear(), {
-          employedSince: employedSince || null,
-          prorated,
-        })
+    vacation_days_adjustment: parseNumber(balanceRaw) != null
+      ? Math.round(
+          adjustmentForBalance(
+            parseNumber(balanceRaw)!,
+            vacationRaw ? roundOrNull(parseNumber(vacationRaw)) : null,
+            [],
+            new Date().getFullYear(),
+            { employedSince: employedSince || null, prorated },
+          ),
+        )
       : 0,
     ...personalIds.values,
   });
@@ -149,7 +158,10 @@ export async function setEmployeeDetails(input: {
   if (input.employed_since !== undefined) patch.employed_since = input.employed_since || null;
   if (input.employed_until !== undefined) patch.employed_until = input.employed_until || null;
   if (input.notes !== undefined) patch.notes = input.notes;
-  if (input.personal_ids !== undefined) Object.assign(patch, input.personal_ids);
+  // Белый список, а не расплющивание объекта: действие зовут и мимо формы, а
+  // через `personal_ids` иначе записывалась бы любая колонка — включая user_id,
+  // который в «Команде и правах» закрыт админским гардом с 2FA.
+  if (input.personal_ids !== undefined) Object.assign(patch, pickPersonalIds(input.personal_ids));
   if (input.is_flex !== undefined) patch.is_flex = input.is_flex;
   if (input.job_role !== undefined && JOB_ROLES.includes(input.job_role)) {
     patch.job_role = input.job_role;
