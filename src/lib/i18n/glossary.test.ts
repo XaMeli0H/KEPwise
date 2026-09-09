@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { GLOSSARY_ANCHORS, GLOSSARY_BANNED } from "./glossary";
+import { messages } from "./messages";
+
+/**
+ * Сторож отраслевых терминов. Немецкий — якорь рынка: если процесс называется
+ * Abfahrtkontrolle, он должен так и называться, иначе водитель его не узнает.
+ *
+ * Тест не про грамматику и не про полноту перевода — только про термины, о
+ * которые спотыкается человек из отрасли.
+ */
+describe("отраслевые термины в немецком", () => {
+  it.each(GLOSSARY_ANCHORS.map((a) => [a.key, a] as const))(
+    "%s содержит отраслевой термин",
+    (key, anchor) => {
+      const value = messages.de[key];
+      expect(value, `ключа ${key} нет в словаре`).toBeTruthy();
+      expect(
+        value.toLowerCase().includes(anchor.de.toLowerCase()),
+        `${key}: ожидался термин «${anchor.de}», стоит «${value}». ${anchor.why}`,
+      ).toBe(true);
+    },
+  );
+
+  it("не содержит слов, по которым процесс не узнают", () => {
+    const found: string[] = [];
+    for (const banned of GLOSSARY_BANNED) {
+      // Границы слова: «Rundgang» не должен ловиться внутри других слов.
+      const re = new RegExp(`(^|[^\\p{L}])${banned.word}([^\\p{L}]|$)`, "iu");
+      for (const [key, value] of Object.entries(messages.de)) {
+        if (re.test(value)) {
+          found.push(`${key}: «${banned.word}» → «${banned.instead}». ${banned.why}`);
+        }
+      }
+    }
+    expect(found, `запрещённые слова в немецком словаре:\n${found.join("\n")}`).toEqual([]);
+  });
+
+  it("глоссарий не пустой — иначе сторож охраняет пустоту", () => {
+    expect(GLOSSARY_ANCHORS.length + GLOSSARY_BANNED.length).toBeGreaterThan(0);
+  });
+});
