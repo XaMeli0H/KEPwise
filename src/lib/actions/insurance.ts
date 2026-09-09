@@ -1,0 +1,265 @@
+// src/lib/actions/insurance.ts — реестр страховок фирмы.
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import {
+  canEditModule,
+  getSessionContext,
+  hasModuleAccess,
+  hasOrgContext,
+  isAdmin,
+} from "@/lib/auth/session";
+import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { isInsuranceKind, type InsuranceScope } from "@/lib/insurance/kinds";
+import { parseAmount } from "@/lib/fleet/insurance";
+
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
+const MAX_NOTE = 2000;
+const SCOPES: InsuranceScope[] = ["company", "fleet", "vehicle"];
+const PERIODS = ["month", "quarter", "half_year", "year"] as const;
+const STATUSES = ["active", "cancelled", "expired"] as const;
+
+async function requireInsuranceEdit() {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new Error("Unauthorized");
+  if (!canEditModule(session, "insurance")) throw new Error("Forbidden");
+  return session;
+}
+
+/** Чтение открыто и на «просмотр»: водителю нужен скан, а не право правки. */
+export async function requireInsuranceRead() {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new Error("Unauthorized");
+  if (!hasModuleAccess(session, "insurance")) throw new Error("Forbidden");
+  return session;
+}
+
+/** Поля полиса из формы. Пустое остаётся пустым — выдумывать нечего. */
+function policyFields(form: FormData, orgId: string) {
+  const text = (name: string) => String(form.get(name) ?? "").trim();
+  const scope = text("scope") as InsuranceScope;
+  if (!SCOPES.includes(scope)) throw new Error("invalid_scope");
+  const kind = text("kind");
+  if (!isInsuranceKind(kind)) throw new Error("invalid_kind");
+  const vehicleId = text("vehicle_id") || null;
+  // Машина указывается тогда и только тогда, когда полис на машину — то же
+  // правило стоит check-constraint'ом в базе.
+  if ((scope === "vehicle") !== Boolean(vehicleId)) throw new Error("invalid_scope");
+  const status = text("status");
+  const note = text("note").slice(0, MAX_NOTE);
+
+  return {
+    organization_id: orgId,
+    scope,
+    vehicle_id: vehicleId,
+    kind,
+    kind_note: kind === "other" ? text("kind_note") || null : null,
+    insurer: text("insurer"),
+    policy_number: text("policy_number"),
+    broker: text("broker"),
+    broker_contact: text("broker_contact"),
+    starts_on: text("starts_on") || null,
+    expires_on: text("expires_on") || null,
+    main_due_on: text("main_due_on") || null,
+    notice_months: text("notice_months") ? Number(text("notice_months")) : null,
+    coverage_amount: parseAmount(text("coverage_amount")),
+    required_coverage: parseAmount(text("required_coverage")),
+    deductible: parseAmount(text("deductible")),
+    status: (STATUSES as readonly string[]).includes(status) ? status : "active",
+    note,
+  };
+}
+
+export async function createInsurancePolicy(form: FormData) {
+  const session = await requireInsuranceEdit();
+  const orgId = session.organization!.id;
+  const supabase = await createClient();
+  const values = policyFields(form, orgId);
+
+  // Машина должна быть своей: идентификатор приходит из формы.
+  if (values.vehicle_id) {
+    const { data } = await supabase
+      .from("vehicles")
+      .select("id")
+      .eq("id", values.vehicle_id)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    if (!data) throw new Error("vehicle_not_found");
+  }
+
+  const { error } = await supabase
+    .from("insurance_policies")
+    .insert({ ...values, created_by: session.userId });
+  if (error) throw new Error(error.message);
+  revalidatePath("/insurance");
+  revalidatePath("/fleet");
+}
+
+export async function updateInsurancePolicy(id: string, form: FormData) {
+  const session = await requireInsuranceEdit();
+  const orgId = session.organization!.id;
+  const supabase = await createClient();
+  const values = policyFields(form, orgId);
+
+  if (values.vehicle_id) {
+    const { data } = await supabase
+      .from("vehicles")
+      .select("id")
+      .eq("id", values.vehicle_id)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    if (!data) throw new Error("vehicle_not_found");
+  }
+
+  // `.select` ради счётчика строк: UPDATE без совпадений ошибки не даёт.
+  const { data, error } = await supabase
+    .from("insurance_policies")
+    .update(values)
+    .eq("id", id)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("policy_not_found");
+  revalidatePath("/insurance");
+  revalidatePath(`/insurance/${id}`);
+  revalidatePath("/fleet");
+}
+
+/**
+ * Удалить полис может только администратор организации. Причина не в самом
+ * полисе, а в том, что тянется за ним: каскад уносит всю историю взносов, и
+ * правило «взносы удаляет только администратор» обходилось бы одной кнопкой.
+ */
+export async function deleteInsurancePolicy(id: string) {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new Error("Unauthorized");
+  if (!isAdmin(session)) throw new Error("Forbidden");
+  const orgId = session.organization!.id;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("insurance_policies")
+    .delete()
+    .eq("id", id)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("policy_not_found");
+  revalidatePath("/insurance");
+  revalidatePath("/fleet");
+}
+
+/** Ступень взноса. Прошлые строки не трогаем — из них и складывается история. */
+export async function addInsurancePremium(policyId: string, form: FormData) {
+  const session = await requireInsuranceEdit();
+  const orgId = session.organization!.id;
+  const supabase = await createClient();
+
+  const amount = parseAmount(String(form.get("amount") ?? ""));
+  if (amount == null) throw new Error("invalid_amount");
+  const validFrom = String(form.get("valid_from") ?? "").trim();
+  if (!validFrom) throw new Error("invalid_date");
+  const period = String(form.get("period") ?? "year");
+
+  const { data: own } = await supabase
+    .from("insurance_policies")
+    .select("id")
+    .eq("id", policyId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!own) throw new Error("policy_not_found");
+
+  const { error } = await supabase.from("insurance_premiums").insert({
+    organization_id: orgId,
+    policy_id: policyId,
+    valid_from: validFrom,
+    amount,
+    period: (PERIODS as readonly string[]).includes(period) ? period : "year",
+    note: String(form.get("note") ?? "").trim().slice(0, MAX_NOTE),
+    created_by: session.userId,
+  });
+  if (error) throw new Error(error.message);
+  revalidatePath(`/insurance/${policyId}`);
+}
+
+/**
+ * Удалить ступень взноса может только администратор организации: историю денег
+ * хранят десять лет, и переписывать её мимоходом нельзя. Менять строку не может
+ * никто — ошибка чинится удалением и новой записью.
+ */
+export async function deleteInsurancePremium(id: string, policyId: string) {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new Error("Unauthorized");
+  if (!isAdmin(session)) throw new Error("Forbidden");
+  const orgId = session.organization!.id;
+  const supabase = await createClient();
+  // `.select` ради счётчика: политика удаления узкая, и DELETE без совпадений
+  // вернул бы успех, не тронув ни строки.
+  const { data, error } = await supabase
+    .from("insurance_premiums")
+    .delete()
+    .eq("id", id)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error("premium_not_found");
+  revalidatePath(`/insurance/${policyId}`);
+}
+
+/** Файл полиса: сам полис, условия, счёт, подтверждение для заказчика. */
+export async function addInsuranceFile(policyId: string, form: FormData) {
+  const session = await requireInsuranceEdit();
+  const orgId = session.organization!.id;
+  const supabase = await createClient();
+
+  const file = form.get("file");
+  if (!(file instanceof File) || file.size === 0) throw new Error("no_file");
+  if (file.size > MAX_FILE_BYTES) throw new Error("file_too_large");
+
+  const { data: own } = await supabase
+    .from("insurance_policies")
+    .select("id")
+    .eq("id", policyId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!own) throw new Error("policy_not_found");
+
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_") || "police";
+  const path = `${orgId}/insurance/${policyId}/${Date.now()}-${safeName}`;
+  const { error: upErr } = await supabase.storage
+    .from(STORAGE_BUCKETS.documents)
+    .upload(path, file, { contentType: file.type || undefined, upsert: false });
+  if (upErr) throw new Error(upErr.message);
+
+  const { error } = await supabase.from("insurance_files").insert({
+    organization_id: orgId,
+    policy_id: policyId,
+    file_path: path,
+    title: String(form.get("title") ?? "").trim().slice(0, 200),
+    created_by: session.userId,
+  });
+  if (error) throw new Error(error.message);
+  revalidatePath(`/insurance/${policyId}`);
+}
+
+export async function deleteInsuranceFile(id: string, policyId: string) {
+  const session = await requireInsuranceEdit();
+  const orgId = session.organization!.id;
+  const supabase = await createClient();
+  const { data: row } = await supabase
+    .from("insurance_files")
+    .select("file_path")
+    .eq("id", id)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  const { error } = await supabase
+    .from("insurance_files")
+    .delete()
+    .eq("id", id)
+    .eq("organization_id", orgId);
+  if (error) throw new Error(error.message);
+  if (row?.file_path) {
+    await supabase.storage.from(STORAGE_BUCKETS.documents).remove([row.file_path]);
+  }
+  revalidatePath(`/insurance/${policyId}`);
+}

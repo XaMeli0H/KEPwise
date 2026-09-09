@@ -93,7 +93,8 @@ export type ModuleKey =
   | "scheduling"
   | "chat"
   | "reports"
-  | "compliance";
+  | "compliance"
+  | "insurance";
 
 // Уровень доступа к модулю: ключа нет = «нет доступа».
 export type ModuleLevel = "view" | "edit";
@@ -139,7 +140,63 @@ export const MODULE_KEYS: ModuleKey[] = [
   "chat",
   "reports",
   "compliance",
+  "insurance",
 ];
+
+/** Полис страхования: фирмы, всего парка или одной машины (миграция 091). */
+export interface InsurancePolicy {
+  id: string;
+  organization_id: string;
+  scope: "company" | "fleet" | "vehicle";
+  /** Заполнен тогда и только тогда, когда scope = 'vehicle'. */
+  vehicle_id: string | null;
+  kind: string;
+  /** Свой текст при kind = 'other'. */
+  kind_note: string | null;
+  insurer: string;
+  policy_number: string;
+  /** Vermittler: в Германии почти всё идёт через посредника. */
+  broker: string;
+  broker_contact: string;
+  starts_on: string | null;
+  expires_on: string | null;
+  /** Hauptfälligkeit — годовая дата продления. */
+  main_due_on: string | null;
+  /** Kündigungsfrist в месяцах. */
+  notice_months: number | null;
+  coverage_amount: number | null;
+  /** Сколько требует заказчик по договору. */
+  required_coverage: number | null;
+  deductible: number | null;
+  status: "active" | "cancelled" | "expired";
+  note: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Ступень взноса: продление добавляет строку, и виден рост цены за годы. */
+export interface InsurancePremium {
+  id: string;
+  organization_id: string;
+  policy_id: string;
+  valid_from: string;
+  amount: number;
+  period: "month" | "quarter" | "half_year" | "year";
+  note: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface InsuranceFile {
+  id: string;
+  organization_id: string;
+  policy_id: string;
+  file_path: string;
+  title: string;
+  created_by: string | null;
+  created_at: string;
+}
 
 export interface Organization {
   id: string;
@@ -593,6 +650,8 @@ export interface Vehicle {
   model: string;
   year: number | null;
   vin: string | null;
+  /** Объём бака в литрах: нужен, чтобы перевести проценты с датчика в литры. */
+  tank_liters: number | null;
   current_odometer: number;
   last_service_odometer: number;
   service_interval_km: number;

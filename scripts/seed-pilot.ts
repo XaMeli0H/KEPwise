@@ -548,6 +548,105 @@ async function main() {
     console.log("Inserted 35 vehicles");
   }
 
+  // ——— Страховки фирмы ———
+  // Без них раздел «Страховки» после сида пуст, и увидеть ни группировку по
+  // областям, ни историю взносов, ни предупреждение о нехватке покрытия негде.
+  {
+    const { count } = await supabase
+      .from("insurance_policies")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!count) {
+      const iso = (d: Date) => d.toISOString().slice(0, 10);
+      const yearsAgo = (n: number) => {
+        const d = new Date();
+        d.setFullYear(d.getFullYear() - n);
+        return iso(d);
+      };
+      const inDays = (n: number) => iso(new Date(Date.now() + n * 86_400_000));
+
+      const { data: created, error: polErr } = await supabase
+        .from("insurance_policies")
+        .insert([
+          {
+            organization_id: orgId,
+            scope: "company",
+            kind: "verkehrshaftung",
+            insurer: "KRAVAG-LOGISTIC",
+            policy_number: "VH-4711",
+            broker: "Oeconomia Versicherungsmakler",
+            broker_contact: "+49 30 1234567",
+            // Законный минимум 600 000 €, а заказчик требует миллион — в списке
+            // это подсветится предупреждением о нехватке покрытия.
+            coverage_amount: 600000,
+            required_coverage: 1000000,
+            deductible: 2500,
+            starts_on: yearsAgo(2),
+            expires_on: inDays(280),
+            main_due_on: inDays(281),
+            notice_months: 3,
+            note: "Auftraggeber verlangt 1 Mio — Deckung anheben",
+          },
+          {
+            organization_id: orgId,
+            scope: "company",
+            kind: "betriebshaftpflicht",
+            insurer: "Allianz",
+            policy_number: "BH-2200",
+            broker: "Oeconomia Versicherungsmakler",
+            broker_contact: "+49 30 1234567",
+            required_coverage: null,
+            expires_on: null,
+            note: "",
+            coverage_amount: 3000000,
+            deductible: 500,
+            starts_on: yearsAgo(3),
+            main_due_on: inDays(120),
+            notice_months: 3,
+          },
+          {
+            organization_id: orgId,
+            scope: "fleet",
+            kind: "kfz_haftpflicht",
+            insurer: "HUK-COBURG",
+            policy_number: "FL-9900",
+            broker: "",
+            broker_contact: "",
+            required_coverage: null,
+            expires_on: null,
+            note: "",
+            coverage_amount: 50000000,
+            deductible: 1000,
+            starts_on: yearsAgo(1),
+            main_due_on: inDays(200),
+            notice_months: 1,
+          },
+        ])
+        .select("id, kind");
+      if (polErr) console.log("insurance policies skipped:", polErr.message);
+      else if (created) {
+        // История взносов: три ступени, чтобы был виден рост цены год к году.
+        const vh = created.find((p) => p.kind === "verkehrshaftung");
+        const rows = created.flatMap((p) =>
+          [
+            { years: 2, amount: p.id === vh?.id ? 4200 : 1800 },
+            { years: 1, amount: p.id === vh?.id ? 5100 : 1950 },
+            { years: 0, amount: p.id === vh?.id ? 6800 : 2100 },
+          ].map((step) => ({
+            organization_id: orgId,
+            policy_id: p.id,
+            valid_from: yearsAgo(step.years),
+            amount: step.amount,
+            period: "year",
+          })),
+        );
+        const { error: premErr } = await supabase.from("insurance_premiums").insert(rows);
+        if (premErr) console.log("insurance premiums skipped:", premErr.message);
+        else console.log("Inserted", created.length, "insurance policies with premium history");
+      }
+    }
+  }
+
   // ——— Документы авто: страховка и техосмотр ———
   // Без этого блок «Документы» в карточке машины после сида пустой, и увидеть
   // страховку (миграция 087) можно только заведя её руками.

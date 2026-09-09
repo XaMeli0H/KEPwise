@@ -521,8 +521,10 @@ export const TOOLS: AssistantTool[] = [
         ...vehicleRef,
         docType: {
           type: "string",
-          enum: ["registration", "accounting_control", "insurance", "tuv_hu", "leasing", "other"],
-          description: "Тип: registration (Zulassung), accounting_control, insurance, tuv_hu (ТО), leasing, other",
+          // Страховки здесь нет намеренно: полисы живут в отдельном реестре
+          // (раздел «Страховки»), а не в документах машины.
+          enum: ["registration", "accounting_control", "tuv_hu", "leasing", "other"],
+          description: "Тип: registration (Zulassung), accounting_control, tuv_hu (ТО), leasing, other",
         },
         provider: { type: "string", description: "Провайдер/страховая (необязательно)" },
         number: { type: "string", description: "Номер документа (необязательно)" },

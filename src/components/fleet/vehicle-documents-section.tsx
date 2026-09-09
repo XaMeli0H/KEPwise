@@ -34,9 +34,9 @@ const STATUS_KEY: Record<DocumentStatus, string> = {
 };
 
 const STATUS_BADGE: Record<DocumentStatus, string> = {
-  ok: "bg-emerald-100 text-emerald-700",
-  expiring: "bg-amber-100 text-amber-700",
-  expired: "bg-red-100 text-red-700",
+  ok: "bg-success/15 text-success",
+  expiring: "bg-warning/15 text-warning",
+  expired: "bg-danger/15 text-danger",
   no_expiry: "bg-muted text-muted-foreground",
 };
 

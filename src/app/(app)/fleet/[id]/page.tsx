@@ -15,6 +15,8 @@ import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
 import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
+import { VehicleCoverage } from "@/components/insurance/vehicle-coverage";
+import { coverageForVehicle } from "@/lib/insurance/coverage";
 import { VehicleHistorySection } from "@/components/fleet/vehicle-history-section";
 import { getVehicleHistory } from "@/lib/fleet/history";
 import { getVehicleRepairs } from "@/lib/maintenance/query";
@@ -25,7 +27,7 @@ import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, monthLabel, type Period
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import type { Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
+import type { InsurancePolicy, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
 import { resolveVehicleStage, STAGE_LABEL_KEY } from "@/lib/fleet/stage";
 
 const PERIOD_LABEL: Record<Period, string> = {
@@ -102,6 +104,18 @@ export default async function VehicleDetailPage({
       .order("created_at"),
   ]);
   const locale = resolveLocale(session.profile?.locale);
+
+  // Чем застрахована машина: свой полис, а если его нет — флотский.
+  // Заводят полисы в разделе «Страховки», здесь только показываем.
+  const { data: policyRows } = await supabase
+    .from("insurance_policies")
+    .select("*")
+    .eq("organization_id", orgId)
+    .in("scope", ["fleet", "vehicle"]);
+  const coverage = coverageForVehicle(
+    ((policyRows as InsurancePolicy[] | null) ?? []).map((p) => ({ ...p })),
+    id,
+  );
   const today = new Date().toISOString().slice(0, 10);
   const v = vehicle as Vehicle;
   const h = health as VehicleHealth | null;
@@ -486,6 +500,10 @@ export default async function VehicleDetailPage({
           showAdd={false}
           canEdit={canEditFleet}
         />
+      </div>
+
+      <div className="mb-4">
+        <VehicleCoverage policy={coverage} locale={locale} />
       </div>
 
       <div className="mb-4">
