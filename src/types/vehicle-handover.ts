@@ -5,7 +5,14 @@
 
 import type { DamageMark } from './vehicle-inspection'
 
-export type HandoverSignatureRole = 'driver_from' | 'driver_to'
+/**
+ * Роли подписей на акте. `company` — представитель фирмы: при выдаче он машину
+ * отдаёт, при возврате принимает, и в обоих случаях подписывает как сторона
+ * фирмы, а не как участник движения машины.
+ */
+export const HANDOVER_SIGNATURE_ROLES = ['driver_from', 'driver_to', 'company'] as const
+
+export type HandoverSignatureRole = (typeof HANDOVER_SIGNATURE_ROLES)[number]
 
 export type HandoverReason =
   | 'breakdown'

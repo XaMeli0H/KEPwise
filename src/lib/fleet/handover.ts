@@ -11,3 +11,18 @@ import type { HandoverSignatureRole } from '@/types/vehicle-handover'
 export function requiredHandoverSignatureRole(toEmployeeId: string | null): HandoverSignatureRole {
   return toEmployeeId ? 'driver_to' : 'driver_from'
 }
+
+/** Направление одной «ноги»: машина уходит водителю или возвращается на базу. */
+export type HandoverMode = 'issue' | 'return'
+
+/**
+ * Роли подписей для одной «ноги». Водитель расписывается по направлению:
+ * принимает машину — driver_to, сдаёт — driver_from. Представитель фирмы всегда
+ * company: он не сторона движения машины, а свидетель передачи с её стороны.
+ */
+export function handoverSignatureRoles(mode: HandoverMode): {
+  driver: HandoverSignatureRole
+  company: 'company'
+} {
+  return { driver: mode === 'issue' ? 'driver_to' : 'driver_from', company: 'company' }
+}

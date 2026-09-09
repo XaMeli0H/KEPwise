@@ -3,6 +3,8 @@ import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/layout/app-shell";
 import { BirthdayBanner } from "@/components/personnel/birthday-banner";
+import { WhatsNewBanner } from "@/components/layout/whats-new-banner";
+import { shouldShowWhatsNew } from "@/lib/whats-new";
 import { AnniversaryBanner } from "@/components/personnel/anniversary-banner";
 import { anniversaryPeople, birthdayPeople, todayIso } from "@/lib/personnel/celebrations";
 import { RouteProgress } from "@/components/layout/route-progress";
@@ -171,6 +173,11 @@ export default async function AppLayout({
         feedbackCount={feedbackCount}
         reminderCount={reminderCount}
       >
+        {/* Первой строкой и только один раз: заметка о новом важнее праздников,
+            но живёт до первого крестика. */}
+        {shouldShowWhatsNew(session.profile?.whats_new_seen) && (
+          <WhatsNewBanner locale={locale} />
+        )}
         <BirthdayBanner names={birthdayNames} locale={locale} />
         <AnniversaryBanner people={anniversaries} today={orgToday} />
         {supportRequest && (

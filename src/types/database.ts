@@ -166,6 +166,8 @@ export interface Profile {
   locale: string;
   theme: "dark" | "light";
   ui_style: "classic" | "liquid" | "liquid_black";
+  /** Версия заметки «Что нового», которую человек закрыл; пусто — не видел. */
+  whats_new_seen: string;
   created_at: string;
   updated_at: string;
 }
