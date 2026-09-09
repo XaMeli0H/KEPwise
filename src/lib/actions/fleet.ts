@@ -351,7 +351,13 @@ export async function deleteVehiclePermanently(
     .delete()
     .eq("id", vehicleId)
     .eq("organization_id", orgId);
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    // База не даёт удалить машину с подписанными актами и протоколами (097):
+    // это доказательная база на десять лет. Переводим сырую ошибку внешнего
+    // ключа в понятный ответ — «архивируй, а не удаляй».
+    const blocked = /foreign key|violates|verletzt/i.test(error.message);
+    return { ok: false, error: blocked ? "vehicleHasSignedDocs" : error.message };
+  }
 
   revalidatePath("/fleet");
   return { ok: true };
