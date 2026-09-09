@@ -35,13 +35,23 @@ export interface GlossaryBanned {
 export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
   {
     key: "walkaround",
-    de: "Abfahrtkontrolle",
-    why: "Осмотр машины перед выездом. Водитель проходит его на обучении и знает под этим именем; описательное «Rundgang» он с процессом не свяжет.",
+    de: "Fahrzeugkontrolle",
+    why: "Периодическая проверка машины (интервал в месяцах, оценка состояния, аварийное оснащение). НЕ Abfahrtkontrolle: та по DGUV V70 ежедневная, водитель делает её перед сменой. И не «Rundgang» — это обход здания.",
   },
   {
     key: "inspectionRecord",
-    de: "Abfahrtkontrolle",
+    de: "Fahrzeugkontrolle",
     why: "Та же проверка, что и walkaround — названия не должны расходиться внутри приложения.",
+  },
+  {
+    key: "dmgInspectionSession",
+    de: "Schadensaufnahme",
+    why: "Фиксация повреждений. «Begehung» — обход здания или стройплощадки.",
+  },
+  {
+    key: "vin",
+    de: "FIN",
+    why: "В немецком Fahrzeugschein поле E называется Fahrzeug-Identifizierungsnummer. «VIN» немец в своих документах не увидит.",
   },
   {
     key: "odometer",
@@ -63,12 +73,89 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
     de: "Selbstbeteiligung",
     why: "Франшиза в страховом полисе. Стоит в каждом немецком договоре именно так.",
   },
+  {
+    key: "workshopUvv",
+    de: "UVV-Prüfung",
+    why: "У подъёмника и компрессора не бывает TÜV — это проверка по правилам охраны труда.",
+  },
+  {
+    key: "wsWarrantyWorks",
+    de: "Gewährleistung",
+    why: "На работы мастерской действует законная Gewährleistung (§ 634a BGB). Garantie — добровольная и на деталь; мастер эту разницу знает.",
+  },
+  {
+    key: "outOfService",
+    de: "Außer Betrieb",
+    why: "Статус «эксплуатировать нельзя». «Stillstand» — про простой как явление, и сливается с «на площадке».",
+  },
+  {
+    key: "unpaid",
+    de: "Unbezahlter Urlaub",
+    why: "Вид отсутствия рядом с «Urlaub»; в кадрах термин цельный.",
+  },
+  {
+    key: "maTaskSubmitted",
+    de: "Eintragung",
+    why: "PostG 2024 не знает «Erlaubnis» — только внесение в реестр или отказ (Versagung).",
+  },
+  {
+    key: "ausweisDoc",
+    de: "KEP-Ausweis",
+    why: "Пропуск курьера от GLS или DPD. Голое «Ausweis» немец прочтёт как Personalausweis — а он в этом же модуле упоминается отдельно, в уведомлении по § 2a SchwarzArbG.",
+  },
+  {
+    key: "repairLabor",
+    de: "Arbeitslohn",
+    why: "Так называется позиция в счёте мастерской.",
+  },
 ];
 
 export const GLOSSARY_BANNED: GlossaryBanned[] = [
+  // Тон приложения — «ты» (решение языкового аудита 31.08). Заглавные
+  // притяжательные бывают только вежливой формой: «ihre» со строчной — «их».
+  {
+    word: "Ihnen",
+    instead: "dir",
+    why: "Немецкий в приложении на «ты». Вежливая форма осталась в 29 строках и делала тон рваным.",
+  },
+  {
+    word: "Ihre",
+    instead: "deine",
+    why: "То же: вежливая форма вперемешку с «ты».",
+  },
+  {
+    word: "Ihrer",
+    instead: "deiner",
+    why: "То же.",
+  },
+  {
+    word: "Ihren",
+    instead: "deinen",
+    why: "То же.",
+  },
   {
     word: "Rundgang",
-    instead: "Abfahrtkontrolle",
-    why: "«Обход» как прогулка по кругу; осмотр машины перед выездом называется иначе.",
+    instead: "Fahrzeugkontrolle",
+    why: "«Обход» как прогулка по кругу — не название проверки машины.",
+  },
+  {
+    word: "Begehung",
+    instead: "Fahrzeugkontrolle или Schadensaufnahme",
+    why: "Betriebsbegehung — обход здания или стройки. К машине не относится.",
+  },
+  {
+    word: "Abbuchen",
+    instead: "Ausbuchen",
+    why: "«Abbuchen» — списание с банковского счёта. На складе ein-/ausbuchen.",
+  },
+  {
+    word: "Transportdienst",
+    instead: "Auftraggeber",
+    why: "Не отраслевое слово. Для субподрядчика GLS или DPD — это Auftraggeber.",
+  },
+  {
+    word: "PQ-KEP",
+    instead: "Marktzugang",
+    why: "Анкету PQ-KEP заменил модуль Marktzugang; раздела с прежним именем в продукте нет.",
   },
 ];
