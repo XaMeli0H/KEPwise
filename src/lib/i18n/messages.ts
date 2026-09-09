@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    vehicle: "Fahrzeug",
     tankLiters: "Tankvolumen (l)",
     vehicleHasSignedDocs: "Fahrzeug hat unterschriebene Protokolle — nur archivieren, nicht löschen",
     toolsSectionInsurance: "Versicherungen und Dokumente",
@@ -1430,6 +1431,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    vehicle: "Машина",
     tankLiters: "Объём бака (л)",
     vehicleHasSignedDocs: "У машины есть подписанные документы — её можно только архивировать",
     toolsSectionInsurance: "Страховки и документы",
@@ -2811,6 +2813,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    vehicle: "Vehicul",
     tankLiters: "Volum rezervor (l)",
     vehicleHasSignedDocs: "Vehiculul are procese-verbale semnate — doar arhivare, nu ștergere",
     toolsSectionInsurance: "Asigurări și documente",
@@ -4192,6 +4195,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    vehicle: "Vehicle",
     tankLiters: "Tank capacity (l)",
     vehicleHasSignedDocs: "The vehicle has signed protocols — archive it instead of deleting",
     toolsSectionInsurance: "Insurance and documents",
@@ -5573,6 +5577,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    vehicle: "Araç",
     tankLiters: "Depo hacmi (l)",
     vehicleHasSignedDocs: "Aracın imzalı tutanakları var — silmek yerine arşivle",
     toolsSectionInsurance: "Sigortalar ve belgeler",
@@ -6954,6 +6959,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    vehicle: "Pojazd",
     tankLiters: "Pojemność baku (l)",
     vehicleHasSignedDocs: "Pojazd ma podpisane protokoły — można go tylko zarchiwizować",
     toolsSectionInsurance: "Ubezpieczenia i dokumenty",

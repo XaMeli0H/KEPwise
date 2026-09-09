@@ -150,6 +150,7 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
         urls={fileUrls}
         locale={locale}
         canEdit={canEdit}
+        canDelete={isAdmin(session)}
       />
 
       <PremiumHistory

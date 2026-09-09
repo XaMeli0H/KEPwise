@@ -503,7 +503,13 @@ export default async function VehicleDetailPage({
       </div>
 
       <div className="mb-4">
-        <VehicleCoverage policy={coverage} locale={locale} />
+        <VehicleCoverage
+          policy={coverage}
+          locale={locale}
+          hasDocumentInsurance={((vehicleDocs as VehicleDocument[]) ?? []).some(
+            (d) => d.doc_type === "insurance",
+          )}
+        />
       </div>
 
       <div className="mb-4">

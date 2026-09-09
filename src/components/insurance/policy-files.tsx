@@ -13,12 +13,15 @@ export function PolicyFiles({
   urls,
   locale,
   canEdit,
+  canDelete,
 }: {
   policyId: string;
   files: InsuranceFile[];
   urls: Map<string, string>;
   locale: Locale;
   canEdit: boolean;
+  /** Удаление скана — право администратора: это доказательный документ (101). */
+  canDelete: boolean;
 }) {
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
@@ -43,7 +46,7 @@ export function PolicyFiles({
                 ) : (
                   <span className="min-w-0 truncate text-muted-foreground">📎 {name}</span>
                 )}
-                {canEdit && (
+                {canDelete && (
                   <form
                     action={async () => {
                       "use server";

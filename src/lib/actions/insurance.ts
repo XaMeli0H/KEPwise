@@ -244,6 +244,8 @@ export async function addInsuranceFile(policyId: string, form: FormData) {
 
 export async function deleteInsuranceFile(id: string, policyId: string) {
   const session = await requireInsuranceEdit();
+  // Скан полиса — доказательство перед заказчиком: удаляет администратор (101).
+  if (!isAdmin(session)) throw new Error("Forbidden");
   const orgId = session.organization!.id;
   const supabase = await createClient();
   const { data: row } = await supabase
@@ -252,14 +254,23 @@ export async function deleteInsuranceFile(id: string, policyId: string) {
     .eq("id", id)
     .eq("organization_id", orgId)
     .maybeSingle();
+  if (!row) throw new Error("Not found");
+
+  // Сначала файл, потом ссылка на него: если бакет откажет, строка останется на
+  // месте и человек увидит ошибку. В обратном порядке отказ бакета оставлял бы
+  // файл в приватном хранилище навсегда — без строки его уже никто не найдёт.
+  if (row.file_path) {
+    const { error: rmErr } = await supabase.storage
+      .from(STORAGE_BUCKETS.documents)
+      .remove([row.file_path]);
+    if (rmErr) throw new Error(rmErr.message);
+  }
   const { error } = await supabase
     .from("insurance_files")
     .delete()
     .eq("id", id)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("id");
   if (error) throw new Error(error.message);
-  if (row?.file_path) {
-    await supabase.storage.from(STORAGE_BUCKETS.documents).remove([row.file_path]);
-  }
   revalidatePath(`/insurance/${policyId}`);
 }
