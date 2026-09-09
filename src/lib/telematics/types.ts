@@ -1,9 +1,13 @@
-// Общий шов телематики: три драйвера (stub / Reveal / Geotab) реализуют один
-// интерфейс, остальной код (крон, экшены, UI) провайдера не различает.
+// Общий шов телематики: драйверы (stub / Reveal / Geotab / KEPgeo) реализуют
+// один интерфейс, остальной код (крон, экшены, UI) провайдера не различает.
 
 // Драйверные id: stub живёт только в юнит-тестах, в БД и UI его нет
 // (там «none» = телематика не подключена).
-export type TelematicsProviderId = "stub" | "reveal" | "geotab";
+import type { TelematicsReading } from "./readings";
+
+export type { TelematicsReading };
+
+export type TelematicsProviderId = "stub" | "reveal" | "geotab" | "kepgeo";
 
 /** Машина, как её видит провайдер (юнит/трекер). */
 export interface TelematicsVehicle {
@@ -17,6 +21,15 @@ export interface TelematicsDriver {
   listVehicles(): Promise<TelematicsVehicle[]>;
   /** Текущие пробеги по внешним id, в километрах. Нет данных → нет ключа. */
   getOdometers(externalIds: string[]): Promise<Map<string, number>>;
+  /**
+   * Полное показание: пробег, топливо и время замера. Нужно передаче авто —
+   * там в акт попадает не только пробег, но и уровень бака.
+   *
+   * Не всякий провайдер это умеет: Reveal и Geotab отдают только пробег, и
+   * тогда в снимке будет одно поле. Драйвер, не умеющий ничего сверх пробега,
+   * может не реализовывать метод — вызывающий откатится на getOdometers.
+   */
+  getReadings?(externalIds: string[]): Promise<Map<string, TelematicsReading>>;
 }
 
 /** Секретная часть подключения — живёт в organization_secrets одной JSON-строкой. */
@@ -28,7 +41,15 @@ export interface TelematicsCredentials {
 
 /** Несекретная часть — колонка config в telematics_connections. */
 export interface TelematicsConfig {
-  baseUrl?: string; // Reveal: региональный хост API
+  baseUrl?: string; // Reveal и KEPgeo: адрес API
   server?: string; // Geotab: my.geotab.com или свой сервер
   database?: string; // Geotab: имя базы клиента
+  /**
+   * KEPgeo: брать ли пробег из показания устройства (`odometer`) вместо
+   * накопленного системой (`totalDistance`). Устройство отдаёт одометр машины
+   * с шины — он точнее, но приходит не со всех трекеров и в своих единицах.
+   * Выясняется на живом железе, поэтому переключателем, а не догадкой.
+   */
+  odometerFromDevice?: boolean;
+  odometerUnit?: "m" | "km";
 }

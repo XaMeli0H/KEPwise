@@ -76,6 +76,18 @@ export interface VehicleHandoverRow {
   note: string | null
   reason: HandoverReason
   reason_note: string | null
+  /** Итоговый уровень бака — то, что подтвердил человек. */
+  fuel_percent: number | null
+  fuel_liters: number | null
+  /** Откуда взяты пробег и топливо. */
+  reading_source: 'telematics' | 'manual' | 'mixed' | null
+  /** Что сказал трекер — хранится отдельно, правка человека его не стирает. */
+  telematics_odometer_km: number | null
+  telematics_fuel_percent: number | null
+  telematics_fuel_liters: number | null
+  /** Счётчик расхода с шины на момент передачи — точная основа аудита. */
+  telematics_fuel_used_liters: number | null
+  telematics_at: string | null
   status: 'draft' | 'submitted'
   created_by: string | null
   created_at: string

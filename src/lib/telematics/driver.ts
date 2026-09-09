@@ -2,6 +2,7 @@
 // провайдерах. Остальной код работает через TelematicsDriver.
 
 import { createGeotabDriver } from "./geotab";
+import { createKepgeoDriver } from "./kepgeo";
 import { createRevealDriver } from "./reveal";
 import { createStubDriver } from "./stub";
 import type {
@@ -21,6 +22,8 @@ export function createDriver(
       return createRevealDriver(config, creds);
     case "geotab":
       return createGeotabDriver(config, creds);
+    case "kepgeo":
+      return createKepgeoDriver(config, creds);
     default:
       return createStubDriver();
   }
