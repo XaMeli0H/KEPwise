@@ -9,6 +9,9 @@ import { insuranceKindInfo } from "@/lib/insurance/kinds";
 import { currentPremium, premiumPerYear } from "@/lib/insurance/coverage";
 import { PremiumHistory } from "@/components/insurance/premium-history";
 import { PolicyFiles } from "@/components/insurance/policy-files";
+import { PolicyForm } from "@/components/insurance/policy-form";
+import { deleteInsurancePolicy } from "@/lib/actions/insurance";
+import { SubmitButton } from "@/components/ui/submit-button";
 import type { InsuranceFile, InsurancePolicy, InsurancePremium } from "@/types/database";
 
 const STATUS_KEY = {
@@ -68,6 +71,16 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
       .maybeSingle();
     if (v) vehicleLabel = `${v.fleet_number} · ${v.plate_number}`;
   }
+
+  // Список машин нужен форме правки: область полиса можно сменить на «машина».
+  const { data: fleet } = canEdit
+    ? await supabase
+        .from("vehicles")
+        .select("id, fleet_number, plate_number")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .order("fleet_number")
+    : { data: null };
 
   const info = insuranceKindInfo(p.kind);
   const title =
@@ -160,6 +173,63 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
         canEdit={canEdit}
         canDelete={isAdmin(session)}
       />
+
+      {/* Правка свёрнута: страницу открывают, чтобы посмотреть полис, а не
+          править его. Развернул — та же форма, что и при заведении. */}
+      {canEdit && (
+        <details className="rounded-2xl bg-card shadow-sm">
+          <summary className="cursor-pointer list-none p-4 text-sm font-semibold">
+            {t(locale, "insEditPolicy")}
+          </summary>
+          <div className="px-1 pb-1">
+            <PolicyForm
+              locale={locale}
+              vehicles={(fleet ?? []).map((v) => ({
+                id: v.id,
+                label: `${v.fleet_number} · ${v.plate_number}`,
+              }))}
+              policy={{
+                id: p.id,
+                scope: p.scope,
+                vehicle_id: p.vehicle_id,
+                kind: p.kind,
+                kind_note: p.kind_note,
+                insurer: p.insurer,
+                policy_number: p.policy_number,
+                broker: p.broker,
+                broker_contact: p.broker_contact,
+                starts_on: p.starts_on,
+                expires_on: p.expires_on,
+                main_due_on: p.main_due_on,
+                notice_months: p.notice_months,
+                coverage_amount: p.coverage_amount,
+                required_coverage: p.required_coverage,
+                deductible: p.deductible,
+                status: p.status,
+                note: p.note,
+              }}
+            />
+          </div>
+        </details>
+      )}
+
+      {/* Удаление — администратору: за полисом каскадом уходит вся история
+          взносов, а её хранят десять лет. */}
+      {isAdmin(session) && (
+        <form
+          action={async () => {
+            "use server";
+            await deleteInsurancePolicy(p.id);
+            redirect("/insurance");
+          }}
+          className="rounded-2xl bg-card p-4 shadow-sm"
+        >
+          <p className="mb-2 text-xs text-muted-foreground">{t(locale, "insDeletePolicyHint")}</p>
+          <SubmitButton variant="danger" className="w-full">
+            {t(locale, "insDeletePolicy")}
+          </SubmitButton>
+        </form>
+      )}
     </div>
   );
 }

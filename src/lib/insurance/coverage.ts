@@ -11,18 +11,33 @@ export interface PolicyLite {
   vehicle_id: string | null;
   kind: string;
   status: "active" | "cancelled" | "expired";
+  /** null — бессрочный: такие бывают у договоров с автопродлением. */
+  expires_on?: string | null;
 }
 
 /**
  * Свой полис машины важнее флотского: отдельный заводят как раз тогда, когда
  * машина выбивается из общего договора. Расторгнутые и истёкшие не покрывают
  * ничего — показывать их как защиту было бы обманом.
+ *
+ * Дату окончания проверяем сами, а не полагаемся на статус: он меняется руками
+ * (или не меняется), и полис, истёкший вчера, ещё неделю числится «активным».
+ * Карточка машины при этом уверенно показывала бы защиту, которой уже нет.
+ *
+ * Полисов на машину бывает два — старый и продлённый. Берём тот, что действует
+ * дольше: у продлённого дата дальше, и именно он настоящий.
  */
 export function coverageForVehicle<T extends PolicyLite>(
   policies: T[],
   vehicleId: string,
+  today: string = new Date().toISOString().slice(0, 10),
 ): T | null {
-  const live = policies.filter((p) => p.status === "active");
+  const live = policies
+    .filter((p) => p.status === "active")
+    .filter((p) => !p.expires_on || p.expires_on >= today)
+    // Позже кончается — раньше в списке. Бессрочный уходит в конец: дату не
+    // указали, и считать её «бесконечной» — додумывать за человека.
+    .sort((a, b) => (b.expires_on ?? "0000-00-00").localeCompare(a.expires_on ?? "0000-00-00"));
   return (
     live.find((p) => p.scope === "vehicle" && p.vehicle_id === vehicleId) ??
     live.find((p) => p.scope === "fleet") ??

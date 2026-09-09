@@ -1,28 +1,61 @@
 "use client";
 
-// Заведение полиса. Клиентский ради одного: набор видов зависит от области.
-// Показывать Betriebshaftpflicht в списке для одной машины — сбивать человека.
+// Заведение и правка полиса — одна форма на оба случая. Раздельные формы для
+// «создать» и «изменить» неизбежно разъезжаются: новое поле добавляют в одну и
+// забывают в другой, и полис становится наполовину нередактируемым.
+//
+// Клиентская она ради одного: набор видов зависит от области. Показывать
+// Betriebshaftpflicht в списке для одной машины — сбивать человека.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
-import { createInsurancePolicy } from "@/lib/actions/insurance";
+import { createInsurancePolicy, updateInsurancePolicy } from "@/lib/actions/insurance";
 import { kindsForScope, type InsuranceScope } from "@/lib/insurance/kinds";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { t as tr, type Locale } from "@/lib/i18n/messages";
 
+/** Полис в том виде, в каком его показывает форма правки. */
+export interface PolicyFormValues {
+  id: string;
+  scope: InsuranceScope;
+  vehicle_id: string | null;
+  kind: string;
+  kind_note: string | null;
+  insurer: string;
+  policy_number: string;
+  broker: string;
+  broker_contact: string;
+  starts_on: string | null;
+  expires_on: string | null;
+  main_due_on: string | null;
+  notice_months: number | null;
+  coverage_amount: number | null;
+  required_coverage: number | null;
+  deductible: number | null;
+  status: string;
+  note: string;
+}
+
 export function PolicyForm({
   locale,
   vehicles,
+  policy,
 }: {
   locale: Locale;
   vehicles: { id: string; label: string }[];
+  /** Задан — форма правит этот полис, иначе заводит новый. */
+  policy?: PolicyFormValues;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
-  const [scope, setScope] = useState<InsuranceScope>("company");
-  const [kind, setKind] = useState("verkehrshaftung");
+  const [scope, setScope] = useState<InsuranceScope>(policy?.scope ?? "company");
+  const [kind, setKind] = useState(policy?.kind ?? "verkehrshaftung");
   const [error, setError] = useState<string | null>(null);
+  const editing = Boolean(policy);
+  // Пустая строка, а не undefined: иначе React считает поле неуправляемым и
+  // ругается в консоли при первом вводе.
+  const val = (v: string | number | null | undefined) => (v == null ? "" : String(v));
 
   const kinds = kindsForScope(scope);
   const hint = kinds.find((k) => k.kind === kind)?.hintKey;
@@ -39,8 +72,13 @@ export function PolicyForm({
       action={async (formData: FormData) => {
         setError(null);
         try {
-          await createInsurancePolicy(formData);
-          router.push("/insurance");
+          if (policy) {
+            await updateInsurancePolicy(policy.id, formData);
+            router.refresh();
+          } else {
+            await createInsurancePolicy(formData);
+            router.push("/insurance");
+          }
         } catch (e) {
           setError(e instanceof Error ? e.message : "error");
         }
@@ -64,7 +102,7 @@ export function PolicyForm({
       {scope === "vehicle" && (
         <div>
           <Label htmlFor="vehicle_id">{t("vehicle")}</Label>
-          <Select id="vehicle_id" name="vehicle_id" required>
+          <Select id="vehicle_id" name="vehicle_id" defaultValue={policy?.vehicle_id ?? ""} required>
             {vehicles.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.label}
@@ -89,76 +127,87 @@ export function PolicyForm({
       {kind === "other" && (
         <div>
           <Label htmlFor="kind_note">{t("insFileTitle")}</Label>
-          <Input id="kind_note" name="kind_note" required />
+          <Input id="kind_note" name="kind_note" defaultValue={val(policy?.kind_note)} required />
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor="insurer">{t("insurer")}</Label>
-          <Input id="insurer" name="insurer" />
+          <Input id="insurer" name="insurer" defaultValue={val(policy?.insurer)} />
         </div>
         <div>
           <Label htmlFor="policy_number">{t("policyNumber")}</Label>
-          <Input id="policy_number" name="policy_number" />
+          <Input id="policy_number" name="policy_number" defaultValue={val(policy?.policy_number)} />
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor="broker">{t("insBroker")}</Label>
-          <Input id="broker" name="broker" />
+          <Input id="broker" name="broker" defaultValue={val(policy?.broker)} />
         </div>
         <div>
           <Label htmlFor="broker_contact">{t("insBrokerContact")}</Label>
-          <Input id="broker_contact" name="broker_contact" />
+          <Input id="broker_contact" name="broker_contact" defaultValue={val(policy?.broker_contact)} />
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor="coverage_amount">{t("insCoverage")}</Label>
-          <Input id="coverage_amount" name="coverage_amount" inputMode="decimal" />
+          <Input id="coverage_amount" name="coverage_amount" inputMode="decimal" defaultValue={val(policy?.coverage_amount)} />
         </div>
         <div>
           <Label htmlFor="required_coverage">{t("insRequiredCoverage")}</Label>
-          <Input id="required_coverage" name="required_coverage" inputMode="decimal" />
+          <Input id="required_coverage" name="required_coverage" inputMode="decimal" defaultValue={val(policy?.required_coverage)} />
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor="deductible">{t("deductible")}</Label>
-          <Input id="deductible" name="deductible" inputMode="decimal" />
+          <Input id="deductible" name="deductible" inputMode="decimal" defaultValue={val(policy?.deductible)} />
         </div>
         <div>
           <Label htmlFor="notice_months">{t("insNoticeMonths")}</Label>
-          <Input id="notice_months" name="notice_months" type="number" min={0} max={24} />
+          <Input id="notice_months" name="notice_months" type="number" min={0} max={24} defaultValue={val(policy?.notice_months)} />
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor="starts_on">{t("insStartsOn")}</Label>
-          <Input id="starts_on" name="starts_on" type="date" />
+          <Input id="starts_on" name="starts_on" type="date" defaultValue={val(policy?.starts_on)} />
         </div>
         <div>
           <Label htmlFor="expires_on">{t("expiresOn")}</Label>
-          <Input id="expires_on" name="expires_on" type="date" />
+          <Input id="expires_on" name="expires_on" type="date" defaultValue={val(policy?.expires_on)} />
         </div>
       </div>
 
       <div>
         <Label htmlFor="main_due_on">{t("insMainDue")}</Label>
-        <Input id="main_due_on" name="main_due_on" type="date" />
+        <Input id="main_due_on" name="main_due_on" type="date" defaultValue={val(policy?.main_due_on)} />
       </div>
 
       <div>
         <Label htmlFor="note">{t("notes")}</Label>
-        <Input id="note" name="note" />
+        <Input id="note" name="note" defaultValue={val(policy?.note)} />
       </div>
 
-      <input type="hidden" name="status" value="active" />
+      {editing ? (
+        <div>
+          <Label htmlFor="status">{t("status")}</Label>
+          <Select id="status" name="status" defaultValue={policy?.status ?? "active"}>
+            <option value="active">{t("insStatusActive")}</option>
+            <option value="cancelled">{t("insStatusCancelled")}</option>
+            <option value="expired">{t("insStatusExpired")}</option>
+          </Select>
+        </div>
+      ) : (
+        <input type="hidden" name="status" value="active" />
+      )}
       {error && <p className="text-sm text-danger">{tError(error)}</p>}
       <SubmitButton className="w-full">{t("save")}</SubmitButton>
     </form>

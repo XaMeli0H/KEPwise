@@ -70,3 +70,13 @@ export function kindsForScope(scope: InsuranceScope): InsuranceKindInfo[] {
 export function isInsuranceKind(value: unknown): value is InsuranceKind {
   return typeof value === "string" && BY_KIND.has(value as InsuranceKind);
 }
+
+/**
+ * Уместен ли вид в этой области. Форма и так показывает только подходящие, но
+ * запрос можно послать и мимо формы: страхование ответственности руководителя,
+ * повешенное на конкретный фургон, — не поломка, а мусор, который потом никто
+ * не объяснит.
+ */
+export function kindFitsScope(kind: string, scope: InsuranceScope): boolean {
+  return BY_KIND.get(kind as InsuranceKind)?.scopes.includes(scope) ?? false;
+}

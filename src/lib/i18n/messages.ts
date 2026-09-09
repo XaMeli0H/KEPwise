@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    insDeletePolicyHint: "Zusammen mit der Police verschwindet der gesamte Beitragsverlauf.",
+    insDeletePolicy: "Police löschen",
+    insEditPolicy: "Police bearbeiten",
     handoverReasonLabel: "Grund",
     handoverAllDriversBusy: "Alle Fahrer haben schon ein Fahrzeug",
     handoverHistoryEmpty: "Noch keine Übergaben",
@@ -1452,6 +1455,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    insDeletePolicyHint: "Вместе с полисом исчезнет вся история взносов.",
+    insDeletePolicy: "Удалить полис",
+    insEditPolicy: "Изменить полис",
     handoverReasonLabel: "Причина",
     handoverAllDriversBusy: "У всех водителей уже есть машина",
     handoverHistoryEmpty: "Передач пока не было",
@@ -2855,6 +2861,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    insDeletePolicyHint: "Odată cu polița dispare tot istoricul plăților.",
+    insDeletePolicy: "Șterge polița",
+    insEditPolicy: "Modifică polița",
     handoverReasonLabel: "Motiv",
     handoverAllDriversBusy: "Toți șoferii au deja vehicul",
     handoverHistoryEmpty: "Încă nu au fost predări",
@@ -4258,6 +4267,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    insDeletePolicyHint: "Deleting the policy also removes its entire premium history.",
+    insDeletePolicy: "Delete policy",
+    insEditPolicy: "Edit policy",
     handoverReasonLabel: "Reason",
     handoverAllDriversBusy: "Every driver already has a vehicle",
     handoverHistoryEmpty: "No handovers yet",
@@ -5661,6 +5673,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    insDeletePolicyHint: "Poliçeyle birlikte tüm ödeme geçmişi de silinir.",
+    insDeletePolicy: "Poliçeyi sil",
+    insEditPolicy: "Poliçeyi düzenle",
     handoverReasonLabel: "Sebep",
     handoverAllDriversBusy: "Tüm sürücülerde zaten araç var",
     handoverHistoryEmpty: "Henüz teslim yok",
@@ -7064,6 +7079,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    insDeletePolicyHint: "Razem z polisą zniknie cała historia składek.",
+    insDeletePolicy: "Usuń polisę",
+    insEditPolicy: "Edytuj polisę",
     handoverReasonLabel: "Powód",
     handoverAllDriversBusy: "Wszyscy kierowcy mają już pojazd",
     handoverHistoryEmpty: "Nie było jeszcze przekazań",

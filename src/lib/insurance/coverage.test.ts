@@ -66,3 +66,39 @@ describe("взнос", () => {
     expect(premiumPerYear({ amount: 1200, period: "year" })).toBe(1200);
   });
 });
+
+describe("coverageForVehicle: сроки", () => {
+  const base = { kind: "kfz_haftpflicht", status: "active" as const };
+  const today = "2026-09-09";
+
+  it("истёкший полис не считается покрытием, даже если статус ещё «активен»", () => {
+    // Статус меняют руками (или не меняют), а дата — факт.
+    const policies = [
+      { ...base, id: "old", scope: "vehicle" as const, vehicle_id: "v1", expires_on: "2026-09-01" },
+    ];
+    expect(coverageForVehicle(policies, "v1", today)).toBeNull();
+  });
+
+  it("из двух полисов машины берёт тот, что действует дольше", () => {
+    const policies = [
+      { ...base, id: "old", scope: "vehicle" as const, vehicle_id: "v1", expires_on: "2026-10-01" },
+      { ...base, id: "new", scope: "vehicle" as const, vehicle_id: "v1", expires_on: "2027-10-01" },
+    ];
+    expect(coverageForVehicle(policies, "v1", today)?.id).toBe("new");
+  });
+
+  it("свой истёк — показываем флотский, а не пустоту", () => {
+    const policies = [
+      { ...base, id: "own", scope: "vehicle" as const, vehicle_id: "v1", expires_on: "2026-08-01" },
+      { ...base, id: "fleet", scope: "fleet" as const, vehicle_id: null, expires_on: "2027-01-01" },
+    ];
+    expect(coverageForVehicle(policies, "v1", today)?.id).toBe("fleet");
+  });
+
+  it("бессрочный полис покрывает, но уступает полису с датой", () => {
+    const undated = { ...base, id: "undated", scope: "vehicle" as const, vehicle_id: "v1", expires_on: null };
+    expect(coverageForVehicle([undated], "v1", today)?.id).toBe("undated");
+    const dated = { ...base, id: "dated", scope: "vehicle" as const, vehicle_id: "v1", expires_on: "2027-01-01" };
+    expect(coverageForVehicle([undated, dated], "v1", today)?.id).toBe("dated");
+  });
+});

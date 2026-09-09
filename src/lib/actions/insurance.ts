@@ -11,7 +11,7 @@ import {
   isAdmin,
 } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import { isInsuranceKind, type InsuranceScope } from "@/lib/insurance/kinds";
+import { isInsuranceKind, kindFitsScope, type InsuranceScope } from "@/lib/insurance/kinds";
 import { parseAmount } from "@/lib/insurance/amount";
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
@@ -42,6 +42,7 @@ function policyFields(form: FormData, orgId: string) {
   if (!SCOPES.includes(scope)) throw new Error("invalid_scope");
   const kind = text("kind");
   if (!isInsuranceKind(kind)) throw new Error("invalid_kind");
+  if (!kindFitsScope(kind, scope)) throw new Error("invalid_kind");
   const vehicleId = text("vehicle_id") || null;
   // Машина указывается тогда и только тогда, когда полис на машину — то же
   // правило стоит check-constraint'ом в базе.

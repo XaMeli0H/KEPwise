@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { INSURANCE_KINDS, insuranceKindInfo, isInsuranceKind, kindsForScope } from "./kinds";
+import {
+  INSURANCE_KINDS,
+  insuranceKindInfo,
+  isInsuranceKind,
+  kindFitsScope,
+  kindsForScope,
+} from "./kinds";
 import { messages } from "@/lib/i18n/messages";
 
 describe("виды страховок", () => {
@@ -49,5 +55,21 @@ describe("виды страховок", () => {
   it("обязательная по закону стоит первой", () => {
     // Verkehrshaftung обязательна по § 7a GüKG — с неё и начинают.
     expect(INSURANCE_KINDS[0].kind).toBe("verkehrshaftung");
+  });
+});
+
+describe("kindFitsScope", () => {
+  it("страхование фирмы нельзя повесить на одну машину", () => {
+    expect(kindFitsScope("do_versicherung", "company")).toBe(true);
+    expect(kindFitsScope("do_versicherung", "vehicle")).toBe(false);
+  });
+
+  it("Kfz-виды уместны и у машины, и у парка", () => {
+    expect(kindFitsScope("kfz_haftpflicht", "vehicle")).toBe(true);
+    expect(kindFitsScope("kfz_haftpflicht", "fleet")).toBe(true);
+  });
+
+  it("незнакомый вид не подходит никуда", () => {
+    expect(kindFitsScope("выдуманное", "company")).toBe(false);
   });
 });
