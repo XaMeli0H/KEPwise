@@ -13,10 +13,10 @@ const KIND_KEY: Record<AbsenceKind, string> = {
 // Цвет несёт смысл: отпуск — спокойный, больничный — тревожный, за свой счёт —
 // промежуточный. По ленте видно характер года, не читая подписей.
 const KIND_BADGE: Record<AbsenceKind, string> = {
-  vacation: "bg-emerald-100 text-emerald-700",
-  unpaid: "bg-amber-100 text-amber-700",
+  vacation: "bg-success/15 text-success",
+  unpaid: "bg-warning/15 text-warning",
   other: "bg-muted text-muted-foreground",
-  sick: "bg-red-100 text-red-700",
+  sick: "bg-danger/15 text-danger",
 };
 
 export function AbsenceHistorySection({
