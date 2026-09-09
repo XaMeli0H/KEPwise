@@ -56,3 +56,22 @@ describe('parseSignatureDataUrl', () => {
     expect(parseSignatureDataUrl(big)).toBeNull()
   })
 })
+
+describe('parseSignatureDataUrl: посторонние символы', () => {
+  it('отвергает подпись с кавычкой и атрибутом — иначе она вырвется из тега img', () => {
+    // Buffer.from(..., 'base64') молча выбрасывает мусор, поэтому проверка
+    // «раскодировалось — значит валидно» пропускала строку, которая в отчёте
+    // становилась вторым атрибутом тега и выполняла свой код.
+    const attack = 'data:image/png;base64,iVBORw0KGgo=" onerror="alert(1)'
+    expect(parseSignatureDataUrl(attack)).toBeNull()
+  })
+
+  it('отвергает пробелы и переводы строк внутри base64', () => {
+    expect(parseSignatureDataUrl('data:image/png;base64,iVBO Rw0KGgo=')).toBeNull()
+    expect(parseSignatureDataUrl('data:image/png;base64,iVBO\nRw0KGgo=')).toBeNull()
+  })
+
+  it('нормальную подпись по-прежнему принимает', () => {
+    expect(parseSignatureDataUrl('data:image/png;base64,iVBORw0KGgo=')).not.toBeNull()
+  })
+})

@@ -7,6 +7,7 @@ import { VehicleCard } from "@/components/fleet/vehicle-card";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
 import { VehiclePickerDialog, type PickerVehicle } from "@/components/fleet/vehicle-picker-dialog";
 import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
+import { HandoverMenu } from "@/components/fleet/handover-menu";
 import { Button } from "@/components/ui/button";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
@@ -224,13 +225,7 @@ export default async function FleetPage({
               <Button className="h-full w-full px-3">＋ {t(locale, "addVehicle")}</Button>
             </Link>
           )}
-          {canEdit && (
-            <Link href="/fleet/replace" className="col-span-2">
-              <Button variant="secondary" className="w-full px-3">
-                <AppIcon name="key" className="inline size-4 -translate-y-px" /> {t(locale, "replaceVehicleTitle")}
-              </Button>
-            </Link>
-          )}
+          {canEdit && <HandoverMenu locale={locale} />}
         </div>
       )}
 

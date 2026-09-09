@@ -111,3 +111,28 @@ export interface VehicleHandoverPhotoRow {
   note: string | null
   created_at: string
 }
+
+/** Режим передачи: машина уходит водителю или возвращается на базу. */
+export type HandoverMode = 'issue' | 'return'
+
+/** Черновик «Выдать авто» / «Забрать авто», отправляется одним server action. */
+export interface HandoverVehiclePayload {
+  mode: HandoverMode
+  employeeId: string
+  vehicleId: string
+  reason: HandoverReason
+  reasonNote?: string | null
+  leg: HandoverVehicleLegInput
+  driverSignature: { name: string; dataUrl: string }
+  /**
+   * Подпись представителя фирмы необязательна: водитель нередко забирает машину
+   * с площадки один, и требовать вторую подпись значило бы остановить работу.
+   */
+  companySignature?: { name: string; dataUrl: string } | null
+}
+
+export interface HandoverVehicleResult {
+  success: boolean
+  handoverId?: string
+  error?: string
+}

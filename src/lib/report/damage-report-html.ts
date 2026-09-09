@@ -81,7 +81,7 @@ export function photosBlock(locale: Locale, photos?: ReportPhoto[]): string {
   const imgs = photos
     .map(
       (p) =>
-        `<figure style="margin:0"><img src="${p.dataUrl}" alt="" style="width:100%;border-radius:10px;border:1px solid #eef0f3">` +
+        `<figure style="margin:0"><img src="${esc(p.dataUrl)}" alt="" style="width:100%;border-radius:10px;border:1px solid #eef0f3">` +
         `<figcaption style="font-size:12px;color:#667085">№ ${p.num}</figcaption></figure>`,
     )
     .join('')
@@ -216,7 +216,7 @@ export function buildInspectionReportFile(
     d.signatures
       .map(
         (s) =>
-          `<div class="sig">${s.dataUrl ? `<img src="${s.dataUrl}" alt="">` : ''}<span>${esc(roleLabel[s.role])} — ${esc(s.name)} · ${esc(s.signedAtStr)}</span></div>`,
+          `<div class="sig">${s.dataUrl ? `<img src="${esc(s.dataUrl)}" alt="">` : ''}<span>${esc(roleLabel[s.role])} — ${esc(s.name)} · ${esc(s.signedAtStr)}</span></div>`,
       )
       .join('') +
     photosBlock(locale, d.photos)

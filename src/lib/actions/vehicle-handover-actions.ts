@@ -17,6 +17,8 @@ import type {
   HandoverPhotoInput,
   HandoverReason,
   HandoverVehicleLegInput,
+  HandoverVehiclePayload,
+  HandoverVehicleResult,
   ReplaceDriverVehiclePayload,
   ReplaceDriverVehicleResult,
 } from "@/types/vehicle-handover";
@@ -38,6 +40,17 @@ const REASONS = new Set<HandoverReason>([
 
 function noteOk(v: string | null | undefined): boolean {
   return v == null || (typeof v === "string" && v.length <= MAX_NOTE);
+}
+
+/**
+ * Подпись из формы: имя и картинка. Длину имени режем так же, как замена, —
+ * оно попадает в акт и в базу, а не ограниченное поле однажды приезжало
+ * мегабайтом текста.
+ */
+function signatureOk(sig: { name?: unknown; dataUrl?: unknown } | null | undefined): boolean {
+  if (!sig) return false;
+  if (typeof sig.name !== "string" || !sig.name.trim() || sig.name.length > 200) return false;
+  return typeof sig.dataUrl === "string" && sig.dataUrl.length > 0;
 }
 
 function legOk(orgId: string, leg: HandoverVehicleLegInput | null): boolean {
@@ -123,6 +136,13 @@ interface CreateLegParams {
   createdBy: string;
   /** Автоматически перевести машину в статус "в работе" (выход из простоя/архива). */
   activate: boolean;
+  /**
+   * Куда поставить машину после операции. Возврат отправляет её на базу: иначе
+   * ничья машина осталась бы «в работе» и попала в подбор свободных как занятая.
+   */
+  statusAfter?: "active" | "at_base";
+  /** Подпись представителя фирмы, если он был при передаче. */
+  companySignature?: { name: string; dataUrl: string } | null;
 }
 
 // Одна нога замены: draft → подпись (PNG в Storage) → фото → назначение
@@ -155,9 +175,40 @@ async function createHandoverLeg(
   if (handoverError || !handover) return { error: handoverError?.message ?? "save_failed" };
 
   let inspectionId: string | null = null;
+  // Что уже успели сделать к моменту сбоя — то и откатываем. Раньше откат
+  // сносил только акт: машина оставалась переписанной на нового владельца, а
+  // человеку сообщали, что операция не удалась.
+  const uploaded: string[] = [];
+  // undefined — машину ещё не переписывали, откатывать нечего.
+  let assignedTo: string | null | undefined = undefined;
   const rollback = async () => {
+    if (assignedTo !== undefined) {
+      await supabase
+        .from("vehicles")
+        .update({ assigned_employee_id: assignedTo })
+        .eq("id", p.vehicleId)
+        .eq("organization_id", p.orgId);
+      await syncVehicleAssignment(supabase, p.orgId, p.vehicleId, assignedTo, p.createdBy);
+    }
+    if (uploaded.length) {
+      // Подписи — персональные данные: файл без строки в базе не найдёт уже
+      // никакая логика удаления, поэтому убираем сразу.
+      await supabase.storage.from("signatures").remove(uploaded);
+    }
     if (inspectionId) await supabase.from("vehicle_damage_inspections").delete().eq("id", inspectionId);
-    await supabase.from("vehicle_handovers").delete().eq("id", handover.id);
+    // Акт мог успеть стать submitted, а политика удаления пускает только
+    // черновики. Возвращаем в draft, иначе строка молча останется висеть.
+    await supabase
+      .from("vehicle_handovers")
+      .update({ status: "draft", submitted_at: null })
+      .eq("id", handover.id)
+      .eq("organization_id", p.orgId);
+    const { error: delError } = await supabase
+      .from("vehicle_handovers")
+      .delete()
+      .eq("id", handover.id)
+      .select("id");
+    if (delError) console.error("createHandoverLeg: откат не удалился", delError);
   };
 
   const path = `${p.orgId}/handover/${handover.id}/${role}.png`;
@@ -168,6 +219,7 @@ async function createHandoverLeg(
     await rollback();
     return { error: uploadError.message };
   }
+  uploaded.push(path);
   const { error: sigError } = await supabase.from("vehicle_handover_signatures").insert({
     organization_id: p.orgId,
     handover_id: handover.id,
@@ -179,6 +231,38 @@ async function createHandoverLeg(
   if (sigError) {
     await rollback();
     return { error: sigError.message };
+  }
+
+  // Подпись представителя фирмы — второй строкой на том же акте. Своего
+  // сотрудника у неё может не быть (подписал владелец, которого нет в штате),
+  // поэтому signer_employee_id остаётся пустым, а имя пишем как есть.
+  if (p.companySignature) {
+    const companyPng = parseSignatureDataUrl(p.companySignature.dataUrl);
+    if (!companyPng) {
+      await rollback();
+      return { error: "invalid_signature_image" };
+    }
+    const companyPath = `${p.orgId}/handover/${handover.id}/company.png`;
+    const { error: companyUploadError } = await supabase.storage
+      .from("signatures")
+      .upload(companyPath, companyPng, { contentType: "image/png", upsert: false });
+    if (companyUploadError) {
+      await rollback();
+      return { error: companyUploadError.message };
+    }
+    uploaded.push(companyPath);
+    const { error: companySigError } = await supabase.from("vehicle_handover_signatures").insert({
+      organization_id: p.orgId,
+      handover_id: handover.id,
+      role: "company",
+      signer_employee_id: null,
+      signer_name: p.companySignature.name.trim(),
+      signature_path: companyPath,
+    });
+    if (companySigError) {
+      await rollback();
+      return { error: companySigError.message };
+    }
   }
 
   const photos = p.leg.photos ?? [];
@@ -197,11 +281,17 @@ async function createHandoverLeg(
     }
   }
 
+  const { data: before } = await supabase
+    .from("vehicles")
+    .select("assigned_employee_id")
+    .eq("id", p.vehicleId)
+    .eq("organization_id", p.orgId)
+    .maybeSingle();
   const { data: assignRows, error: assignError } = await supabase
     .from("vehicles")
     .update({
       assigned_employee_id: p.toEmployeeId,
-      ...(p.activate ? { status: "active" } : {}),
+      ...(p.statusAfter ? { status: p.statusAfter } : p.activate ? { status: "active" } : {}),
     })
     .eq("id", p.vehicleId)
     .eq("organization_id", p.orgId)
@@ -210,6 +300,7 @@ async function createHandoverLeg(
     await rollback();
     return { error: assignError?.message ?? "assign_failed" };
   }
+  assignedTo = (before?.assigned_employee_id as string | null) ?? null;
   await syncVehicleAssignment(supabase, p.orgId, p.vehicleId, p.toEmployeeId, p.createdBy);
 
   const { error: odoError } = await supabase.from("vehicle_odometer_entries").insert({
@@ -279,6 +370,7 @@ async function createHandoverLeg(
       await rollback();
       return { error: inspectionSigUploadError.message };
     }
+    uploaded.push(inspectionSigPath);
     const { error: inspectionSigError } = await supabase.from("vehicle_damage_signatures").insert({
       organization_id: p.orgId,
       inspection_id: inspection.id,
@@ -484,7 +576,14 @@ export async function replaceDriverVehicle(
       reason,
       reasonNote,
       legs,
-      signature: { name: signature.name.trim(), dataUrl: signature.dataUrl, signedAtStr: stamp },
+      signatures: [
+        {
+          name: signature.name.trim(),
+          dataUrl: signature.dataUrl,
+          signedAtStr: stamp,
+          roleKey: "handoverRoleDriver",
+        },
+      ],
       sessionId: newResult.id,
     });
     const ids = oldHandoverId ? [newResult.id, oldHandoverId] : [newResult.id];
@@ -498,6 +597,155 @@ export async function replaceDriverVehicle(
   if (donorId) revalidatePath(`/employees/${donorId}`);
 
   return { success: true, oldHandoverId, newHandoverId: newResult.id };
+}
+
+/**
+ * Выдача или возврат одной машины — половина замены, но со своим смыслом.
+ * Отдельное действие, а не режим замены: у выдачи нет «старой» машины, у
+ * возврата — «новой», и правила занятости у них зеркальные.
+ *
+ * Проверяем занятость прежде, чем что-то писать: уникальный индекс «один
+ * водитель — одна активная машина» иначе отдал бы сырую ошибку базы вместо
+ * понятного ответа.
+ */
+export async function handOverVehicle(
+  payload: HandoverVehiclePayload,
+): Promise<HandoverVehicleResult> {
+  const session = await getSessionContext();
+  if (!session?.organization || !canEditModule(session, "fleet")) {
+    return { success: false, error: "forbidden" };
+  }
+  const orgId = session.organization.id;
+  const supabase = await createClient();
+
+  const { mode, employeeId, vehicleId, leg, driverSignature, companySignature } = payload;
+  if (mode !== "issue" && mode !== "return") return { success: false, error: "invalid_payload" };
+  if (!employeeId || !vehicleId) return { success: false, error: "invalid_payload" };
+  // Причину не подменяем на «прочее», а отвергаем: акт — юридически значимый
+  // документ, и выдуманное в нём основание хуже отказа. Так же поступает замена.
+  const reason = payload.reason;
+  if (!REASONS.has(reason)) return { success: false, error: "invalid_payload" };
+  const reasonNote = payload.reasonNote?.trim() || null;
+  if (reasonNote && reasonNote.length > MAX_REASON_NOTE) {
+    return { success: false, error: "invalid_payload" };
+  }
+  if (reason === "other" && !reasonNote) return { success: false, error: "invalid_payload" };
+  if (!legOk(orgId, leg)) return { success: false, error: "invalid_payload" };
+  if (!signatureOk(driverSignature)) return { success: false, error: "invalid_payload" };
+  if (companySignature !== null && companySignature !== undefined && !signatureOk(companySignature)) {
+    return { success: false, error: "invalid_payload" };
+  }
+
+  const { data: employee } = await supabase
+    .from("employees")
+    .select("id, full_name")
+    .eq("id", employeeId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!employee) return { success: false, error: "employee_not_found" };
+
+  const { data: vehicle } = await supabase
+    .from("vehicles")
+    .select("id, fleet_number, plate_number, assigned_employee_id, is_archived")
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!vehicle) return { success: false, error: "vehicle_not_found" };
+
+  if (mode === "issue") {
+    // Архивную машину не выдаём: она выведена из работы. Забрать её обратно
+    // можно всегда — иначе она навсегда осталась бы за уволенным человеком.
+    if (vehicle.is_archived) return { success: false, error: "vehicle_archived" };
+    if (vehicle.assigned_employee_id) return { success: false, error: "vehicle_occupied" };
+    const { data: busy } = await supabase
+      .from("vehicles")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("assigned_employee_id", employeeId)
+      .eq("is_archived", false)
+      .maybeSingle();
+    if (busy) return { success: false, error: "driver_has_vehicle" };
+  } else if (vehicle.assigned_employee_id !== employeeId) {
+    // Забрать можно только у того, за кем машина числится: иначе подпись
+    // стояла бы под чужой передачей.
+    return { success: false, error: "invalid_payload" };
+  }
+
+  const result = await createHandoverLeg(supabase, {
+    orgId,
+    vehicleId: vehicle.id,
+    fromEmployeeId: mode === "issue" ? null : employeeId,
+    toEmployeeId: mode === "issue" ? employeeId : null,
+    leg,
+    reason,
+    reasonNote: reason === "other" ? reasonNote : null,
+    signerEmployeeId: employeeId,
+    signatureName: driverSignature.name,
+    signatureDataUrl: driverSignature.dataUrl,
+    createdBy: session.userId,
+    activate: mode === "issue",
+    statusAfter: mode === "issue" ? "active" : "at_base",
+    companySignature: companySignature ?? null,
+  });
+  if ("error" in result) return { success: false, error: result.error };
+
+  {
+    const locale = resolveLocale(session.profile?.locale);
+    const { data: org } = await supabase
+      .from("organizations")
+      .select("timezone")
+      .eq("id", orgId)
+      .maybeSingle();
+    const stamp = orgDateStr(locale, org?.timezone ?? null);
+    const [openMarks, photos] = await Promise.all([
+      getOpenVehicleDamageMarksForReport(orgId, vehicle.id),
+      legReportPhotos(supabase, leg.photos),
+    ]);
+    const file = buildReplacementReportFile(locale, {
+      orgName: session.organization.name,
+      dateStr: stamp,
+      driverName: employee.full_name,
+      donorName: null,
+      performedByName: session.profile?.full_name || "—",
+      reason,
+      reasonNote: reason === "other" ? reasonNote : null,
+      legs: [
+        {
+          kind: mode === "issue" ? ("receive" as const) : ("return" as const),
+          vehicleLabel: `${vehicle.fleet_number} · ${vehicle.plate_number}`,
+          odometerKm: Math.round(leg.odometerKm),
+          note: leg.note?.trim() || null,
+          openMarks,
+          photos,
+        },
+      ],
+      signatures: [
+        {
+          name: driverSignature.name.trim(),
+          dataUrl: driverSignature.dataUrl,
+          signedAtStr: stamp,
+          roleKey: "handoverRoleDriver",
+        },
+        ...(companySignature
+          ? [
+              {
+                name: companySignature.name.trim(),
+                dataUrl: companySignature.dataUrl,
+                signedAtStr: stamp,
+                roleKey: "handoverRoleCompany",
+              },
+            ]
+          : []),
+      ],
+      sessionId: result.id,
+    });
+    await storeReportSnapshotForAll(supabase, orgId, [result.id], file.html);
+  }
+
+  revalidatePath("/fleet");
+  revalidatePath(`/fleet/${vehicle.id}`);
+  revalidatePath(`/employees/${employeeId}`);
+  return { success: true, handoverId: result.id };
 }
 
 export interface EmployeeCurrentVehicleInfo {

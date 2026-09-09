@@ -47,7 +47,12 @@ export interface ReplacementReportFile {
   reason: HandoverReason
   reasonNote: string | null
   legs: ReplacementReportLeg[]
-  signature: { name: string; dataUrl: string; signedAtStr: string }
+  /**
+   * Подписи по порядку: водитель, затем представитель фирмы. Список, а не одно
+   * поле: при выдаче и возврате расписываются двое, и без подписи роли две
+   * строки читаются как две попытки одного человека расписаться.
+   */
+  signatures: { name: string; dataUrl: string; signedAtStr: string; roleKey: string }[]
   sessionId: string
 }
 
@@ -80,7 +85,13 @@ export function buildReplacementReportFile(
     `<div class="kv"><b>${t(locale, 'replacePerformedByLabel')}:</b> ${esc(d.performedByName)}</div>` +
     d.legs.map((leg) => legBlock(locale, leg)).join('') +
     `<h2>${t(locale, 'handoverStepSignatures')}</h2>` +
-    `<div class="sig">${d.signature.dataUrl ? `<img src="${d.signature.dataUrl}" alt="">` : ''}<span>${esc(d.signature.name)} · ${esc(d.signature.signedAtStr)}</span></div>`
+    d.signatures
+      .map(
+        (s) =>
+          `<div class="sig">${s.dataUrl ? `<img src="${esc(s.dataUrl)}" alt="">` : ''}` +
+          `<span>${esc(t(locale, s.roleKey))}: ${esc(s.name)} · ${esc(s.signedAtStr)}</span></div>`,
+      )
+      .join('')
   const filename = reportFilename('handover', vehicleLabels, d.dateStr)
   const html = baseDoc(
     locale,

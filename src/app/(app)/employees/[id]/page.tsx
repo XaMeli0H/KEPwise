@@ -16,6 +16,8 @@ import { AusweisNoticeSection } from "@/components/personnel/ausweis-notice-sect
 import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
 import { AbsenceHistorySection } from "@/components/personnel/absence-history-section";
+import { HandoverHistorySection } from "@/components/fleet/handover-history-section";
+import { getHandoverHistory } from "@/lib/fleet/handover-history";
 import { absenceHistory } from "@/lib/personnel/absence-history";
 import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
 import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
@@ -152,6 +154,8 @@ export default async function EmployeeDetailPage({
     (vacationLeaves as { id: string; leave_type: string; starts_on: string; ends_on: string }[] | null) ?? [],
     (sickLeaves as SickLeave[] | null) ?? [],
   );
+  // История передач: и то, что человек получал, и то, что сдавал.
+  const handovers = await getHandoverHistory(orgId, { employeeId: id });
   const vacationOpts = {
     employedSince: e.employed_since,
     prorated: e.vacation_prorated,
@@ -606,6 +610,7 @@ export default async function EmployeeDetailPage({
 
       <div className="mb-4">
         <AbsenceHistorySection history={absences} locale={locale} />
+        <HandoverHistorySection rows={handovers} locale={locale} show="vehicle" />
       </div>
 
       <DocumentsSection

@@ -1,0 +1,106 @@
+import { redirect } from "next/navigation";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
+import { t, resolveLocale } from "@/lib/i18n/messages";
+import { AppIcon } from "@/components/ui/app-icon";
+import { HandoverWizard } from "@/components/fleet/handover-wizard";
+import { getIssueActsForPairs } from "@/lib/fleet/last-handover";
+import type { HandoverMode } from "@/types/vehicle-handover";
+
+/**
+ * Выдача и возврат машины. Один экран на два режима: поля у них одни и те же,
+ * различаются только списки — кому выдавать и у кого забирать.
+ *
+ * Списки готовим здесь, а не в мастере: выдавать можно лишь свободную машину
+ * свободному водителю, а забирать — только то, что за человеком числится.
+ * Отфильтровав на сервере, мы не даём выбрать заведомо невозможное.
+ */
+export default async function HandoverPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mode?: string }>;
+}) {
+  const sp = await searchParams;
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+  if (!canEditModule(session, "fleet")) redirect("/fleet");
+
+  const mode: HandoverMode = sp.mode === "return" ? "return" : "issue";
+  const orgId = session.organization.id;
+  const supabase = await createClient();
+  const locale = resolveLocale(session.profile?.locale);
+
+  const [{ data: employees }, { data: vehicles }] = await Promise.all([
+    supabase
+      .from("employees")
+      .select("id, full_name")
+      .eq("organization_id", orgId)
+      .eq("is_driver", true)
+      .is("archived_at", null)
+      .order("full_name"),
+    supabase
+      .from("vehicles")
+      .select("id, fleet_number, plate_number, make, model, current_odometer, assigned_employee_id")
+      .eq("organization_id", orgId)
+      .eq("is_archived", false)
+      .order("fleet_number"),
+  ]);
+
+  const all = vehicles ?? [];
+  const holderOf = new Map(
+    all.filter((v) => v.assigned_employee_id).map((v) => [v.assigned_employee_id as string, v.id]),
+  );
+
+  // Выдача: свободные машины свободным водителям. Возврат: наоборот — только
+  // те, за кем машина числится, и ровно та машина.
+  const listedVehicles = all.filter((v) =>
+    mode === "issue" ? !v.assigned_employee_id : Boolean(v.assigned_employee_id),
+  );
+  const listedEmployees = (employees ?? []).filter((e) =>
+    mode === "issue" ? !holderOf.has(e.id) : holderOf.has(e.id),
+  );
+
+  // При возврате показываем акт, которым машину выдавали: принимающий сверяет
+  // пробег и повреждения с тем, что было при выдаче.
+  const issueActs =
+    mode === "return"
+      ? await getIssueActsForPairs(
+          orgId,
+          listedEmployees
+            .map((e) => ({ employeeId: e.id, vehicleId: holderOf.get(e.id) ?? "" }))
+            .filter((p) => p.vehicleId),
+        )
+      : new Map();
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold">
+        <AppIcon name="key" className="inline size-5 -translate-y-px" />{" "}
+        {t(locale, mode === "issue" ? "handoverIssue" : "handoverReturn")}
+      </h1>
+      <div className="rounded-2xl bg-card p-4 shadow-sm">
+        <HandoverWizard
+          mode={mode}
+          orgId={orgId}
+          locale={locale}
+          performerName={session.profile?.full_name || ""}
+          employees={listedEmployees.map((e) => ({
+            id: e.id,
+            full_name: e.full_name,
+            vehicleId: holderOf.get(e.id) ?? null,
+          }))}
+          issueActs={Object.fromEntries(issueActs)}
+          vehicles={listedVehicles.map((v) => ({
+            id: v.id,
+            fleet_number: v.fleet_number,
+            plate_number: v.plate_number,
+            make: v.make,
+            model: v.model,
+            current_odometer: v.current_odometer,
+            holderId: (v.assigned_employee_id as string | null) ?? null,
+          }))}
+        />
+      </div>
+    </div>
+  );
+}

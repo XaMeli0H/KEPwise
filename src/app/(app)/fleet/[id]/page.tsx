@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AppIcon } from "@/components/ui/app-icon";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, canEditModule, isAdmin } from "@/lib/auth/session";
 import { VehicleForm } from "@/components/fleet/vehicle-form";
 import { MakeLogo } from "@/components/fleet/make-logo";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
@@ -18,6 +18,8 @@ import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-se
 import { VehicleCoverage } from "@/components/insurance/vehicle-coverage";
 import { coverageForVehicle } from "@/lib/insurance/coverage";
 import { VehicleHistorySection } from "@/components/fleet/vehicle-history-section";
+import { HandoverHistorySection } from "@/components/fleet/handover-history-section";
+import { getHandoverHistory } from "@/lib/fleet/handover-history";
 import { getVehicleHistory } from "@/lib/fleet/history";
 import { getVehicleRepairs } from "@/lib/maintenance/query";
 import { RepairsList } from "@/components/maintenance/repairs-list";
@@ -107,11 +109,17 @@ export default async function VehicleDetailPage({
 
   // Чем застрахована машина: свой полис, а если его нет — флотский.
   // Заводят полисы в разделе «Страховки», здесь только показываем.
-  const { data: policyRows } = await supabase
-    .from("insurance_policies")
-    .select("*")
-    .eq("organization_id", orgId)
-    .in("scope", ["fleet", "vehicle"]);
+  // Без права на страховки полисы не прочитать (RLS), и блок покрытия сказал бы
+  // «полиса нет» там, где он есть, — просто не показываем его такому человеку.
+  const canSeeInsurance = isAdmin(session) || hasModuleAccess(session, "insurance");
+  const { data: policyRows } = canSeeInsurance
+    ? await supabase
+        .from("insurance_policies")
+        .select("*")
+        .eq("organization_id", orgId)
+        .in("scope", ["fleet", "vehicle"])
+    : { data: null };
+  const handovers = await getHandoverHistory(orgId, { vehicleId: id });
   const coverage = coverageForVehicle(
     ((policyRows as InsurancePolicy[] | null) ?? []).map((p) => ({ ...p })),
     id,
@@ -503,14 +511,17 @@ export default async function VehicleDetailPage({
       </div>
 
       <div className="mb-4">
+        <HandoverHistorySection rows={handovers} locale={locale} show="employee" />
+      </div>
+
+      {canSeeInsurance && (
+      <div className="mb-4">
         <VehicleCoverage
           policy={coverage}
           locale={locale}
-          hasDocumentInsurance={((vehicleDocs as VehicleDocument[]) ?? []).some(
-            (d) => d.doc_type === "insurance",
-          )}
         />
       </div>
+      )}
 
       <div className="mb-4">
         <VehicleDocumentsSection

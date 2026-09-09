@@ -1,0 +1,397 @@
+"use client";
+
+// Мастер «Выдать авто» / «Забрать авто» — одна прокручиваемая страница по
+// образцу замены: поля появляются по мере заполнения, одна кнопка отправки.
+//
+// От замены отличается тем, что машина здесь одна. Поэтому и мастер отдельный,
+// а не режим замены: в замене всё построено вокруг пары «сдал старую — принял
+// новую», и половина её экрана в выдаче была бы пустой.
+//
+// Подпись водителя обязательна, подпись представителя фирмы — нет: водитель
+// нередко забирает машину с площадки один, и требовать вторую подпись значило
+// бы остановить работу.
+
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useI18n } from "@/lib/i18n/context";
+import type { Locale } from "@/lib/i18n/messages";
+import { handOverVehicle, getVehicleReplaceInfo } from "@/lib/actions/vehicle-handover-actions";
+import { uploadDamagePhoto } from "@/lib/fleet/photo-upload";
+import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { DamageMarksEditor, MarksList } from "@/components/fleet/van-damage-inspector";
+import { SignaturePad } from "@/components/fleet/signature-pad";
+import { PhotoPicker, type PendingPhoto } from "@/components/fleet/photo-picker";
+import { IssueActBlock } from "@/components/fleet/issue-act-block";
+import { AppIcon } from "@/components/ui/app-icon";
+import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
+import type { HandoverMode, HandoverPhotoInput, HandoverReason } from "@/types/vehicle-handover";
+import type { IssueActSummary } from "@/lib/fleet/last-handover";
+import type { DamageMark } from "@/types/vehicle-inspection";
+
+export interface HandoverDriverOption {
+  id: string;
+  full_name: string;
+  /** Для возврата: машина, которая за ним числится. */
+  vehicleId?: string | null;
+}
+
+export interface HandoverVehicleOption {
+  id: string;
+  fleet_number: string;
+  plate_number: string;
+  make: string;
+  model: string;
+  current_odometer: number;
+  /** Для возврата: за кем машина числится. */
+  holderId?: string | null;
+}
+
+const REASON_OPTIONS: { value: HandoverReason; labelKey: string }[] = [
+  { value: "scheduled", labelKey: "replaceReasonScheduled" },
+  { value: "accident", labelKey: "replaceReasonAccident" },
+  { value: "breakdown", labelKey: "replaceReasonBreakdown" },
+  { value: "reassignment", labelKey: "replaceReasonReassignment" },
+  { value: "other", labelKey: "replaceReasonOther" },
+];
+
+const inputCls = "w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm";
+const sectionCls = "rounded-2xl border border-border p-4";
+
+export function HandoverWizard({
+  mode,
+  orgId,
+  employees,
+  vehicles,
+  performerName,
+  issueActs = {},
+  locale,
+}: {
+  mode: HandoverMode;
+  orgId: string;
+  employees: HandoverDriverOption[];
+  vehicles: HandoverVehicleOption[];
+  /** Акты выдачи по водителю — только для возврата. */
+  issueActs?: Record<string, IssueActSummary>;
+  locale: Locale;
+  /** Имя того, кто сейчас работает: подставляем в подпись от фирмы. */
+  performerName: string;
+}) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const isIssue = mode === "issue";
+
+  const [employeeId, setEmployeeId] = useState("");
+  const [pickedVehicleId, setPickedVehicleId] = useState("");
+  const [reason, setReason] = useState<HandoverReason | "">(isIssue ? "reassignment" : "");
+  const [reasonNote, setReasonNote] = useState("");
+  // null — человек поля не касался, показываем последний известный пробег.
+  const [odometerEdit, setOdometerEdit] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [photos, setPhotos] = useState<PendingPhoto[]>([]);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [openMarks, setOpenMarks] = useState<DamageMark[]>([]);
+  const [damageChecked, setDamageChecked] = useState(false);
+  const [newMarks, setNewMarks] = useState<DamageMark[]>([]);
+  const [driverSignature, setDriverSignature] = useState<string | null>(null);
+  const [companySignature, setCompanySignature] = useState<string | null>(null);
+  const [companyName, setCompanyName] = useState(performerName);
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  const employee = employees.find((e) => e.id === employeeId);
+  // При возврате машина следует за водителем: она у него ровно одна, выбирать
+  // нечего. Выводим, а не храним отдельным состоянием, — иначе состояние и
+  // выбранный водитель разъезжаются на одном лишнем рендере.
+  const vehicleId = isIssue ? pickedVehicleId : (employee?.vehicleId ?? "");
+  const vehicle = vehicles.find((v) => v.id === vehicleId);
+
+  // Пробег подсказываем последним известным — водителю остаётся поправить
+  // последние цифры, а не набирать шесть подряд на телефоне.
+  const odometerKm = odometerEdit ?? (vehicle ? String(vehicle.current_odometer ?? "") : "");
+
+  // Уже отмеченные повреждения показываем как есть: их не переспрашиваем, а
+  // подтверждаем. Обновляем при возврате на вкладку — человек мог отметить
+  // новое в соседнем окне.
+  useEffect(() => {
+    if (!vehicleId) return;
+    let alive = true;
+    const load = () => {
+      getVehicleReplaceInfo(vehicleId).then((info) => {
+        if (alive) setOpenMarks(info.openMarks);
+      });
+    };
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", load);
+    };
+  }, [vehicleId]);
+
+  async function addPhoto(file: File) {
+    setError(null);
+    setPhotoUploading(true);
+    try {
+      const path = await uploadDamagePhoto(orgId, file);
+      setPhotos((s) => [...s, { path, previewUrl: URL.createObjectURL(file) }]);
+    } catch {
+      setError(t("saveFailed"));
+    } finally {
+      setPhotoUploading(false);
+    }
+  }
+
+  const canSubmit = Boolean(
+    employee &&
+      vehicle &&
+      reason &&
+      (reason !== "other" || reasonNote.trim()) &&
+      odometerKm &&
+      driverSignature &&
+      (!companySignature || companyName.trim()),
+  );
+
+  function submit() {
+    if (!employee || !vehicle || !reason || !driverSignature) return;
+    setError(null);
+    startTransition(async () => {
+      const result = await handOverVehicle({
+        mode,
+        employeeId: employee.id,
+        vehicleId: vehicle.id,
+        reason,
+        reasonNote: reason === "other" ? reasonNote.trim() : null,
+        leg: {
+          odometerKm: Number(odometerKm),
+          note: note.trim() || null,
+          photos: photos.map((p): HandoverPhotoInput => ({ photoPath: p.path })),
+          newMarks,
+        },
+        driverSignature: { name: employee.full_name, dataUrl: driverSignature },
+        companySignature: companySignature
+          ? { name: companyName.trim(), dataUrl: companySignature }
+          : null,
+      });
+      if (result.success) {
+        router.push(`/fleet/${vehicle.id}`);
+        router.refresh();
+      } else {
+        setError(t("handoverSaveError"));
+      }
+    });
+  }
+
+  const vehicleOptions: ComboboxOption[] = vehicles
+    .slice()
+    .sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number))
+    .map((v) => ({
+      value: v.id,
+      label: `№ ${v.fleet_number} · ${v.plate_number} · ${v.make} ${v.model}`,
+      searchText: `${v.fleet_number} ${v.plate_number} ${v.make} ${v.model}`.toLowerCase(),
+    }));
+
+  // Пустые списки объясняем точно: «нет свободных машин» и «все водители уже с
+  // машиной» — разные тупики, и человек должен понимать, что чинить.
+  if (employees.length === 0) {
+    return (
+      <p className="rounded-2xl border border-border p-4 text-sm text-muted-foreground">
+        {t(isIssue ? "handoverAllDriversBusy" : "handoverNobodyToReturn")}
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className={sectionCls}>
+        <label className="mb-1 block text-sm font-semibold">
+          {t(isIssue ? "handoverPickDriver" : "handoverPickDriverReturn")}
+        </label>
+        <select
+          value={employeeId}
+          onChange={(e) => {
+            setEmployeeId(e.target.value);
+            setOdometerEdit(null);
+          }}
+          className={inputCls}
+        >
+          <option value="">—</option>
+          {employees.map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.full_name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* При выдаче машину выбирают, при возврате она уже известна. */}
+      {isIssue ? (
+        employeeId && (
+          <div className={sectionCls}>
+            <label className="mb-1 block text-sm font-semibold">{t("replaceStepVehicle")}</label>
+            {vehicles.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t("handoverNoFreeVehicles")}</p>
+            ) : (
+              <Combobox
+                options={vehicleOptions}
+                value={vehicleId}
+                onChange={(id) => {
+                  setPickedVehicleId(id);
+                  setOdometerEdit(null);
+                }}
+                placeholder={t("repairVehicleSearch")}
+              />
+            )}
+          </div>
+        )
+      ) : (
+        vehicle && (
+          <>
+            <div className={sectionCls}>
+              <p className="text-sm font-semibold">
+                № {vehicle.fleet_number} · {vehicle.plate_number}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {vehicle.make} {vehicle.model}
+              </p>
+            </div>
+            <IssueActBlock act={issueActs[employeeId] ?? null} locale={locale} />
+          </>
+        )
+      )}
+
+      {vehicle && (
+        <div className={sectionCls}>
+          <label className="mb-1 block text-sm font-semibold">{t("handoverReasonLabel")}</label>
+          <select
+            value={reason}
+            onChange={(e) => setReason(e.target.value as HandoverReason)}
+            className={inputCls}
+          >
+            <option value="">—</option>
+            {REASON_OPTIONS.map((r) => (
+              <option key={r.value} value={r.value}>
+                {t(r.labelKey)}
+              </option>
+            ))}
+          </select>
+          {reason === "other" && (
+            <input
+              type="text"
+              value={reasonNote}
+              onChange={(e) => setReasonNote(e.target.value)}
+              placeholder={t("replaceReasonOtherPlaceholder")}
+              maxLength={500}
+              className={`${inputCls} mt-2`}
+            />
+          )}
+        </div>
+      )}
+
+      {vehicle && (
+        <div className={sectionCls}>
+          {damageChecked || newMarks.length > 0 ? (
+            <>
+              <MarksList marks={openMarks} readonly />
+              <DamageMarksEditor
+                marks={newMarks}
+                onChange={setNewMarks}
+                existingMarks={openMarks}
+              />
+            </>
+          ) : (
+            <>
+              <DamageMarksEditor marks={openMarks} readonly withList={false} />
+              <MarksList marks={openMarks} readonly />
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={damageChecked}
+                  onChange={(e) => setDamageChecked(e.target.checked)}
+                />
+                {t("replaceDamageFoundLabel")}
+              </label>
+            </>
+          )}
+          <a
+            href={`/fleet/${vehicle.id}/damage?add=1`}
+            target="_blank"
+            rel="noopener"
+            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent"
+          >
+            <AppIcon name="warn" className="size-3.5" />
+            {t("replaceAddDamageLink")}
+          </a>
+
+          <label className="mb-1 mt-3 block text-sm text-muted-foreground">
+            {t("handoverOdometerLabel")}
+          </label>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            value={odometerKm}
+            onChange={(e) => setOdometerEdit(e.target.value)}
+            className={`${inputCls} mb-3`}
+          />
+          <label className="mb-1 block text-sm text-muted-foreground">{t("comment")}</label>
+          <textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            rows={2}
+            placeholder={t("handoverNotePh")}
+            className={`${inputCls} mb-3`}
+          />
+          <PhotoPicker
+            photos={photos}
+            uploading={photoUploading}
+            onAdd={addPhoto}
+            onRemove={(path) => setPhotos((s) => s.filter((p) => p.path !== path))}
+          />
+        </div>
+      )}
+
+      {vehicle && employee && (
+        <div className={sectionCls}>
+          <h3 className="mb-1 text-sm font-semibold">{t("handoverStepSignatures")}</h3>
+          <div className="mb-1 mt-3 flex items-center justify-between text-sm">
+            <b>
+              {t("handoverRoleDriver")}: {employee.full_name}
+            </b>
+            {driverSignature && (
+              <span className="text-xs font-semibold text-success">✓ {t("dmgSigned")}</span>
+            )}
+          </div>
+          <SignaturePad value={driverSignature} onChange={setDriverSignature} />
+
+          <p className="mb-1 mt-4 text-xs text-muted-foreground">
+            {t("handoverCompanySignHint")}
+          </p>
+          <div className="mb-1 flex items-center justify-between text-sm">
+            <b>{t("handoverRoleCompany")}</b>
+            {companySignature && (
+              <span className="text-xs font-semibold text-success">✓ {t("dmgSigned")}</span>
+            )}
+          </div>
+          <input
+            type="text"
+            value={companyName}
+            onChange={(e) => setCompanyName(e.target.value)}
+            className={`${inputCls} mb-2`}
+          />
+          <SignaturePad value={companySignature} onChange={setCompanySignature} />
+        </div>
+      )}
+
+      {error && <p className="text-sm text-danger">{error}</p>}
+
+      <button
+        type="button"
+        onClick={submit}
+        disabled={!canSubmit || isPending}
+        className="w-full rounded-md bg-accent px-4 py-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
+      >
+        {isPending ? t("handoverSaving") : `${t("handoverFinish")} ✓`}
+      </button>
+    </div>
+  );
+}

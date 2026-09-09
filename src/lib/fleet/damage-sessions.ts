@@ -28,6 +28,11 @@ export function parseSignatureDataUrl(dataUrl: string): Buffer | null {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith(prefix)) return null
   const base64 = dataUrl.slice(prefix.length)
   if (base64.length === 0 || base64.length > MAX_SIGNATURE_BYTES * 2) return null
+  // Строго алфавит base64 и ничего больше. Buffer.from(..., 'base64') посторонние
+  // символы молча выбрасывает, поэтому «раскодировалось — значит валидно» не
+  // проверка: строка вида «…KGgo=" onerror="…» декодировалась успешно, а в
+  // отчёте становилась вторым атрибутом тега img и выполняла свой код.
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return null
   try {
     const buf = Buffer.from(base64, 'base64')
     if (buf.length === 0 || buf.length > MAX_SIGNATURE_BYTES) return null

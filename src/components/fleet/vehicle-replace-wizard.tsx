@@ -19,6 +19,7 @@ import { uploadDamagePhoto } from '@/lib/fleet/photo-upload'
 import { compareFleetNumbers } from '@/lib/fleet/sort'
 import { DamageMarksEditor, MarksList } from '@/components/fleet/van-damage-inspector'
 import { SignaturePad } from '@/components/fleet/signature-pad'
+import { PhotoPicker, type PendingPhoto } from '@/components/fleet/photo-picker'
 import { AppIcon } from '@/components/ui/app-icon'
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox'
 import type { HandoverPhotoInput, HandoverReason } from '@/types/vehicle-handover'
@@ -37,11 +38,6 @@ export interface ReplaceVehicleOption {
   make: string
   model: string
   occupantName: string | null
-}
-
-interface PendingPhoto {
-  path: string
-  previewUrl: string
 }
 
 interface LegState {
@@ -449,56 +445,6 @@ export function VehicleReplaceWizard({
       >
         {isPending ? t('handoverSaving') : `${t('handoverFinish')} ✓`}
       </button>
-    </div>
-  )
-}
-
-function PhotoPicker({
-  photos,
-  uploading,
-  onAdd,
-  onRemove,
-}: {
-  photos: PendingPhoto[]
-  uploading: boolean
-  onAdd: (file: File) => void
-  onRemove: (path: string) => void
-}) {
-  const { t } = useI18n()
-  return (
-    <div>
-      <label className="mb-1 block text-sm text-muted-foreground">{t('handoverPhotosLabel')}</label>
-      <div className="flex flex-wrap gap-2">
-        {photos.map((p) => (
-          <div key={p.path} className="relative">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={p.previewUrl} alt="" className="size-16 rounded-lg border border-border object-cover" />
-            <button
-              type="button"
-              onClick={() => onRemove(p.path)}
-              className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-danger text-xs text-white"
-              aria-label={t('delete')}
-            >
-              ✕
-            </button>
-          </div>
-        ))}
-        <label className="flex size-16 cursor-pointer items-center justify-center rounded-lg border border-dashed border-border text-muted-foreground">
-          {uploading ? '…' : <AppIcon name="camera" className="size-5" />}
-          <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            className="hidden"
-            disabled={uploading}
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              if (file) onAdd(file)
-              e.target.value = ''
-            }}
-          />
-        </label>
-      </div>
     </div>
   )
 }
