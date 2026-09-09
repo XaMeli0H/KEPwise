@@ -88,3 +88,23 @@ export function checkHandover(input: HandoverCheckInput): {
 
   return { blocks, warnings };
 }
+
+/**
+ * Подписи причин. Живут рядом с самими причинами, а не в компоненте: добавил
+ * запрет — тест тут же требует к нему объяснение. Молчаливого «нельзя» без
+ * причины в интерфейсе быть не должно.
+ */
+export const HANDOVER_BLOCK_KEY: Record<HandoverBlock, string> = {
+  vehicle_archived: "hoBlockVehicleArchived",
+  employee_archived: "hoBlockEmployeeArchived",
+  employee_has_vehicle: "hoBlockEmployeeHasVehicle",
+  vehicle_taken: "hoBlockVehicleTaken",
+  not_assigned_to_employee: "hoBlockNotAssigned",
+  vehicle_free: "hoBlockVehicleFree",
+  same_person_signs: "hoBlockSamePerson",
+  odometer_invalid: "hoBlockOdometer",
+};
+
+export const HANDOVER_WARNING_KEY: Record<HandoverWarning, string> = {
+  odometer_back: "hoWarnOdometerBack",
+};

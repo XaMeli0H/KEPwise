@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { checkHandover, type HandoverCheckInput } from "./handover-rules";
+import {
+  checkHandover,
+  HANDOVER_BLOCK_KEY,
+  HANDOVER_WARNING_KEY,
+  type HandoverCheckInput,
+} from "./handover-rules";
+import { messages } from "@/lib/i18n/messages";
 
 const vehicle = (over: Partial<HandoverCheckInput["vehicle"]> = {}) => ({
   id: "veh-1",
@@ -163,5 +169,24 @@ describe("тупики, которых быть не должно", () => {
       ret({ vehicle: vehicle({ assigned_employee_id: "emp-9" }), employee: employee({ assigned_vehicle_id: "veh-1" }) }),
     );
     expect(out.blocks).toEqual(["not_assigned_to_employee"]);
+  });
+});
+
+describe("у каждого запрета есть объяснение", () => {
+  it("подпись найдётся для любой причины", () => {
+    // Сторож против молчаливого «нельзя»: новый запрет без текста уронит тест.
+    for (const [code, key] of Object.entries({ ...HANDOVER_BLOCK_KEY, ...HANDOVER_WARNING_KEY })) {
+      expect(key, `${code} без подписи`).toBeTruthy();
+      for (const locale of Object.keys(messages) as (keyof typeof messages)[]) {
+        expect(messages[locale][key], `${key} / ${locale}`).toBeTruthy();
+      }
+    }
+  });
+
+  it("объяснение говорит, что делать дальше, а не только что нельзя", () => {
+    // Две самые частые причины уводят человека на «Замену авто» — иначе он
+    // упрётся в запрет и не поймёт, каким путём идти.
+    expect(messages.ru[HANDOVER_BLOCK_KEY.employee_has_vehicle]).toContain("Замена");
+    expect(messages.ru[HANDOVER_BLOCK_KEY.vehicle_taken]).toContain("Замена");
   });
 });
