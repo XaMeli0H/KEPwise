@@ -8,7 +8,6 @@ import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/sess
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { assertOwned } from "./ownership";
 import type { VehicleDocumentType } from "@/types/database";
-import { pickInsurance, type InsuranceValues } from "@/lib/fleet/insurance";
 
 // Как у остальных сканов документов в проекте (pqkep.ts) — фото/PDF, до 15 МБ.
 const DOC_MAX_BYTES = 15 * 1024 * 1024;
@@ -50,8 +49,6 @@ export async function addVehicleDocument(input: {
   expires_on?: string | null;
   file_path?: string | null;
   file?: File | null;
-  /** Уже нормализованные страховые поля (insuranceFields) — только у страховки. */
-  insurance?: InsuranceValues;
 }) {
   const session = await requireVehicleDocAccess();
   const supabase = await createClient();
@@ -74,7 +71,6 @@ export async function addVehicleDocument(input: {
     file_path: filePath,
     // Строго четыре страховых поля. Раскрывать клиентский объект нельзя: он
     // перекрыл бы organization_id и vehicle_id, проверенные выше гардом.
-    ...(input.insurance ? pickInsurance(input.insurance) : {}),
   });
   if (error) throw new Error(error.message);
   revalidatePath(`/fleet/${input.vehicle_id}`);
@@ -90,7 +86,6 @@ export async function updateVehicleDocument(input: {
   issued_on?: string | null;
   expires_on?: string | null;
   file?: File | null;
-  insurance?: InsuranceValues;
 }) {
   const session = await requireVehicleDocAccess();
   const supabase = await createClient();
@@ -103,7 +98,6 @@ export async function updateVehicleDocument(input: {
   if (input.expires_on !== undefined) patch.expires_on = input.expires_on;
   // Страховые поля пишем целиком: смена типа документа должна их обнулять.
   // Через белый список — по той же причине, что и при вставке.
-  if (input.insurance !== undefined) Object.assign(patch, pickInsurance(input.insurance));
   // Замена скана — новый файл под новым путём (сторадж неизменяем на upload),
   // старый осиротевает: те же соображения доказательности, что у подписей.
   if (input.file && input.file.size > 0) {

@@ -14,7 +14,13 @@ import { t, resolveLocale } from "@/lib/i18n/messages";
 import { zoneLabelKey } from "@/lib/fleet/damage-marks";
 import { aggregateFuelMonths } from "@/lib/import/aggregate";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
-import { cardValues, employeeValues, policyValues, vehicleValues } from "@/lib/import/insert-values";
+import {
+  cardValues,
+  employeeValues,
+  policyValues,
+  premiumFromRow,
+  vehicleValues,
+} from "@/lib/import/insert-values";
 import { clearPatch } from "@/lib/import/clearing";
 import { isJobRole } from "@/lib/personnel/job-roles";
 import {
@@ -213,8 +219,8 @@ async function importEmployees(
 
 
 /**
- * Полис машины из строки файла: заводим или обновляем документ. Ошибка не валит
- * импорт — машина уже заведена, а страховку человек допишет в карточке.
+ * Полис машины из строки файла — в реестр страховок. Ошибка не валит импорт:
+ * машина уже заведена, а полис человек допишет в разделе «Страховки».
  */
 async function saveInsurance(
   supabase: Db,
@@ -225,25 +231,75 @@ async function saveInsurance(
   label: string,
 ): Promise<void> {
   const values = policyValues(r);
-  if (!Object.keys(values).length) return;
+  const premium = premiumFromRow(r);
+  if (!Object.keys(values).length && !premium) return;
+
   // Полис у машины может быть не один (старый и продлённый) — правим свежайший.
   const { data: existing } = await supabase
-    .from("vehicle_documents")
+    .from("insurance_policies")
     .select("id")
     .eq("organization_id", orgId)
+    .eq("scope", "vehicle")
     .eq("vehicle_id", vehicleId)
-    .eq("doc_type", "insurance")
     .order("expires_on", { ascending: false, nullsFirst: false })
     .limit(1);
-  const { error } = existing?.length
-    ? await supabase.from("vehicle_documents").update(values).eq("id", existing[0].id)
-    : await supabase.from("vehicle_documents").insert({
+
+  let policyId = existing?.[0]?.id as string | undefined;
+  if (policyId) {
+    if (Object.keys(values).length) {
+      const { error } = await supabase
+        .from("insurance_policies")
+        .update(values)
+        .eq("id", policyId)
+        .eq("organization_id", orgId);
+      if (error) return void errors.push(`${label} (Versicherung): ${error.message}`);
+    }
+  } else {
+    // Вид обязателен в реестре, а в файле его могли не указать. Haftpflicht —
+    // единственное честное умолчание: она обязательна по закону у любой машины.
+    const { data: created, error } = await supabase
+      .from("insurance_policies")
+      .insert({
         organization_id: orgId,
+        scope: "vehicle",
         vehicle_id: vehicleId,
-        doc_type: "insurance",
+        kind: "kfz_haftpflicht",
         ...values,
-      });
-  if (error) errors.push(`${label} (Versicherung): ${error.message}`);
+      })
+      .select("id")
+      .single();
+    if (error || !created) {
+      return void errors.push(`${label} (Versicherung): ${error?.message ?? "insert failed"}`);
+    }
+    policyId = created.id;
+  }
+
+  if (!premium || !policyId) return;
+
+  // Взносы append-only: цену не правят, а добавляют новой ступенью. Поэтому
+  // пишем только когда она действительно изменилась, иначе каждая загрузка
+  // файла плодила бы одинаковые строки и рисовала выдуманный рост цены.
+  const { data: last } = await supabase
+    .from("insurance_premiums")
+    .select("valid_from, amount, period")
+    .eq("policy_id", policyId)
+    .order("valid_from", { ascending: false })
+    .limit(1);
+  const latest = last?.[0];
+  const same = latest && Number(latest.amount) === premium.amount && latest.period === premium.period;
+  const today = new Date().toISOString().slice(0, 10);
+  // Ступень за сегодня уже есть — переписать её нельзя (UPDATE отозван), да и
+  // не нужно: история за день одна.
+  if (same || latest?.valid_from === today) return;
+
+  const { error: premErr } = await supabase.from("insurance_premiums").insert({
+    organization_id: orgId,
+    policy_id: policyId,
+    valid_from: today,
+    amount: premium.amount,
+    period: premium.period,
+  });
+  if (premErr) errors.push(`${label} (Beitrag): ${premErr.message}`);
 }
 
 async function ensureTours(

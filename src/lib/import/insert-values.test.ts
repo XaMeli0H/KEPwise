@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardValues, employeeValues, policyValues, vehicleValues } from "./insert-values";
+import { cardValues, employeeValues, policyValues, premiumFromRow, vehicleValues } from "./insert-values";
 
 /**
  * Главный инвариант импорта: файл — единственный источник данных. Если колонки
@@ -131,7 +131,8 @@ describe("полис из строки файла", () => {
     expect(policyValues({ plate_number: "B-KEP 1", make: "Ford" })).toEqual({});
   });
 
-  it("переносит колонки файла в имена документа", () => {
+  it("переносит колонки файла в имена реестра", () => {
+    // Цены здесь нет намеренно: она ступень истории взносов, отдельной строкой.
     expect(
       policyValues({
         insurer: "HUK-COBURG",
@@ -143,21 +144,34 @@ describe("полис из строки файла", () => {
         premium_period: "month",
       }),
     ).toEqual({
-      provider: "HUK-COBURG",
-      number: "VS-4711",
-      insurance_kind: "vollkasko",
+      insurer: "HUK-COBURG",
+      policy_number: "VS-4711",
+      kind: "kfz_vollkasko",
       expires_on: "2027-03-31",
       deductible: 500,
-      premium: 89.9,
-      premium_period: "month",
     });
+  });
+
+  it("вид полиса получает приставку kfz_: в реестре есть и не машинные виды", () => {
+    expect(policyValues({ insurance_kind: "haftpflicht" }).kind).toBe("kfz_haftpflicht");
+    expect(policyValues({ insurance_kind: "teilkasko" }).kind).toBe("kfz_teilkasko");
+  });
+
+  it("цена уходит отдельной ступенью взноса", () => {
+    expect(premiumFromRow({ premium: 89.9, premium_period: "month" })).toEqual({
+      amount: 89.9,
+      period: "month",
+    });
+    // Периодичность в файле не указали — считаем годовой, как в шаблоне.
+    expect(premiumFromRow({ premium: 1200 })).toEqual({ amount: 1200, period: "year" });
+    expect(premiumFromRow({})).toBeNull();
   });
 
   it("нулевая франшиза — это значение, а не пустота", () => {
     expect(policyValues({ deductible: 0 }).deductible).toBe(0);
   });
 
-  it("одного номера полиса достаточно, чтобы завести документ", () => {
-    expect(policyValues({ policy_number: "VS-1" })).toEqual({ number: "VS-1" });
+  it("одного номера полиса достаточно, чтобы завести полис", () => {
+    expect(policyValues({ policy_number: "VS-1" })).toEqual({ policy_number: "VS-1" });
   });
 });

@@ -134,19 +134,44 @@ export async function exportRows(
       ).data ?? [];
     const tuvByVehicle = new Map(tuv.filter((d) => d.expires_on).map((d) => [d.vehicle_id, d.expires_on!]));
 
-    // Полис — тоже документ авто, но в файле стоит рядом с машиной. Берём
-    // самый поздний по сроку: у машины бывает старый и продлённый.
+    // Полис живёт в реестре страховок, но в файле стоит рядом с машиной. Берём
+    // самый поздний по сроку: у машины бывает старый и продлённый. Без права на
+    // модуль запрос вернёт пусто — колонки просто останутся незаполненными, а
+    // пустая ячейка при возврате файла ничего не стирает.
     const policies =
       (
         await supabase
-          .from("vehicle_documents")
-          .select("vehicle_id, provider, number, expires_on, insurance_kind, deductible, premium, premium_period")
+          .from("insurance_policies")
+          .select("id, vehicle_id, insurer, policy_number, expires_on, kind, deductible")
           .eq("organization_id", orgId)
-          .eq("doc_type", "insurance")
+          .eq("scope", "vehicle")
           .order("expires_on", { ascending: false, nullsFirst: false })
       ).data ?? [];
     const policyByVehicle = new Map<string, (typeof policies)[number]>();
-    for (const p of policies) if (!policyByVehicle.has(p.vehicle_id)) policyByVehicle.set(p.vehicle_id, p);
+    for (const p of policies) {
+      if (p.vehicle_id && !policyByVehicle.has(p.vehicle_id)) policyByVehicle.set(p.vehicle_id, p);
+    }
+
+    // Цена — последняя ступень истории взносов, по одной на полис.
+    const premiums =
+      policies.length === 0
+        ? []
+        : ((
+            await supabase
+              .from("insurance_premiums")
+              .select("policy_id, amount, period, valid_from")
+              .in("policy_id", policies.map((p) => p.id))
+              .order("valid_from", { ascending: false })
+          ).data ?? []);
+    const premiumByPolicy = new Map<string, (typeof premiums)[number]>();
+    for (const pr of premiums) if (!premiumByPolicy.has(pr.policy_id)) premiumByPolicy.set(pr.policy_id, pr);
+
+    // В файле вид полиса назван коротко, в реестре — с приставкой kfz_.
+    const FILE_KIND: Record<string, string> = {
+      kfz_haftpflicht: "haftpflicht",
+      kfz_teilkasko: "teilkasko",
+      kfz_vollkasko: "vollkasko",
+    };
 
     out.vehicles = vehicles.map((v) =>
       asRow({
@@ -167,13 +192,15 @@ export async function exportRows(
         driver_ref: v.assigned_employee_id ? nameById.get(v.assigned_employee_id) : null,
         tour_number: v.assigned_employee_id ? tourByEmployee.get(v.assigned_employee_id) : null,
         tuv_until: tuvByVehicle.get(v.id),
-        insurer: policyByVehicle.get(v.id)?.provider,
-        policy_number: policyByVehicle.get(v.id)?.number,
-        insurance_kind: policyByVehicle.get(v.id)?.insurance_kind,
+        insurer: policyByVehicle.get(v.id)?.insurer,
+        policy_number: policyByVehicle.get(v.id)?.policy_number,
+        // Виды, не относящиеся к машине, в файл не выгружаем: обратно их
+        // всё равно не принять, а пустая ячейка ничего не сотрёт.
+        insurance_kind: FILE_KIND[policyByVehicle.get(v.id)?.kind ?? ""],
         insurance_until: policyByVehicle.get(v.id)?.expires_on,
         deductible: policyByVehicle.get(v.id)?.deductible,
-        premium: policyByVehicle.get(v.id)?.premium,
-        premium_period: policyByVehicle.get(v.id)?.premium_period,
+        premium: premiumByPolicy.get(policyByVehicle.get(v.id)?.id ?? "")?.amount,
+        premium_period: premiumByPolicy.get(policyByVehicle.get(v.id)?.id ?? "")?.period,
         warranty_until: v.warranty_expires_at,
         postal_code: v.postal_code,
         has_scanner: v.has_scanner ? "true" : null,

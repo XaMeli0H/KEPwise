@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    insPolicyExpires: "Police läuft ab",
+    insNoticeDue: "Kündigungsfrist läuft ab",
+    remCatInsurance: "Versicherung",
     vehicle: "Fahrzeug",
     tankLiters: "Tankvolumen (l)",
     vehicleHasSignedDocs: "Fahrzeug hat unterschriebene Protokolle — nur archivieren, nicht löschen",
@@ -1429,6 +1432,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    insPolicyExpires: "Полис истекает",
+    insNoticeDue: "Истекает срок расторжения",
+    remCatInsurance: "Страховка",
     vehicle: "Машина",
     tankLiters: "Объём бака (л)",
     vehicleHasSignedDocs: "У машины есть подписанные документы — её можно только архивировать",
@@ -2809,6 +2815,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    insPolicyExpires: "Polița expiră",
+    insNoticeDue: "Expiră termenul de reziliere",
+    remCatInsurance: "Asigurare",
     vehicle: "Vehicul",
     tankLiters: "Volum rezervor (l)",
     vehicleHasSignedDocs: "Vehiculul are procese-verbale semnate — doar arhivare, nu ștergere",
@@ -4189,6 +4198,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    insPolicyExpires: "Policy expires",
+    insNoticeDue: "Cancellation deadline",
+    remCatInsurance: "Insurance",
     vehicle: "Vehicle",
     tankLiters: "Tank capacity (l)",
     vehicleHasSignedDocs: "The vehicle has signed protocols — archive it instead of deleting",
@@ -5569,6 +5581,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    insPolicyExpires: "Poliçe doluyor",
+    insNoticeDue: "Fesih süresi doluyor",
+    remCatInsurance: "Sigorta",
     vehicle: "Araç",
     tankLiters: "Depo hacmi (l)",
     vehicleHasSignedDocs: "Aracın imzalı tutanakları var — silmek yerine arşivle",
@@ -6949,6 +6964,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    insPolicyExpires: "Polisa wygasa",
+    insNoticeDue: "Mija termin wypowiedzenia",
+    remCatInsurance: "Ubezpieczenie",
     vehicle: "Pojazd",
     tankLiters: "Pojemność baku (l)",
     vehicleHasSignedDocs: "Pojazd ma podpisane protokoły — można go tylko zarchiwizować",

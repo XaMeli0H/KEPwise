@@ -97,22 +97,44 @@ export function cardValues(
 }
 
 /**
- * Поля полиса из строки листа машин. В базе страховка — строка
- * `vehicle_documents`, в файле — колонки рядом с машиной (как ТÜV), поэтому
- * имена приходится переводить: `insurer` → `provider`, `policy_number` →
- * `number`, `insurance_until` → `expires_on`.
+ * Поля полиса из строки листа машин. Полис живёт в реестре страховок
+ * (`insurance_policies`), а в файле стоит рядом с машиной — как ТÜV, иначе он
+ * не переживёт круг «выгрузка → Excel → загрузка».
+ *
+ * Имена приходится переводить: `insurer` → `insurer`, `policy_number` →
+ * `policy_number`, `insurance_until` → `expires_on`. Вид полиса в файле назван
+ * коротко («vollkasko»), а в реестре — полным немецким именем с приставкой
+ * `kfz_`: там же лежат виды, к машинам отношения не имеющие.
  *
  * Пустой объект значит, что про страховку в файле не сказано ничего, — тогда
- * документ не трогаем вовсе.
+ * полис не трогаем вовсе. Цена сюда не попадает: она ступень истории взносов,
+ * отдельной строкой, см. premiumFromRow.
  */
+const POLICY_KIND: Record<string, string> = {
+  haftpflicht: "kfz_haftpflicht",
+  teilkasko: "kfz_teilkasko",
+  vollkasko: "kfz_vollkasko",
+};
+
 export function policyValues(r: VehicleCandidate): Values {
   const out: Values = {};
-  put(out, "provider", r.insurer);
-  put(out, "number", r.policy_number);
-  put(out, "insurance_kind", r.insurance_kind);
+  put(out, "insurer", r.insurer);
+  put(out, "policy_number", r.policy_number);
   put(out, "expires_on", r.insurance_until);
   put(out, "deductible", r.deductible);
-  put(out, "premium", r.premium);
-  put(out, "premium_period", r.premium_period);
+  if (r.insurance_kind && POLICY_KIND[r.insurance_kind]) {
+    out.kind = POLICY_KIND[r.insurance_kind];
+  }
   return out;
+}
+
+/**
+ * Взнос из строки файла. В реестре цена — не поле полиса, а история: каждое
+ * подорожание отдельной ступенью. Из файла мы знаем только текущую цену,
+ * поэтому дату начала ставит вызывающий (день загрузки), а здесь решается
+ * лишь то, есть ли что записывать.
+ */
+export function premiumFromRow(r: VehicleCandidate): { amount: number; period: string } | null {
+  if (r.premium == null) return null;
+  return { amount: r.premium, period: r.premium_period ?? "year" };
 }

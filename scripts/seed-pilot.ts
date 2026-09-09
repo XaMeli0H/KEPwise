@@ -661,37 +661,57 @@ async function main() {
         .select("id")
         .eq("organization_id", orgId)
         .order("plate_number");
-      const KINDS = ["haftpflicht", "teilkasko", "vollkasko"] as const;
+      const KINDS = ["kfz_haftpflicht", "kfz_teilkasko", "kfz_vollkasko"] as const;
       const INSURERS = ["HUK-COBURG", "Allianz", "AXA", "R+V"];
       // Сроки раскидываем от «истёк на прошлой неделе» до «через год»: парк, где
       // просрочено всё, выглядит поломкой, а не демонстрацией напоминаний.
       const inDays = (n: number) =>
         new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
-      const docs = (fleet ?? []).flatMap((v, i) => [
-        {
+
+      // Полисы машин живут в реестре страховок рядом с полисами фирмы.
+      const vehiclePolicies = (fleet ?? []).map((v, i) => ({
+        organization_id: orgId,
+        scope: "vehicle",
+        vehicle_id: v.id,
+        kind: KINDS[i % KINDS.length],
+        insurer: INSURERS[i % INSURERS.length],
+        policy_number: `VS-${4700 + i}-${new Date().getFullYear()}`,
+        // Франшиза только у каско: у обязательной её не бывает.
+        deductible: i % 3 === 0 ? null : [150, 300, 500, 1000][i % 4],
+        // Один полис просрочен, два истекают на днях, остальные в порядке.
+        expires_on: inDays(i === 0 ? -6 : i < 3 ? 9 + i * 5 : 40 + ((i * 37) % 320)),
+        // У каждой пятой машины подходит Kündigungsfrist — чтобы в ленте
+        // напоминаний было видно и этот срок, а не только истечение.
+        main_due_on: i % 5 === 0 ? inDays(80 + i) : null,
+        notice_months: i % 5 === 0 ? 3 : null,
+      }));
+      const { data: madePolicies, error: vpErr } = await supabase
+        .from("insurance_policies")
+        .insert(vehiclePolicies)
+        .select("id");
+      if (vpErr) console.log("vehicle policies skipped:", vpErr.message);
+      else if (madePolicies?.length) {
+        const prem = madePolicies.map((p, i) => ({
           organization_id: orgId,
-          vehicle_id: v.id,
-          doc_type: "insurance",
-          provider: INSURERS[i % INSURERS.length],
-          number: `VS-${4700 + i}-${new Date().getFullYear()}`,
-          insurance_kind: KINDS[i % KINDS.length],
-          // Франшиза только у каско: у обязательной её не бывает.
-          deductible: i % 3 === 0 ? null : [150, 300, 500, 1000][i % 4],
-          premium: 59 + (i % 7) * 12.5,
-          premium_period: i % 4 === 0 ? "year" : "month",
-          // Один полис просрочен, два истекают на днях, остальные в порядке.
-          expires_on: inDays(i === 0 ? -6 : i < 3 ? 9 + i * 5 : 40 + ((i * 37) % 320)),
-        },
-        {
-          organization_id: orgId,
-          vehicle_id: v.id,
-          doc_type: "tuv_hu",
-          expires_on: inDays(i === 1 ? -20 : i < 5 ? 14 + i * 6 : 60 + ((i * 53) % 540)),
-        },
-      ]);
+          policy_id: p.id,
+          valid_from: inDays(-365),
+          amount: 59 + (i % 7) * 12.5,
+          period: i % 4 === 0 ? "year" : "month",
+        }));
+        const { error: prErr } = await supabase.from("insurance_premiums").insert(prem);
+        if (prErr) console.log("vehicle premiums skipped:", prErr.message);
+        else console.log("Inserted", madePolicies.length, "vehicle policies with premiums");
+      }
+
+      const docs = (fleet ?? []).map((v, i) => ({
+        organization_id: orgId,
+        vehicle_id: v.id,
+        doc_type: "tuv_hu",
+        expires_on: inDays(i === 1 ? -20 : i < 5 ? 14 + i * 6 : 60 + ((i * 53) % 540)),
+      }));
       const { error: docErr } = await supabase.from("vehicle_documents").insert(docs);
       if (docErr) console.log("vehicle documents skipped:", docErr.message);
-      else console.log("Inserted", docs.length, "vehicle documents (insurance + TÜV)");
+      else console.log("Inserted", docs.length, "vehicle documents (TÜV)");
     }
   }
 

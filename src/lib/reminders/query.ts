@@ -20,6 +20,8 @@ import { registrationReminder } from "@/lib/marktzugang/readiness";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
 import { isBirthdaySoon } from "@/lib/reminders/birthday";
+import { policyDeadlines } from "@/lib/insurance/deadlines";
+import { insuranceKindInfo } from "@/lib/insurance/kinds";
 import { resolveResponsible } from "@/lib/responsibilities/resolve";
 import { daysUntil as wsDaysUntil, nextCheckDate as wsNextCheckDate } from "@/lib/workshop/logic";
 import { t, tFormat } from "@/lib/i18n/messages";
@@ -47,7 +49,8 @@ export type ReminderCategory =
   | "stock"
   | "warranty"
   | "uvv"
-  | "card";
+  | "card"
+  | "insurance";
 export type Reminder = {
   key: string;
   category: ReminderCategory;
@@ -102,6 +105,10 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   stock: "fleet",
   warranty: "fleet",
   uvv: "fleet",
+  // Полисы уходят ответственному за парк: большинство из них — Kfz, и цена
+  // ошибки его: машина без действующей страховки не выедет. Полисы на фирму
+  // редки, и владелец видит их как запасной адресат.
+  insurance: "fleet",
 };
 
 // Цикл обновления → i18n-ключ maCycle<...>.
@@ -315,6 +322,40 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
       });
     }
   }
+  // 6a. Полисы из реестра страховок. Два срока: полис истекает — и отдельно
+  // Kündigungsfrist, после которого договор молча продлевается на год. Второй
+  // для немецкого рынка важнее: пропустил — платишь ещё год.
+  //
+  // Запрос RLS-scoped: у кого нет модуля «Страховки», тот и строк не увидит.
+  const { data: policies } = await supabase
+    .from("insurance_policies")
+    .select("id, scope, vehicle_id, kind, kind_note, insurer, expires_on, main_due_on, notice_months, status")
+    .eq("organization_id", orgId);
+
+  for (const p of policies ?? []) {
+    // Полис на архивную машину не тревожит: сама машина уже вне работы.
+    if (p.scope === "vehicle" && p.vehicle_id && !fleetById.has(p.vehicle_id)) continue;
+    const kindName =
+      p.kind === "other" && p.kind_note
+        ? p.kind_note
+        : t("de", insuranceKindInfo(p.kind)?.labelKey ?? "optionOther");
+    // Что именно застраховано: машина по госномеру, иначе — сам вид полиса.
+    const subject =
+      p.scope === "vehicle" && p.vehicle_id ? (fleetById.get(p.vehicle_id) ?? kindName) : kindName;
+
+    for (const d of policyDeadlines(p, today)) {
+      out.push({
+        key: `policy-${d.kind}-${p.id}`,
+        category: "insurance",
+        title: subject,
+        detail: `${t("de", d.kind === "notice" ? "insNoticeDue" : "insPolicyExpires")} · ${d.date}`,
+        href: `/insurance/${p.id}`,
+        severity: d.severity,
+        actionRequired: true,
+      });
+    }
+  }
+
   // Отсутствует прописка (Zulassung, обязательна в Германии) — одна агрегированная
   // строка, чтобы не превращать ленту во флуд при пустых документах.
   const missingReg = [...fleetById.keys()].filter((id) => !hasRegistration.has(id));

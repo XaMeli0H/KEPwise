@@ -12,7 +12,7 @@ import {
 } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { isInsuranceKind, type InsuranceScope } from "@/lib/insurance/kinds";
-import { parseAmount } from "@/lib/fleet/insurance";
+import { parseAmount } from "@/lib/insurance/amount";
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const MAX_NOTE = 2000;

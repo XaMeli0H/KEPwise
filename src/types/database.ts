@@ -460,7 +460,12 @@ export const VEHICLE_DOCUMENT_TYPES: VehicleDocumentType[] = [
   "other",
 ];
 
-/** Тип полиса КАСКО/ОСАГО по-немецки: обязательная + два вида каско. */
+/**
+ * Вид Kfz-полиса в КОРОТКОЙ записи — так его пишут в колонке файла импорта.
+ * В реестре страховок у видов полные имена с приставкой `kfz_` (см.
+ * `src/lib/insurance/kinds.ts`): туда же попадают виды, к машинам отношения
+ * не имеющие, и без приставки они бы перемешались.
+ */
 export type InsuranceKind = "haftpflicht" | "teilkasko" | "vollkasko";
 export const INSURANCE_KINDS: InsuranceKind[] = ["haftpflicht", "teilkasko", "vollkasko"];
 
@@ -475,13 +480,6 @@ export interface VehicleDocument {
   number: string | null;
   issued_on: string | null;
   expires_on: string | null;
-  /** Дальше — только для doc_type = 'insurance'; у прочих документов пусто. */
-  insurance_kind: InsuranceKind | null;
-  /** Selbstbeteiligung, евро. */
-  deductible: number | null;
-  /** Стоимость полиса, евро за premium_period. */
-  premium: number | null;
-  premium_period: PremiumPeriod | null;
   file_path: string | null;
   retention_until: string | null;
   created_at: string;
