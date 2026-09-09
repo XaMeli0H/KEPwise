@@ -28,6 +28,7 @@ export const WHATS_NEW_ITEMS = [
   "whatsNew5",
   "whatsNew6",
   "whatsNew7",
+  "whatsNew8",
 ] as const;
 
 /** Показывать ли заметку человеку с такой отметкой. */
