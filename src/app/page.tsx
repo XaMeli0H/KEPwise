@@ -29,6 +29,19 @@ const SHOW_PRICING = false;
 // TelegramWebviewProxy at-document-start (его UA неотличим от Safari/Chrome),
 // и атрибут выставляется до первой отрисовки — без мигания. У Meta-браузеров
 // хватает UA-маркеров.
+// Запущенное с домашнего экрана приложение уводим внутрь, а ссылку в браузере
+// — нет. Раньше это делал общий редирект на сервере, но он же не давал вошедшему
+// открыть сайт вовсе (показать партнёру, перечитать условия).
+//
+// Отличить одно от другого можно только в браузере: display-mode standalone
+// (Android/десктоп), navigator.standalone (iOS до A2HS-стандарта). Поэтому
+// инлайн-скрипт ДО разметки — location.replace успевает сработать раньше первой
+// отрисовки, без мигания лендингом. Вставляется только вошедшему.
+//
+// Нужен и после смены start_url на /fleet: у тех, кто установил приложение
+// раньше, в ярлыке зашит старый «/» — до переустановки его не изменить.
+const STANDALONE_TO_APP = `try{if(window.matchMedia('(display-mode: standalone)').matches||window.matchMedia('(display-mode: minimal-ui)').matches||window.matchMedia('(display-mode: fullscreen)').matches||window.navigator.standalone)location.replace('/fleet')}catch(e){}`;
+
 const INAPP_DETECT = `try{if('TelegramWebviewProxy'in window||'TelegramWebviewProxyProto'in window||'TelegramWebview'in window||/\\bInstagram|FBAN|FBAV|FB_IAB/i.test(navigator.userAgent))document.documentElement.setAttribute('data-inapp-browser','')}catch(e){}`;
 
 async function requestLocale(): Promise<Locale> {
@@ -77,6 +90,7 @@ export default async function HomePage() {
 
   return (
     <div data-landing className="min-h-screen bg-[#0f1b35] text-white">
+      {session && <script dangerouslySetInnerHTML={{ __html: STANDALONE_TO_APP }} />}
       <script dangerouslySetInnerHTML={{ __html: INAPP_DETECT }} />
       <header
         data-landing-header
