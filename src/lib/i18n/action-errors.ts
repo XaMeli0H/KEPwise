@@ -35,7 +35,67 @@ export function reportActionError(raw?: string): string {
 // технические коды (invalid_signatures, vehicle_not_found …) — без карты они
 // утекали в UI как есть. Неизвестный код через tError() станет общим "error".
 export const ACTION_ERROR_ALIASES: Record<string, string> = {
-  unauthorized: "error",
+  // Технические коды доступа и поиска — в объяснения. Голое «Ошибка» человеку
+  // ничего не говорит: он не понимает, он ли ошибся, и пробует то же самое ещё
+  // раз. Текст должен сказать, ЧТО не так и что с этим делать.
+  Unauthorized: "errSessionExpired",
+  unauthorized: "errSessionExpired",
+  Forbidden: "errNoRightsHere",
+  forbidden: "errNoRightsHere",
+  "no permission": "errNoRightsHere",
+  "Not found": "errRecordGone",
+  not_found: "errRecordGone",
+  // Импорт: у каждого отказа своя причина, и каждая объяснима человеку.
+  already_rolled_back: "errRollbackAlready",
+  rollback_expired: "errRollbackExpired",
+  nothing_to_rollback: "errRollbackNothing",
+  file_gone: "errFileGone",
+  // Периоды занятости.
+  employmentNoStart: "errPeriodNoStart",
+  employmentNoEnd: "errPeriodNoEnd",
+
+  // Незаполненное обязательное — говорим, чего именно не хватает по смыслу,
+  // а не «проверьте форму».
+  name_required: "errFieldMissing",
+  issued_on_required: "errFieldMissing",
+  valid_until_required: "errFieldMissing",
+  provisional_until_required: "errFieldMissing",
+  no_file: "errFieldMissing",
+  "Empty carrier": "errFieldMissing",
+
+  // Значение не из списка. Такое приходит, когда форму подделали или список
+  // изменился под руками — человеку надо просто выбрать заново.
+  invalid_kind: "errValueUnsupported",
+  invalid_scope: "errValueUnsupported",
+  invalid_doc_type: "errValueUnsupported",
+  "Invalid feature": "errValueUnsupported",
+  "Invalid model": "errValueUnsupported",
+  "Invalid timezone": "errValueUnsupported",
+  "Unsupported locale": "errValueUnsupported",
+  "Unsupported style": "errValueUnsupported",
+  "Unsupported theme": "errValueUnsupported",
+
+  invalid_date: "errDateInvalid",
+  // Конец раньше начала — тот же смысл, что у периодов занятости.
+  invalid_date_range: "errDatesConflict",
+  invalid_amount: "errAmountInvalid",
+  file_too_large: "errFileTooLarge",
+
+  "Vehicle not found": "errRecordGone",
+  policy_not_found: "errRecordGone",
+  premium_not_found: "errRecordGone",
+
+  delete_denied: "errNoRightsHere",
+  document_link_denied: "errNoRightsHere",
+  file_delete_denied: "errNoRightsHere",
+  profile_save_denied: "errNoRightsHere",
+  registration_save_denied: "errNoRightsHere",
+  subcontractor_archive_denied: "errNoRightsHere",
+  delete_failed: "errDeleteFailed",
+
+  // Владелец компании защищён намеренно: без него некому раздавать доступы.
+  "Cannot change owner access": "errOwnerProtected",
+  "Cannot deactivate owner": "errOwnerProtected",
   invalid_mark: "error",
   invalid_payload: "error",
   invalid_photo: "dmgPhotoError",

@@ -77,3 +77,18 @@ export function internshipEndFor(
   // Лексикографическое сравнение дат YYYY-MM-DD совпадает с календарным.
   return dayBefore < internshipStartsOn ? internshipStartsOn : dayBefore;
 }
+
+/**
+ * Можно ли вообще переводить: контракт не начинается раньше стажировки.
+ *
+ * Такое приходит, когда стажировку завели будущим числом, а перевод делают
+ * сегодня. Подвинуть даты за человека нельзя — получится контракт, начавшийся
+ * до стажировки, из которой его переводят, и кадровая история перестанет
+ * читаться. Правильный ответ — объяснить и дать поправить дату.
+ */
+export function contractBeforeInternship(
+  contractStartsOn: string,
+  internshipStartsOn: string,
+): boolean {
+  return contractStartsOn < internshipStartsOn;
+}

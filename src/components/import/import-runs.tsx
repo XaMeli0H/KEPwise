@@ -89,7 +89,8 @@ export function ImportRunsList({ runs }: { runs: RunView[] }) {
         const result = await rollbackImport(run.id);
         setMessage(
           result.errors.length
-            ? `${t("importRollbackFailed")}: ${result.errors[0]}`
+            // В errors лежат ключи объяснений, а не текст базы: переводим.
+            ? `${t("importRollbackFailed")}. ${t(result.errors[0])}`
             : `${t("importRollbackDone")} — ${result.restored + result.archived}`,
         );
       } catch (e) {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  contractBeforeInternship,
   contractSince,
   currentPeriod,
   internshipEndFor,
@@ -117,5 +118,22 @@ describe("internshipEndFor — каким днём закрыть стажиро
 
   it("нечитаемая дата контракта закрывает стажировку её же началом", () => {
     expect(internshipEndFor("не дата", "2026-03-01")).toBe("2026-03-01");
+  });
+});
+
+describe("contractBeforeInternship — когда переводить нельзя", () => {
+  it("контракт раньше начала стажировки — так нельзя", () => {
+    // Молча подвинуть даты нельзя: получится контракт, начавшийся до
+    // стажировки, из которой человека переводят. Это не «починили», это
+    // бессмыслица в кадровой истории.
+    expect(contractBeforeInternship("2026-09-10", "2026-09-15")).toBe(true);
+  });
+
+  it("перевод в первый день стажировки разрешён", () => {
+    expect(contractBeforeInternship("2026-09-10", "2026-09-10")).toBe(false);
+  });
+
+  it("обычный перевод разрешён", () => {
+    expect(contractBeforeInternship("2026-09-20", "2026-09-01")).toBe(false);
   });
 });

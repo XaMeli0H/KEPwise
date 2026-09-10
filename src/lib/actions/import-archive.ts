@@ -10,6 +10,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { explainDbError } from "./explain-error";
 import { getSignedUrl } from "@/lib/storage/client";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -102,7 +103,7 @@ async function loadSnapshots(supabase: Db, orgId: string, runId: string) {
       .eq("run_id", runId)
       .order("seq", { ascending: true })
       .range(from, from + PAGE - 1);
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(explainDbError(error));
     const page = data ?? [];
     for (const s of page) {
       snapshots.push({
@@ -206,7 +207,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   const { data: claimed, error: claimError } = await supabase.rpc("claim_import_rollback", {
     p_run: runId,
   });
-  if (claimError) throw new Error(claimError.message);
+  if (claimError) throw new Error(explainDbError(claimError));
   if (!claimed) throw new Error("already_rolled_back");
 
   const plan = planRollback(snapshots, updatedAt, run.finished_at ?? run.created_at);
@@ -227,7 +228,8 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       .update(patch)
       .eq("id", row.record_id)
       .eq("organization_id", orgId);
-    if (error) errors.push(`${row.table} ${row.record_id}: ${error.message}`);
+    // В список кладём КЛЮЧ объяснения, а не текст базы: его переведёт экран.
+    if (error) errors.push(explainDbError(error));
     else restored += 1;
   }
 
@@ -259,7 +261,8 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     } else {
       continue;
     }
-    if (error) errors.push(`${row.table} ${row.record_id}: ${error.message}`);
+    // В список кладём КЛЮЧ объяснения, а не текст базы: его переведёт экран.
+    if (error) errors.push(explainDbError(error));
     else archived += 1;
   }
 

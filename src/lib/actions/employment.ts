@@ -13,8 +13,12 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { explainDbError } from "./explain-error";
 import { recordAuditEvent } from "@/lib/audit/log";
-import { internshipEndFor } from "@/lib/personnel/employment-periods";
+import {
+  contractBeforeInternship,
+  internshipEndFor,
+} from "@/lib/personnel/employment-periods";
 
 async function requireHr() {
   const session = await getSessionContext();
@@ -84,7 +88,7 @@ export async function addEmploymentPeriod(input: {
     document_id: input.document_id ?? null,
     created_by: session.userId,
   });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(explainDbError(error));
   await logEmployment(session, input.employee_id, "period_added", {
     kind: input.kind,
     starts_on: input.starts_on,
@@ -134,7 +138,7 @@ export async function endEmploymentPeriod(input: { id: string; ends_on: string }
     .eq("organization_id", session.organization!.id)
     .select("employee_id")
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(explainDbError(error));
   if (data) {
     await logEmployment(session, data.employee_id as string, "period_ended", {
       ends_on: input.ends_on,
@@ -176,6 +180,11 @@ export async function convertToContract(input: {
       .eq("organization_id", orgId)
       .maybeSingle();
     if (!internship) throw new Error("Not found");
+    // Контракт раньше стажировки — не ошибка ввода, которую можно молча
+    // подвинуть: человек должен увидеть, что даты противоречат друг другу.
+    if (contractBeforeInternship(input.contract_starts_on, internship.starts_on as string)) {
+      throw new Error("errContractBeforeInternship");
+    }
 
     const ends =
       input.internship_ends_on ||
@@ -186,7 +195,7 @@ export async function convertToContract(input: {
       .eq("id", input.internship_id)
       .eq("employee_id", input.employee_id)
       .eq("organization_id", orgId);
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(explainDbError(error));
   }
 
   const { error } = await supabase.from("employment_periods").insert({
@@ -196,7 +205,7 @@ export async function convertToContract(input: {
     starts_on: input.contract_starts_on,
     created_by: session.userId,
   });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(explainDbError(error));
   await logEmployment(session, input.employee_id, "converted_to_contract", {
     contract_starts_on: input.contract_starts_on,
   });
@@ -218,6 +227,6 @@ export async function setPeriodDocument(input: { id: string; document_id: string
     .eq("organization_id", orgId)
     .select("employee_id")
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(explainDbError(error));
   if (data) revalidatePath(`/employees/${data.employee_id as string}`);
 }

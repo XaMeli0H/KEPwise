@@ -10,6 +10,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { assertCanWrite, getSessionContext, isAdmin } from "@/lib/auth/session";
+import { explainDbError } from "./explain-error";
 import { isJobRole } from "@/lib/personnel/job-roles";
 
 async function requireAdmin() {
@@ -106,7 +107,7 @@ export async function addOnboardingItem(input: {
     due_days: cleanDueDays(input.dueDays),
     is_default: false,
   });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(explainDbError(error));
   revalidatePath("/settings/onboarding");
 }
 
@@ -136,7 +137,7 @@ export async function updateOnboardingItem(input: {
     .update(patch)
     .eq("id", input.id)
     .eq("organization_id", orgId);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(explainDbError(error));
   revalidatePath("/settings/onboarding");
 }
 
@@ -176,7 +177,7 @@ export async function deleteOnboardingItem(itemId: string) {
     .delete()
     .eq("id", itemId)
     .eq("organization_id", session.organization!.id);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(explainDbError(error));
   revalidatePath("/settings/onboarding");
 }
 
@@ -191,6 +192,6 @@ export async function restoreDefaultOnboardingItems() {
   const { error } = await supabase.rpc("restore_default_onboarding_items", {
     p_org: session.organization!.id,
   });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(explainDbError(error));
   revalidatePath("/settings/onboarding");
 }
