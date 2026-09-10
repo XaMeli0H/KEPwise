@@ -5,6 +5,8 @@ import {
   currentPeriod,
   internshipEndFor,
   isIntern,
+  openPeriodBlocking,
+  vacationBaseFor,
   type EmploymentPeriod,
 } from "./employment-periods";
 
@@ -135,5 +137,59 @@ describe("contractBeforeInternship — когда переводить нель�
 
   it("обычный перевод разрешён", () => {
     expect(contractBeforeInternship("2026-09-20", "2026-09-01")).toBe(false);
+  });
+});
+
+describe("openPeriodBlocking — можно ли завести ещё один открытый период", () => {
+  it("свободно, когда открытых нет", () => {
+    expect(openPeriodBlocking([period("contract", "2026-01-01", "2026-06-30")])).toBeNull();
+  });
+
+  it("открытый период мешает завести второй", () => {
+    // Человек не может одновременно быть стажёром и контрактником: метка в
+    // списке начнёт врать, а отпуск считаться от одного периода при метке от
+    // другого.
+    const open = period("contract", "2026-08-01");
+    expect(openPeriodBlocking([open])?.id).toBe(open.id);
+  });
+
+  it("сам себя период не блокирует", () => {
+    // Нужно при правке дат: снять дату конца у единственного открытого можно.
+    const open = period("internship", "2026-08-01");
+    expect(openPeriodBlocking([open], open.id)).toBeNull();
+  });
+
+  it("чужой открытый блокирует и при правке", () => {
+    const other = period("contract", "2026-08-01");
+    const mine = period("internship", "2026-09-01", "2026-09-10");
+    expect(openPeriodBlocking([other, mine], mine.id)?.id).toBe(other.id);
+  });
+});
+
+describe("vacationBaseFor — от какой даты считать отпуск по истории", () => {
+  it("истории нет — считаем по-старому, от даты приёма", () => {
+    // Обратная совместимость: у заведённых до появления периодов людей ничего
+    // не должно поменяться.
+    expect(vacationBaseFor([])).toBeUndefined();
+  });
+
+  it("идёт стажировка, контракта ещё нет — начислять нечего", () => {
+    // Главное правило: «расчёт со дня рабочего контракта». Пока контракта нет,
+    // отпуск не капает — иначе у стажёра к концу практики уже висят дни,
+    // которые при увольнении придётся выплачивать деньгами.
+    expect(vacationBaseFor([period("internship", "2026-09-05")])).toBeNull();
+  });
+
+  it("после перевода считаем от контракта", () => {
+    expect(
+      vacationBaseFor([
+        period("internship", "2026-09-05", "2026-09-14"),
+        period("contract", "2026-09-15"),
+      ]),
+    ).toBe("2026-09-15");
+  });
+
+  it("только контракт — от него же", () => {
+    expect(vacationBaseFor([period("contract", "2026-03-01")])).toBe("2026-03-01");
   });
 });

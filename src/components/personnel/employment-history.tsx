@@ -11,12 +11,13 @@ import { useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { formatDate } from "@/lib/i18n/datetime";
+import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { currentPeriod, type EmploymentPeriod } from "@/lib/personnel/employment-periods";
 import {
   addEmploymentPeriod,
   convertToContract,
   endEmploymentPeriod,
+  setEmploymentPeriodDates,
   setPeriodDocument,
 } from "@/lib/actions/employment";
 
@@ -30,26 +31,37 @@ export interface DocumentOption {
   title: string;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+/**
+ * Сегодня — в часовом поясе ФИРМЫ, а не в UTC.
+ *
+ * `new Date().toISOString()` даёт UTC, и с полуночи до двух часов ночи по
+ * Берлину это ВЧЕРАШНЕЕ число. Человек заводит период ночью и видит вчерашнюю
+ * дату; хуже того, перевод на контракт в этот час получал дату раньше начала
+ * стажировки и отвечал отказом на совершенно правильное действие.
+ */
+const today = (tz: string | null) => todayIn(tz);
 
 export function EmploymentHistory({
   employeeId,
   periods,
   documents,
   canEdit,
+  timezone,
 }: {
   employeeId: string;
   periods: PeriodView[];
   /** Уже загруженные документы сотрудника — договор прикладывается из них. */
   documents: DocumentOption[];
   canEdit: boolean;
+  /** Часовой пояс фирмы — из него берётся «сегодня» для дат по умолчанию. */
+  timezone: string | null;
 }) {
   const { t, tError } = useI18n();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [kind, setKind] = useState<"internship" | "contract">("contract");
-  const [startsOn, setStartsOn] = useState(today());
+  const [startsOn, setStartsOn] = useState(() => today(timezone));
 
   const run = (fn: () => Promise<unknown>) => {
     setError(null);
@@ -99,10 +111,55 @@ export function EmploymentHistory({
               <span className="text-sm font-medium">
                 {t(p.kind === "internship" ? "employmentInternship" : "employmentContract")}
               </span>
-              <span className="text-xs text-muted-foreground">
-                {formatDate(p.starts_on)} —{" "}
-                {p.ends_on ? formatDate(p.ends_on) : t("employmentOngoing")}
-              </span>
+              {canEdit ? (
+                // Даты правятся на месте. Удалять периоды нельзя — история
+                // только на добавление, — поэтому без правки опечатка в дате
+                // осталась бы навсегда, а «Закончить» на ещё не начавшемся
+                // периоде упирался бы в отказ.
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <input
+                    type="date"
+                    defaultValue={p.starts_on}
+                    disabled={pending}
+                    onChange={(e) => {
+                      if (e.target.value && e.target.value !== p.starts_on) {
+                        run(() =>
+                          setEmploymentPeriodDates({
+                            id: p.id,
+                            starts_on: e.target.value,
+                            ends_on: p.ends_on,
+                          }),
+                        );
+                      }
+                    }}
+                    className="rounded-lg border border-border bg-background px-1.5 py-0.5 text-xs"
+                  />
+                  <span aria-hidden>—</span>
+                  <input
+                    type="date"
+                    defaultValue={p.ends_on ?? ""}
+                    disabled={pending}
+                    aria-label={t("employmentEnds")}
+                    onChange={(e) => {
+                      if ((e.target.value || null) !== p.ends_on) {
+                        run(() =>
+                          setEmploymentPeriodDates({
+                            id: p.id,
+                            starts_on: p.starts_on,
+                            ends_on: e.target.value || null,
+                          }),
+                        );
+                      }
+                    }}
+                    className="rounded-lg border border-border bg-background px-1.5 py-0.5 text-xs"
+                  />
+                </span>
+              ) : (
+                <span className="text-xs text-muted-foreground">
+                  {formatDate(p.starts_on)} —{" "}
+                  {p.ends_on ? formatDate(p.ends_on) : t("employmentOngoing")}
+                </span>
+              )}
             </div>
 
             {canEdit && (
@@ -111,7 +168,7 @@ export function EmploymentHistory({
                   <Button
                     variant="ghost"
                     disabled={pending}
-                    onClick={() => run(() => endEmploymentPeriod({ id: p.id, ends_on: today() }))}
+                    onClick={() => run(() => endEmploymentPeriod({ id: p.id, ends_on: today(timezone) }))}
                     className="min-h-8 px-2 text-xs"
                   >
                     {t("employmentEnd")}
@@ -125,7 +182,7 @@ export function EmploymentHistory({
                         convertToContract({
                           employee_id: employeeId,
                           internship_id: p.id,
-                          contract_starts_on: today(),
+                          contract_starts_on: today(timezone),
                         }),
                       )
                     }

@@ -58,12 +58,20 @@ export function ImportRunsList({ runs }: { runs: RunView[] }) {
   const download = async (run: RunView) => {
     setBusy(run.id);
     setMessage(null);
+    // Вкладку открываем СРАЗУ, в самом нажатии, и только потом идём за
+    // подписанной ссылкой. Safari на iPhone блокирует окно, открытое после
+    // ожидания: жест пользователя к тому моменту уже «истёк», и кнопка молча
+    // не делает ничего — проверено на живом iOS.
+    const tab = window.open("", "_blank");
     try {
       const url = await importFileUrl(run.id);
-      // Новая вкладка, а не location: ссылка подписанная и одноразовая по сути,
-      // а человек остаётся на списке и может скачать соседний файл.
-      window.open(url, "_blank", "noopener");
+      if (tab && !tab.closed) tab.location.assign(url);
+      // Окно всё-таки не дали (жёсткая блокировка, режим экономии) — уходим по
+      // ссылке в текущей вкладке. Молчащая кнопка хуже потерянного списка:
+      // список открывается назад одним нажатием.
+      else window.location.assign(url);
     } catch (e) {
+      tab?.close();
       setMessage(tError(e instanceof Error ? e.message : null));
     } finally {
       setBusy(null);

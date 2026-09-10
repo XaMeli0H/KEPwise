@@ -8,6 +8,7 @@ import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/sess
 import { JOB_ROLES, type EmploymentType, type JobRole } from "@/types/database";
 import { adjustmentForBalance } from "@/lib/scheduling/vacation";
 import { parseNumber } from "@/lib/import/values";
+import { todayIn } from "@/lib/i18n/datetime";
 
 /** Отпуск считается целыми днями — колонка integer. */
 const roundOrNull = (n: number | null) => (n == null ? null : Math.round(n));
@@ -125,7 +126,9 @@ export async function addEmployeeFormAction(
       organization_id: session.organization!.id,
       employee_id: created.id as string,
       kind,
-      starts_on: employedSince || new Date().toISOString().slice(0, 10),
+      // Дата в часовом поясе фирмы, а не в UTC: до двух часов ночи по Берлину
+      // UTC показывает вчера, и стажировка заводилась вчерашним числом.
+      starts_on: employedSince || todayIn(session.organization!.timezone),
       created_by: session.userId,
     });
     // Наверх не поднимаем: сотрудник уже заведён, и возврат формы с ошибкой

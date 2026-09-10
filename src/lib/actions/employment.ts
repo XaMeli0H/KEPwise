@@ -18,6 +18,8 @@ import { recordAuditEvent } from "@/lib/audit/log";
 import {
   contractBeforeInternship,
   internshipEndFor,
+  openPeriodBlocking,
+  type EmploymentPeriod,
 } from "@/lib/personnel/employment-periods";
 
 async function requireHr() {
@@ -63,6 +65,27 @@ async function assertEmployee(
   if (!data) throw new Error("Not found");
 }
 
+/**
+ * Периоды человека — для проверок, которые нельзя сделать по одной строке.
+ */
+async function periodsOf(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  employeeId: string,
+): Promise<EmploymentPeriod[]> {
+  const { data } = await supabase
+    .from("employment_periods")
+    .select("id, kind, starts_on, ends_on")
+    .eq("employee_id", employeeId)
+    .eq("organization_id", orgId);
+  return (data ?? []).map((p) => ({
+    id: p.id as string,
+    kind: p.kind as EmploymentPeriod["kind"],
+    starts_on: p.starts_on as string,
+    ends_on: (p.ends_on as string | null) ?? null,
+  }));
+}
+
 export async function addEmploymentPeriod(input: {
   employee_id: string;
   kind: "internship" | "contract";
@@ -77,6 +100,14 @@ export async function addEmploymentPeriod(input: {
   await assertEmployee(supabase, orgId, input.employee_id);
   await assertDocument(supabase, orgId, input.document_id);
   if (!input.starts_on) throw new Error("employmentNoStart");
+
+  // Второго незакрытого периода быть не должно: человек не может одновременно
+  // быть стажёром и контрактником. Иначе метка в списке берётся от одного
+  // периода, а отпуск считается от другого — и они спорят друг с другом.
+  if (!input.ends_on) {
+    const open = openPeriodBlocking(await periodsOf(supabase, orgId, input.employee_id));
+    if (open) throw new Error("errPeriodAlreadyOpen");
+  }
 
   const { error } = await supabase.from("employment_periods").insert({
     organization_id: orgId,
@@ -131,6 +162,19 @@ export async function endEmploymentPeriod(input: { id: string; ends_on: string }
   const supabase = await createClient();
   if (!input.ends_on) throw new Error("employmentNoEnd");
 
+  // Период, который ещё не начался, закончить нельзя — и сказать об этом надо
+  // именно так. «Конец раньше начала» здесь формально верно, но человек не
+  // поймёт, что делать: поправить нужно дату НАЧАЛА.
+  const { data: current } = await supabase
+    .from("employment_periods")
+    .select("starts_on")
+    .eq("id", input.id)
+    .eq("organization_id", session.organization!.id)
+    .maybeSingle();
+  if (current && input.ends_on < (current.starts_on as string)) {
+    throw new Error("errPeriodNotStarted");
+  }
+
   const { data, error } = await supabase
     .from("employment_periods")
     .update({ ends_on: input.ends_on })
@@ -141,6 +185,62 @@ export async function endEmploymentPeriod(input: { id: string; ends_on: string }
   if (error) throw new Error(explainDbError(error));
   if (data) {
     await logEmployment(session, data.employee_id as string, "period_ended", {
+      ends_on: input.ends_on,
+    });
+    revalidatePath(`/employees/${data.employee_id as string}`);
+  }
+}
+
+/**
+ * Правка дат периода.
+ *
+ * Без неё ошибка ввода была неисправима: удалять периоды нельзя (история только
+ * на добавление), а «Закончить» на ещё не начавшемся периоде упирается в
+ * проверку «конец не раньше начала». Человек с опечаткой в дате оставался
+ * запертым. Правка дат — не нарушение append-only: строка остаётся, меняются
+ * её значения, и это записывается в общий журнал.
+ */
+export async function setEmploymentPeriodDates(input: {
+  id: string;
+  starts_on: string;
+  ends_on: string | null;
+}) {
+  const session = await requireHr();
+  const supabase = await createClient();
+  if (!input.starts_on) throw new Error("employmentNoStart");
+  // Проверяем здесь, а не только в базе: сообщение о причине человеку нужнее
+  // технического отказа ограничения.
+  if (input.ends_on && input.ends_on < input.starts_on) {
+    throw new Error("errDatesConflict");
+  }
+
+  const { data: owner } = await supabase
+    .from("employment_periods")
+    .select("employee_id")
+    .eq("id", input.id)
+    .eq("organization_id", session.organization!.id)
+    .maybeSingle();
+  if (!owner) throw new Error("Not found");
+  // Снять дату конца можно только если других открытых периодов нет.
+  if (!input.ends_on) {
+    const open = openPeriodBlocking(
+      await periodsOf(supabase, session.organization!.id, owner.employee_id as string),
+      input.id,
+    );
+    if (open) throw new Error("errPeriodAlreadyOpen");
+  }
+
+  const { data, error } = await supabase
+    .from("employment_periods")
+    .update({ starts_on: input.starts_on, ends_on: input.ends_on || null })
+    .eq("id", input.id)
+    .eq("organization_id", session.organization!.id)
+    .select("employee_id")
+    .maybeSingle();
+  if (error) throw new Error(explainDbError(error));
+  if (data) {
+    await logEmployment(session, data.employee_id as string, "period_dates_changed", {
+      starts_on: input.starts_on,
       ends_on: input.ends_on,
     });
     revalidatePath(`/employees/${data.employee_id as string}`);

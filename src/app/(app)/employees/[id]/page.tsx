@@ -12,7 +12,7 @@ import { getSignedUrl, getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OnboardingChecklist } from "@/components/personnel/onboarding-checklist";
 import { EmploymentHistory, type PeriodView } from "@/components/personnel/employment-history";
-import { contractSince } from "@/lib/personnel/employment-periods";
+import { vacationBaseFor } from "@/lib/personnel/employment-periods";
 
 // Подпись документа в выборе договора к периоду. Тот же словарь, что в разделе
 // документов; держать его здесь дешевле, чем экспортировать из клиентского
@@ -194,7 +194,9 @@ export default async function EmployeeDetailPage({
 
   const vacationOpts = {
     employedSince: e.employed_since,
-    contractSince: contractSince(periods),
+    // Три состояния, а не два: истории нет — считаем от даты приёма; история
+    // есть без контракта — не начисляем вовсе; контракт есть — от него.
+    contractSince: vacationBaseFor(periods),
     prorated: e.vacation_prorated,
   };
   const remaining = remainingVacation(e.vacation_days_per_year, leavesThisYear, year, {
@@ -703,6 +705,7 @@ export default async function EmployeeDetailPage({
         // Периоды по RLS пишет только кадровик. Показывать кнопки автопарку
         // значило бы обещать действие, которое отобьётся отказом.
         canEdit={canEditModule(session, "hr")}
+        timezone={session.organization.timezone}
       />
 
       <OnboardingChecklist

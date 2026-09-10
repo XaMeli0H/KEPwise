@@ -76,6 +76,13 @@ export function proratedEntitlement(
   opts?: { prorated?: boolean; contractSince?: string | null },
 ): number | null {
   if (entitlement == null) return null;
+  // Явный `null` — история занятости заведена, но рабочего контракта в ней ещё
+  // нет. Начислять нечего: правило «расчёт со дня рабочего контракта» значит,
+  // что во время стажировки отпуск не капает, иначе к концу практики повиснут
+  // дни, которые при расставании придётся выплачивать деньгами.
+  //
+  // Отличается от `undefined` — там истории нет вовсе, и мы считаем по-старому.
+  if (opts?.contractSince === null) return 0;
   const since = vacationBaseSince(employedSince, opts?.contractSince);
   if (!since) return entitlement;
   const startYear = Number(since.slice(0, 4));
@@ -93,9 +100,10 @@ export interface VacationOpts {
   countStatuses?: LeaveStatus[];
   employedSince?: string | null;
   /**
-   * Начало первого рабочего контракта. Если задано — база расчёта именно оно,
-   * а не employedSince: стажировка в стаж не идёт. Не задано (периодов ещё нет)
-   * — считаем по-старому, от даты приёма.
+   * Начало первого рабочего контракта — три разных значения:
+   *   дата        — база расчёта именно она, а не employedSince;
+   *   `null`      — история заведена, контракта в ней НЕТ: начислено ноль;
+   *   не передано — истории нет вовсе, считаем по-старому от даты приёма.
    */
   contractSince?: string | null;
   /** Служебная поправка. Её больше не вводят руками — см. adjustmentForBalance. */

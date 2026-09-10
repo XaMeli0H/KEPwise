@@ -69,10 +69,18 @@ function cleanRoles(roles: string[]): string[] {
   return [...new Set(roles.filter(isJobRole))];
 }
 
+/**
+ * Срок пункта приёма — дни, а не годы. Верхняя граница нужна не от вредности:
+ * без неё в поле уезжает 999999 (две с половиной тысячи лет), напоминание по
+ * такому пункту не сработает никогда, и человек об этом не узнает.
+ */
+const MAX_DUE_DAYS = 365;
+
 function cleanDueDays(value: number | null): number | null {
   if (value === null || !Number.isFinite(value)) return null;
   const days = Math.round(value);
-  return days > 0 ? days : null;
+  if (days <= 0) return null;
+  return Math.min(days, MAX_DUE_DAYS);
 }
 
 export async function addOnboardingItem(input: {

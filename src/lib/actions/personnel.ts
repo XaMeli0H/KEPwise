@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext, isAdmin } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { todayIn } from "@/lib/i18n/datetime";
 import { renderAusweisNoticeHtml } from "@/lib/report/ausweis-notice-html";
 import { assertOwned } from "./ownership";
 import type { DocumentType, EmploymentType } from "@/types/database";
@@ -327,7 +328,9 @@ export async function archiveEmployee(input: {
       employed_until:
         input.employed_until ??
         current?.employed_until ??
-        new Date().toISOString().slice(0, 10),
+        // В поясе фирмы: UTC до двух ночи по Берлину показывает вчера, и в
+        // кадровой карточке появлялась дата увольнения задним числом.
+        todayIn(session.organization!.timezone),
     })
     .eq("id", input.id)
     .eq("organization_id", orgId);
@@ -403,7 +406,7 @@ export async function recordAusweisNotice(input: { employee_id: string }) {
     .maybeSingle();
   const plzCity = [profile?.postal_code, profile?.city].filter((s) => s && s.trim()).join(" ");
   const orgAddress = [profile?.street, plzCity].filter((s) => s && s.trim()).join(", ");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIn(session.organization!.timezone);
 
   const html = renderAusweisNoticeHtml({
     orgName: session.organization!.name,

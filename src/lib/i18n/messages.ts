@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    errPeriodAlreadyOpen: "Bei dieser Person läuft schon ein Zeitraum. Beende ihn zuerst oder übernimm sie mit «Auf Vertrag übernehmen».",
+    errPeriodNotStarted: "Dieser Zeitraum hat noch nicht begonnen — es gibt nichts zu beenden. Korrigiere zuerst das Anfangsdatum.",
     errContractBeforeInternship: "Der Vertrag kann nicht vor dem Praktikum beginnen. Korrigiere zuerst das Anfangsdatum des Praktikums.",
     errOwnerProtected: "Den Firmeninhaber kann man weder einschränken noch abschalten — sonst bleibt niemand, der die Zugänge vergibt. Übertrage zuerst den Besitz.",
     errDeleteFailed: "Löschen hat nicht geklappt. Vielleicht wird der Eintrag noch verwendet — versuch es erneut oder schick ihn ins Archiv.",
@@ -1541,6 +1543,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    errPeriodAlreadyOpen: "У человека уже идёт период. Сначала закончи его — или переведи кнопкой «Перевести на контракт».",
+    errPeriodNotStarted: "Этот период ещё не начался — заканчивать нечего. Поправь сначала дату начала.",
     errContractBeforeInternship: "Контракт не может начинаться раньше стажировки. Поправь сначала дату начала стажировки.",
     errOwnerProtected: "Владельца компании нельзя ограничить или отключить — иначе некому выдавать доступы. Сначала передай владение.",
     errDeleteFailed: "Удалить не получилось. Возможно, запись ещё где-то используется — попробуй ещё раз или отправь её в архив.",
@@ -3033,6 +3037,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    errPeriodAlreadyOpen: "Persoana are deja o perioadă în curs. Încheie-o mai întâi sau folosește «Trecere pe contract».",
+    errPeriodNotStarted: "Această perioadă nu a început încă — nu e nimic de încheiat. Corectează mai întâi data de început.",
     errContractBeforeInternship: "Contractul nu poate începe înaintea practicii. Corectează mai întâi data de început a practicii.",
     errOwnerProtected: "Proprietarul firmei nu poate fi limitat sau dezactivat — altfel nu mai are cine da accesele. Transferă mai întâi proprietatea.",
     errDeleteFailed: "Ștergerea nu a reușit. Poate înregistrarea e încă folosită — mai încearcă sau trimite-o în arhivă.",
@@ -4525,6 +4531,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    errPeriodAlreadyOpen: "This person already has an ongoing period. End it first, or use “Move to a contract”.",
+    errPeriodNotStarted: "This period hasn’t started yet — there’s nothing to end. Fix the start date first.",
     errContractBeforeInternship: "The contract can’t start before the internship. Fix the internship start date first.",
     errOwnerProtected: "You can’t restrict or deactivate the company owner — otherwise nobody is left to grant access. Transfer ownership first.",
     errDeleteFailed: "Deleting didn’t work. The record may still be in use — try again or send it to the archive.",
@@ -6017,6 +6025,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    errPeriodAlreadyOpen: "Bu kişinin süren bir dönemi zaten var. Önce onu bitir ya da «Sözleşmeye geçir» ile devret.",
+    errPeriodNotStarted: "Bu dönem henüz başlamadı — bitirilecek bir şey yok. Önce başlangıç tarihini düzelt.",
     errContractBeforeInternship: "Sözleşme, stajdan önce başlayamaz. Önce stajın başlangıç tarihini düzelt.",
     errOwnerProtected: "Firma sahibi kısıtlanamaz veya kapatılamaz — yoksa erişim verecek kimse kalmaz. Önce sahipliği devret.",
     errDeleteFailed: "Silme başarısız oldu. Kayıt hâlâ kullanılıyor olabilir — tekrar dene ya da arşive gönder.",
@@ -7509,6 +7519,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    errPeriodAlreadyOpen: "Ta osoba ma już trwający okres. Najpierw go zakończ albo użyj „Przenieś na umowę”.",
+    errPeriodNotStarted: "Ten okres jeszcze się nie zaczął — nie ma czego kończyć. Popraw najpierw datę początku.",
     errContractBeforeInternship: "Umowa nie może zacząć się przed praktyką. Popraw najpierw datę początku praktyki.",
     errOwnerProtected: "Właściciela firmy nie można ograniczyć ani wyłączyć — inaczej nie będzie komu nadawać dostępów. Najpierw przekaż własność.",
     errDeleteFailed: "Nie udało się usunąć. Wpis może być jeszcze używany — spróbuj ponownie albo wyślij go do archiwum.",

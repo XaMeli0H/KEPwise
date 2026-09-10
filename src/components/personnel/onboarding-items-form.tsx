@@ -34,6 +34,9 @@ export function OnboardingItemsForm({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState("");
+  // Подсчёт «в скольких карточках отмечен пункт» идёт к серверу и занимает
+  // заметное время. Без индикации человек жмёт «Удалить» второй раз.
+  const [counting, setCounting] = useState<string | null>(null);
 
   const run = (fn: () => Promise<unknown>) => {
     setError(null);
@@ -62,12 +65,15 @@ export function OnboardingItemsForm({
 
   const remove = async (item: OnboardingItemRow) => {
     setError(null);
+    setCounting(item.id);
     let used = 0;
     try {
       used = await countOnboardingItemUsage(item.id);
     } catch {
       // Число не посчиталось — спрашиваем без него. Молча удалять хуже, чем
       // спросить без цифры.
+    } finally {
+      setCounting(null);
     }
     // Подстановку делаем руками: `tFormat` берёт текст из полного словаря шести
     // локалей, а у клиента лежит только активная.
@@ -184,6 +190,7 @@ export function OnboardingItemsForm({
               <Input
                 type="number"
                 min={1}
+                max={365}
                 inputMode="numeric"
                 defaultValue={item.dueDays ?? ""}
                 disabled={pending}
@@ -196,7 +203,8 @@ export function OnboardingItemsForm({
 
             <Button
               variant="ghost"
-              disabled={pending}
+              disabled={pending || counting === item.id}
+              loading={counting === item.id}
               onClick={() => void remove(item)}
               className="ml-auto min-h-9 px-3 text-danger"
             >
