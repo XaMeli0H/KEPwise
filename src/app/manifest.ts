@@ -4,8 +4,13 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "KEPwise",
     short_name: "KEPwise",
-    description: "Schluss mit dem Chaos: Fuhrpark, Fahrer und Touren — alles in einer App.",
-    start_url: "/",
+    description:
+      "Fuhrpark, Personal, Werkstatt, Tankkarten und Versicherungen — alles in einer App.",
+    // Установленное приложение открывается СРАЗУ в автопарке, а не на лендинге.
+    // Раньше здесь стоял «/», и это работало только потому, что лендинг сам
+    // уводил вошедших в /fleet; с 10.09 он этого не делает (по ссылке на сайт
+    // человек должен видеть сайт). Не вошедшего middleware отправит на /login.
+    start_url: "/fleet",
     display: "standalone",
     orientation: "portrait",
     background_color: "#f8fafc",

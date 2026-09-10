@@ -3,7 +3,7 @@ import { updateSession } from "@/lib/supabase/middleware";
 
 const PUBLIC_PATHS = [
   // Лендинг: «/» публичный (точное совпадение — startsWith даёт лишь "//…").
-  // Залогиненных сам page.tsx уводит в /fleet.
+  // Вошедших он тоже показывает: с 10.09 автоматического ухода в /fleet нет.
   "/",
   "/login",
   "/auth/callback",

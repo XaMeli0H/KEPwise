@@ -7,7 +7,12 @@ import type { Locale } from "@/lib/i18n/messages";
 
 export interface LandingCopy {
   meta: { title: string; description: string };
-  header: { login: string; cta: string };
+  header: {
+    login: string;
+    /** Для уже вошедшего: лендинг его больше не уводит внутрь автоматически. */
+    app: string;
+    cta: string;
+  };
   hero: {
     eyebrow: string;
     title1: string;
@@ -150,7 +155,7 @@ const de: LandingCopy = {
     description:
       "Die App für Subunternehmer in der Paketlogistik: Fuhrpark, Personal, Werkstatt, Tankkarten, Versicherungen und die Eintragung bei der Bundesnetzagentur — mobil und in 6 Sprachen.",
   },
-  header: { login: "Login", cta: "30 Tage testen" },
+  header: { login: "Login", app: "Zur App", cta: "30 Tage testen" },
   hero: {
     eyebrow: "Für Subunternehmer in der Paketlogistik",
     title1: "Sie führen einen Betrieb.",
@@ -441,7 +446,7 @@ const ru: LandingCopy = {
     description:
       "Приложение для субподрядчиков посылочной логистики: автопарк, кадры, мастерская, топливные карты, страховки и внесение в реестр Bundesnetzagentur — с телефона, на 6 языках.",
   },
-  header: { login: "Войти", cta: "Тест 30 дней" },
+  header: { login: "Войти", app: "В приложение", cta: "Тест 30 дней" },
   hero: {
     eyebrow: "Для субподрядчиков в доставке посылок",
     title1: "Вы управляете фирмой.",
@@ -732,7 +737,7 @@ const ro: LandingCopy = {
     description:
       "Aplicația pentru subcontractori în livrarea de colete: flotă, personal, atelier, carduri de carburant, asigurări și înscrierea la Bundesnetzagentur — mobil, în 6 limbi.",
   },
-  header: { login: "Autentificare", cta: "Test 30 de zile" },
+  header: { login: "Autentificare", app: "La aplicație", cta: "Test 30 de zile" },
   hero: {
     eyebrow: "Pentru subcontractori în livrarea de colete",
     title1: "Conduceți o firmă.",
@@ -1022,7 +1027,7 @@ const en: LandingCopy = {
     description:
       "The app for parcel-logistics subcontractors: fleet, staff, workshop, fuel cards, insurance and the Bundesnetzagentur registration — mobile, in 6 languages.",
   },
-  header: { login: "Log in", cta: "Try 30 days" },
+  header: { login: "Log in", app: "Open the app", cta: "Try 30 days" },
   hero: {
     eyebrow: "For parcel-logistics subcontractors",
     title1: "You run a business.",
@@ -1312,7 +1317,7 @@ const tr: LandingCopy = {
     description:
       "Paket lojistiğindeki taşeronlar için uygulama: filo, personel, atölye, yakıt kartları, sigortalar ve Bundesnetzagentur kaydı — mobil ve 6 dilde.",
   },
-  header: { login: "Giriş", cta: "30 gün deneyin" },
+  header: { login: "Giriş", app: "Uygulamaya git", cta: "30 gün deneyin" },
   hero: {
     eyebrow: "Paket lojistiğindeki taşeronlar için",
     title1: "Siz bir işletme yönetiyorsunuz.",
@@ -1602,7 +1607,7 @@ const pl: LandingCopy = {
     description:
       "Aplikacja dla podwykonawców w logistyce paczkowej: flota, kadry, warsztat, karty paliwowe, ubezpieczenia i wpis do Bundesnetzagentur — mobilnie, w 6 językach.",
   },
-  header: { login: "Zaloguj się", cta: "Test 30 dni" },
+  header: { login: "Zaloguj się", app: "Do aplikacji", cta: "Test 30 dni" },
   hero: {
     eyebrow: "Dla podwykonawców w logistyce paczkowej",
     title1: "Prowadzicie firmę.",

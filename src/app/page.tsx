@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import type { Metadata } from "next";
 import { getSessionContext } from "@/lib/auth/session";
@@ -64,8 +63,10 @@ export async function generateMetadata(): Promise<Metadata> {
 // выглядит одинаково у всех. Язык — как на /login: cookie/Accept-Language,
 // плюс явный переключатель в шапке.
 export default async function HomePage() {
+  // Вошедшего НЕ уводим внутрь автоматически (решение 10.09): по ссылке на
+  // лендинг человек должен видеть лендинг — показать партнёру, перечитать
+  // условия. Сессия нужна только чтобы поменять пункт меню на «в приложение».
   const session = await getSessionContext();
-  if (session) redirect("/fleet");
 
   const locale = await requestLocale();
   const t = landingFor(locale);
@@ -88,10 +89,10 @@ export default async function HomePage() {
           <nav className="flex items-center gap-1.5 sm:gap-3">
             <LangSwitcher current={locale} />
             <Link
-              href="/login"
+              href={session ? "/fleet" : "/login"}
               className="rounded-full px-2.5 py-2 text-sm font-medium text-slate-300 hover:text-white"
             >
-              {t.header.login}
+              {session ? t.header.app : t.header.login}
             </Link>
             <a
               href={SHOW_PRICING ? "#start" : "#preis"}
