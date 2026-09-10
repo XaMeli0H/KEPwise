@@ -73,7 +73,8 @@ const jsonLd = {
       name: "KEPwise",
       applicationCategory: "BusinessApplication",
       operatingSystem: "Web",
-      description: "Schluss mit dem Chaos: Fuhrpark, Fahrer und Touren — alles in einer App.",
+      description:
+        "Die App für Subunternehmer in der Paketlogistik: Fuhrpark, Personal, Werkstatt, Tankkarten, Versicherungen und die Eintragung bei der Bundesnetzagentur — mobil und in 6 Sprachen.",
       url: siteUrl,
     },
   ],

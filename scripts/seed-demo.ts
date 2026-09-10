@@ -13,6 +13,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { resolve } from "path";
 import { createHmac } from "node:crypto";
 import sharp from "sharp";
+import { WHATS_NEW_VERSION } from "../src/lib/whats-new";
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env.local");
@@ -163,7 +164,14 @@ async function main() {
 
   // --- Демо-юзер (владелец) ---
   const userId = await ensureUser(DEMO_EMAIL, DEMO_PASSWORD, "Demo Admin");
-  await supabase.from("profiles").upsert({ id: userId, full_name: "Demo Admin", locale: "de" });
+  // whats_new_seen — сразу текущая версия: плашка «Что нового» модальная и
+  // перекрывает КАЖДЫЙ экран съёмки (проверено — 8 одинаковых кадров).
+  await supabase.from("profiles").upsert({
+    id: userId,
+    full_name: "Demo Admin",
+    locale: "de",
+    whats_new_seen: WHATS_NEW_VERSION,
+  });
 
   // AVV принят «при создании» — иначе после пересева организация упирается в
   // гейт согласия и приложение не показывает контент под старой сессией.
@@ -860,6 +868,486 @@ async function main() {
     );
     if (error) throw error;
     console.log("Inserted fresh inspections for all vans");
+  }
+
+  // ══════════════════════════════════════════════════════════════════════
+  // Модули, появившиеся после июльской съёмки лендинга: Marktzugang, склад
+  // и оборудование мастерской, топливные карты, страховки, передача авто.
+  // Без них новые секции лендинга снимать не с чего.
+  // ══════════════════════════════════════════════════════════════════════
+  const dayISO = (n: number) => plusDays(n);
+  const yearsBack = (n: number) => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() - n);
+    return d.toISOString().slice(0, 10);
+  };
+
+  // --- Праздники: именинник и юбиляр ровно сегодня ---------------------
+  // Только по флагу DEMO_BIRTHDAY_TODAY=1. Праздничная плашка модальна не по
+  // форме, но по эффекту: она висит СВЕРХУ КАЖДОГО экрана и съедает четверть
+  // кадра, поэтому в общем прогоне скриншотов лендинга её быть не должно.
+  // Порядок съёмки: обычный сид → все экраны → этот флаг → SCREENSHOTS_ONLY=birthday.png.
+  if (process.env.DEMO_BIRTHDAY_TODAY === "1") {
+    const todayMD = new Date().toISOString().slice(5, 10);
+    const f03 = emp("F-03");
+    const f05 = emp("F-05");
+    if (f03) {
+      await supabase.from("employees").update({ birth_date: `1978-${todayMD}` }).eq("id", f03.id);
+    }
+    if (f05) {
+      await supabase.from("employees").update({ employed_since: yearsBack(3) }).eq("id", f05.id);
+    }
+    console.log("Birthday today (F-03) and work anniversary today (F-05)");
+  }
+
+  // --- Marktzugang по § 6 PostG ----------------------------------------
+  {
+    await supabase.from("ma_company_profiles").upsert(
+      {
+        organization_id: orgId,
+        legal_form: "GmbH",
+        hr_registered: true,
+        hr_number: "HRB 24188",
+        hr_court: "Amtsgericht Charlottenburg",
+        street: "Gewerbestraße 8",
+        postal_code: "12347",
+        city: "Berlin",
+        homepage: "www.demo-transport.de",
+        branches: [],
+        clients: ["GLS Germany", "DPD Deutschland"],
+        contact_name: "Mustermann, Max",
+        contact_function: "Geschäftsführer",
+        contact_phone: "+49 30 000 00 00",
+        contact_email: "info@demo-transport.de",
+        bnetza_status: "provisional",
+        bnetza_applied_on: dayISO(-150),
+        bnetza_stammnummer: "812345",
+        bnetza_provisional_until: "2027-03-31",
+      },
+      { onConflict: "organization_id" },
+    );
+
+    const { data: hasSub } = await supabase
+      .from("ma_subcontractors")
+      .select("id")
+      .eq("organization_id", orgId)
+      .limit(1);
+    if (!hasSub?.length) {
+      await supabase
+        .from("ma_subcontractors")
+        .insert({ organization_id: orgId, name: "Flink Kurier UG", address: "Hansastr. 8, 12349 Berlin" });
+    }
+
+    const { data: hasMaDocs } = await supabase
+      .from("ma_documents")
+      .select("id")
+      .eq("organization_id", orgId)
+      .limit(1);
+    if (!hasMaDocs?.length) {
+      // label и valid_until заданы у КАЖДОЙ строки: PostgREST строит колонки
+      // пачки по объединению ключей и подставил бы NULL вместо DB-default.
+      const { error: maErr } = await supabase.from("ma_documents").insert([
+        { organization_id: orgId, doc_type: "bnetza", label: "Eingangsbestätigung BNetzA", issued_on: dayISO(-150), valid_until: null },
+        { organization_id: orgId, doc_type: "gewerbeanmeldung", label: "", issued_on: dayISO(-300), valid_until: null },
+        { organization_id: orgId, doc_type: "schuldnerverzeichnis", label: "", issued_on: dayISO(-340), valid_until: null },
+        { organization_id: orgId, doc_type: "finanzamt", label: "", issued_on: dayISO(-400), valid_until: null },
+        { organization_id: orgId, doc_type: "gemeindesteueramt", label: "", issued_on: dayISO(-30), valid_until: null },
+        { organization_id: orgId, doc_type: "erklaerung_strafverfahren", label: "", issued_on: dayISO(-50), valid_until: null },
+        { organization_id: orgId, doc_type: "fuehrungszeugnis", label: "", issued_on: dayISO(-80), valid_until: null },
+        { organization_id: orgId, doc_type: "gueterkraft_lizenz", label: "", issued_on: dayISO(-700), valid_until: dayISO(-30) },
+        { organization_id: orgId, doc_type: "zuverlaessigkeitsnachweis", label: "TÜV Rheinland", issued_on: dayISO(-30), valid_until: null },
+      ]);
+      if (maErr) throw maErr;
+      console.log("Seeded Marktzugang profile and 9 documents");
+    }
+  }
+
+  // --- Мастерская: склад, движения, оборудование, UVV ------------------
+  {
+    const { count: itemCount } = await supabase
+      .from("workshop_items")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!itemCount) {
+      const sprinter = { make: "MERCEDES-BENZ", model: "Sprinter" };
+      const crafter = { make: "VOLKSWAGEN", model: "Crafter" };
+      const transit = { make: "FORD", model: "Transit" };
+      // stock/used/price — только для генерации движений, в таблицу не идут.
+      // Четыре позиции осознанно ниже минимума: иначе плашку «Докупить» не снять.
+      const CATALOG = [
+        { name: "Sommerreifen 235/65 R16C", category: "tires", unit: "pcs", min_quantity: 8, compatible_models: [sprinter, crafter], part_number: "SR-23565", stock: 14, used: 6, price: 118.5 },
+        { name: "Winterreifen 235/65 R16C", category: "tires", unit: "pcs", min_quantity: 8, compatible_models: [sprinter, crafter], part_number: "WR-23565", stock: 4, used: 4, price: 132 },
+        { name: "Sommerreifen 215/75 R16C", category: "tires", unit: "pcs", min_quantity: 4, compatible_models: [transit], part_number: "SR-21575", stock: 8, used: 0, price: 104 },
+        { name: "Bremsbeläge vorn (Sprinter)", category: "brakes", unit: "set", min_quantity: 3, compatible_models: [sprinter], part_number: "BB-SPR-V", stock: 4, used: 2, price: 58.9 },
+        { name: "Bremsbeläge hinten (Sprinter)", category: "brakes", unit: "set", min_quantity: 2, compatible_models: [sprinter], part_number: "BB-SPR-H", stock: 1, used: 3, price: 52.4 },
+        { name: "Bremsscheiben vorn", category: "brakes", unit: "set", min_quantity: 2, compatible_models: [sprinter, crafter], part_number: "BS-SPR-V", stock: 3, used: 1, price: 96 },
+        { name: "Motoröl 5W-30", category: "fluids", unit: "liter", min_quantity: 20, compatible_models: [], part_number: "OIL-5W30", stock: 32, used: 18, price: 6.8 },
+        { name: "AdBlue", category: "fluids", unit: "liter", min_quantity: 30, compatible_models: [], part_number: "ADBLUE", stock: 22, used: 15, price: 0.9 },
+        { name: "Kühlflüssigkeit G12", category: "fluids", unit: "liter", min_quantity: 10, compatible_models: [], part_number: "COOL-G12", stock: 14, used: 6, price: 4.2 },
+        { name: "Ölfilter (Sprinter/Crafter)", category: "filters", unit: "pcs", min_quantity: 5, compatible_models: [sprinter, crafter], part_number: "OF-100", stock: 9, used: 4, price: 9.5 },
+        { name: "Luftfilter (Sprinter)", category: "filters", unit: "pcs", min_quantity: 3, compatible_models: [sprinter], part_number: "LF-310", stock: 2, used: 2, price: 14.3 },
+        { name: "Innenraumfilter", category: "filters", unit: "pcs", min_quantity: 4, compatible_models: [sprinter, crafter], part_number: "IF-450", stock: 7, used: 3, price: 11.2 },
+        { name: "Scheibenwischer 60 cm", category: "consumables", unit: "pcs", min_quantity: 6, compatible_models: [], part_number: "SW-60", stock: 3, used: 7, price: 7.2 },
+        { name: "Glühlampen H7", category: "consumables", unit: "pcs", min_quantity: 10, compatible_models: [], part_number: "H7-12V", stock: 12, used: 8, price: 3.1 },
+        { name: "Bremsenreiniger 500 ml", category: "consumables", unit: "pcs", min_quantity: 6, compatible_models: [], part_number: "BR-500", stock: 9, used: 5, price: 3.6 },
+        { name: "Keilrippenriemen", category: "other", unit: "pcs", min_quantity: 2, compatible_models: [sprinter, crafter], part_number: "KRR-6PK", stock: 3, used: 1, price: 28.5 },
+      ];
+      const { data: items, error: itemsErr } = await supabase
+        .from("workshop_items")
+        .insert(
+          CATALOG.map((c) => ({
+            organization_id: orgId,
+            name: c.name,
+            category: c.category,
+            unit: c.unit,
+            min_quantity: c.min_quantity,
+            compatible_models: c.compatible_models,
+            part_number: c.part_number,
+          })),
+        )
+        .select("id, name");
+      if (itemsErr) throw itemsErr;
+      const itemId = new Map((items ?? []).map((r) => [r.name, r.id]));
+
+      const { data: vans } = await supabase
+        .from("vehicles")
+        .select("id")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false);
+      const vanId = (i: number) => vans?.[i % (vans?.length || 1)]?.id ?? null;
+
+      const moves = CATALOG.flatMap((c, i) => {
+        const rows = [
+          {
+            organization_id: orgId,
+            item_id: itemId.get(c.name),
+            kind: "in",
+            quantity: c.stock + c.used,
+            unit_price: c.price,
+            vehicle_id: null as string | null,
+            occurred_on: dayISO(-(55 + (i % 6) * 9)),
+            note: "",
+            recorded_by: userId,
+          },
+        ];
+        if (c.used > 0) {
+          rows.push({
+            organization_id: orgId,
+            item_id: itemId.get(c.name),
+            kind: "out",
+            quantity: c.used,
+            unit_price: null as unknown as number,
+            vehicle_id: vanId(i),
+            occurred_on: dayISO(-(2 + (i % 19))),
+            note: "",
+            recorded_by: userId,
+          });
+        }
+        return rows;
+      });
+      const { error: movesErr } = await supabase.from("workshop_movements").insert(moves);
+      if (movesErr) throw movesErr;
+
+      const { data: eq, error: eqErr } = await supabase
+        .from("workshop_equipment")
+        .insert([
+          { organization_id: orgId, name: "Hebebühne Consul H300", description: "2-Säulen-Hebebühne, 3 t", purchased_on: dayISO(-700), purchase_cost: 6400, supplier: "Consul", serial_number: "CH300-4471", uvv_interval_months: 12, warranty_until: null },
+          { organization_id: orgId, name: "Kompressor Atlas 90 L", description: "Druckluft für Werkstatt und Reifen", purchased_on: dayISO(-1100), purchase_cost: 890, supplier: "Atlas", serial_number: "AT90-0192", uvv_interval_months: 24, warranty_until: null },
+          { organization_id: orgId, name: "Reifenmontiermaschine RM-500", description: "Montage/Demontage bis 24 Zoll", purchased_on: dayISO(-430), purchase_cost: 3250, supplier: "ATH-Heinl", serial_number: "RM500-2210", uvv_interval_months: 12, warranty_until: null },
+          { organization_id: orgId, name: "Diagnosegerät OBD Pro", description: "Fehlerspeicher, Serviceintervall zurücksetzen", purchased_on: dayISO(-150), purchase_cost: 890, supplier: "Autel", serial_number: "AUT-OBD-4417", uvv_interval_months: null, warranty_until: dayISO(210) },
+          { organization_id: orgId, name: "Werkstattwagen mit Werkzeug", description: "7 Schubladen, Grundausstattung", purchased_on: dayISO(-260), purchase_cost: 1180, supplier: "Hazet", serial_number: "HZ-7SD-118", uvv_interval_months: null, warranty_until: null },
+        ])
+        .select("id, name");
+      if (eqErr) throw eqErr;
+      const eqId = new Map((eq ?? []).map((r) => [r.name, r.id]));
+      const { error: checksErr } = await supabase.from("workshop_equipment_checks").insert([
+        // Подъёмник: следующая UVV примерно через 25 дней → «скоро».
+        { organization_id: orgId, equipment_id: eqId.get("Hebebühne Consul H300"), checked_on: dayISO(-340), result: "passed", recorded_by: userId },
+        // Компрессор: интервал 24 мес, проверка 800 дней назад → просрочена.
+        { organization_id: orgId, equipment_id: eqId.get("Kompressor Atlas 90 L"), checked_on: dayISO(-800), result: "passed", recorded_by: userId },
+      ]);
+      if (checksErr) throw checksErr;
+      console.log("Seeded workshop stock, movements, equipment and UVV checks");
+    }
+  }
+
+  // --- Топливные карты --------------------------------------------------
+  {
+    const { count: cardCount } = await supabase
+      .from("fuel_cards")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!cardCount) {
+      const holder = (code: string) => emp(code)?.id ?? null;
+      // Состояния подобраны так, чтобы на одном экране были видны все случаи:
+      // карты на руках, одна истекает на днях, одна просрочена, одна
+      // заблокирована, одна свободная на базе.
+      const CARDS = [
+        { card_number: "7008 4412 0001", valid_until: dayISO(500), holder: holder("F-01"), status: "active", pin: "4417", norm: 9.5, limit: 200 },
+        { card_number: "7008 4412 0002", valid_until: dayISO(430), holder: holder("F-02"), status: "active", pin: "8123", norm: 9.8, limit: 160 },
+        { card_number: "7008 4412 0003", valid_until: dayISO(365), holder: holder("F-03"), status: "active", pin: null, norm: 10.2, limit: 220 },
+        { card_number: "7008 4412 0004", valid_until: dayISO(18), holder: holder("F-04"), status: "active", pin: "2290", norm: 9.0, limit: 180 },
+        { card_number: "7008 4412 0005", valid_until: dayISO(-9), holder: holder("F-05"), status: "active", pin: null, norm: 9.4, limit: 200 },
+        { card_number: "7008 4412 0006", valid_until: dayISO(280), holder: null, status: "blocked", pin: null, norm: null, limit: null },
+        { card_number: "7008 4412 0007", valid_until: dayISO(600), holder: null, status: "active", pin: "5561", norm: null, limit: null },
+      ];
+      const { data: cards, error: cardsErr } = await supabase
+        .from("fuel_cards")
+        .insert(
+          CARDS.map((c) => ({
+            organization_id: orgId,
+            provider: "Hoyer",
+            card_number: c.card_number,
+            valid_until: c.valid_until,
+            status: c.status,
+            consumption_norm: c.norm,
+            monthly_limit_liters: c.limit,
+            current_holder_id: c.holder,
+          })),
+        )
+        .select("id, card_number");
+      if (cardsErr) throw cardsErr;
+      const cardId = new Map((cards ?? []).map((c) => [c.card_number, c.id]));
+
+      const issued = CARDS.filter((c) => c.holder).map((c, i) => ({
+        organization_id: orgId,
+        card_id: cardId.get(c.card_number),
+        action: "issued",
+        employee_id: c.holder,
+        occurred_on: dayISO(-(35 + i * 8)),
+        note: "",
+        recorded_by: userId,
+      }));
+      if (issued.length) {
+        const { error: hErr } = await supabase.from("fuel_card_handovers").insert(issued);
+        if (hErr) throw hErr;
+      }
+      const pins = CARDS.filter((c) => c.pin).map((c) => ({
+        card_id: cardId.get(c.card_number),
+        organization_id: orgId,
+        pin: c.pin as string,
+        updated_by: userId,
+      }));
+      if (pins.length) {
+        const { error: pErr } = await supabase.from("fuel_card_pins").insert(pins);
+        if (pErr) throw pErr;
+      }
+      console.log("Seeded", CARDS.length, "fuel cards with handovers and PINs");
+    }
+  }
+
+  // --- Страховки: фирма, парк, отдельные машины -------------------------
+  {
+    const { count: polCount } = await supabase
+      .from("insurance_policies")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!polCount) {
+      const { data: company, error: cErr } = await supabase
+        .from("insurance_policies")
+        .insert([
+          {
+            organization_id: orgId, scope: "company", vehicle_id: null, kind: "verkehrshaftung",
+            insurer: "KRAVAG-LOGISTIC", policy_number: "VH-4711", broker: "Oeconomia Versicherungsmakler",
+            broker_contact: "+49 30 1234567",
+            // Законный минимум 600 000 €, заказчик требует миллион — в списке
+            // это подсвечивается предупреждением о нехватке покрытия.
+            coverage_amount: 600000, required_coverage: 1000000, deductible: 2500,
+            starts_on: yearsBack(2), expires_on: dayISO(280), main_due_on: dayISO(281),
+            notice_months: 3, note: "Auftraggeber verlangt 1 Mio",
+          },
+          {
+            organization_id: orgId, scope: "company", vehicle_id: null, kind: "betriebshaftpflicht",
+            insurer: "Allianz", policy_number: "BH-2200", broker: "Oeconomia Versicherungsmakler",
+            broker_contact: "+49 30 1234567",
+            coverage_amount: 3000000, required_coverage: null, deductible: 500,
+            starts_on: yearsBack(3), expires_on: null, main_due_on: dayISO(120),
+            notice_months: 3, note: "",
+          },
+          {
+            organization_id: orgId, scope: "fleet", vehicle_id: null, kind: "kfz_haftpflicht",
+            insurer: "HUK-COBURG", policy_number: "FL-9900", broker: "", broker_contact: "",
+            coverage_amount: 50000000, required_coverage: null, deductible: 1000,
+            starts_on: yearsBack(1), expires_on: null, main_due_on: dayISO(200),
+            notice_months: 1, note: "",
+          },
+        ])
+        .select("id, kind");
+      if (cErr) throw cErr;
+      // История взносов тремя ступенями — виден рост цены год к году.
+      const steps = (id: string, base: number) =>
+        [0, 1, 2].map((back) => ({
+          organization_id: orgId,
+          policy_id: id,
+          valid_from: yearsBack(back),
+          amount: Math.round(base * (1 - back * 0.14) * 100) / 100,
+          period: "year",
+        }));
+      const premRows = (company ?? []).flatMap((p) =>
+        steps(p.id, p.kind === "verkehrshaftung" ? 6800 : 2100),
+      );
+      const { error: prErr } = await supabase.from("insurance_premiums").insert(premRows);
+      if (prErr) throw prErr;
+
+      const { data: fleet } = await supabase
+        .from("vehicles")
+        .select("id")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .order("plate_number");
+      const KINDS = ["kfz_haftpflicht", "kfz_teilkasko", "kfz_vollkasko"];
+      const INSURERS = ["HUK-COBURG", "Allianz", "AXA", "R+V"];
+      const vehiclePolicies = (fleet ?? []).map((v, i) => ({
+        organization_id: orgId, scope: "vehicle", vehicle_id: v.id,
+        kind: KINDS[i % KINDS.length], insurer: INSURERS[i % INSURERS.length],
+        policy_number: `VS-${4700 + i}-${new Date().getFullYear()}`,
+        broker: "", broker_contact: "",
+        coverage_amount: null, required_coverage: null,
+        deductible: i % 3 === 0 ? null : [150, 300, 500, 1000][i % 4],
+        starts_on: yearsBack(1),
+        // Один истекает через две недели, остальные — в течение года.
+        expires_on: dayISO(i === 0 ? 14 : 60 + ((i * 41) % 300)),
+        main_due_on: i % 4 === 0 ? dayISO(80 + i) : null,
+        notice_months: i % 4 === 0 ? 3 : null,
+        note: "",
+      }));
+      const { data: vp, error: vpErr } = await supabase
+        .from("insurance_policies")
+        .insert(vehiclePolicies)
+        .select("id");
+      if (vpErr) throw vpErr;
+      const vPrem = (vp ?? []).map((p, i) => ({
+        organization_id: orgId,
+        policy_id: p.id,
+        valid_from: dayISO(-365),
+        amount: 59 + (i % 7) * 12.5,
+        period: i % 4 === 0 ? "year" : "month",
+      }));
+      const { error: vprErr } = await supabase.from("insurance_premiums").insert(vPrem);
+      if (vprErr) throw vprErr;
+      console.log("Seeded", (company?.length ?? 0) + (vp?.length ?? 0), "insurance policies with premium history");
+    }
+  }
+
+  // --- Передача авто: выдача и возврат с подписями ----------------------
+  {
+    const { count: hCount } = await supabase
+      .from("vehicle_handovers")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!hCount) {
+      const { data: vans } = await supabase
+        .from("vehicles")
+        .select("id, plate_number, current_odometer, assigned_employee_id")
+        .eq("organization_id", orgId)
+        .order("plate_number");
+      const hero = vans?.find((v) => v.plate_number === "B-DT 2001");
+      const second = vans?.find((v) => v.plate_number === "B-DT 2002");
+      if (hero && second) {
+        const acts = [
+          {
+            organization_id: orgId, vehicle_id: hero.id,
+            from_employee_id: null, to_employee_id: hero.assigned_employee_id,
+            odometer_km: (hero.current_odometer as number) - 3400,
+            reason: "reassignment", reason_note: null, note: "",
+            status: "submitted", created_by: userId,
+            submitted_at: new Date(Date.now() - 62 * 86400000).toISOString(),
+            fuel_percent: 82, fuel_liters: null, reading_source: "manual",
+          },
+          {
+            organization_id: orgId, vehicle_id: second.id,
+            from_employee_id: null, to_employee_id: second.assigned_employee_id,
+            odometer_km: (second.current_odometer as number) - 1800,
+            reason: "scheduled", reason_note: null, note: "",
+            status: "submitted", created_by: userId,
+            submitted_at: new Date(Date.now() - 21 * 86400000).toISOString(),
+            fuel_percent: 64, fuel_liters: null, reading_source: "manual",
+          },
+        ];
+        const { data: made, error: hErr } = await supabase
+          .from("vehicle_handovers")
+          .insert(acts)
+          .select("id, vehicle_id, to_employee_id");
+        if (hErr) throw hErr;
+
+        // Подписи: водитель принял, представитель фирмы выдал. Росчерк-SVG →
+        // PNG в бакет signatures по боевому пути ${orgId}/${handoverId}/${role}.png.
+        const WAVES: Record<string, string> = {
+          driver_to: "M 20 105 C 60 40, 100 145, 145 85 S 225 45, 262 98 S 340 128, 385 72",
+          company: "M 18 95 C 66 138, 112 34, 158 102 S 238 138, 288 62 S 358 98, 386 90",
+        };
+        for (const act of made ?? []) {
+          const driver = employees?.find((e) => e.id === act.to_employee_id);
+          for (const role of ["driver_to", "company"] as const) {
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><path d="${WAVES[role]}" stroke="#1e2a4a" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`;
+            const png = await sharp(Buffer.from(svg)).png().toBuffer();
+            const path = `${orgId}/${act.id}/${role}.png`;
+            const up = await supabase.storage
+              .from("signatures")
+              .upload(path, png, { contentType: "image/png", upsert: true });
+            if (up.error) throw up.error;
+            const { error: sErr } = await supabase.from("vehicle_handover_signatures").insert({
+              organization_id: orgId,
+              handover_id: act.id,
+              role,
+              signer_employee_id: role === "driver_to" ? (driver?.id ?? null) : null,
+              signer_name: role === "driver_to" ? (driver?.full_name ?? "—") : "Demo Admin",
+              signature_path: path,
+            });
+            if (sErr) throw sErr;
+          }
+        }
+        console.log("Seeded", made?.length ?? 0, "signed vehicle handovers");
+      }
+    }
+  }
+
+  // --- Телематика: подключённый провайдер ------------------------------
+  // Без подключения экран настроек говорит «телематика не подключена» и
+  // «ничего не происходит автоматически» — снимать такое для лендинга нельзя.
+  {
+    const { count: connCount } = await supabase
+      .from("telematics_connections")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!connCount) {
+      const { error: connErr } = await supabase.from("telematics_connections").insert({
+        organization_id: orgId,
+        provider: "reveal",
+        enabled: true,
+        config: { host: "fleet.verizonconnect.eu", odometerFromDevice: false },
+        last_sync_at: new Date(Date.now() - 9 * 3600_000).toISOString(),
+        last_sync_status: "ok",
+        last_sync_message: "8 / 8",
+      });
+      if (connErr) throw connErr;
+      // Ключ лежит открытым текстом (см. readOrgDbSecret) — демо-значение,
+      // боевых ключей в сиде нет и быть не должно.
+      await supabase.from("organization_secrets").insert({
+        organization_id: orgId,
+        name: "TELEMATICS_CREDENTIALS",
+        value: JSON.stringify({ username: "demo@kepwise.local", password: "demo-only" }),
+        updated_by: userId,
+      });
+      const { data: mapped } = await supabase
+        .from("vehicles")
+        .select("id, plate_number")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .order("plate_number");
+      if (mapped?.length) {
+        const { error: mapErr } = await supabase.from("vehicle_telematics_map").insert(
+          mapped.map((v, i) => ({
+            organization_id: orgId,
+            vehicle_id: v.id,
+            external_id: `35${820000000000 + i}`,
+            external_name: v.plate_number as string,
+          })),
+        );
+        if (mapErr) throw mapErr;
+      }
+      console.log("Seeded telematics connection and vehicle mapping");
+    }
   }
 
   // --- Уведомления прочитаны: спокойный колокольчик без красного бейджа ---

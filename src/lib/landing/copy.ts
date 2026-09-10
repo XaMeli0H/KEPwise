@@ -15,30 +15,61 @@ export interface LandingCopy {
     title2Accent: string;
     subtitle: string;
     cta: string;
+    /** Условия под кнопкой: обещание «30 дней» без них — обещание без оговорки. */
+    ctaNote: string;
     ctaWhatsApp: string;
     ctaEmail: string;
+    /** Заготовка сообщения в WhatsApp: пустой чат — барьер для того, кто не любит писать. */
+    waPrefill: string;
     trust: string;
   };
   pains: {
     title: string;
     items: { quote: string; note: string; badge?: string }[];
   };
+  /** Импорт: как фирма заводится файлом, а не руками. */
+  onboarding: {
+    badge: string;
+    title: string;
+    text: string;
+    bullets: string[];
+    shotCaption: string;
+  };
   solutions: {
     title: string;
     subtitle: string;
+    /** Четыре главных — каждое со своим экраном приложения. */
     items: { title: string; bullets: string[]; badge?: string }[];
+    /** Остальное — компактной сеткой: показать, но не растягивать на семь экранов. */
+    moreTitle: string;
+    more: { icon: string; title: string; bullets: string[] }[];
   };
-  damage: {
+  /** Кнопка посреди страницы: от первого экрана до подвала её иначе нет вовсе. */
+  midCta: { text: string; cta: string };
+  /** Ответ на «у меня уже Excel» — возражение, которое иначе не закрыто. */
+  excel: { title: string; text: string };
+  /** Условия подписки без прайс-таблицы: цену называем в разговоре. */
+  price: {
+    title: string;
+    text: string;
+    bullets: string[];
+    cta: string;
+    bigFleet: string;
+  };
+  /** Передача авто: выдача, возврат, замена — акт с подписями. */
+  handover: {
     badge: string;
     title: string;
     text: string;
     bullets: string[];
     signers: [string, string, string];
+    /** Подпись под телефоном с мастером возврата. */
+    shotCaption: string;
     expand: string;
     collapse: string;
   };
-  /** Слайд модуля PQ-KEP: функции, два скриншота, свёрнутый пример отчёта. */
-  pqkep: {
+  /** Marktzugang по § 6 PostG: реестр BNetzA, два экрана модуля. */
+  marktzugang: {
     badge: string;
     title: string;
     text: string;
@@ -46,10 +77,23 @@ export interface LandingCopy {
     /** Подписи под телефонами: центр готовности и реестр Nachweise. */
     shotReadiness: string;
     shotDocuments: string;
-    expand: string;
-    collapse: string;
-    /** Сам отчёт всегда немецкий (документ для pq-kep.de) — поясняем зрителю. */
-    reportNote: string;
+    /** Дата, после которой без записи в реестре работать нельзя. */
+    deadline: string;
+  };
+  telematics: {
+    badge: string;
+    title: string;
+    text: string;
+    bullets: string[];
+    shotCaption: string;
+  };
+  /** Кадры: праздники, номера, отсутствия, остаток отпуска. */
+  people: {
+    badge: string;
+    title: string;
+    text: string;
+    bullets: string[];
+    shotCaption: string;
   };
   security: {
     badge: string;
@@ -104,19 +148,21 @@ const de: LandingCopy = {
   meta: {
     title: "KEPwise — Fuhrpark, Fahrer und Touren in einer App",
     description:
-      "Die einfache App für Subunternehmer in der Paketlogistik: TÜV-Erinnerungen, Urlaub, Onboarding, Touren und PQ KEP — mobil und in 6 Sprachen.",
+      "Die App für Subunternehmer in der Paketlogistik: Fuhrpark, Personal, Werkstatt, Tankkarten, Versicherungen und die Eintragung bei der Bundesnetzagentur — mobil und in 6 Sprachen.",
   },
-  header: { login: "Login", cta: "Kostenlos testen" },
+  header: { login: "Login", cta: "30 Tage testen" },
   hero: {
     eyebrow: "Für Subunternehmer in der Paketlogistik",
-    title1: "Schluss mit dem Chaos.",
-    title2: "Fuhrpark, Fahrer und Touren — ",
-    title2Accent: "alles in einer App.",
+    title1: "Sie führen einen Betrieb.",
+    title2: "Keinen ",
+    title2Accent: "Papierstapel.",
     subtitle:
-      "Ihr ganzer Betrieb in einer App: Wer fährt, welcher Wagen, wann TÜV — ohne Zettel, ohne Excel, ohne 20 Anrufe am Tag. Ab 5 Fahrzeugen. In der Sprache Ihrer Fahrer.",
-    cta: "30 Tage kostenlos testen",
-    ctaWhatsApp: "Demo per WhatsApp anfragen",
-    ctaEmail: "Demo per E-Mail anfragen",
+      "Fahrer, Fahrzeuge, Werkstatt, Tankkarten, Versicherungen und die Fristen, die Ihnen sonst niemand abnimmt — alles an einer Stelle. Ohne Zettel, ohne Excel, ohne 20 Anrufe am Tag.",
+    cta: "30 Tage testen",
+    ctaNote: "Vertrag ab dem ersten Tag, in den ersten 30 Tagen kostenfrei beendbar. Ab 5 Fahrzeugen.",
+    ctaWhatsApp: "Kurz per WhatsApp fragen",
+    ctaEmail: "Kurz per E-Mail fragen",
+    waPrefill: "Hallo, ich habe ___ Fahrzeuge und möchte KEPwise sehen.",
     trust: "Von Praktikern aus der Paketlogistik entwickelt — läuft täglich in einem echten GLS-Subunternehmen.",
   },
   pains: {
@@ -139,83 +185,152 @@ const de: LandingCopy = {
         note: "Vertrag, Ausweis, Scanner, Tour — drei Tage Telefonate, und am Ende fehlt trotzdem etwas.",
       },
       {
-        quote: "PQ KEP-Nachweis fällig.",
-        note: "Ein ganzer Abend im Aktenordner: Fahrzeuge, Fahrer, Nachweise — und die Frist rückt näher.",
+        quote: "Eintragung bei der Bundesnetzagentur?",
+        note: "Seit dem Postgesetz 2024 muss jeder Postdienstleister im Anbieterverzeichnis stehen — Subunternehmer eingeschlossen. Ohne Eintragung ist der Betrieb verboten, das Bußgeld reicht bis 500 000 €.",
         badge: "Gesetzliche Pflicht",
       },
     ],
   },
+  onboarding: {
+    badge: "Start",
+    title: "Ihre Daten kommen aus einer Datei — nicht aus 200 Formularen.",
+    text: "Sie füllen unsere Excel-Datei aus und laden sie hoch — eine Datei statt zweihundert Formulare am Bildschirm. Danach stehen Fahrer, Fahrzeuge und Tankkarten im System.",
+    bullets: [
+      "Drei Vorlagen in der richtigen Reihenfolge: Mitarbeiter, Fuhrpark, Tankkarten",
+      "Die Datei kommt schon mit Ihren Daten — Lücken ergänzen, zurückladen, fertig",
+      "Tippfehler fallen vor dem Speichern auf: IBAN, Steuer-ID und FIN werden geprüft",
+      "Eigene Datei? PDF, Foto oder fremdes Excel liest die KI",
+    ],
+    shotCaption: "Datei ausfüllen — fertig",
+  },
+  excel: {
+    title: "Ihr Excel darf bleiben.",
+    text: "Alles lässt sich jederzeit nach Excel exportieren, dort ändern und zurückladen. Was KEPwise dazugibt: Es erinnert an Fristen, es lässt sich unterschreiben, und es geht nicht mit, wenn ein Mitarbeiter geht.",
+  },
   solutions: {
-    title: "Eine App statt Zettel, Excel und Telefonketten",
+    title: "Das nimmt Ihnen KEPwise ab",
     subtitle:
-      "KEPwise merkt sich alles für Sie — Termine, Fristen, Zuordnungen. Sie haben den Kopf frei fürs Geschäft.",
+      "Vier Sachen, die einen Betrieb am meisten Geld und Nerven kosten — und was danach damit passiert.",
     items: [
       {
-        title: "Fuhrpark im Griff",
+        title: "Kein Fahrzeug fällt mehr durch einen verpassten Termin",
         bullets: [
-          "Ampel-Status für jedes Fahrzeug",
-          "TÜV & Service: die App erinnert rechtzeitig",
-          "Schäden dokumentiert — mit Schema und Foto",
+          "HU und Service melden sich Wochen vorher — nicht, wenn der Brief schon im Stapel liegt",
+          "Ein Blick auf die Liste sagt, welcher Wagen heute fahren darf",
+          "Jeder Schaden mit Schema, Foto und Unterschrift — bei der Rückgabe zählt nur das",
         ],
       },
       {
-        title: "Urlaub & Schichten auf einen Blick",
+        title: "Das Teil ist da, bevor der Wagen steht",
         bullets: [
-          "Wer ist diese Woche da? Ein Blick genügt",
-          "Urlaub planen ohne Telefonketten",
-          "Krankmeldungen sofort sichtbar",
+          "Sie sehen vorher, was zur Neige geht — und was es zuletzt gekostet hat",
+          "Jedes Teil gehört zu einem Fahrzeug: Sie sehen, welcher Wagen Geld frisst",
+          "UVV-Prüfung und Gewährleistung melden sich von selbst",
         ],
       },
       {
-        title: "Onboarding in Minuten statt Stunden",
+        title: "Zu viel getankt sehen Sie im Monat — nicht erst auf der Rechnung",
         bullets: [
-          "Checkliste von Vertrag bis Tour — nichts fehlt",
-          "Dokumente mit Ablauf-Erinnerung",
+          "Wer mehr verbraucht als vereinbart, fällt sofort auf",
+          "Die Karte gehört zum Fahrer — auch wenn er morgen einen anderen Wagen fährt",
+          "Jede Übergabe unterschrieben: im Streitfall wissen Sie, wer die Karte hatte",
+        ],
+      },
+      {
+        title: "Keine Police verlängert sich, weil die Kündigungsfrist verpasst wurde",
+        bullets: [
+          "Erinnert wird vor der Kündigungsfrist — mit Zeit zum Vergleichen",
+          "Sie sehen, um wie viel Ihr Versicherer über die Jahre erhöht hat",
+          "Der Nachweis der Verkehrshaftung ist beim Fahrer — auf dem Handy, in Sekunden",
+        ],
+      },
+    ],
+    moreTitle: "Und das läuft gleich mit",
+    more: [
+      {
+        icon: "calendar",
+        title: "Nie wieder zwei Fahrer gleichzeitig im Urlaub",
+        bullets: [
+          "Wer diese Woche fährt, steht auf einem Bildschirm",
+          "Urlaub wird eingetragen, nicht telefoniert",
+          "Krankmeldung um sechs: Vertretung sofort sichtbar",
+        ],
+      },
+      {
+        icon: "users",
+        title: "Der Neue ist Montag einsatzbereit",
+        bullets: [
+          "Vom Vertrag bis zur Tour — nichts fehlt",
+          "Dokumente melden sich, bevor sie ablaufen",
           "Jeder sieht, was noch offen ist",
         ],
       },
       {
-        title: "Touren klar zugeordnet",
+        icon: "globe",
+        title: "Das Depot ruft an — Sie antworten in zehn Sekunden",
         bullets: [
-          "Fahrer ↔ Fahrzeug ↔ Tour — immer aktuell",
+          "Wer heute welche Tour fährt, steht da",
           "Vertretung in zwei Klicks",
-          "Klarheit für Depot und Büro",
+          "Der Plan lebt nicht mehr nur in Ihrem Kopf",
         ],
       },
     ],
   },
-  damage: {
+  handover: {
     badge: "Beweissicher",
-    title: "Schäden? Dokumentiert, unterschrieben, unbestreitbar.",
-    text: "Bei jeder Übergabe entsteht ein vollständiger Schadensbericht — Schluss mit „das war ich nicht“.",
+    title: "Ausgeben, zurücknehmen, tauschen — jedes Mal mit Protokoll.",
+    text: "Jede Fahrzeugübergabe wird zum unterschriebenen Übergabeprotokoll: Kilometerstand, Schäden, Fotos, Unterschriften. Schluss mit „das war ich nicht“.",
     bullets: [
-      "Schäden direkt am Fahrzeug-Schema markiert — 5 Ansichten, mit Foto",
-      "Drei Unterschriften: Fahrer, Prüfer, Zeuge — digital, mit Zeitstempel",
-      "Kommentare automatisch übersetzt — jeder liest den Bericht in seiner Sprache",
-      "Verursacher und Reparaturkosten festgehalten — klare Verantwortung",
-      "Kein Papierarchiv: Berichte 10 Jahre digital gesichert — griffbereit bei jeder Prüfung",
+      "Ausgeben, zurücknehmen, tauschen — jedes Mal dasselbe unterschriebene Protokoll",
+      "Ein Kratzer, den niemand dokumentiert hat, ist bei der Rückgabe Ihrer — samt Selbstbeteiligung",
+      "Bei der Rücknahme liegt das Protokoll der Ausgabe daneben — kein Streit aus dem Gedächtnis",
+      "Abgeschickt heißt unveränderbar: 10 Jahre digital gesichert, griffbereit bei jeder Prüfung",
     ],
     signers: ["Fahrer", "Prüfer", "Zeuge"],
-    expand: "Vollständigen Bericht ansehen",
-    collapse: "Bericht einklappen",
+    shotCaption: "Rücknahme Schritt für Schritt",
+    expand: "Vollständiges Protokoll ansehen",
+    collapse: "Protokoll einklappen",
   },
-  pqkep: {
-    badge: "Gesetzliche Anforderung",
-    title: "PQ KEP im Griff — bereit für die Präqualifikation.",
-    text: "GLS, DPD, Hermes & Co. verlangen die PQ KEP-Qualifizierung — KEPwise arbeitet mit Subunternehmern aller deutschen Paketdienste. Alle Angaben und Nachweise bleiben laufend aktuell — Sie übertragen sie nur noch nach pq-kep.de.",
+  marktzugang: {
+    badge: "Gesetzliche Pflicht",
+    title: "Bundesnetzagentur: eingetragen und nachweisbar in Ordnung.",
+    text: "Das Postgesetz von 2024 verlangt von jedem Postdienstleister die Eintragung im Anbieterverzeichnis — Subunternehmer eingeschlossen. Wer nicht eingetragen ist, darf nicht fahren und riskiert ein Bußgeld bis 500 000 €.",
     bullets: [
-      "Bereitschafts-Center: ein Index zeigt, wie weit Sie sind — und welche Aufgaben offen bleiben",
-      "Der komplette Fragebogen der Eigenerklärungen: Personal nach Jahren (gesamt / KEP), Umsätze, Nachunternehmer, Fahrzeuge bis und ab 3,5 t",
-      "Register der 10 Nachweise mit Zyklen: UB der Krankenkasse alle 3 Monate — KEPwise erinnert rechtzeitig",
-      "KEP-Ausweise aller Fahrer im Blick — abgelaufene fallen sofort auf",
-      "§ 2a-Hinweise an die Fahrer — ausgehändigt und protokolliert",
-      "Bericht zum Übertragen nach pq-kep.de in 2 Minuten — als PDF und Excel",
+      "Sie sehen jederzeit, wo Ihr Antrag steht und was noch fehlt",
+      "Neun Nachweise, jeder mit seiner Frist — KEPwise erinnert vorher",
+      "Zwei Befreiungswege nach § 6: der passende schaltet sechs Nachweise ab",
+      "Eine Druckhilfe führt Sie durch das Online-Formular der BNetzA",
     ],
     shotReadiness: "Bereitschafts-Center",
     shotDocuments: "Nachweis-Register",
-    expand: "Beispielbericht ansehen",
-    collapse: "Bericht einklappen",
-    reportNote: "Sauberes, offizielles Dokumentenformat — geeignet für Prüfungen und Auftraggeber. Immer auf Deutsch, alle Zahlen sammelt KEPwise automatisch — Sie übertragen sie nur noch nach pq-kep.de.",
+    deadline: "Ohne Eintragung darf nur noch bis 31.03.2027 gefahren werden — und das nur, wenn der Antrag gestellt und angenommen ist.",
+  },
+  midCta: {
+    text: "Noch nicht im Anbieterverzeichnis? Schreiben Sie uns — wir gehen die neun Nachweise mit Ihnen durch.",
+    cta: "Per WhatsApp fragen",
+  },
+  telematics: {
+    badge: "Telematik",
+    title: "Kilometerstände, die niemand eintippt — und niemand schönt.",
+    text: "Reveal, Geotab oder KEPgeo anschließen: KEPwise holt die Zahlen nachts selbst.",
+    bullets: [
+      "Kilometerstand und Tankfüllung kommen vom Fahrzeug — niemand tippt sie ab",
+      "Im Protokoll steht der Wert vom Fahrzeug neben dem vom Menschen",
+      "Noch keine Tracker? Dann ändert sich nichts — die Anbindung wartet auf Sie",
+    ],
+    shotCaption: "Der ganze Fuhrpark den Trackern zugeordnet",
+  },
+  people: {
+    badge: "Personal",
+    title: "Wenn das Lohnbüro anruft, suchen Sie nicht im Ordner.",
+    text: "Alles, was zu einem Mitarbeiter gehört, liegt an einer Stelle — von der Steuer-ID bis zum Geburtstag.",
+    bullets: [
+      "Steuer-ID, Krankenkasse, IBAN — am Mitarbeiter, in Sekunden zur Hand",
+      "Eine falsche Kontonummer fällt beim Eintragen auf, nicht am Zahltag",
+      "Resturlaub steht dort, wo Sie entscheiden",
+      "Geburtstag und Betriebsjubiläum morgens oben auf dem Bildschirm — bei Fahrermangel zählt das",
+    ],
+    shotCaption: "Heute hat jemand Geburtstag",
   },
   security: {
     badge: "DSGVO",
@@ -227,6 +342,8 @@ const de: LandingCopy = {
       "Lückenlose Historie: Jede Änderung bleibt nachvollziehbar",
       "Zwei-Faktor-Anmeldung schützt sensible Bereiche",
       "DSGVO-konform, gehostet in Frankfurt — Ihre Daten bleiben in Deutschland",
+      "Unterschriebene Protokolle lassen sich nicht mehr löschen — auch nicht von innen",
+      "Geht ein Disponent, geht die Excel-Datei nicht mit: die Daten bleiben in der Firma, der Zugang ist mit einem Klick weg.",
     ],
     example: {
       title: "Jeder Bereich — ein Verantwortlicher. Jeder sieht nur seins:",
@@ -235,9 +352,12 @@ const de: LandingCopy = {
         { icon: "fuel", area: "Kraftstoff", person: "Mitarbeiter 2" },
         { icon: "calendar", area: "Urlaub & Schichten", person: "Mitarbeiter 3" },
         { icon: "users", area: "Personal", person: "Mitarbeiter 4" },
-        { icon: "inspection", area: "Fahrzeug-Rundgang (Übergabe)", person: "Mitarbeiter 5" },
-        { icon: "package", area: "Reklamationen", person: "Mitarbeiter 6" },
-        { icon: "list", area: "PQ KEP", person: "Mitarbeiter 7" },
+        { icon: "inspection", area: "Fahrzeugkontrolle (Übergabe)", person: "Mitarbeiter 5" },
+        { icon: "wrench", area: "Werkstatt & Lager", person: "Mitarbeiter 6" },
+        { icon: "card", area: "Tankkarten", person: "Mitarbeiter 7" },
+        { icon: "shield", area: "Versicherungen", person: "Mitarbeiter 8" },
+        { icon: "package", area: "Reklamationen", person: "Mitarbeiter 9" },
+        { icon: "list", area: "Marktzugang", person: "Mitarbeiter 10" },
       ],
       note: "Erinnerungen landen automatisch beim Richtigen — nicht bei allen.",
     },
@@ -245,7 +365,7 @@ const de: LandingCopy = {
   ai: {
     badge: "KI-Assistent",
     title: "Ein Assistent, der Ihren Betrieb kennt.",
-    text: "Fragen Sie einfach — per Text oder Sprache. Der Assistent kennt Ihre Daten und antwortet in Ihrer Sprache.",
+    text: "Fragen Sie einfach — per Text oder Sprache. Der Assistent sieht nur die Daten Ihrer Firma, und nur die Bereiche, für die der Fragende freigeschaltet ist.",
     bullets: [
       "Per Sprache oder Text fragen: „Wer hat morgen frei?“",
       "Fragen Sie: „Welcher Wagen verbraucht zu viel?“ — Antwort sofort, ohne Excel",
@@ -256,14 +376,14 @@ const de: LandingCopy = {
   },
   languages: {
     title: "In der Sprache Ihrer Fahrer",
-    text: "Jeder nutzt die App in seiner Sprache: Sie schreiben auf Deutsch — Ihr Team liest auf Rumänisch, Türkisch oder Polnisch.",
+    text: "Jeder nutzt die App in seiner Sprache: Sie schreiben auf Deutsch — Ihr Team liest auf Rumänisch, Türkisch oder Polnisch. Der Fahrer braucht genau zwei Handgriffe: Abfahrtkontrolle abhaken und unterschreiben. Kein Schulungstag, keine Installation — Link öffnen und los.",
   },
   trust: {
     title: "Aus der Praxis — nicht aus dem Labor",
-    text: "Entwickelt von Praktikern aus der KEP-Branche und im echten Betrieb erprobt. KEPwise arbeitet für Sie — rund um die Uhr, 7 Tage die Woche.",
+    text: "Gebaut von Leuten, die selbst Touren disponieren: KEPwise läuft jeden Tag in einem echten GLS-Subunternehmen — mit denselben Fahrzeugen, Fahrern und Fristen wie bei Ihnen. Was im Betrieb nicht funktioniert, kommt gar nicht erst in die App.",
     metrics: [
-      { value: "0", label: "verpasste TÜV-Termine seit Einführung" },
-      { value: "36", label: "Fahrzeuge täglich im System" },
+      { value: "0", label: "verpasste HU-Termine seit Einführung — bei 36 Fahrzeugen" },
+      { value: "10", label: "Jahre digital gesicherte Protokolle" },
       { value: "6", label: "Sprachen im Team" },
     ],
     support: [
@@ -288,10 +408,23 @@ const de: LandingCopy = {
     bigFleet: "Mehr als 100 Fahrzeuge? Wir machen Ihnen ein individuelles Angebot.",
     contactCta: "E-Mail schreiben",
   },
+  price: {
+    title: "Was kostet KEPwise?",
+    text: "Ein monatlicher Preis pro Fahrzeug — alle Module, alle Sprachen, unbegrenzt Nutzer, keine Einrichtungsgebühr. Wie hoch er bei Ihrer Flottengröße ist, sagen wir Ihnen im Gespräch in zwei Minuten.",
+    bullets: [
+      "Ab 5 Fahrzeugen.",
+      "Der Vertrag läuft ab dem ersten Tag. In den ersten 30 Tagen beenden Sie ihn kostenfrei — dann zahlen Sie nichts.",
+      "Ab dem dritten Monat läuft der Vertrag ein Jahr.",
+      "Als Pilotkunde bleibt Ihr Preis pro Fahrzeug 12 Monate unverändert.",
+      "Wenn Sie gehen, nehmen Sie Ihre Daten mit: alles jederzeit als Excel exportierbar.",
+    ],
+    cta: "Preis für meine Flotte erfragen",
+    bigFleet: "Mehr als 100 Fahrzeuge? Wir machen Ihnen ein individuelles Angebot.",
+  },
   finalCta: {
     title: "In 15 Minuten wissen Sie, ob KEPwise zu Ihnen passt.",
-    text: "Sie müssen nichts installieren und niemanden schulen. Schreiben Sie uns, wenn Sie weitere Fragen haben.",
-    whatsapp: "Demo per WhatsApp anfragen",
+    text: "Wir schauen zusammen auf Ihre Flotte, Ihre Touren und Ihre Fristen — per WhatsApp oder am Telefon, wann es Ihnen passt. Nichts installieren, niemanden schulen. Schreiben Sie einfach, wie viele Fahrzeuge Sie haben.",
+    whatsapp: "Schreiben Sie uns per WhatsApp",
     emailLabel: "oder per E-Mail:",
   },
   footer: {
@@ -306,19 +439,21 @@ const ru: LandingCopy = {
   meta: {
     title: "KEPwise — автопарк, водители и туры в одном приложении",
     description:
-      "Простое приложение для субподрядчиков посылочной логистики: напоминания TÜV, отпуска, онбординг, туры и PQ KEP — с телефона, на 6 языках.",
+      "Приложение для субподрядчиков посылочной логистики: автопарк, кадры, мастерская, топливные карты, страховки и внесение в реестр Bundesnetzagentur — с телефона, на 6 языках.",
   },
-  header: { login: "Войти", cta: "Попробовать бесплатно" },
+  header: { login: "Войти", cta: "Тест 30 дней" },
   hero: {
     eyebrow: "Для субподрядчиков в доставке посылок",
-    title1: "Хватит хаоса.",
-    title2: "Автопарк, водители и туры — ",
-    title2Accent: "всё в одном приложении.",
+    title1: "Вы управляете фирмой.",
+    title2: "А не ",
+    title2Accent: "стопкой бумаг.",
     subtitle:
-      "Вся ваша фирма в одном приложении: кто едет, какая машина, когда TÜV — без бумажек, без Excel, без 20 звонков в день. От 5 машин. На языке ваших водителей.",
-    cta: "30 дней бесплатно",
-    ctaWhatsApp: "Запросить демо в WhatsApp",
-    ctaEmail: "Запросить демо по почте",
+      "Водители, машины, мастерская, топливные карты, страховки и сроки, о которых больше никто не помнит, — всё в одном месте. Без бумажек, без Excel, без 20 звонков в день.",
+    cta: "Тест 30 дней",
+    ctaNote: "Договор с первого дня, в первые 30 дней расторжение бесплатно. От 5 машин.",
+    ctaWhatsApp: "Спросить в WhatsApp",
+    ctaEmail: "Спросить по почте",
+    waPrefill: "Здравствуйте, у меня ___ машин, хочу посмотреть KEPwise.",
     trust: "Создано практиками посылочной логистики — каждый день работает в реальном GLS-субподряде.",
   },
   pains: {
@@ -341,83 +476,152 @@ const ru: LandingCopy = {
         note: "Договор, Ausweis, сканер, тур — три дня звонков, и всё равно что-то забыто.",
       },
       {
-        quote: "Пора подтверждать PQ KEP.",
-        note: "Целый вечер в папках: машины, водители, документы — а срок всё ближе.",
+        quote: "А в реестр Bundesnetzagentur внесены?",
+        note: "По Postgesetz 2024 каждый поставщик почтовых услуг обязан числиться в Anbieterverzeichnis — субподрядчики тоже. Без записи работать запрещено, штраф до 500 000 €.",
         badge: "Требование закона",
       },
     ],
   },
+  onboarding: {
+    badge: "Старт",
+    title: "Ваши данные приходят файлом — а не двумя сотнями анкет.",
+    text: "Вы заполняете нашу таблицу Excel и загружаете её — один файл вместо двухсот анкет на экране. После этого водители, машины и топливные карты уже в системе.",
+    bullets: [
+      "Три шаблона в правильном порядке: сотрудники, автопарк, топливные карты",
+      "Файл приходит уже с вашими данными — дозаполнить, вернуть, готово",
+      "Опечатки видны до сохранения: IBAN, Steuer-ID и FIN проверяются",
+      "Свой файл? PDF, фото или чужой Excel прочитает ИИ",
+    ],
+    shotCaption: "Заполнить файл — и всё",
+  },
+  excel: {
+    title: "Ваш Excel может остаться.",
+    text: "Всё в любой момент выгружается в Excel, правится там и загружается обратно. Что добавляет KEPwise: он напоминает о сроках, его можно подписать, и он не уходит вместе с сотрудником.",
+  },
   solutions: {
-    title: "Одно приложение вместо бумажек, Excel и телефонных цепочек",
+    title: "Что KEPwise берёт на себя",
     subtitle:
-      "KEPwise помнит всё за вас — сроки, документы, назначения. Голова свободна для дела.",
+      "Четыре вещи, которые стоят фирме больше всего денег и нервов, — и что с ними становится дальше.",
     items: [
       {
-        title: "Автопарк под контролем",
+        title: "Ни одна машина больше не пропустит срок",
         bullets: [
-          "Статус-светофор по каждой машине",
-          "TÜV и сервис: приложение напомнит вовремя",
-          "Повреждения задокументированы — схема и фото",
+          "HU и сервис напоминают за недели — а не когда письмо уже утонуло в стопке",
+          "Один взгляд на список говорит, какая машина сегодня может выехать",
+          "Каждое повреждение со схемой, фото и подписью — при возврате считается только это",
         ],
       },
       {
-        title: "Отпуска и смены с одного взгляда",
+        title: "Деталь на месте раньше, чем машина встала",
         bullets: [
-          "Кто на этой неделе работает? Один взгляд",
-          "Отпуска без телефонных цепочек",
-          "Больничные видны сразу",
+          "Заранее видно, что заканчивается — и почём брали в прошлый раз",
+          "Каждая деталь привязана к машине: видно, какая из них съедает деньги",
+          "UVV-Prüfung и гарантия напоминают о себе сами",
         ],
       },
       {
-        title: "Онбординг за минуты, а не часы",
+        title: "Перелив на заправке виден в том же месяце — а не в счёте",
         bullets: [
-          "Чек-лист от договора до тура — ничего не забыто",
-          "Документы с напоминанием о сроке",
+          "Кто расходует больше договорённого, заметен сразу",
+          "Карта закреплена за водителем — даже если завтра он на другой машине",
+          "Каждая передача под подпись: в спорной ситуации вы знаете, у кого была карта",
+        ],
+      },
+      {
+        title: "Ни один полис не продлится из-за пропущенного Kündigungsfrist",
+        bullets: [
+          "Напоминаем до Kündigungsfrist — успеете сравнить предложения",
+          "Видно, на сколько страховщик поднял цену за годы",
+          "Подтверждение Verkehrshaftung у водителя — на телефоне, за секунды",
+        ],
+      },
+    ],
+    moreTitle: "И это идёт в комплекте",
+    more: [
+      {
+        icon: "calendar",
+        title: "Больше никаких двух водителей в отпуске сразу",
+        bullets: [
+          "Кто на этой неделе за рулём — на одном экране",
+          "Отпуск вносится, а не выясняется по телефону",
+          "Больничный в шесть утра: замена видна сразу",
+        ],
+      },
+      {
+        icon: "users",
+        title: "Новичок готов выйти в понедельник",
+        bullets: [
+          "От договора до тура — ничего не забыто",
+          "Документы напоминают о себе до того, как истекут",
           "Каждый видит, что ещё не сделано",
         ],
       },
       {
-        title: "Туры распределены чётко",
+        icon: "globe",
+        title: "Депо звонит — вы отвечаете за десять секунд",
         bullets: [
-          "Водитель ↔ машина ↔ тур — всегда актуально",
+          "Кто сегодня на каком туре — видно",
           "Замена в два клика",
-          "Ясность для депо и офиса",
+          "План больше не живёт только в вашей голове",
         ],
       },
     ],
   },
-  damage: {
+  handover: {
     badge: "Доказательно",
-    title: "Повреждения? Задокументировано, подписано, неоспоримо.",
-    text: "При каждой передаче машины создаётся полный отчёт о повреждениях — конец разговорам «это не я».",
+    title: "Выдали, забрали, заменили — и каждый раз есть акт.",
+    text: "Любая передача машины превращается в подписанный Übergabeprotokoll: пробег, повреждения, фото, подписи. Конец разговорам «это не я».",
     bullets: [
-      "Повреждения отмечаются прямо на схеме кузова — 5 видов, с фото",
-      "Три подписи: водитель, проверяющий, свидетель — цифровые, с меткой времени",
-      "Комментарии переводятся автоматически — каждый читает отчёт на своём языке",
-      "Виновник и стоимость ремонта зафиксированы — ответственность ясна",
-      "Без бумажного архива: отчёты 10 лет хранятся в цифре — под рукой при любой проверке",
+      "Выдали, забрали, заменили — каждый раз один и тот же подписанный акт",
+      "Царапина, которую никто не задокументировал, при возврате станет вашей — вместе с Selbstbeteiligung",
+      "При возврате рядом лежит акт выдачи — не спор по памяти",
+      "Отправлен — значит неизменяем: 10 лет в цифре, под рукой при любой проверке",
     ],
     signers: ["Водитель", "Проверяющий", "Свидетель"],
-    expand: "Показать отчёт полностью",
-    collapse: "Свернуть отчёт",
+    shotCaption: "Возврат по шагам",
+    expand: "Показать акт полностью",
+    collapse: "Свернуть акт",
   },
-  pqkep: {
+  marktzugang: {
     badge: "Требование закона",
-    title: "PQ KEP под контролем — готовы к преквалификации.",
-    text: "GLS, DPD, Hermes и другие требуют квалификацию PQ KEP — KEPwise работает с субподрядчиками всех немецких служб доставки. Все данные и справки всегда актуальны — вам остаётся перенести их на pq-kep.de.",
+    title: "Bundesnetzagentur: внесены в реестр и можете это доказать.",
+    text: "Postgesetz 2024 требует, чтобы каждый поставщик почтовых услуг был внесён в Anbieterverzeichnis — субподрядчики тоже. Кто не внесён, работать не вправе и рискует штрафом до 500 000 €.",
     bullets: [
-      "Центр готовности: индекс показывает, насколько вы готовы и какие задачи ещё открыты",
-      "Полная анкета Eigenerklärungen: персонал по годам (всего / KEP), обороты, субподрядчики, машины до и от 3,5 т",
-      "Реестр 10 справок (Nachweise) с циклами: UB больничной кассы — каждые 3 месяца, KEPwise напомнит заранее",
-      "KEP-Ausweis всех водителей под контролем — просроченные видны сразу",
-      "Уведомления § 2a водителям — выданы и запротоколированы",
-      "Отчёт для переноса на pq-kep.de за 2 минуты — PDF и Excel",
+      "В любой момент видно, на какой стадии заявление и чего не хватает",
+      "Девять справок, у каждой свой срок — KEPwise напомнит заранее",
+      "Два маршрута освобождения по § 6: подходящий гасит шесть справок",
+      "Печатная шпаргалка проведёт вас по онлайн-форме BNetzA",
     ],
     shotReadiness: "Центр готовности",
     shotDocuments: "Реестр справок",
-    expand: "Показать пример отчёта",
-    collapse: "Свернуть отчёт",
-    reportNote: "Строгий официальный формат — такой документ не стыдно показать проверяющему или заказчику. Всегда на немецком, все цифры KEPwise собирает сам — вам остаётся перенести их на pq-kep.de.",
+    deadline: "Без записи в реестре работать можно только до 31.03.2027 — и то лишь если заявление подано и принято к рассмотрению.",
+  },
+  midCta: {
+    text: "Ещё не в Anbieterverzeichnis? Напишите — пройдём девять справок вместе.",
+    cta: "Спросить в WhatsApp",
+  },
+  telematics: {
+    badge: "Телематика",
+    title: "Пробег, который никто не вбивает — и никто не подправляет.",
+    text: "Подключите Reveal, Geotab или KEPgeo: KEPwise заберёт цифры ночью сам.",
+    bullets: [
+      "Пробег и уровень бака приходят от машины — никто их не перепечатывает",
+      "В акте показание машины стоит рядом с тем, что подтвердил человек",
+      "Трекеров ещё нет? Тогда ничего не меняется — подключение подождёт вас",
+    ],
+    shotCaption: "Весь парк привязан к трекерам",
+  },
+  people: {
+    badge: "Кадры",
+    title: "Звонит Lohnbüro — вы не роетесь в папке.",
+    text: "Всё, что относится к сотруднику, лежит в одном месте: от Steuer-ID до дня рождения.",
+    bullets: [
+      "Steuer-ID, Krankenkasse, IBAN — при сотруднике, под рукой за секунды",
+      "Ошибка в номере счёта всплывает при вводе, а не в день зарплаты",
+      "Остаток отпуска там, где вы решаете",
+      "День рождения и годовщина утром сверху экрана — при нехватке водителей это имеет вес",
+    ],
+    shotCaption: "У кого-то сегодня день рождения",
   },
   security: {
     badge: "DSGVO",
@@ -429,6 +633,8 @@ const ru: LandingCopy = {
       "Полная история: каждое изменение можно отследить",
       "Двухфакторный вход защищает чувствительные разделы",
       "Соответствие DSGVO, хостинг во Франкфурте — данные остаются в Германии",
+      "Подписанные акты уже нельзя удалить — в том числе изнутри",
+      "Уходит диспетчер — Excel с ним не уходит: данные остаются в фирме, доступ снимается одним кликом.",
     ],
     example: {
       title: "У каждого направления — свой ответственный. Каждый видит только своё:",
@@ -437,9 +643,12 @@ const ru: LandingCopy = {
         { icon: "fuel", area: "Топливо", person: "Сотрудник 2" },
         { icon: "calendar", area: "Отпуска и смены", person: "Сотрудник 3" },
         { icon: "users", area: "Персонал", person: "Сотрудник 4" },
-        { icon: "inspection", area: "Обход машины (передача)", person: "Сотрудник 5" },
-        { icon: "package", area: "Рекламации", person: "Сотрудник 6" },
-        { icon: "list", area: "PQ KEP", person: "Сотрудник 7" },
+        { icon: "inspection", area: "Fahrzeugkontrolle (передача)", person: "Сотрудник 5" },
+        { icon: "wrench", area: "Мастерская и склад", person: "Сотрудник 6" },
+        { icon: "card", area: "Топливные карты", person: "Сотрудник 7" },
+        { icon: "shield", area: "Страховки", person: "Сотрудник 8" },
+        { icon: "package", area: "Рекламации", person: "Сотрудник 9" },
+        { icon: "list", area: "Marktzugang", person: "Сотрудник 10" },
       ],
       note: "Напоминания приходят сразу нужному человеку — а не всем подряд.",
     },
@@ -447,7 +656,7 @@ const ru: LandingCopy = {
   ai: {
     badge: "ИИ-ассистент",
     title: "Ассистент, который знает вашу фирму.",
-    text: "Просто спросите — текстом или голосом. Ассистент знает ваши данные и отвечает на вашем языке.",
+    text: "Просто спросите — текстом или голосом. Ассистент видит только данные вашей фирмы и только те разделы, к которым у спрашивающего есть доступ.",
     bullets: [
       "Вопрос голосом или текстом: «Кто завтра выходной?»",
       "Спросите: «Какая машина расходует слишком много топлива?» — ответ сразу, без Excel",
@@ -458,14 +667,14 @@ const ru: LandingCopy = {
   },
   languages: {
     title: "На языке ваших водителей",
-    text: "Каждый пользуется приложением на своём языке: вы пишете по-немецки — команда читает по-румынски, по-турецки или по-польски.",
+    text: "Каждый пользуется приложением на своём языке: вы пишете по-немецки — команда читает по-румынски, по-турецки или по-польски. От водителя нужны ровно два действия: пройти Abfahrtkontrolle и подписать. Ни дня обучения, ни установки — открыл ссылку и поехал.",
   },
   trust: {
     title: "Из практики — не из лаборатории",
-    text: "Создано практиками KEP-отрасли и обкатано в реальной работе. KEPwise работает на вас — круглосуточно, 7 дней в неделю.",
+    text: "Сделано теми, кто сам расставляет туры: KEPwise каждый день работает в реальном GLS-субподряде — с такими же машинами, водителями и сроками, как у вас. Что не работает в живой смене, в приложение не попадает.",
     metrics: [
-      { value: "0", label: "пропущенных сроков TÜV с момента запуска" },
-      { value: "36", label: "машин ежедневно в системе" },
+      { value: "0", label: "пропущенных сроков HU с момента запуска — при 36 машинах" },
+      { value: "10", label: "лет актов, сохранённых в цифре" },
       { value: "6", label: "языков в команде" },
     ],
     support: [
@@ -490,10 +699,23 @@ const ru: LandingCopy = {
     bigFleet: "Больше 100 машин? Сделаем индивидуальное предложение.",
     contactCta: "Написать на почту",
   },
+  price: {
+    title: "Сколько стоит KEPwise?",
+    text: "Месячная цена за машину — все модули, все языки, без ограничения пользователей, без платы за подключение. Какая она при вашем размере парка, скажем в разговоре за две минуты.",
+    bullets: [
+      "От 5 машин.",
+      "Договор действует с первого дня. В первые 30 дней расторжение бесплатно — тогда вы не платите ничего.",
+      "С третьего месяца договор действует год.",
+      "У пилотного клиента цена за машину не меняется 12 месяцев.",
+      "Уходите — забираете свои данные: всё в любой момент выгружается в Excel.",
+    ],
+    cta: "Узнать цену для моего парка",
+    bigFleet: "Больше 100 машин? Сделаем индивидуальное предложение.",
+  },
   finalCta: {
     title: "За 15 минут вы поймёте, подходит ли вам KEPwise.",
-    text: "Не нужно ничего устанавливать и никого обучать. Напишите нам, если у вас возникнут дополнительные вопросы.",
-    whatsapp: "Запросить демо в WhatsApp",
+    text: "Вместе посмотрим на ваш парк, ваши туры и ваши сроки — в WhatsApp или по телефону, когда вам удобно. Ничего не устанавливать, никого не обучать. Просто напишите, сколько у вас машин.",
+    whatsapp: "Написать нам в WhatsApp",
     emailLabel: "или по почте:",
   },
   footer: {
@@ -508,19 +730,21 @@ const ro: LandingCopy = {
   meta: {
     title: "KEPwise — flotă, șoferi și tururi într-o singură aplicație",
     description:
-      "Aplicația simplă pentru subcontractori în livrarea de colete: TÜV, concedii, onboarding, tururi și PQ KEP — mobil, în 6 limbi.",
+      "Aplicația pentru subcontractori în livrarea de colete: flotă, personal, atelier, carduri de carburant, asigurări și înscrierea la Bundesnetzagentur — mobil, în 6 limbi.",
   },
-  header: { login: "Autentificare", cta: "Testați gratuit" },
+  header: { login: "Autentificare", cta: "Test 30 de zile" },
   hero: {
     eyebrow: "Pentru subcontractori în livrarea de colete",
-    title1: "Gata cu haosul.",
-    title2: "Flota, șoferii și tururile — ",
-    title2Accent: "totul într-o aplicație.",
+    title1: "Conduceți o firmă.",
+    title2: "Nu un ",
+    title2Accent: "teanc de hârtii.",
     subtitle:
-      "Toată firma dvs. într-o aplicație: cine conduce, ce mașină, când e TÜV-ul — fără hârtii, fără Excel, fără 20 de telefoane pe zi. De la 5 vehicule. În limba șoferilor dvs.",
-    cta: "Testați gratuit 30 de zile",
-    ctaWhatsApp: "Cereți un demo pe WhatsApp",
-    ctaEmail: "Cereți un demo pe e-mail",
+      "Șoferi, vehicule, atelier, carduri de carburant, asigurări și termenele de care nu-și mai amintește nimeni — totul într-un singur loc. Fără hârtii, fără Excel, fără 20 de telefoane pe zi.",
+    cta: "Test 30 de zile",
+    ctaNote: "Contractul curge din prima zi, în primele 30 de zile îl încheiați gratuit. De la 5 vehicule.",
+    ctaWhatsApp: "Întrebați pe WhatsApp",
+    ctaEmail: "Întrebați pe e-mail",
+    waPrefill: "Bună ziua, am ___ vehicule și aș vrea să văd KEPwise.",
     trust: "Dezvoltat de practicieni din logistica de colete — folosit zilnic la un subcontractor GLS real.",
   },
   pains: {
@@ -543,83 +767,152 @@ const ro: LandingCopy = {
         note: "Contract, legitimație, scaner, tur — trei zile de telefoane, și tot lipsește ceva la final.",
       },
       {
-        quote: "Trebuie dovada PQ KEP.",
-        note: "O seară întreagă prin dosare: vehicule, șoferi, documente — iar termenul se apropie.",
+        quote: "Sunteți înscriși la Bundesnetzagentur?",
+        note: "Din Postgesetz 2024, orice furnizor de servicii poștale trebuie să figureze în Anbieterverzeichnis — și subcontractorii. Fără înscriere activitatea este interzisă, amenda ajunge la 500 000 €.",
         badge: "Obligație legală",
       },
     ],
   },
+  onboarding: {
+    badge: "Start",
+    title: "Datele dvs. vin dintr-un fișier — nu din 200 de formulare.",
+    text: "Completați fișierul nostru Excel și îl încărcați — un fișier în loc de două sute de formulare pe ecran. După aceea șoferii, vehiculele și cardurile de carburant sunt în sistem.",
+    bullets: [
+      "Trei șabloane în ordinea corectă: angajați, flotă, carduri de carburant",
+      "Fișierul vine deja cu datele dvs. — completați, încărcați înapoi, gata",
+      "Greșelile se văd înainte de salvare: IBAN, Steuer-ID și FIN sunt verificate",
+      "Aveți fișierul dvs.? PDF, poză sau Excel străin le citește AI-ul",
+    ],
+    shotCaption: "Completați fișierul — gata",
+  },
+  excel: {
+    title: "Excelul dvs. poate rămâne.",
+    text: "Totul se exportă oricând în Excel, se modifică acolo și se încarcă înapoi. Ce adaugă KEPwise: vă amintește de termene, poate fi semnat și nu pleacă odată cu angajatul.",
+  },
   solutions: {
-    title: "O aplicație în loc de hârtii, Excel și lanțuri de telefoane",
+    title: "Ce ia KEPwise pe umerii lui",
     subtitle:
-      "KEPwise ține minte totul pentru dvs. — termene, documente, atribuiri. Aveți capul liber pentru afacere.",
+      "Patru lucruri care costă o firmă cei mai mulți bani și nervi — și ce se întâmplă cu ele mai departe.",
     items: [
       {
-        title: "Flota sub control",
+        title: "Niciun vehicul nu mai scapă un termen",
         bullets: [
-          "Status semafor pentru fiecare vehicul",
-          "TÜV & service: aplicația vă amintește la timp",
-          "Daune documentate — schemă și foto",
+          "HU și revizia se anunță cu săptămâni înainte — nu când scrisoarea e deja în teanc",
+          "O privire pe listă spune care mașină poate ieși azi",
+          "Fiecare daună cu schemă, foto și semnătură — la predare doar asta contează",
         ],
       },
       {
-        title: "Concedii și schimburi dintr-o privire",
+        title: "Piesa e la fața locului înainte ca mașina să stea",
         bullets: [
-          "Cine lucrează săptămâna asta? O privire ajunge",
-          "Concedii fără lanțuri de telefoane",
-          "Concediile medicale vizibile imediat",
+          "Se vede din timp ce se termină — și cât a costat ultima dată",
+          "Fiecare piesă ține de un vehicul: vedeți care mașină mănâncă banii",
+          "UVV-Prüfung și garanția se anunță singure",
         ],
       },
       {
-        title: "Onboarding în minute, nu în ore",
+        title: "Alimentarea în plus se vede în aceeași lună — nu abia pe factură",
         bullets: [
-          "Checklist de la contract la tur — nimic nu lipsește",
-          "Documente cu memento de expirare",
+          "Cine consumă mai mult decât s-a convenit iese imediat în evidență",
+          "Cardul ține de șofer — chiar dacă mâine conduce altă mașină",
+          "Fiecare predare semnată: într-un litigiu știți cine avea cardul",
+        ],
+      },
+      {
+        title: "Nicio poliță nu se prelungește pentru că s-a ratat Kündigungsfrist",
+        bullets: [
+          "Vă amintim înainte de Kündigungsfrist — aveți timp să comparați",
+          "Se vede cu cât a crescut asigurătorul de-a lungul anilor",
+          "Dovada Verkehrshaftung e la șofer — pe telefon, în câteva secunde",
+        ],
+      },
+    ],
+    moreTitle: "Și astea vin la pachet",
+    more: [
+      {
+        icon: "calendar",
+        title: "Niciodată doi șoferi în concediu în același timp",
+        bullets: [
+          "Cine conduce săptămâna asta — pe un singur ecran",
+          "Concediul se introduce, nu se discută la telefon",
+          "Concediu medical la șase: înlocuitorul se vede imediat",
+        ],
+      },
+      {
+        icon: "users",
+        title: "Noul angajat e gata luni dimineață",
+        bullets: [
+          "De la contract la tur — nimic nu lipsește",
+          "Documentele se anunță înainte să expire",
           "Toți văd ce mai e de făcut",
         ],
       },
       {
-        title: "Tururi clar atribuite",
+        icon: "globe",
+        title: "Sună depoul — răspundeți în zece secunde",
         bullets: [
-          "Șofer ↔ vehicul ↔ tur — mereu actual",
+          "Cine merge azi pe ce tur — se vede",
           "Înlocuire în două clicuri",
-          "Claritate pentru depou și birou",
+          "Planul nu mai trăiește doar în capul dvs.",
         ],
       },
     ],
   },
-  damage: {
+  handover: {
     badge: "Cu valoare de probă",
-    title: "Daune? Documentate, semnate, de necontestat.",
-    text: "La fiecare predare se creează un raport complet de daune — gata cu „nu am fost eu“.",
+    title: "Predat, preluat, schimbat — de fiecare dată cu proces-verbal.",
+    text: "Orice predare de vehicul devine un Übergabeprotokoll semnat: kilometraj, daune, foto, semnături. Gata cu „nu am fost eu“.",
     bullets: [
-      "Daunele se marchează direct pe schema vehiculului — 5 vederi, cu foto",
-      "Trei semnături: șofer, inspector, martor — digital, cu marcaj de timp",
-      "Comentariile se traduc automat — fiecare citește raportul în limba lui",
-      "Vinovatul și costul reparației sunt consemnate — responsabilitate clară",
-      "Fără arhivă de hârtii: rapoartele păstrate digital 10 ani — la îndemână la orice control",
+      "Predat, preluat, schimbat — de fiecare dată același proces-verbal semnat",
+      "O zgârietură pe care n-a documentat-o nimeni devine a dvs. la predare — împreună cu Selbstbeteiligung",
+      "La preluare aveți alături procesul-verbal al predării — fără dispute din memorie",
+      "Trimis înseamnă neschimbabil: 10 ani în digital, la îndemână la orice control",
     ],
     signers: ["Șofer", "Inspector", "Martor"],
-    expand: "Vezi raportul complet",
-    collapse: "Restrânge raportul",
+    shotCaption: "Preluarea pas cu pas",
+    expand: "Vezi procesul-verbal complet",
+    collapse: "Restrânge documentul",
   },
-  pqkep: {
-    badge: "Cerință legală",
-    title: "PQ KEP sub control — pregătit pentru precalificare.",
-    text: "GLS, DPD, Hermes și alții cer calificarea PQ KEP — KEPwise lucrează cu subcontractori ai tuturor serviciilor germane de colete. Toate datele și dovezile rămân mereu la zi — dvs. doar le transferați pe pq-kep.de.",
+  marktzugang: {
+    badge: "Obligație legală",
+    title: "Bundesnetzagentur: înscriși și cu dovada la îndemână.",
+    text: "Postgesetz 2024 cere fiecărui furnizor de servicii poștale înscrierea în Anbieterverzeichnis — subcontractorii inclus. Cine nu e înscris nu are voie să circule și riscă o amendă de până la 500 000 €.",
     bullets: [
-      "Centrul de pregătire: un indice arată cât de pregătit sunteți și ce sarcini rămân deschise",
-      "Chestionarul complet Eigenerklärungen: personal pe ani (total / KEP), cifre de afaceri, subcontractori, vehicule până la și peste 3,5 t",
-      "Registrul celor 10 dovezi (Nachweise) cu cicluri: adeverința casei de sănătate la fiecare 3 luni — KEPwise vă amintește din timp",
-      "Legitimațiile KEP ale tuturor șoferilor sub control — cele expirate se văd imediat",
-      "Notificările § 2a către șoferi — înmânate și consemnate",
-      "Raport pentru transfer pe pq-kep.de în 2 minute — PDF și Excel",
+      "Vedeți oricând în ce stadiu e cererea și ce mai lipsește",
+      "Nouă dovezi, fiecare cu termenul ei — KEPwise vă amintește din timp",
+      "Două căi de scutire conform § 6: cea potrivită stinge șase dovezi",
+      "O fișă tipăribilă vă conduce prin formularul online al BNetzA",
     ],
     shotReadiness: "Centrul de pregătire",
     shotDocuments: "Registrul dovezilor",
-    expand: "Vezi un raport exemplu",
-    collapse: "Restrânge raportul",
-    reportNote: "Format oficial, curat — potrivit pentru controale și beneficiari. Mereu în germană, toate cifrele le adună KEPwise automat — dvs. doar le transferați pe pq-kep.de.",
+    deadline: "Fără înscriere se poate circula doar până la 31.03.2027 — și doar dacă cererea a fost depusă și acceptată.",
+  },
+  midCta: {
+    text: "Încă nu sunteți în Anbieterverzeichnis? Scrieți-ne — parcurgem împreună cele nouă dovezi.",
+    cta: "Întrebați pe WhatsApp",
+  },
+  telematics: {
+    badge: "Telematică",
+    title: "Kilometraj pe care nu-l tastează nimeni — și nu-l cosmetizează nimeni.",
+    text: "Conectați Reveal, Geotab sau KEPgeo: KEPwise ia cifrele singur, noaptea.",
+    bullets: [
+      "Kilometrajul și nivelul din rezervor vin de la vehicul — nu le retastează nimeni",
+      "În proces-verbal, valoarea vehiculului stă lângă ce a confirmat omul",
+      "Încă nu aveți trackere? Atunci nu se schimbă nimic — conectarea vă așteaptă",
+    ],
+    shotCaption: "Toată flota atribuită trackerelor",
+  },
+  people: {
+    badge: "Personal",
+    title: "Când sună contabilitatea, nu căutați prin bibliorafturi.",
+    text: "Tot ce ține de un angajat stă într-un singur loc: de la Steuer-ID până la ziua de naștere.",
+    bullets: [
+      "Steuer-ID, Krankenkasse, IBAN — la angajat, la îndemână în câteva secunde",
+      "Un cont greșit iese la iveală la introducere, nu în ziua salariului",
+      "Restul de concediu stă acolo unde decideți",
+      "Ziua de naștere și aniversarea, dimineața sus pe ecran — când lipsesc șoferi, asta contează",
+    ],
+    shotCaption: "Azi cineva își serbează ziua",
   },
   security: {
     badge: "GDPR",
@@ -631,6 +924,8 @@ const ro: LandingCopy = {
       "Istoric complet: fiecare modificare poate fi urmărită",
       "Autentificarea în doi pași protejează zonele sensibile",
       "Conform GDPR, găzduit la Frankfurt — datele rămân în Germania",
+      "Procesele-verbale semnate nu mai pot fi șterse — nici din interior",
+      "Pleacă un dispecer, fișierul Excel nu pleacă cu el: datele rămân în firmă, accesul se retrage dintr-un clic.",
     ],
     example: {
       title: "Fiecare domeniu — un responsabil. Fiecare vede doar ce-i al lui:",
@@ -639,9 +934,12 @@ const ro: LandingCopy = {
         { icon: "fuel", area: "Combustibil", person: "Angajat 2" },
         { icon: "calendar", area: "Concedii & schimburi", person: "Angajat 3" },
         { icon: "users", area: "Personal", person: "Angajat 4" },
-        { icon: "inspection", area: "Inspecția vehiculului (predare)", person: "Angajat 5" },
-        { icon: "package", area: "Reclamații", person: "Angajat 6" },
-        { icon: "list", area: "PQ KEP", person: "Angajat 7" },
+        { icon: "inspection", area: "Fahrzeugkontrolle (predare)", person: "Angajat 5" },
+        { icon: "wrench", area: "Atelier & magazie", person: "Angajat 6" },
+        { icon: "card", area: "Carduri de carburant", person: "Angajat 7" },
+        { icon: "shield", area: "Asigurări", person: "Angajat 8" },
+        { icon: "package", area: "Reclamații", person: "Angajat 9" },
+        { icon: "list", area: "Marktzugang", person: "Angajat 10" },
       ],
       note: "Memento-urile ajung direct la persoana potrivită — nu la toți.",
     },
@@ -649,7 +947,7 @@ const ro: LandingCopy = {
   ai: {
     badge: "Asistent AI",
     title: "Un asistent care vă cunoaște firma.",
-    text: "Întrebați simplu — prin text sau voce. Asistentul vă cunoaște datele și răspunde în limba dvs.",
+    text: "Întrebați simplu — prin text sau voce. Asistentul vede doar datele firmei dvs. și doar zonele pentru care cel care întreabă are drept de acces.",
     bullets: [
       "Întrebați prin voce sau text: „Cine e liber mâine?“",
       "Întrebați: „Care mașină consumă prea mult?“ — răspuns imediat, fără Excel",
@@ -660,14 +958,14 @@ const ro: LandingCopy = {
   },
   languages: {
     title: "În limba șoferilor dvs.",
-    text: "Fiecare folosește aplicația în limba lui: dvs. scrieți în germană — echipa citește în română, turcă sau poloneză.",
+    text: "Fiecare folosește aplicația în limba lui: dvs. scrieți în germană — echipa citește în română, turcă sau poloneză. Șoferului îi trebuie exact două gesturi: să bifeze Abfahrtkontrolle și să semneze. Nicio zi de instruire, nicio instalare — deschide linkul și pleacă.",
   },
   trust: {
     title: "Din practică — nu din laborator",
-    text: "Dezvoltat de practicieni din branșa KEP și verificat în activitate reală. KEPwise lucrează pentru dvs. — non-stop, 7 zile pe săptămână.",
+    text: "Construit de oameni care dispecerizează ei înșiși tururi: KEPwise rulează zilnic la un subcontractor GLS real — cu aceleași vehicule, șoferi și termene ca la dvs. Ce nu funcționează în tura reală nici nu ajunge în aplicație.",
     metrics: [
-      { value: "0", label: "termene TÜV ratate de la implementare" },
-      { value: "36", label: "vehicule zilnic în sistem" },
+      { value: "0", label: "termene HU ratate de la implementare — la 36 de vehicule" },
+      { value: "10", label: "ani de procese-verbale păstrate digital" },
       { value: "6", label: "limbi în echipă" },
     ],
     support: [
@@ -691,10 +989,23 @@ const ro: LandingCopy = {
     bigFleet: "Peste 100 de vehicule? Vă facem o ofertă individuală.",
     contactCta: "Scrieți-ne un e-mail",
   },
+  price: {
+    title: "Cât costă KEPwise?",
+    text: "Un preț lunar pe vehicul — toate modulele, toate limbile, utilizatori nelimitați, fără taxă de instalare. Cât este pentru mărimea flotei dvs. vă spunem într-o discuție de două minute.",
+    bullets: [
+      "De la 5 vehicule.",
+      "Contractul curge din prima zi. În primele 30 de zile îl încheiați gratuit — atunci nu plătiți nimic.",
+      "Din a treia lună contractul curge un an.",
+      "Ca și client-pilot, prețul pe vehicul rămâne neschimbat 12 luni.",
+      "Dacă plecați, vă luați datele: totul se exportă oricând în Excel.",
+    ],
+    cta: "Aflați prețul pentru flota mea",
+    bigFleet: "Peste 100 de vehicule? Vă facem o ofertă individuală.",
+  },
   finalCta: {
     title: "În 15 minute știți dacă KEPwise se potrivește firmei dvs.",
-    text: "Nu trebuie să instalați nimic, nici să instruiți pe nimeni. Scrieți-ne dacă mai aveți întrebări.",
-    whatsapp: "Cereți un demo pe WhatsApp",
+    text: "Ne uităm împreună la flota, tururile și termenele dvs. — pe WhatsApp sau la telefon, când vă convine. Nimic de instalat, nimeni de instruit. Scrieți-ne doar câte vehicule aveți.",
+    whatsapp: "Scrieți-ne pe WhatsApp",
     emailLabel: "sau pe e-mail:",
   },
   footer: {
@@ -709,20 +1020,22 @@ const en: LandingCopy = {
   meta: {
     title: "KEPwise — fleet, drivers and tours in one app",
     description:
-      "The simple app for parcel-delivery subcontractors: TÜV reminders, leave, onboarding, tours and PQ KEP — mobile, in 6 languages.",
+      "The app for parcel-logistics subcontractors: fleet, staff, workshop, fuel cards, insurance and the Bundesnetzagentur registration — mobile, in 6 languages.",
   },
-  header: { login: "Login", cta: "Try it free" },
+  header: { login: "Log in", cta: "Try 30 days" },
   hero: {
-    eyebrow: "For parcel-delivery subcontractors",
-    title1: "End the chaos.",
-    title2: "Fleet, drivers and tours — ",
-    title2Accent: "all in one app.",
+    eyebrow: "For parcel-logistics subcontractors",
+    title1: "You run a business.",
+    title2: "Not a ",
+    title2Accent: "pile of paper.",
     subtitle:
-      "Your whole operation in one app: who drives, which van, when the TÜV is due — no paper, no Excel, no 20 calls a day. From 5 vehicles. In your drivers' language.",
-    cta: "Try free for 30 days",
-    ctaWhatsApp: "Request a demo on WhatsApp",
-    ctaEmail: "Request a demo by email",
-    trust: "Built by parcel-logistics practitioners — running every day at a real GLS subcontractor.",
+      "Drivers, vehicles, workshop, fuel cards, insurance and the deadlines nobody else remembers — all in one place. No paper, no Excel, no 20 phone calls a day.",
+    cta: "Try 30 days",
+    ctaNote: "The contract runs from day one; in the first 30 days you end it free of charge. From 5 vehicles.",
+    ctaWhatsApp: "Ask us on WhatsApp",
+    ctaEmail: "Ask us by e-mail",
+    waPrefill: "Hello, I have ___ vehicles and would like to see KEPwise.",
+    trust: "Built by people from parcel logistics — running every day in a real GLS subcontractor.",
   },
   pains: {
     title: "Does your day sound like this?",
@@ -744,83 +1057,152 @@ const en: LandingCopy = {
         note: "Contract, ID, scanner, tour — three days of calls, and something is still missing.",
       },
       {
-        quote: "PQ KEP proof is due.",
-        note: "A whole evening in the binders: vehicles, drivers, documents — and the deadline keeps closing in.",
+        quote: "Are you in the Bundesnetzagentur register?",
+        note: "Under the 2024 Postgesetz every postal service provider must be listed in the Anbieterverzeichnis — subcontractors included. Without it, operating is prohibited and the fine reaches €500,000.",
         badge: "Legal requirement",
       },
     ],
   },
+  onboarding: {
+    badge: "Getting started",
+    title: "Your data arrives in a file — not in 200 forms.",
+    text: "You fill in our Excel file and upload it — one file instead of two hundred forms on screen. After that drivers, vehicles and fuel cards are in the system.",
+    bullets: [
+      "Three templates in the right order: staff, fleet, fuel cards",
+      "The file already carries your data — fill the gaps, upload it back, done",
+      "Typos show up before saving: IBAN, Steuer-ID and FIN are checked",
+      "Got your own file? A PDF, a photo or someone else's Excel is read by the AI",
+    ],
+    shotCaption: "Fill in the file — done",
+  },
+  excel: {
+    title: "Your Excel may stay.",
+    text: "Everything exports to Excel whenever you like, gets changed there and uploaded back. What KEPwise adds: it remembers deadlines, it can be signed, and it does not walk out of the door when an employee does.",
+  },
   solutions: {
-    title: "One app instead of paper, Excel and phone chains",
+    title: "What KEPwise takes off your hands",
     subtitle:
-      "KEPwise remembers everything for you — deadlines, documents, assignments. Your head stays free for business.",
+      "Four things that cost a business the most money and nerves — and what becomes of them afterwards.",
     items: [
       {
-        title: "Fleet under control",
+        title: "No vehicle slips through a missed deadline again",
         bullets: [
-          "Traffic-light status for every vehicle",
-          "TÜV & service: the app reminds you in time",
-          "Damage documented — sketch and photo",
+          "HU and service speak up weeks ahead — not once the letter is already in the pile",
+          "One look at the list tells you which van may go out today",
+          "Every damage with diagram, photo and signature — at handback only that counts",
         ],
       },
       {
-        title: "Leave & shifts at a glance",
+        title: "The part is there before the van stands still",
         bullets: [
-          "Who's in this week? One look is enough",
-          "Plan leave without phone chains",
-          "Sick notes visible immediately",
+          "You see in advance what is running out — and what it cost last time",
+          "Every part belongs to a vehicle: you see which van eats the money",
+          "UVV inspection and warranty speak up on their own",
         ],
       },
       {
-        title: "Onboarding in minutes, not hours",
+        title: "Overfilling shows up the same month — not on the invoice",
         bullets: [
-          "Checklist from contract to tour — nothing missing",
-          "Documents with expiry reminders",
-          "Everyone sees what's still open",
+          "Anyone burning more than agreed stands out straight away",
+          "The card belongs to the driver — even when tomorrow he takes another van",
+          "Every handover signed: in a dispute you know who had the card",
         ],
       },
       {
-        title: "Tours clearly assigned",
+        title: "No policy renews itself because the Kündigungsfrist was missed",
         bullets: [
-          "Driver ↔ vehicle ↔ tour — always current",
-          "Cover a shift in two taps",
-          "Clarity for depot and office",
+          "You are reminded before the Kündigungsfrist — with time left to compare",
+          "You see how much your insurer raised it over the years",
+          "The Verkehrshaftung certificate is with the driver — on the phone, in seconds",
+        ],
+      },
+    ],
+    moreTitle: "And this comes with it",
+    more: [
+      {
+        icon: "calendar",
+        title: "Never two drivers on holiday at once again",
+        bullets: [
+          "Who drives this week is on one screen",
+          "Holiday gets entered, not phoned around",
+          "Sick call at six: the cover is visible at once",
+        ],
+      },
+      {
+        icon: "users",
+        title: "The new driver is ready on Monday",
+        bullets: [
+          "From contract to tour — nothing missing",
+          "Documents speak up before they expire",
+          "Everyone sees what is still open",
+        ],
+      },
+      {
+        icon: "globe",
+        title: "The depot calls — you answer in ten seconds",
+        bullets: [
+          "Who drives which tour today is right there",
+          "Cover arranged in two clicks",
+          "The plan no longer lives only in your head",
         ],
       },
     ],
   },
-  damage: {
-    badge: "Evidence-proof",
-    title: "Damage? Documented, signed, indisputable.",
-    text: "Every handover produces a complete damage report — no more \"it wasn't me\".",
+  handover: {
+    badge: "Evidence-grade",
+    title: "Hand out, take back, swap — every time with a protocol.",
+    text: "Every vehicle handover becomes a signed Übergabeprotokoll: odometer, damage, photos, signatures. No more „that wasn't me“.",
     bullets: [
-      "Damage marked right on the vehicle sketch — 5 views, with photos",
-      "Three signatures: driver, inspector, witness — digital, time-stamped",
-      "Comments translated automatically — everyone reads the report in their language",
-      "Person responsible and repair costs on record — clear accountability",
-      "No paper archive: reports stored digitally for 10 years — at hand for any audit",
+      "Hand out, take back, swap — every time the same signed protocol",
+      "A scratch nobody documented becomes yours at handback — Selbstbeteiligung included",
+      "On return the issue protocol sits right there — no argument from memory",
+      "Submitted means unchangeable: kept digitally for 10 years, at hand for any audit",
     ],
     signers: ["Driver", "Inspector", "Witness"],
-    expand: "View the full report",
-    collapse: "Collapse report",
+    shotCaption: "Return, step by step",
+    expand: "View the full protocol",
+    collapse: "Collapse the protocol",
   },
-  pqkep: {
+  marktzugang: {
     badge: "Legal requirement",
-    title: "PQ KEP under control — ready for prequalification.",
-    text: "GLS, DPD, Hermes & Co. require the PQ KEP qualification — KEPwise works with subcontractors of all German parcel services. Every figure and proof stays up to date — you just transfer them to pq-kep.de.",
+    title: "Bundesnetzagentur: registered, and you can prove it.",
+    text: "The 2024 Postgesetz requires every postal service provider to be entered in the Anbieterverzeichnis — subcontractors included. Anyone not registered may not operate and risks a fine of up to €500,000.",
     bullets: [
-      "Readiness centre: one index shows how far along you are — and which tasks are still open",
-      "The complete Eigenerklärungen questionnaire: staff by year (total / KEP), revenues, subcontractors, vehicles up to and above 3.5 t",
-      "Register of the 10 proofs (Nachweise) with cycles: health-insurance certificate every 3 months — KEPwise reminds you in time",
-      "KEP IDs of all drivers in view — expired ones stand out immediately",
-      "§ 2a notices to drivers — handed out and logged",
-      "Report for pq-kep.de in 2 minutes — as PDF and Excel",
+      "You see at any time where your application stands and what is still missing",
+      "Nine certificates, each with its own deadline — KEPwise reminds you in advance",
+      "Two exemption routes under § 6: the right one switches off six certificates",
+      "A printable crib sheet walks you through the BNetzA online form",
     ],
     shotReadiness: "Readiness centre",
-    shotDocuments: "Proof register",
-    expand: "View a sample report",
-    collapse: "Collapse report",
-    reportNote: "A clean, official document format — fit for inspections and clients. Always in German, every figure collected automatically by KEPwise — you just transfer them to pq-kep.de.",
+    shotDocuments: "Certificate register",
+    deadline: "Without the entry you may only operate until 31 March 2027 — and only if the application has been filed and accepted.",
+  },
+  midCta: {
+    text: "Not in the Anbieterverzeichnis yet? Write to us — we will go through the nine certificates with you.",
+    cta: "Ask on WhatsApp",
+  },
+  telematics: {
+    badge: "Telematics",
+    title: "Odometer readings nobody types in — and nobody rounds down.",
+    text: "Connect Reveal, Geotab or KEPgeo: KEPwise fetches the numbers overnight on its own.",
+    bullets: [
+      "Odometer and tank level come from the vehicle — nobody retypes them",
+      "In the protocol the vehicle's value sits next to the one the person confirmed",
+      "No trackers yet? Then nothing changes — the connection waits for you",
+    ],
+    shotCaption: "The whole fleet mapped to trackers",
+  },
+  people: {
+    badge: "Staff",
+    title: "When payroll calls, you do not dig through a folder.",
+    text: "Everything that belongs to an employee sits in one place: from the Steuer-ID to the birthday.",
+    bullets: [
+      "Steuer-ID, Krankenkasse, IBAN — on the employee, at hand in seconds",
+      "A wrong account number shows up as you type it, not on payday",
+      "Remaining holiday sits where you decide",
+      "Birthdays and anniversaries at the top of the screen — when drivers are scarce, that counts",
+    ],
+    shotCaption: "Someone has a birthday today",
   },
   security: {
     badge: "GDPR",
@@ -832,17 +1214,22 @@ const en: LandingCopy = {
       "Complete history: every change stays traceable",
       "Two-factor sign-in protects sensitive areas",
       "GDPR-compliant, hosted in Frankfurt — your data stays in Germany",
+      "Signed protocols can no longer be deleted — not even from the inside",
+      "When a dispatcher leaves, the Excel file does not leave with them: the data stays in the company, access is gone with one click.",
     ],
     example: {
       title: "Every area has one owner. Everyone sees only their own:",
       rows: [
         { icon: "truck", area: "Fleet", person: "Employee 1" },
         { icon: "fuel", area: "Fuel", person: "Employee 2" },
-        { icon: "calendar", area: "Leave & shifts", person: "Employee 3" },
+        { icon: "calendar", area: "Holidays & shifts", person: "Employee 3" },
         { icon: "users", area: "Staff", person: "Employee 4" },
-        { icon: "inspection", area: "Vehicle walkaround (handover)", person: "Employee 5" },
-        { icon: "package", area: "Claims", person: "Employee 6" },
-        { icon: "list", area: "PQ KEP", person: "Employee 7" },
+        { icon: "inspection", area: "Fahrzeugkontrolle (handover)", person: "Employee 5" },
+        { icon: "wrench", area: "Workshop & stock", person: "Employee 6" },
+        { icon: "card", area: "Fuel cards", person: "Employee 7" },
+        { icon: "shield", area: "Insurance", person: "Employee 8" },
+        { icon: "package", area: "Complaints", person: "Employee 9" },
+        { icon: "list", area: "Marktzugang", person: "Employee 10" },
       ],
       note: "Reminders go straight to the right person — not to everyone.",
     },
@@ -850,7 +1237,7 @@ const en: LandingCopy = {
   ai: {
     badge: "AI assistant",
     title: "An assistant that knows your business.",
-    text: "Just ask — by text or voice. The assistant knows your data and answers in your language.",
+    text: "Just ask — by text or voice. The assistant sees only your company's data, and only the areas the person asking is cleared for.",
     bullets: [
       "Ask by voice or text: \"Who is off tomorrow?\"",
       "Ask: \"Which van uses too much fuel?\" — instant answer, no Excel",
@@ -861,20 +1248,20 @@ const en: LandingCopy = {
   },
   languages: {
     title: "In your drivers' language",
-    text: "Everyone uses the app in their own language: you write in German — your team reads in Romanian, Turkish or Polish.",
+    text: "Everyone uses the app in their own language: you write in German — your team reads in Romanian, Turkish or Polish. The driver needs exactly two moves: tick off the Abfahrtkontrolle and sign. No training day, no installation — open the link and go.",
   },
   trust: {
-    title: "Built in practice — not in a lab",
-    text: "Developed by KEP-industry practitioners and proven in real operations. KEPwise works for you — around the clock, 7 days a week.",
+    title: "From practice — not from a lab",
+    text: "Built by people who dispatch tours themselves: KEPwise runs every day in a real GLS subcontractor — with the same vans, drivers and deadlines as yours. What does not work on a live shift never makes it into the app.",
     metrics: [
-      { value: "0", label: "missed TÜV deadlines since rollout" },
-      { value: "36", label: "vehicles in the system every day" },
-      { value: "6", label: "languages on the team" },
+      { value: "0", label: "missed HU deadlines since rollout — across 36 vehicles" },
+      { value: "10", label: "years of protocols kept digitally" },
+      { value: "6", label: "languages in the team" },
     ],
     support: [
       "Support right inside the app — fast and in your language",
-      "Suggest ideas from the app: what helps many, we build",
-      "On any device: phone, tablet, PC — no installation needed",
+      "Send ideas from the app too: what helps many, we build",
+      "On any device: phone, tablet, PC — no installation",
     ],
   },
   pricing: {
@@ -892,11 +1279,24 @@ const en: LandingCopy = {
     bigFleet: "More than 100 vehicles? We'll make you an individual offer.",
     contactCta: "Send an email",
   },
+  price: {
+    title: "What does KEPwise cost?",
+    text: "A monthly price per vehicle — every module, every language, unlimited users, no setup fee. What it comes to for your fleet size we will tell you in a two-minute conversation.",
+    bullets: [
+      "From 5 vehicles.",
+      "The contract runs from day one. In the first 30 days you end it free of charge — then you pay nothing.",
+      "From the third month the contract runs for a year.",
+      "As a pilot customer your price per vehicle stays unchanged for 12 months.",
+      "If you leave, you take your data with you: everything exports to Excel at any time.",
+    ],
+    cta: "Ask the price for my fleet",
+    bigFleet: "More than 100 vehicles? We will make you an individual offer.",
+  },
   finalCta: {
-    title: "In 15 minutes you'll know if KEPwise fits your business.",
-    text: "Nothing to install, nobody to train. Write to us if you have any further questions.",
-    whatsapp: "Request a demo on WhatsApp",
-    emailLabel: "or by email:",
+    title: "In 15 minutes you will know whether KEPwise fits you.",
+    text: "We look at your fleet, your tours and your deadlines together — on WhatsApp or by phone, whenever suits you. Nothing to install, nobody to train. Just write how many vehicles you have.",
+    whatsapp: "Write to us on WhatsApp",
+    emailLabel: "or by e-mail:",
   },
   footer: {
     imprint: "Imprint",
@@ -910,20 +1310,22 @@ const tr: LandingCopy = {
   meta: {
     title: "KEPwise — filo, sürücüler ve turlar tek uygulamada",
     description:
-      "Kargo dağıtım taşeronları için basit uygulama: TÜV hatırlatmaları, izinler, işe alım, turlar ve PQ KEP — mobil, 6 dilde.",
+      "Paket lojistiğindeki taşeronlar için uygulama: filo, personel, atölye, yakıt kartları, sigortalar ve Bundesnetzagentur kaydı — mobil ve 6 dilde.",
   },
-  header: { login: "Giriş", cta: "Ücretsiz deneyin" },
+  header: { login: "Giriş", cta: "30 gün deneyin" },
   hero: {
-    eyebrow: "Kargo dağıtım taşeronları için",
-    title1: "Kaosa son.",
-    title2: "Filo, sürücüler ve turlar — ",
-    title2Accent: "hepsi tek uygulamada.",
+    eyebrow: "Paket lojistiğindeki taşeronlar için",
+    title1: "Siz bir işletme yönetiyorsunuz.",
+    title2: "Bir ",
+    title2Accent: "kâğıt yığını değil.",
     subtitle:
-      "Bütün işletmeniz tek uygulamada: kim sürüyor, hangi araç, TÜV ne zaman — kağıt yok, Excel yok, günde 20 telefon yok. 5 araç ve üzeri filolar için. Sürücülerinizin dilinde.",
-    cta: "30 gün ücretsiz deneyin",
-    ctaWhatsApp: "WhatsApp'tan demo isteyin",
-    ctaEmail: "E-postayla demo isteyin",
-    trust: "Kargo lojistiğinin içinden gelenler tarafından geliştirildi — gerçek bir GLS taşeronunda her gün kullanılıyor.",
+      "Şoförler, araçlar, atölye, yakıt kartları, sigortalar ve kimsenin aklında tutmadığı süreler — hepsi tek yerde. Kâğıt yok, Excel yok, günde 20 telefon yok.",
+    cta: "30 gün deneyin",
+    ctaNote: "Sözleşme ilk günden işler, ilk 30 günde ücretsiz sonlandırırsınız. 5 araçtan itibaren.",
+    ctaWhatsApp: "WhatsApp'tan sorun",
+    ctaEmail: "E-posta ile sorun",
+    waPrefill: "Merhaba, ___ aracım var ve KEPwise'ı görmek istiyorum.",
+    trust: "Paket lojistiğinin içinden gelenlerce geliştirildi — her gün gerçek bir GLS taşeronunda çalışıyor.",
   },
   pains: {
     title: "Gününüz böyle mi geçiyor?",
@@ -945,83 +1347,152 @@ const tr: LandingCopy = {
         note: "Sözleşme, kimlik, tarayıcı, tur — üç gün telefon, sonunda yine bir şey eksik.",
       },
       {
-        quote: "PQ KEP belgesi zamanı.",
-        note: "Klasörlerde koca bir akşam: araçlar, sürücüler, belgeler — süre ise daralıyor.",
+        quote: "Bundesnetzagentur kaydınız var mı?",
+        note: "2024 tarihli Postgesetz uyarınca her posta hizmeti sağlayıcısı Anbieterverzeichnis'te yer almak zorunda — taşeronlar dâhil. Kayıt olmadan çalışmak yasak, para cezası 500.000 €'ya kadar çıkıyor.",
         badge: "Yasal zorunluluk",
       },
     ],
   },
+  onboarding: {
+    badge: "Başlangıç",
+    title: "Verileriniz bir dosyayla gelir — 200 formla değil.",
+    text: "Excel dosyamızı doldurup yüklüyorsunuz — ekranda iki yüz form yerine tek dosya. Ardından şoförler, araçlar ve yakıt kartları sistemde oluyor.",
+    bullets: [
+      "Doğru sırayla üç şablon: personel, filo, yakıt kartları",
+      "Dosya verilerinizle birlikte gelir — boşlukları tamamlayın, geri yükleyin, bitti",
+      "Yazım hataları kaydetmeden önce belli olur: IBAN, Steuer-ID ve FIN denetlenir",
+      "Kendi dosyanız mı var? PDF, fotoğraf ya da yabancı Excel'i yapay zekâ okur",
+    ],
+    shotCaption: "Dosyayı doldurun — bitti",
+  },
+  excel: {
+    title: "Excel'iniz kalabilir.",
+    text: "Her şey istediğiniz an Excel'e aktarılır, orada değiştirilir ve geri yüklenir. KEPwise'ın eklediği: süreleri hatırlatır, imzalanabilir ve bir çalışan ayrıldığında onunla birlikte gitmez.",
+  },
   solutions: {
-    title: "Kağıt, Excel ve telefon zincirleri yerine tek uygulama",
+    title: "KEPwise'ın sizden aldığı yük",
     subtitle:
-      "KEPwise her şeyi sizin için hatırlar — tarihler, belgeler, atamalar. Kafanız işinize kalır.",
+      "Bir işletmeye en çok paraya ve sinire mal olan dört şey — ve sonrasında onlara ne oluyor.",
     items: [
       {
-        title: "Filo kontrol altında",
+        title: "Hiçbir araç kaçan bir süre yüzünden elden gitmez",
         bullets: [
-          "Her araç için trafik ışığı durumu",
-          "TÜV ve servis: uygulama zamanında hatırlatır",
-          "Hasarlar belgeli — şema ve fotoğraf",
+          "HU ve servis haftalar öncesinden haber verir — mektup yığına düştüğünde değil",
+          "Listeye bir bakış, bugün hangi aracın çıkabileceğini söyler",
+          "Her hasar şema, fotoğraf ve imzayla — iade sırasında yalnızca bu sayılır",
         ],
       },
       {
-        title: "İzinler ve vardiyalar tek bakışta",
+        title: "Parça, araç durmadan önce yerinde olur",
         bullets: [
-          "Bu hafta kim çalışıyor? Tek bakış yeter",
-          "Telefon zinciri olmadan izin planlayın",
-          "Raporlar anında görünür",
+          "Neyin bittiğini önceden görürsünüz — ve geçen sefer kaça alındığını",
+          "Her parça bir araca aittir: hangi aracın parayı yediği görünür",
+          "UVV-Prüfung ve garanti kendi kendine hatırlatır",
         ],
       },
       {
-        title: "İşe alım saatler değil, dakikalar",
+        title: "Fazla yakıt aynı ay görünür — faturada değil",
         bullets: [
-          "Sözleşmeden tura kontrol listesi — hiçbir şey eksik kalmaz",
-          "Süre hatırlatmalı belgeler",
-          "Herkes neyin eksik olduğunu görür",
+          "Anlaşılandan fazla harcayan hemen göze çarpar",
+          "Kart şoföre aittir — yarın başka araca binse bile",
+          "Her devir imzalı: anlaşmazlıkta kartın kimde olduğunu bilirsiniz",
         ],
       },
       {
-        title: "Turlar net şekilde atanmış",
+        title: "Hiçbir poliçe, Kündigungsfrist kaçtı diye uzamaz",
         bullets: [
-          "Sürücü ↔ araç ↔ tur — her zaman güncel",
-          "İki tıkla yedek sürücü",
-          "Depo ve ofis için netlik",
+          "Kündigungsfrist'ten önce hatırlatırız — karşılaştırmaya vaktiniz olur",
+          "Sigortacınızın yıllar içinde ne kadar zam yaptığı görünür",
+          "Verkehrshaftung belgesi şoförde — telefonda, saniyeler içinde",
+        ],
+      },
+    ],
+    moreTitle: "Ve bunlar da beraberinde gelir",
+    more: [
+      {
+        icon: "calendar",
+        title: "Bir daha asla iki şoför aynı anda izinde olmaz",
+        bullets: [
+          "Bu hafta kimin direksiyonda olduğu tek ekranda",
+          "İzin girilir, telefonla kovalanmaz",
+          "Altıda rapor: yerine geçen anında görünür",
+        ],
+      },
+      {
+        icon: "users",
+        title: "Yeni gelen pazartesi hazır",
+        bullets: [
+          "Sözleşmeden tura kadar — hiçbir şey eksik kalmaz",
+          "Belgeler süresi dolmadan haber verir",
+          "Herkes neyin açık kaldığını görür",
+        ],
+      },
+      {
+        icon: "globe",
+        title: "Depo arıyor — on saniyede yanıtlıyorsunuz",
+        bullets: [
+          "Bugün kimin hangi turda olduğu görünür",
+          "Yerine geçen iki tıkla",
+          "Plan artık yalnızca sizin kafanızda yaşamıyor",
         ],
       },
     ],
   },
-  damage: {
+  handover: {
     badge: "Kanıt niteliğinde",
-    title: "Hasar mı? Belgelendi, imzalandı, tartışılmaz.",
-    text: "Her teslimde eksiksiz bir hasar raporu oluşur — „ben yapmadım“ tartışmaları biter.",
+    title: "Ver, geri al, değiştir — her seferinde tutanakla.",
+    text: "Her araç devri imzalı bir Übergabeprotokoll'e dönüşür: kilometre, hasarlar, fotoğraflar, imzalar. „Ben yapmadım“ tartışması biter.",
     bullets: [
-      "Hasarlar doğrudan araç şeması üzerinde işaretlenir — 5 görünüm, fotoğraflı",
-      "Üç imza: sürücü, kontrolör, tanık — dijital, zaman damgalı",
-      "Yorumlar otomatik çevrilir — herkes raporu kendi dilinde okur",
-      "Sorumlu kişi ve onarım maliyeti kayıt altında — net sorumluluk",
-      "Kağıt arşiv yok: raporlar 10 yıl dijital saklanır — her denetimde elinizin altında",
+      "Ver, geri al, değiştir — her seferinde aynı imzalı tutanak",
+      "Kimsenin kayda geçirmediği bir çizik, iadede sizin olur — Selbstbeteiligung dâhil",
+      "Geri alırken verme tutanağı hemen yanınızda — hafızadan tartışma yok",
+      "Gönderildi demek değiştirilemez demek: 10 yıl dijital, her denetimde elinizin altında",
     ],
-    signers: ["Sürücü", "Kontrolör", "Tanık"],
-    expand: "Raporun tamamını gör",
-    collapse: "Raporu daralt",
+    signers: ["Şoför", "Kontrolör", "Tanık"],
+    shotCaption: "Adım adım geri alma",
+    expand: "Tutanağın tamamını gör",
+    collapse: "Tutanağı kapat",
   },
-  pqkep: {
-    badge: "Yasal gereklilik",
-    title: "PQ KEP kontrol altında — ön yeterliliğe hazır.",
-    text: "GLS, DPD, Hermes ve diğerleri PQ KEP yeterliliğini şart koşuyor — KEPwise, tüm Alman kargo servislerinin alt yüklenicileriyle çalışır. Tüm veriler ve belgeler güncel kalır — size yalnızca pq-kep.de'ye aktarmak kalır.",
+  marktzugang: {
+    badge: "Yasal zorunluluk",
+    title: "Bundesnetzagentur: kayıtlısınız ve bunu belgeleyebiliyorsunuz.",
+    text: "2024 tarihli Postgesetz her posta hizmeti sağlayıcısının Anbieterverzeichnis'e kaydını şart koşuyor — taşeronlar dâhil. Kayıtlı olmayan çalışamaz ve 500.000 €'ya kadar para cezası riski taşır.",
     bullets: [
-      "Hazırlık merkezi: bir endeks ne kadar hazır olduğunuzu ve hangi görevlerin açık kaldığını gösterir",
-      "Eksiksiz Eigenerklärungen anketi: yıllara göre personel (toplam / KEP), cirolar, alt yükleniciler, 3,5 t altı ve üstü araçlar",
-      "10 belgenin (Nachweise) döngülü kaydı: hastalık kasası belgesi her 3 ayda bir — KEPwise zamanında hatırlatır",
-      "Tüm sürücülerin KEP kimlikleri kontrol altında — süresi geçenler hemen görünür",
-      "Sürücülere § 2a bildirimleri — teslim edildi ve kayda geçirildi",
-      "pq-kep.de'ye aktarım için rapor 2 dakikada — PDF ve Excel olarak",
+      "Başvurunuzun hangi aşamada olduğunu ve neyin eksik kaldığını her an görürsünüz",
+      "Dokuz belge, her birinin kendi süresi — KEPwise önceden hatırlatır",
+      "§ 6'ya göre iki muafiyet yolu: uygun olanı altı belgeyi devre dışı bırakır",
+      "Yazdırılabilir bir kılavuz sizi BNetzA'nın çevrim içi formundan geçirir",
     ],
     shotReadiness: "Hazırlık merkezi",
     shotDocuments: "Belge kaydı",
-    expand: "Örnek raporu gör",
-    collapse: "Raporu daralt",
-    reportNote: "Temiz, resmî bir belge formatı — denetimlere ve iş verenlere uygun. Her zaman Almanca; tüm rakamları KEPwise otomatik toplar — size sadece pq-kep.de'ye aktarmak kalır.",
+    deadline: "Kayıt olmadan yalnızca 31.03.2027'ye kadar çalışılabilir — o da başvuru verilmiş ve kabul edilmişse.",
+  },
+  midCta: {
+    text: "Henüz Anbieterverzeichnis'te değil misiniz? Yazın — dokuz belgeyi birlikte geçelim.",
+    cta: "WhatsApp'tan sorun",
+  },
+  telematics: {
+    badge: "Telematik",
+    title: "Kimsenin elle girmediği — ve kimsenin düzeltmediği kilometre.",
+    text: "Reveal, Geotab veya KEPgeo'yu bağlayın: KEPwise rakamları gece kendisi alır.",
+    bullets: [
+      "Kilometre ve depo seviyesi araçtan gelir — kimse yeniden yazmaz",
+      "Tutanakta aracın değeri, insanın onayladığının yanında durur",
+      "Takip cihazı yok mu? O zaman hiçbir şey değişmez — bağlantı sizi bekler",
+    ],
+    shotCaption: "Tüm filo takip cihazlarına eşlendi",
+  },
+  people: {
+    badge: "Personel",
+    title: "Muhasebe aradığında klasör karıştırmazsınız.",
+    text: "Bir çalışana ait olan her şey tek yerde: Steuer-ID'den doğum gününe kadar.",
+    bullets: [
+      "Steuer-ID, Krankenkasse, IBAN — çalışanın yanında, saniyeler içinde elinizin altında",
+      "Yanlış hesap numarası girerken belli olur, maaş gününde değil",
+      "Kalan izin, kararın verildiği yerde durur",
+      "Doğum günü ve yıl dönümü sabah ekranın üstünde — şoför sıkıntısında bunun değeri var",
+    ],
+    shotCaption: "Bugün birinin doğum günü",
   },
   security: {
     badge: "KVKK/GDPR",
@@ -1033,17 +1504,22 @@ const tr: LandingCopy = {
       "Eksiksiz geçmiş: her değişiklik izlenebilir",
       "İki adımlı giriş hassas bölümleri korur",
       "GDPR uyumlu, Frankfurt'ta barındırılır — verileriniz Almanya'da kalır",
+      "İmzalanmış tutanaklar artık silinemez — içeriden bile",
+      "Bir sevkiyatçı ayrıldığında Excel dosyası onunla gitmez: veriler firmada kalır, erişim tek tıkla kapanır.",
     ],
     example: {
       title: "Her alanın bir sorumlusu var. Herkes yalnızca kendisininkini görür:",
       rows: [
         { icon: "truck", area: "Filo", person: "Çalışan 1" },
         { icon: "fuel", area: "Yakıt", person: "Çalışan 2" },
-        { icon: "calendar", area: "İzinler & vardiyalar", person: "Çalışan 3" },
+        { icon: "calendar", area: "İzin & vardiya", person: "Çalışan 3" },
         { icon: "users", area: "Personel", person: "Çalışan 4" },
-        { icon: "inspection", area: "Araç kontrolü (devir teslim)", person: "Çalışan 5" },
-        { icon: "package", area: "Şikayetler", person: "Çalışan 6" },
-        { icon: "list", area: "PQ KEP", person: "Çalışan 7" },
+        { icon: "inspection", area: "Fahrzeugkontrolle (devir)", person: "Çalışan 5" },
+        { icon: "wrench", area: "Atölye & depo", person: "Çalışan 6" },
+        { icon: "card", area: "Yakıt kartları", person: "Çalışan 7" },
+        { icon: "shield", area: "Sigortalar", person: "Çalışan 8" },
+        { icon: "package", area: "Şikâyetler", person: "Çalışan 9" },
+        { icon: "list", area: "Marktzugang", person: "Çalışan 10" },
       ],
       note: "Hatırlatmalar doğrudan doğru kişiye gider — herkese değil.",
     },
@@ -1051,7 +1527,7 @@ const tr: LandingCopy = {
   ai: {
     badge: "Yapay zeka asistanı",
     title: "İşletmenizi tanıyan bir asistan.",
-    text: "Sadece sorun — yazıyla veya sesle. Asistan verilerinizi bilir ve sizin dilinizde yanıtlar.",
+    text: "Sadece sorun — yazıyla ya da sesle. Asistan yalnızca sizin firmanızın verilerini ve yalnızca soranın yetkili olduğu alanları görür.",
     bullets: [
       "Sesle veya yazıyla sorun: „Yarın kim izinli?“",
       "„Hangi araç fazla yakıt yakıyor?“ diye sorun — cevap anında, Excel'siz",
@@ -1061,21 +1537,21 @@ const tr: LandingCopy = {
     ],
   },
   languages: {
-    title: "Sürücülerinizin dilinde",
-    text: "Herkes uygulamayı kendi dilinde kullanır: siz Almanca yazarsınız — ekibiniz Rumence, Türkçe veya Lehçe okur.",
+    title: "Şoförlerinizin dilinde",
+    text: "Herkes uygulamayı kendi dilinde kullanır: siz Almanca yazarsınız — ekibiniz Rumence, Türkçe veya Lehçe okur. Şoförden istenen tam iki hareket: Abfahrtkontrolle'yi işaretlemek ve imzalamak. Eğitim günü yok, kurulum yok — bağlantıyı aç ve yola çık.",
   },
   trust: {
-    title: "Laboratuvardan değil — sahadan",
-    text: "KEP sektörü uygulayıcıları tarafından geliştirildi, gerçek operasyonda kanıtlandı. KEPwise sizin için çalışır — günün her saati, haftanın 7 günü.",
+    title: "Sahadan — laboratuvardan değil",
+    text: "Turları kendisi planlayan insanlar tarafından yapıldı: KEPwise her gün gerçek bir GLS taşeronunda çalışıyor — sizinkiyle aynı araçlar, şoförler ve sürelerle. Gerçek vardiyada işe yaramayan şey uygulamaya hiç girmiyor.",
     metrics: [
-      { value: "0", label: "sistem devreye girdiğinden beri kaçırılan TÜV randevusu" },
-      { value: "36", label: "her gün sistemdeki araç" },
+      { value: "0", label: "kullanıma alındığından beri kaçan HU tarihi — 36 araçta" },
+      { value: "10", label: "yıl dijital saklanan tutanak" },
       { value: "6", label: "ekipteki dil" },
     ],
     support: [
-      "Destek doğrudan uygulamada — hızlı ve sizin dilinizde",
-      "Fikirlerinizi uygulamadan iletin: çok kişiye yarayanı geliştiririz",
-      "Her cihazda: telefon, tablet, PC — kurulum gerekmez",
+      "Destek doğrudan uygulamada — hızlı ve kendi dilinizde",
+      "Fikirleri de uygulamadan gönderin: çoğuna yarayanı yaparız",
+      "Her cihazda: telefon, tablet, PC — kurulum yok",
     ],
   },
   pricing: {
@@ -1093,11 +1569,24 @@ const tr: LandingCopy = {
     bigFleet: "100'den fazla araç mı? Size özel teklif hazırlarız.",
     contactCta: "E-posta gönder",
   },
+  price: {
+    title: "KEPwise ne kadar?",
+    text: "Araç başına aylık ücret — tüm modüller, tüm diller, sınırsız kullanıcı, kurulum ücreti yok. Sizin filo büyüklüğünüzde ne ettiğini iki dakikalık bir görüşmede söyleriz.",
+    bullets: [
+      "5 araçtan itibaren.",
+      "Sözleşme ilk günden işler. İlk 30 günde ücretsiz sonlandırırsınız — o zaman hiçbir şey ödemezsiniz.",
+      "Üçüncü aydan itibaren sözleşme bir yıl sürer.",
+      "Pilot müşteri olarak araç başına ücretiniz 12 ay değişmez.",
+      "Ayrılırsanız verilerinizi yanınızda götürürsünüz: her şey istediğiniz an Excel'e aktarılır.",
+    ],
+    cta: "Filom için fiyat sorun",
+    bigFleet: "100'den fazla araç mı? Size özel teklif hazırlarız.",
+  },
   finalCta: {
-    title: "KEPwise'ın size uyup uymadığını 15 dakikada görürsünüz.",
-    text: "Hiçbir şey kurmanız, kimseyi eğitmeniz gerekmez. Başka sorularınız olursa bize yazın.",
-    whatsapp: "WhatsApp'tan demo isteyin",
-    emailLabel: "veya e-postayla:",
+    title: "15 dakikada KEPwise size uyuyor mu, anlarsınız.",
+    text: "Filonuza, turlarınıza ve sürelerinize birlikte bakarız — WhatsApp'tan ya da telefonla, size uyan zamanda. Kuracak bir şey yok, eğitecek kimse yok. Sadece kaç aracınız olduğunu yazın.",
+    whatsapp: "WhatsApp'tan bize yazın",
+    emailLabel: "veya e-posta ile:",
   },
   footer: {
     imprint: "Künye",
@@ -1111,20 +1600,22 @@ const pl: LandingCopy = {
   meta: {
     title: "KEPwise — flota, kierowcy i trasy w jednej aplikacji",
     description:
-      "Prosta aplikacja dla podwykonawców w doręczaniu paczek: przypomnienia TÜV, urlopy, onboarding, trasy i PQ KEP — mobilnie, w 6 językach.",
+      "Aplikacja dla podwykonawców w logistyce paczkowej: flota, kadry, warsztat, karty paliwowe, ubezpieczenia i wpis do Bundesnetzagentur — mobilnie, w 6 językach.",
   },
-  header: { login: "Logowanie", cta: "Wypróbuj za darmo" },
+  header: { login: "Zaloguj się", cta: "Test 30 dni" },
   hero: {
-    eyebrow: "Dla podwykonawców w doręczaniu paczek",
-    title1: "Koniec z chaosem.",
-    title2: "Flota, kierowcy i trasy — ",
-    title2Accent: "wszystko w jednej aplikacji.",
+    eyebrow: "Dla podwykonawców w logistyce paczkowej",
+    title1: "Prowadzicie firmę.",
+    title2: "Nie ",
+    title2Accent: "stos papierów.",
     subtitle:
-      "Cała Twoja firma w jednej aplikacji: kto jedzie, który pojazd, kiedy TÜV — bez karteczek, bez Excela, bez 20 telefonów dziennie. Od 5 pojazdów. W języku Twoich kierowców.",
-    cta: "30 dni za darmo",
-    ctaWhatsApp: "Zamów demo przez WhatsApp",
-    ctaEmail: "Zamów demo e-mailem",
-    trust: "Stworzone przez praktyków logistyki paczek — działa codziennie u prawdziwego podwykonawcy GLS.",
+      "Kierowcy, pojazdy, warsztat, karty paliwowe, ubezpieczenia i terminy, o których nikt inny nie pamięta — wszystko w jednym miejscu. Bez papierków, bez Excela, bez 20 telefonów dziennie.",
+    cta: "Test 30 dni",
+    ctaNote: "Umowa działa od pierwszego dnia, w pierwszych 30 dniach rozwiązujecie ją bezpłatnie. Od 5 pojazdów.",
+    ctaWhatsApp: "Zapytaj na WhatsAppie",
+    ctaEmail: "Zapytaj mailem",
+    waPrefill: "Dzień dobry, mam ___ pojazdów i chciałbym zobaczyć KEPwise.",
+    trust: "Zbudowane przez praktyków logistyki paczkowej — działa codziennie u prawdziwego podwykonawcy GLS.",
   },
   pains: {
     title: "Tak wygląda Twój dzień?",
@@ -1146,83 +1637,152 @@ const pl: LandingCopy = {
         note: "Umowa, legitymacja, skaner, trasa — trzy dni telefonów, a na końcu i tak czegoś brakuje.",
       },
       {
-        quote: "Czas na potwierdzenie PQ KEP.",
-        note: "Cały wieczór w segregatorach: pojazdy, kierowcy, dokumenty — a termin coraz bliżej.",
-        badge: "Obowiązek prawny",
+        quote: "Jesteście wpisani do Bundesnetzagentur?",
+        note: "Zgodnie z Postgesetz z 2024 r. każdy operator pocztowy musi figurować w Anbieterverzeichnis — podwykonawcy też. Bez wpisu praca jest zabroniona, kara sięga 500 000 €.",
+        badge: "Obowiązek ustawowy",
       },
     ],
   },
+  onboarding: {
+    badge: "Start",
+    title: "Wasze dane przychodzą plikiem — nie w 200 formularzach.",
+    text: "Wypełniacie nasz plik Excel i wgrywacie go — jeden plik zamiast dwustu formularzy na ekranie. Potem kierowcy, pojazdy i karty paliwowe są już w systemie.",
+    bullets: [
+      "Trzy szablony we właściwej kolejności: pracownicy, flota, karty paliwowe",
+      "Plik przychodzi już z waszymi danymi — uzupełnić, wgrać z powrotem, gotowe",
+      "Literówki widać przed zapisem: IBAN, Steuer-ID i FIN są sprawdzane",
+      "Własny plik? PDF, zdjęcie albo obcy Excel przeczyta SI",
+    ],
+    shotCaption: "Wypełnić plik — gotowe",
+  },
+  excel: {
+    title: "Wasz Excel może zostać.",
+    text: "Wszystko w każdej chwili eksportuje się do Excela, poprawia tam i wgrywa z powrotem. Co dodaje KEPwise: przypomina o terminach, da się podpisać i nie odchodzi razem z pracownikiem.",
+  },
   solutions: {
-    title: "Jedna aplikacja zamiast karteczek, Excela i łańcuszków telefonów",
+    title: "Co KEPwise bierze na siebie",
     subtitle:
-      "KEPwise pamięta wszystko za Ciebie — terminy, dokumenty, przydziały. Głowa wolna do prowadzenia biznesu.",
+      "Cztery rzeczy, które kosztują firmę najwięcej pieniędzy i nerwów — i co się z nimi dzieje dalej.",
     items: [
       {
-        title: "Flota pod kontrolą",
+        title: "Żaden pojazd nie przepadnie przez przegapiony termin",
         bullets: [
-          "Status świateł dla każdego pojazdu",
-          "TÜV i serwis: aplikacja przypomni na czas",
-          "Szkody udokumentowane — schemat i zdjęcie",
+          "HU i serwis odzywają się z tygodniowym wyprzedzeniem — a nie gdy list leży już w stosie",
+          "Jedno spojrzenie na listę mówi, który bus może dziś wyjechać",
+          "Każde uszkodzenie ze schematem, zdjęciem i podpisem — przy zwrocie liczy się tylko to",
         ],
       },
       {
-        title: "Urlopy i zmiany na pierwszy rzut oka",
+        title: "Część jest na miejscu, zanim bus stanie",
         bullets: [
-          "Kto pracuje w tym tygodniu? Jedno spojrzenie",
-          "Urlopy bez łańcuszków telefonów",
-          "Zwolnienia lekarskie widoczne od razu",
+          "Widać z wyprzedzeniem, co się kończy — i ile kosztowało ostatnio",
+          "Każda część należy do pojazdu: widać, który bus zjada pieniądze",
+          "UVV-Prüfung i gwarancja odzywają się same",
         ],
       },
       {
-        title: "Onboarding w minuty, nie godziny",
+        title: "Przelanie na stacji widać w tym samym miesiącu — nie na fakturze",
         bullets: [
-          "Checklista od umowy po trasę — niczego nie brakuje",
-          "Dokumenty z przypomnieniem o terminie",
+          "Kto pali więcej, niż ustalono, rzuca się w oczy od razu",
+          "Karta należy do kierowcy — nawet jeśli jutro wsiądzie w inny bus",
+          "Każde przekazanie podpisane: w sporze wiecie, kto miał kartę",
+        ],
+      },
+      {
+        title: "Żadna polisa nie przedłuży się przez przegapiony Kündigungsfrist",
+        bullets: [
+          "Przypominamy przed Kündigungsfrist — zdążycie porównać oferty",
+          "Widać, o ile ubezpieczyciel podniósł składkę przez lata",
+          "Potwierdzenie Verkehrshaftung jest przy kierowcy — w telefonie, w kilka sekund",
+        ],
+      },
+    ],
+    moreTitle: "A to idzie w pakiecie",
+    more: [
+      {
+        icon: "calendar",
+        title: "Nigdy więcej dwóch kierowców na urlopie naraz",
+        bullets: [
+          "Kto jeździ w tym tygodniu — na jednym ekranie",
+          "Urlop się wpisuje, a nie obdzwania",
+          "Zwolnienie o szóstej: zastępstwo widać od razu",
+        ],
+      },
+      {
+        icon: "users",
+        title: "Nowy jest gotowy w poniedziałek",
+        bullets: [
+          "Od umowy do trasy — nic nie ginie",
+          "Dokumenty odzywają się, zanim stracą ważność",
           "Każdy widzi, co jeszcze zostało",
         ],
       },
       {
-        title: "Trasy jasno przypisane",
+        icon: "globe",
+        title: "Dzwoni depot — odpowiadacie w dziesięć sekund",
         bullets: [
-          "Kierowca ↔ pojazd ↔ trasa — zawsze aktualne",
+          "Kto dziś na której trasie — widać",
           "Zastępstwo w dwa kliknięcia",
-          "Jasność dla bazy i biura",
+          "Plan nie żyje już tylko w waszej głowie",
         ],
       },
     ],
   },
-  damage: {
-    badge: "Wartość dowodowa",
-    title: "Szkody? Udokumentowane, podpisane, bezsporne.",
-    text: "Przy każdym przekazaniu powstaje pełny raport szkód — koniec z „to nie ja“.",
+  handover: {
+    badge: "Z mocą dowodową",
+    title: "Wydać, odebrać, wymienić — za każdym razem z protokołem.",
+    text: "Każde przekazanie pojazdu staje się podpisanym Übergabeprotokoll: przebieg, uszkodzenia, zdjęcia, podpisy. Koniec z „to nie ja“.",
     bullets: [
-      "Szkody zaznaczane wprost na schemacie pojazdu — 5 widoków, ze zdjęciem",
-      "Trzy podpisy: kierowca, kontroler, świadek — cyfrowo, ze znacznikiem czasu",
-      "Komentarze tłumaczone automatycznie — każdy czyta raport w swoim języku",
-      "Sprawca i koszt naprawy zapisane — jasna odpowiedzialność",
-      "Bez papierowego archiwum: raporty 10 lat w wersji cyfrowej — pod ręką przy każdej kontroli",
+      "Wydać, odebrać, wymienić — za każdym razem ten sam podpisany protokół",
+      "Rysa, której nikt nie udokumentował, przy zwrocie staje się wasza — razem z Selbstbeteiligung",
+      "Przy odbiorze obok leży protokół wydania — żadnych sporów z pamięci",
+      "Wysłany znaczy niezmienny: 10 lat cyfrowo, pod ręką przy każdej kontroli",
     ],
     signers: ["Kierowca", "Kontroler", "Świadek"],
-    expand: "Zobacz pełny raport",
-    collapse: "Zwiń raport",
+    shotCaption: "Odbiór krok po kroku",
+    expand: "Zobacz pełny protokół",
+    collapse: "Zwiń protokół",
   },
-  pqkep: {
-    badge: "Wymóg prawny",
-    title: "PQ KEP pod kontrolą — gotowi do prekwalifikacji.",
-    text: "GLS, DPD, Hermes i inni wymagają kwalifikacji PQ KEP — KEPwise współpracuje z podwykonawcami wszystkich niemieckich firm kurierskich. Wszystkie dane i zaświadczenia są zawsze aktualne — Ty tylko przenosisz je na pq-kep.de.",
+  marktzugang: {
+    badge: "Obowiązek ustawowy",
+    title: "Bundesnetzagentur: wpisani i z dowodem w ręku.",
+    text: "Postgesetz z 2024 r. wymaga od każdego operatora pocztowego wpisu do Anbieterverzeichnis — podwykonawców również. Kto nie jest wpisany, nie może pracować i ryzykuje karę do 500 000 €.",
     bullets: [
-      "Centrum gotowości: indeks pokazuje, jak daleko jesteś i jakie zadania zostały otwarte",
-      "Pełny kwestionariusz Eigenerklärungen: personel według lat (ogółem / KEP), obroty, podwykonawcy, pojazdy do i od 3,5 t",
-      "Rejestr 10 zaświadczeń (Nachweise) z cyklami: zaświadczenie kasy chorych co 3 miesiące — KEPwise przypomni zawczasu",
-      "Legitymacje KEP wszystkich kierowców pod kontrolą — przeterminowane widać od razu",
-      "Powiadomienia § 2a dla kierowców — wręczone i odnotowane",
-      "Raport do przeniesienia na pq-kep.de w 2 minuty — PDF i Excel",
+      "W każdej chwili widzicie, na jakim etapie jest wniosek i czego brakuje",
+      "Dziewięć zaświadczeń, każde ze swoim terminem — KEPwise przypomni wcześniej",
+      "Dwie drogi zwolnienia wg § 6: właściwa wygasza sześć zaświadczeń",
+      "Ściąga do druku przeprowadzi was przez formularz online BNetzA",
     ],
     shotReadiness: "Centrum gotowości",
     shotDocuments: "Rejestr zaświadczeń",
-    expand: "Zobacz przykładowy raport",
-    collapse: "Zwiń raport",
-    reportNote: "Czysty, oficjalny format dokumentu — odpowiedni na kontrole i dla zleceniodawców. Zawsze po niemiecku, wszystkie liczby KEPwise zbiera automatycznie — Ty tylko przenosisz je na pq-kep.de.",
+    deadline: "Bez wpisu wolno jeździć tylko do 31.03.2027 — i to wyłącznie, gdy wniosek złożono i przyjęto.",
+  },
+  midCta: {
+    text: "Jeszcze nie ma was w Anbieterverzeichnis? Napiszcie — przejdziemy przez dziewięć zaświadczeń razem.",
+    cta: "Zapytaj na WhatsAppie",
+  },
+  telematics: {
+    badge: "Telematyka",
+    title: "Przebieg, którego nikt nie wpisuje — i nikt nie poprawia.",
+    text: "Podłączcie Reveal, Geotab albo KEPgeo: KEPwise sam pobierze liczby w nocy.",
+    bullets: [
+      "Przebieg i poziom paliwa przychodzą z pojazdu — nikt ich nie przepisuje",
+      "W protokole wartość z pojazdu stoi obok tej, którą potwierdził człowiek",
+      "Nie macie jeszcze lokalizatorów? Wtedy nic się nie zmienia — podłączenie na was poczeka",
+    ],
+    shotCaption: "Cała flota przypisana do lokalizatorów",
+  },
+  people: {
+    badge: "Kadry",
+    title: "Dzwoni księgowość — nie szukacie w segregatorze.",
+    text: "Wszystko, co dotyczy pracownika, leży w jednym miejscu: od Steuer-ID po urodziny.",
+    bullets: [
+      "Steuer-ID, Krankenkasse, IBAN — przy pracowniku, pod ręką w kilka sekund",
+      "Błędny numer konta wychodzi przy wpisywaniu, a nie w dniu wypłaty",
+      "Pozostały urlop stoi tam, gdzie zapada decyzja",
+      "Urodziny i jubileusz rano na górze ekranu — przy braku kierowców to się liczy",
+    ],
+    shotCaption: "Ktoś ma dziś urodziny",
   },
   security: {
     badge: "RODO",
@@ -1234,6 +1794,8 @@ const pl: LandingCopy = {
       "Pełna historia: każdą zmianę można prześledzić",
       "Logowanie dwuskładnikowe chroni wrażliwe sekcje",
       "Zgodne z RODO, hosting we Frankfurcie — dane zostają w Niemczech",
+      "Podpisanych protokołów nie da się już usunąć — nawet od środka",
+      "Odchodzi dyspozytor — plik Excel z nim nie odchodzi: dane zostają w firmie, dostęp znika jednym kliknięciem.",
     ],
     example: {
       title: "Każdy obszar — jeden odpowiedzialny. Każdy widzi tylko swoje:",
@@ -1242,9 +1804,12 @@ const pl: LandingCopy = {
         { icon: "fuel", area: "Paliwo", person: "Pracownik 2" },
         { icon: "calendar", area: "Urlopy i zmiany", person: "Pracownik 3" },
         { icon: "users", area: "Kadry", person: "Pracownik 4" },
-        { icon: "inspection", area: "Oględziny pojazdu (przekazanie)", person: "Pracownik 5" },
-        { icon: "package", area: "Reklamacje", person: "Pracownik 6" },
-        { icon: "list", area: "PQ KEP", person: "Pracownik 7" },
+        { icon: "inspection", area: "Fahrzeugkontrolle (przekazanie)", person: "Pracownik 5" },
+        { icon: "wrench", area: "Warsztat i magazyn", person: "Pracownik 6" },
+        { icon: "card", area: "Karty paliwowe", person: "Pracownik 7" },
+        { icon: "shield", area: "Ubezpieczenia", person: "Pracownik 8" },
+        { icon: "package", area: "Reklamacje", person: "Pracownik 9" },
+        { icon: "list", area: "Marktzugang", person: "Pracownik 10" },
       ],
       note: "Przypomnienia trafiają prosto do właściwej osoby — nie do wszystkich.",
     },
@@ -1252,7 +1817,7 @@ const pl: LandingCopy = {
   ai: {
     badge: "Asystent AI",
     title: "Asystent, który zna Twoją firmę.",
-    text: "Po prostu zapytaj — tekstem lub głosem. Asystent zna Twoje dane i odpowiada w Twoim języku.",
+    text: "Wystarczy zapytać — tekstem albo głosem. Asystent widzi tylko dane waszej firmy i tylko te obszary, do których pytający ma dostęp.",
     bullets: [
       "Pytaj głosem lub tekstem: „Kto jutro ma wolne?”",
       "Zapytaj: „Które auto pali za dużo?” — odpowiedź od razu, bez Excela",
@@ -1262,20 +1827,20 @@ const pl: LandingCopy = {
     ],
   },
   languages: {
-    title: "W języku Twoich kierowców",
-    text: "Każdy korzysta z aplikacji w swoim języku: Ty piszesz po niemiecku — zespół czyta po rumuńsku, turecku lub polsku.",
+    title: "W języku waszych kierowców",
+    text: "Każdy korzysta z aplikacji w swoim języku: wy piszecie po niemiecku — zespół czyta po rumuńsku, turecku albo polsku. Od kierowcy potrzeba dokładnie dwóch ruchów: odhaczyć Abfahrtkontrolle i podpisać. Żadnego dnia szkolenia, żadnej instalacji — otwiera link i jedzie.",
   },
   trust: {
     title: "Z praktyki — nie z laboratorium",
-    text: "Stworzone przez praktyków branży KEP i sprawdzone w prawdziwej pracy. KEPwise pracuje dla Ciebie — całą dobę, 7 dni w tygodniu.",
+    text: "Zbudowane przez ludzi, którzy sami układają trasy: KEPwise działa codziennie u prawdziwego podwykonawcy GLS — z tymi samymi busami, kierowcami i terminami co u was. Co nie działa na żywej zmianie, w ogóle nie trafia do aplikacji.",
     metrics: [
-      { value: "0", label: "przegapionych terminów TÜV od wdrożenia" },
-      { value: "36", label: "pojazdów codziennie w systemie" },
+      { value: "0", label: "przegapionych terminów HU od wdrożenia — przy 36 pojazdach" },
+      { value: "10", label: "lat protokołów zabezpieczonych cyfrowo" },
       { value: "6", label: "języków w zespole" },
     ],
     support: [
-      "Wsparcie prosto w aplikacji — szybko i w Twoim języku",
-      "Pomysły zgłosisz z aplikacji: co pomaga wielu — budujemy",
+      "Wsparcie prosto w aplikacji — szybko i w waszym języku",
+      "Pomysły też z aplikacji: co pomaga wielu, budujemy",
       "Na każdym urządzeniu: telefon, tablet, PC — bez instalacji",
     ],
   },
@@ -1294,11 +1859,24 @@ const pl: LandingCopy = {
     bigFleet: "Ponad 100 pojazdów? Przygotujemy indywidualną ofertę.",
     contactCta: "Napisz e-mail",
   },
+  price: {
+    title: "Ile kosztuje KEPwise?",
+    text: "Miesięczna cena za pojazd — wszystkie moduły, wszystkie języki, bez limitu użytkowników, bez opłaty wdrożeniowej. Ile wyjdzie przy waszej wielkości floty, powiemy w dwuminutowej rozmowie.",
+    bullets: [
+      "Od 5 pojazdów.",
+      "Umowa działa od pierwszego dnia. W pierwszych 30 dniach rozwiązujecie ją bezpłatnie — wtedy nie płacicie nic.",
+      "Od trzeciego miesiąca umowa obowiązuje rok.",
+      "Jako klient pilotażowy macie cenę za pojazd niezmienną przez 12 miesięcy.",
+      "Jeśli odchodzicie, zabieracie swoje dane: wszystko w każdej chwili eksportuje się do Excela.",
+    ],
+    cta: "Zapytaj o cenę dla mojej floty",
+    bigFleet: "Więcej niż 100 pojazdów? Przygotujemy indywidualną ofertę.",
+  },
   finalCta: {
-    title: "W 15 minut wiesz, czy KEPwise pasuje do Twojej firmy.",
-    text: "Niczego nie musisz instalować ani nikogo szkolić. Napisz do nas, jeśli masz dodatkowe pytania.",
-    whatsapp: "Zamów demo przez WhatsApp",
-    emailLabel: "albo e-mailem:",
+    title: "W 15 minut wiecie, czy KEPwise do was pasuje.",
+    text: "Popatrzymy razem na waszą flotę, wasze trasy i wasze terminy — na WhatsAppie albo przez telefon, kiedy wam pasuje. Nic nie instalujecie, nikogo nie szkolicie. Napiszcie po prostu, ile macie pojazdów.",
+    whatsapp: "Napiszcie do nas na WhatsAppie",
+    emailLabel: "albo mailem:",
   },
   footer: {
     imprint: "Impressum",
@@ -1310,11 +1888,13 @@ const pl: LandingCopy = {
 
 // Скриншоты секций решений: имена файлов в public/screenshots/<локаль>/
 // (по индексу соответствуют solutions.items).
+// Экраны для четырёх главных карточек решений — по порядку items.
+// Остальное показываем компактной сеткой без снимков (solutions.more).
 export const SOLUTION_SHOTS = [
   "vehicle-card.png",
-  "vacation-calendar.png",
-  "onboarding-checklist.png",
-  "team.png",
+  "workshop-stock.png",
+  "cards.png",
+  "insurance.png",
 ] as const;
 
 // Контакт «для особых случаев» (кнопка-пустышка ведёт сюда, пока нет оплаты).
@@ -1322,7 +1902,7 @@ export const LANDING_CONTACT_EMAIL = "info@kepwise.de";
 
 // Номер WhatsApp для кнопок «Demo anfragen»: только цифры, международный
 // формат без «+» (wa.me). Пустая строка — кнопки ведут на e-mail.
-export const LANDING_WHATSAPP = "491754291008";
+export const LANDING_WHATSAPP = "491785443300";
 
 // Единый контакт (WhatsApp, пока номер задан, иначе e-mail). Один источник
 // истины для лендинга И баннера биллинга, чтобы ссылка «связаться»
@@ -1330,6 +1910,18 @@ export const LANDING_WHATSAPP = "491754291008";
 export const CONTACT_HREF = LANDING_WHATSAPP
   ? `https://wa.me/${LANDING_WHATSAPP}`
   : `mailto:${LANDING_CONTACT_EMAIL}`;
+
+/**
+ * Тот же контакт, но с заготовленным текстом. Пустое поле ввода — барьер для
+ * человека, который «не любит писать»; заодно первый вопрос («сколько у вас
+ * машин») задаём мы, а не он.
+ */
+export function contactHref(prefill?: string): string {
+  if (!LANDING_WHATSAPP) return `mailto:${LANDING_CONTACT_EMAIL}`;
+  return prefill
+    ? `https://wa.me/${LANDING_WHATSAPP}?text=${encodeURIComponent(prefill)}`
+    : `https://wa.me/${LANDING_WHATSAPP}`;
+}
 
 const COPY: Record<Locale, LandingCopy> = { de, ru, ro, en, tr, pl };
 

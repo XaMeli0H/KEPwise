@@ -9,7 +9,7 @@ import {
   SOLUTION_SHOTS,
   LANDING_CONTACT_EMAIL,
   LANDING_WHATSAPP,
-  CONTACT_HREF,
+  contactHref,
 } from "@/lib/landing/copy";
 import { SHOTS_VERSION } from "@/lib/landing/shots-version";
 import { PhoneFrame } from "@/components/landing/phone-frame";
@@ -56,7 +56,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 // Единый контакт «запросить демо» — общий с экранами биллинга (copy.ts).
-const DEMO_HREF = CONTACT_HREF;
+// Текст-заготовка своя на каждый язык: пустой чат WhatsApp — барьер для того,
+// кто «не любит писать», а вопрос «сколько у вас машин» нам нужен первым.
 
 // Лендинг живёт на фиксированной палитре (navy-hero → светлое тело) и НЕ
 // зависит от темы приложения (cookie kepwise-theme): маркетинговая страница
@@ -70,6 +71,7 @@ export default async function HomePage() {
   const t = landingFor(locale);
   // ?v= — версия последней пересъёмки: после обновления скриншотов ни один
   // кэш (браузер, оптимизатор) не сможет показать старый кадр.
+  const demoHref = contactHref(t.hero.waPrefill);
   const shot = (file: string) => `/screenshots/${locale}/${file}?v=${SHOTS_VERSION}`;
 
   return (
@@ -92,7 +94,7 @@ export default async function HomePage() {
               {t.header.login}
             </Link>
             <a
-              href={SHOW_PRICING ? "#start" : "#demo"}
+              href={SHOW_PRICING ? "#start" : "#preis"}
               className="hidden rounded-full bg-[#2563eb] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1d4ed8] sm:inline-block"
             >
               {t.header.cta}
@@ -124,22 +126,46 @@ export default async function HomePage() {
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <a
-                href={SHOW_PRICING ? "#start" : "#demo"}
+                href={SHOW_PRICING ? "#start" : "#preis"}
                 className="inline-block rounded-full bg-[#2563eb] px-7 py-3.5 text-base font-semibold text-white shadow-lg shadow-blue-900/40 hover:bg-[#1d4ed8]"
               >
                 {t.hero.cta}
               </a>
               <a
-                href={DEMO_HREF}
+                href={demoHref}
                 className="inline-block rounded-full border border-white/25 bg-white/5 px-7 py-3.5 text-base font-semibold text-white hover:bg-white/10"
               >
                 {LANDING_WHATSAPP ? t.hero.ctaWhatsApp : t.hero.ctaEmail}
               </a>
             </div>
-            <p className="mt-6 flex items-center gap-2.5 text-sm text-slate-400">
+            {/* Условия сразу под кнопкой: «30 дней» без оговорки — обещание,
+                которое придётся объяснять в переписке. */}
+            <p className="mt-3.5 max-w-[46ch] text-xs leading-relaxed text-slate-400">
+              {t.hero.ctaNote}
+            </p>
+            <p className="mt-5 flex items-center gap-2.5 text-sm text-slate-400">
               <span aria-hidden className="size-2 shrink-0 rounded-full bg-emerald-400" />
               {t.hero.trust}
             </p>
+
+            {/* Доказательства — здесь, а не в середине страницы: до блока
+                «доверие» долистывает меньшинство, а решает человек в первые
+                секунды. Цифры те же (t.trust.metrics), источник один. */}
+            <dl className="mt-8 flex flex-wrap gap-x-10 gap-y-5 border-t border-white/10 pt-6">
+              {t.trust.metrics.map((m) => (
+                <div key={m.label} className="min-w-[8rem]">
+                  <dt className="sr-only">{m.label}</dt>
+                  <dd>
+                    <span className="block text-3xl font-extrabold text-blue-400 [font-variant-numeric:tabular-nums]">
+                      {m.value}
+                    </span>
+                    <span className="mt-1 block max-w-[16ch] text-xs leading-snug text-slate-400">
+                      {m.label}
+                    </span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </div>
 
           {/* mx-auto центрирует на мобильном; на десктопе его надо снять,
@@ -188,6 +214,123 @@ export default async function HomePage() {
           </Reveal>
         </section>
 
+        {/* Marktzugang (§ 6 PostG) — единственная секция про обязанность
+            перед государством. Тёмная: держит ритм light/dark. */}
+        <section id="marktzugang" className="bg-[#0f1b35] py-16 text-white sm:py-20">
+          <Reveal className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-16">
+              <div className="max-w-xl">
+                <span className="mb-3 inline-block rounded-full bg-amber-400/15 px-3 py-1 text-xs font-bold uppercase tracking-wide text-amber-300">
+                  ⚖ {t.marktzugang.badge} · § 6 PostG
+                </span>
+                <h2 className="text-3xl font-extrabold tracking-tight [text-wrap:balance] sm:text-4xl">
+                  {t.marktzugang.title}
+                </h2>
+                <p className="mt-3 text-slate-400">{t.marktzugang.text}</p>
+                <ul className="mt-6 space-y-2.5">
+                  {t.marktzugang.bullets.map((b) => (
+                    <li key={b} className="flex items-start gap-3 text-slate-300">
+                      <span
+                        aria-hidden
+                        className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-400"
+                      />
+                      {b}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-6 rounded-xl border border-amber-400/25 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">
+                  {t.marktzugang.deadline}
+                </p>
+              </div>
+              {/* Два экрана модуля рядом; на узких — та же сетка, меньшая ширина. */}
+              <div className="grid w-full max-w-md shrink-0 grid-cols-2 gap-4 sm:gap-6 lg:w-[460px]">
+                <figure>
+                  <PhoneFrame
+                    src={shot("marktzugang.png")}
+                    alt={t.marktzugang.shotReadiness}
+                    sizes="(min-width: 1024px) 218px, 45vw"
+                  />
+                  <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-400">
+                    {t.marktzugang.shotReadiness}
+                  </figcaption>
+                </figure>
+                <figure>
+                  <PhoneFrame
+                    src={shot("marktzugang-documents.png")}
+                    alt={t.marktzugang.shotDocuments}
+                    sizes="(min-width: 1024px) 218px, 45vw"
+                  />
+                  <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-400">
+                    {t.marktzugang.shotDocuments}
+                  </figcaption>
+                </figure>
+              </div>
+            </div>
+
+            {/* Единственная кнопка между первым экраном и подвалом — и стоит
+                там, где у человека самая конкретная причина написать. */}
+            <div className="mt-12 flex flex-col items-center gap-4 rounded-2xl border border-white/10 bg-white/5 px-6 py-7 text-center sm:flex-row sm:justify-between sm:text-left">
+              <p className="max-w-[52ch] text-slate-300">{t.midCta.text}</p>
+              <a
+                href={demoHref}
+                className="inline-block shrink-0 rounded-full bg-[#2563eb] px-6 py-3 text-sm font-semibold text-white hover:bg-[#1d4ed8]"
+              >
+                {t.midCta.cta}
+              </a>
+            </div>
+          </Reveal>
+        </section>
+
+        {/* Импорт: с чего начинается работа — файл вместо ручного ввода.
+            Белая секция с кольцом: отделяет «боли» от каталога решений. */}
+        <section id="start-mit-datei" className="bg-white py-16 ring-1 ring-slate-200 sm:py-20">
+          <Reveal className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-16">
+              <div className="max-w-xl">
+                <span className="mb-3 inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-emerald-700">
+                  ↥ {t.onboarding.badge}
+                </span>
+                <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 [text-wrap:balance] sm:text-4xl">
+                  {t.onboarding.title}
+                </h2>
+                <p className="mt-3 text-slate-500">{t.onboarding.text}</p>
+                <ul className="mt-6 space-y-2.5">
+                  {t.onboarding.bullets.map((b) => (
+                    <li key={b} className="flex items-start gap-3 text-slate-600">
+                      <span
+                        aria-hidden
+                        className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-500"
+                      />
+                      {b}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <figure className="w-[230px] shrink-0 sm:w-[250px]">
+                <PhoneFrame
+                  src={shot("import.png")}
+                  alt={t.onboarding.title}
+                  sizes="(min-width: 640px) 250px, 230px"
+                />
+                <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-500">
+                  {t.onboarding.shotCaption}
+                </figcaption>
+              </figure>
+            </div>
+          </Reveal>
+        </section>
+
+        {/* Ответ на «у меня уже Excel»: возражение звучит первым, а до сих
+            пор жило одним буллетом внутри импорта. */}
+        <section className="mx-auto max-w-6xl px-4 pt-14 sm:px-6">
+          <Reveal>
+            <div className="rounded-2xl border border-slate-200 bg-white px-6 py-7 shadow-sm sm:px-8">
+              <h3 className="text-xl font-bold tracking-tight text-slate-900">{t.excel.title}</h3>
+              <p className="mt-2 max-w-[70ch] text-slate-600">{t.excel.text}</p>
+            </div>
+          </Reveal>
+        </section>
+
         {/* Решения */}
         <section id="loesungen" className="mx-auto max-w-6xl px-4 py-4 pb-16 sm:px-6">
           <Reveal>
@@ -216,7 +359,7 @@ export default async function HomePage() {
                   <div className="max-w-lg">
                     {item.badge && (
                       <span className="mb-3 inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-amber-700">
-                        ⚖ {item.badge} · pq-kep.de
+                        ⚖ {item.badge}
                       </span>
                     )}
                     <h3 className="text-2xl font-bold tracking-tight text-slate-900">
@@ -238,22 +381,60 @@ export default async function HomePage() {
               </Reveal>
             ))}
           </div>
+
+          {/* Остальное — сеткой, а не ещё тремя полноэкранными рядами: семь
+              одинаковых блоков подряд читать перестают на четвёртом. */}
+          <Reveal>
+            <h3 className="mt-16 text-center text-xl font-bold tracking-tight text-slate-900 sm:mt-20">
+              {t.solutions.moreTitle}
+            </h3>
+            <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {t.solutions.more.map((m) => (
+                <div
+                  key={m.title}
+                  className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200"
+                >
+                  <span
+                    aria-hidden
+                    className="flex size-10 items-center justify-center rounded-xl bg-blue-50 text-[#1d4ed8]"
+                  >
+                    <AppIcon name={m.icon as AppIconName} className="size-5" />
+                  </span>
+                  <h4 className="mt-4 text-base font-bold leading-snug text-slate-900">
+                    {m.title}
+                  </h4>
+                  <ul className="mt-3 space-y-2">
+                    {m.bullets.map((b) => (
+                      <li key={b} className="flex items-start gap-2.5 text-sm text-slate-600">
+                        <span
+                          aria-hidden
+                          className="mt-1.5 size-1.5 shrink-0 rounded-full bg-emerald-500"
+                        />
+                        {b}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </Reveal>
         </section>
 
-        {/* Отчёт о повреждениях — витрина доказательности */}
-        <section id="schaden" className="bg-[#0f1b35] py-16 text-white sm:py-20">
+        {/* Передача авто: выдача, возврат, замена. Слева — что даёт, справа
+            телефон с мастером возврата и раскрывающийся акт. */}
+        <section id="uebergabe" className="bg-[#0f1b35] py-16 text-white sm:py-20">
           <Reveal className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-16">
               <div className="max-w-xl">
                 <span className="mb-3 inline-block rounded-full bg-emerald-400/15 px-3 py-1 text-xs font-bold uppercase tracking-wide text-emerald-300">
-                  ✓ {t.damage.badge}
+                  ✓ {t.handover.badge}
                 </span>
                 <h2 className="text-3xl font-extrabold tracking-tight [text-wrap:balance] sm:text-4xl">
-                  {t.damage.title}
+                  {t.handover.title}
                 </h2>
-                <p className="mt-3 text-slate-400">{t.damage.text}</p>
+                <p className="mt-3 text-slate-400">{t.handover.text}</p>
                 <ul className="mt-6 space-y-2.5">
-                  {t.damage.bullets.map((b) => (
+                  {t.handover.bullets.map((b) => (
                     <li key={b} className="flex items-start gap-3 text-slate-300">
                       <span
                         aria-hidden
@@ -264,24 +445,76 @@ export default async function HomePage() {
                   ))}
                 </ul>
                 <div className="mt-7 flex flex-wrap gap-2.5">
-                  {t.damage.signers.map((s) => (
+                  {t.handover.signers.map((sig) => (
                     <span
-                      key={s}
+                      key={sig}
                       className="rounded-full border border-white/15 bg-white/5 px-4 py-1.5 text-sm font-semibold text-slate-200"
                     >
-                      ✍ {s} ✓
+                      ✍ {sig} ✓
                     </span>
                   ))}
                 </div>
               </div>
-              <div className="w-full max-w-md shrink-0 lg:w-[440px]">
-                <ReportPreview
-                  src={shot("damage-report.png")}
-                  alt={t.damage.title}
-                  expandLabel={t.damage.expand}
-                  collapseLabel={t.damage.collapse}
-                />
+              {/* Мастер возврата и сам акт рядом: слева процесс, справа документ,
+                  который из него получается. */}
+              <div className="flex w-full max-w-md shrink-0 flex-col items-center gap-6 sm:flex-row sm:items-start lg:w-[500px]">
+                <figure className="w-[200px] shrink-0">
+                  <PhoneFrame
+                    src={shot("handover.png")}
+                    alt={t.handover.shotCaption}
+                    sizes="200px"
+                  />
+                  <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-400">
+                    {t.handover.shotCaption}
+                  </figcaption>
+                </figure>
+                <div className="w-full min-w-0">
+                  <ReportPreview
+                    src={shot("damage-report.png")}
+                    alt={t.handover.title}
+                    expandLabel={t.handover.expand}
+                    collapseLabel={t.handover.collapse}
+                  />
+                </div>
               </div>
+            </div>
+          </Reveal>
+        </section>
+
+        {/* Телематика: откуда берутся цифры, если их никто не вводит. */}
+        <section id="telematik" className="bg-white py-16 ring-1 ring-slate-200 sm:py-20">
+          <Reveal className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="flex flex-col items-center gap-10 lg:flex-row-reverse lg:gap-16">
+              <div className="max-w-xl">
+                <span className="mb-3 inline-block rounded-full bg-slate-200 px-3 py-1 text-xs font-bold uppercase tracking-wide text-slate-700">
+                  ⌁ {t.telematics.badge}
+                </span>
+                <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 [text-wrap:balance] sm:text-4xl">
+                  {t.telematics.title}
+                </h2>
+                <p className="mt-3 text-slate-500">{t.telematics.text}</p>
+                <ul className="mt-6 space-y-2.5">
+                  {t.telematics.bullets.map((b) => (
+                    <li key={b} className="flex items-start gap-3 text-slate-600">
+                      <span
+                        aria-hidden
+                        className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-500"
+                      />
+                      {b}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <figure className="w-[230px] shrink-0 sm:w-[250px]">
+                <PhoneFrame
+                  src={shot("telematics.png")}
+                  alt={t.telematics.shotCaption}
+                  sizes="(min-width: 640px) 250px, 230px"
+                />
+                <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-500">
+                  {t.telematics.shotCaption}
+                </figcaption>
+              </figure>
             </div>
           </Reveal>
         </section>
@@ -321,54 +554,39 @@ export default async function HomePage() {
           </Reveal>
         </section>
 
-        {/* PQ-KEP — слайд модуля: функции, два скриншота, свёрнутый пример
-            отчёта (механизм — как у отчёта о повреждениях). Тёмная секция:
-            держит ритм light/dark (решения → повреждения → ИИ → PQ-KEP). */}
-        <section id="pqkep" className="bg-[#0f1b35] py-16 text-white sm:py-20">
-          <Reveal className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-16">
+        {/* Кадры: праздники, номера, отсутствия. Светлая секция. */}
+        <section id="personal" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
+          <Reveal>
+            <div className="flex flex-col items-center gap-10 lg:flex-row-reverse lg:gap-16">
+              <figure className="w-[230px] shrink-0 sm:w-[250px]">
+                <PhoneFrame
+                  src={shot("birthday.png")}
+                  alt={t.people.shotCaption}
+                  sizes="(min-width: 640px) 250px, 230px"
+                />
+                <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-500">
+                  {t.people.shotCaption}
+                </figcaption>
+              </figure>
               <div className="max-w-xl">
-                <span className="mb-3 inline-block rounded-full bg-amber-400/15 px-3 py-1 text-xs font-bold uppercase tracking-wide text-amber-300">
-                  ⚖ {t.pqkep.badge} · pq-kep.de
+                <span className="mb-3 inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-[#1d4ed8]">
+                  ♥ {t.people.badge}
                 </span>
-                <h2 className="text-3xl font-extrabold tracking-tight [text-wrap:balance] sm:text-4xl">
-                  {t.pqkep.title}
+                <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 [text-wrap:balance] sm:text-4xl">
+                  {t.people.title}
                 </h2>
-                <p className="mt-3 text-slate-400">{t.pqkep.text}</p>
+                <p className="mt-3 text-slate-500">{t.people.text}</p>
                 <ul className="mt-6 space-y-2.5">
-                  {t.pqkep.bullets.map((b) => (
-                    <li key={b} className="flex items-start gap-3 text-slate-300">
+                  {t.people.bullets.map((b) => (
+                    <li key={b} className="flex items-start gap-3 text-slate-600">
                       <span
                         aria-hidden
-                        className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-400"
+                        className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-500"
                       />
                       {b}
                     </li>
                   ))}
                 </ul>
-              </div>
-              {/* Два экрана модуля рядом; на узких — та же сетка, меньшая ширина. */}
-              <div className="grid w-full max-w-md shrink-0 grid-cols-2 gap-4 sm:gap-6 lg:w-[460px]">
-                <figure>
-                  <PhoneFrame
-                    src={shot("pqkep.png")}
-                    alt={t.pqkep.shotReadiness}
-                    sizes="(min-width: 1024px) 218px, 45vw"
-                  />
-                  <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-400">
-                    {t.pqkep.shotReadiness}
-                  </figcaption>
-                </figure>
-                <figure>
-                  <PhoneFrame
-                    src={shot("pqkep-documents.png")}
-                    alt={t.pqkep.shotDocuments}
-                    sizes="(min-width: 1024px) 218px, 45vw"
-                  />
-                  <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-400">
-                    {t.pqkep.shotDocuments}
-                  </figcaption>
-                </figure>
               </div>
             </div>
           </Reveal>
@@ -510,6 +728,40 @@ export default async function HomePage() {
           </section>
         )}
 
+        {/* Что это стоит. Прайс-таблицы нет намеренно (SHOW_PRICING), но
+            условия должны быть на странице: «30 дней бесплатно» без них —
+            обещание, за которое потом оправдываются в переписке. */}
+        <section id="preis" className="mx-auto max-w-6xl scroll-mt-20 px-4 pb-6 sm:px-6">
+          <Reveal>
+            <div className="rounded-3xl bg-white p-8 shadow-sm ring-1 ring-slate-200 sm:p-12">
+              <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 [text-wrap:balance] sm:text-4xl">
+                {t.price.title}
+              </h2>
+              <p className="mt-3 max-w-[62ch] text-slate-500">{t.price.text}</p>
+              <ul className="mt-7 grid gap-3 sm:grid-cols-2">
+                {t.price.bullets.map((b) => (
+                  <li key={b} className="flex items-start gap-3 text-slate-700">
+                    <span
+                      aria-hidden
+                      className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-500"
+                    />
+                    {b}
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-8 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+                <a
+                  href={demoHref}
+                  className="inline-block rounded-full bg-[#2563eb] px-7 py-3.5 text-base font-semibold text-white shadow-lg shadow-blue-900/20 hover:bg-[#1d4ed8]"
+                >
+                  {t.price.cta}
+                </a>
+                <p className="text-sm text-slate-500">{t.price.bigFleet}</p>
+              </div>
+            </div>
+          </Reveal>
+        </section>
+
         {/* Финальный оффер: закрывающий блок с низким порогом входа */}
         <section id="demo" className="mx-auto max-w-6xl px-4 pb-20 sm:px-6">
           <Reveal>
@@ -520,7 +772,7 @@ export default async function HomePage() {
               <p className="mx-auto mt-4 max-w-[54ch] text-slate-400">{t.finalCta.text}</p>
               <div className="mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row">
                 <a
-                  href={DEMO_HREF}
+                  href={demoHref}
                   className="inline-block rounded-full bg-[#2563eb] px-7 py-3.5 text-base font-semibold text-white shadow-lg shadow-blue-900/40 hover:bg-[#1d4ed8]"
                 >
                   {LANDING_WHATSAPP ? t.finalCta.whatsapp : t.hero.ctaEmail}

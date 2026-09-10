@@ -4,6 +4,10 @@
  * (390x844 @2x — телефонный вьюпорт).
  * Usage: npx tsx scripts/screenshots.ts   (дев-сервер должен быть запущен)
  *        SCREENSHOTS_LOCALES=de,en — снять подмножество локалей.
+ *        SCREENSHOTS_ONLY=birthday.png — снять подмножество экранов. Нужно,
+ *        когда состояние базы для кадра мешает остальным: праздничная плашка
+ *        именинника висит поверх КАЖДОГО экрана, поэтому день рождения
+ *        переставляют на сегодня и снимают этим ключом отдельным проходом.
  *
  * Локаль приложения живёт в profiles.locale — скрипт переключает её у
  * демо-юзера между прогонами и проверяет по <html lang>, что переключение
@@ -92,6 +96,12 @@ interface Shot {
   fullPage?: boolean;
   /** Доп. пауза после клика, мс (например, welcome-подсказки ассистента генерирует Haiku). */
   settleMs?: number;
+  /**
+   * Выбрать первый непустой вариант в первом <select>. Мастер передачи до
+   * выбора водителя показывает один пустой список — снимок такого экрана
+   * бесполезен: форма разворачивается только после выбора.
+   */
+  pickFirstOption?: boolean;
 }
 
 /** Маршруты для съёмки. {id} подставляются из БД в resolveShots(). */
@@ -105,9 +115,11 @@ async function resolveShots(): Promise<Shot[]> {
     throw new Error(`Организация «${DEMO_ORG_NAME}» не найдена — сначала npx tsx scripts/seed-demo.ts`);
   }
 
+  // Снимаем только то, что реально стоит на лендинге: каждый лишний экран —
+  // это 6 локалей × ~600 КБ в репозитории при каждой пересъёмке.
   // «Витринный» фургон и новичок с онбордингом 4/8 — стабильные идентификаторы
   // из seed-demo.ts (fleet_number выдаёт БД, поэтому машину ищем по знаку).
-  const [{ data: heroVan }, { data: repairVan }, { data: damageVan }, { data: newcomer }] = await Promise.all([
+  const [{ data: heroVan }, { data: damageVan }] = await Promise.all([
     supabase
       .from("vehicles")
       .select("id")
@@ -118,24 +130,21 @@ async function resolveShots(): Promise<Shot[]> {
       .from("vehicles")
       .select("id")
       .eq("organization_id", org.id)
-      .eq("plate_number", "B-DT 2002")
-      .maybeSingle(),
-    supabase
-      .from("vehicles")
-      .select("id")
-      .eq("organization_id", org.id)
       .eq("plate_number", "B-DT 2003")
       .maybeSingle(),
-    supabase
-      .from("employees")
-      .select("id")
-      .eq("organization_id", org.id)
-      .eq("employee_code", "F-12")
-      .maybeSingle(),
   ]);
-  if (!heroVan || !repairVan || !damageVan || !newcomer) {
-    throw new Error("Демо-данные неполные (нет B-DT 2001/2002/2003 или F-12) — прогони scripts/seed-demo.ts");
+  if (!heroVan || !damageVan) {
+    throw new Error(`Демо-данные неполные (нет B-DT 2001 или B-DT 2003) — прогони scripts/seed-demo.ts`);
   }
+
+  // Именинник: сид по флагу DEMO_BIRTHDAY_TODAY ставит день рождения F-03 на
+  // сегодня — иначе праздничную карточку снять негде.
+  const { data: birthdayEmp } = await supabase
+    .from("employees")
+    .select("id")
+    .eq("organization_id", org.id)
+    .eq("employee_code", "F-03")
+    .maybeSingle();
 
   const { data: damageInsp } = await supabase
     .from("vehicle_damage_inspections")
@@ -153,25 +162,25 @@ async function resolveShots(): Promise<Shot[]> {
   return [
     { route: "/fleet", filename: "fleet-dashboard.png" },
     { route: `/fleet/${heroVan.id}`, filename: "vehicle-card.png" },
-    { route: "/fuel", filename: "fuel.png" },
-    { route: "/scheduling", filename: "vacation-calendar.png" },
-    { route: "/employees", filename: "team.png" },
-    { route: `/employees/${newcomer.id}`, filename: "onboarding-checklist.png" },
-    { route: "/reminders", filename: "reminders.png" },
     // «Команда и права» (за 2FA-гейтом) — секция безопасности лендинга.
     { route: "/settings/team", filename: "team-permissions.png" },
     // Открытый ИИ-ассистент с welcome-подсказками — секция ИИ лендинга.
     { route: "/fleet", filename: "assistant.png", clickKey: "assistTitle", settleMs: 4000 },
     // Ремонты живут вкладкой в карточке авто (/maintenance — редирект в /fleet).
-    { route: `/fleet/${repairVan.id}?tab=repairs`, filename: "repairs.png" },
-    { route: `/fleet/${damageVan.id}/damage`, filename: "damage-sketch.png" },
-    { route: "/complaints", filename: "complaints.png" },
-    // Marktzugang (§§ 4-6 PostG) — секция решений + слайд PQ-KEP лендинга (тексты
-    // лендинга не трогаем, см. AGENTS.md): центр готовности и реестр Nachweise.
-    // Маршруты /pqkep* удалены вместе с модулем; filename оставлен как есть —
-    // на него ссылается src/app/page.tsx (shot("pqkep.png")).
-    { route: "/marktzugang", filename: "pqkep.png" },
-    { route: "/marktzugang/documents", filename: "pqkep-documents.png" },
+    // Marktzugang (§ 6 PostG) — центр готовности и реестр Nachweise.
+    { route: "/marktzugang", filename: "marktzugang.png" },
+    { route: "/marktzugang/documents", filename: "marktzugang-documents.png" },
+    // Модули, появившиеся после июльской съёмки: импорт, мастерская, карты,
+    // страховки, передача авто, телематика, праздники.
+    { route: "/import", filename: "import.png" },
+    { route: "/workshop/stock", filename: "workshop-stock.png" },
+    { route: "/cards/registry", filename: "cards.png" },
+    { route: "/insurance", filename: "insurance.png" },
+    // Возврат, а не выдача: в демо-парке занятых машин больше, чем свободных,
+    // и экран возврата гарантированно не пустой.
+    { route: "/fleet/handover?mode=return", filename: "handover.png", pickFirstOption: true },
+    { route: "/settings/telematics", filename: "telematics.png", scrollToKey: "telemMappingTitle" },
+    ...(birthdayEmp ? [{ route: `/employees/${birthdayEmp.id}`, filename: "birthday.png" }] : []),
     // Полный отчёт о повреждениях (схема, виновник, оценка, 3 подписи) —
     // витрина для лендинга. Самостоятельный HTML, вне app-shell.
     {
@@ -255,6 +264,17 @@ async function shoot(page: Page, locale: Locale, shot: Shot) {
     });
     await waitForData(page);
   }
+  if (shot.pickFirstOption) {
+    const select = page.locator("select").first();
+    const value = await select
+      .locator("option")
+      .nth(1)
+      .getAttribute("value");
+    if (value) {
+      await select.selectOption(value);
+      await page.waitForTimeout(1200);
+    }
+  }
   if (shot.clickKey) {
     await page
       .getByRole("button", { name: t(locale, shot.clickKey) })
@@ -274,7 +294,10 @@ async function shoot(page: Page, locale: Locale, shot: Shot) {
 
 async function main() {
   await assertServerUp();
-  const shots = await resolveShots();
+  const allShots = await resolveShots();
+  const only = process.env.SCREENSHOTS_ONLY?.split(",").map((s) => s.trim());
+  const shots = only ? allShots.filter((s) => only.includes(s.filename)) : allShots;
+  if (!shots.length) throw new Error(`SCREENSHOTS_ONLY не совпал ни с одним экраном: ${allShots.map((s) => s.filename).join(",")}`);
 
   const requested = process.env.SCREENSHOTS_LOCALES?.split(",").map((s) => s.trim());
   const locales = requested
