@@ -1,0 +1,308 @@
+// Каталог витрин схемы `ai` — то, что модель читает перед тем, как написать
+// запрос через `run_query`. Чистая логика без I/O: список, фильтр по правам и
+// текст для подсказки.
+//
+// Каталог — это ПЕРВЫЙ из трёх слоёв прав (см. спецификацию
+// `docs/superpowers/specs/2026-09-10-assistant-data-query-design.md`): модель
+// просто не знает о витринах закрытых разделов. Дальше стоят шлюз `sql-guard.ts`
+// и `ai.require_module` внутри самой витрины.
+//
+// Зачем при этом перечислять ЗАКРЫТЫЕ разделы по названиям: без такого списка
+// на вопрос про страховки модель отвечает «я про страховки ничего не знаю» —
+// а это неправда и человек начинает искать данные, которых у него просто нет
+// права видеть. Правильный ответ — «у тебя нет доступа к разделу „Страховки“».
+// Поэтому названия разделов есть всегда, а структура и колонки — только у
+// открытых.
+//
+// ⚠️ Текст каталога уходит в КЭШИРУЕМЫЙ блок системной подсказки: он стабилен
+// для одного пользователя и меняется только при смене прав. Ничего
+// меняющегося чаще (даты, счётчики, названия машин) сюда добавлять нельзя —
+// кэш молча перестанет работать, и расход на ИИ вырастет в разы.
+//
+// ⚠️ Витрины и каталог обязаны совпадать: добавил представление в миграцию —
+// добавь строку сюда. Забыть нельзя, сторож в `datasets.test.ts` читает список
+// имён прямо из файла миграции.
+
+import type { ModuleAccess, ModuleKey } from "@/types/database";
+
+export interface Dataset {
+  /** Полное имя витрины — ровно как в запросе: `ai.fuel`. */
+  name: string;
+  /** Модуль, право на который нужно; совпадает с `ai.require_module` в витрине. */
+  module: ModuleKey;
+  /** Одна строка: зачем эта витрина. Без переносов — каталог читается глазами модели. */
+  purpose: string;
+  /**
+   * Колонки с типами, через запятую. Для перечислимых колонок в скобках стоят
+   * допустимые значения: без них модель пишет `where status = 'активна'` и
+   * получает пустой ответ вместо ошибки — самый неприятный вид промаха.
+   */
+  columns: string;
+}
+
+/**
+ * Витрины. Порядок — как в миграции 105, по разделам: так проще сверять глазами.
+ * Типы упрощены до `text / int / numeric / date / bool / uuid`: модели важно,
+ * можно ли сравнивать со строкой и складывать, а не точность до `numeric(10,2)`.
+ */
+export const DATASETS: Dataset[] = [
+  // ── Автопарк ──────────────────────────────────────────────────────────
+  {
+    name: "ai.vehicles",
+    module: "fleet",
+    purpose: "Машины парка: состояние, пробег, закреплённый водитель, остаток до планового ТО.",
+    columns:
+      "id uuid, fleet_number text, plate_number text, make text, model text, year int, " +
+      "vehicle_class text (N1|N2|N3|M1|other), fuel_type text (diesel|petrol|electric), " +
+      "status text (active|at_base|in_maintenance|out_of_service|reserved), " +
+      "current_odometer int, tank_liters int, avg_fuel_consumption numeric, " +
+      "service_interval_km int, last_service_odometer int, km_to_service int (минус — ТО просрочено), " +
+      "driver text, is_archived bool",
+  },
+  {
+    name: "ai.vehicle_documents",
+    module: "fleet",
+    purpose: "Документы машин и их сроки: Zulassung, HU, лизинг и прочее.",
+    columns:
+      "plate_number text, doc_type text (registration|accounting_control|insurance|tuv_hu|leasing|other), " +
+      "issued_on date, expires_on date, days_left int (минус — просрочен)",
+  },
+  {
+    name: "ai.handovers",
+    module: "fleet",
+    purpose: "Передачи машин: кому выдали, кто вернул, с каким пробегом и почему.",
+    columns:
+      "plate_number text, direction text (issued|returned), from_employee text, to_employee text, " +
+      "odometer_km int, reason text, fuel_percent numeric, handed_on date",
+  },
+  {
+    name: "ai.odometer",
+    module: "fleet",
+    purpose: "История показаний пробега по машинам.",
+    columns:
+      "plate_number text, odometer int, recorded_on date, source text (manual|telematics|handover)",
+  },
+  // ── Топливо ───────────────────────────────────────────────────────────
+  {
+    name: "ai.fuel",
+    module: "fuel",
+    purpose: "Топливо по месяцам: литры, пробег и УЖЕ посчитанный расход — сам не дели.",
+    columns:
+      "plate_number text, make text, model text, month date, liters numeric, odometer int, " +
+      "km int (с прошлой записи, null у первой), l_per_100km numeric, norm_l_per_100km numeric (норма машины)",
+  },
+  {
+    name: "ai.fuel_cards",
+    module: "fuel",
+    purpose: "Топливные карты: держатель, лимит, срок. PIN здесь нет и не будет.",
+    columns:
+      "provider text, card_number text, status text (active|blocked|lost|archived), valid_until date, " +
+      "days_left int, monthly_limit_liters numeric, norm_l_per_100km numeric, holder text, holder_vehicle text",
+  },
+  // ── Осмотры и повреждения ─────────────────────────────────────────────
+  {
+    name: "ai.inspections",
+    module: "inspection",
+    purpose: "Осмотры машин (Abfahrtkontrolle): когда, кем, в каком состоянии.",
+    columns: "plate_number text, inspected_on date, odometer int, condition int (1–10), inspected_by text",
+  },
+  {
+    name: "ai.damages",
+    module: "inspection",
+    purpose: "Повреждения машин: где, какое, насколько тяжёлое, кто виноват, оценка ремонта.",
+    columns:
+      "plate_number text, side text (front|rear|left|right|top), element text, " +
+      "damage_type text (scratch|dent|chip|glass_crack|rust|other), severity text (light|medium|severe), " +
+      "comment text, status text (draft|submitted), recorded_on date, culprit text, repair_cost_estimate numeric",
+  },
+  // ── Мастерская ────────────────────────────────────────────────────────
+  {
+    name: "ai.repairs",
+    module: "maintenance",
+    purpose: "Ремонты машин: что делали, статус и полная стоимость (работа плюс детали).",
+    columns:
+      "plate_number text, occurred_on date, severity text (minor|major), description text, " +
+      "is_external bool, is_service bool, service_name text, under_warranty bool, " +
+      "status text (open|in_progress|done), odometer int, labor_cost numeric, parts_cost numeric, " +
+      "total_cost numeric (работа + детали), work_warranty_until date",
+  },
+  {
+    name: "ai.stock",
+    module: "maintenance",
+    purpose: "Склад запчастей: остаток, минимум, последняя цена и стоимость остатка.",
+    columns:
+      "name text, category text (tires|brakes|fluids|filters|consumables|other), unit text (pcs|set|liter), " +
+      "part_number text, min_quantity numeric, stock numeric, below_minimum bool, last_price numeric, stock_value numeric",
+  },
+  {
+    name: "ai.equipment",
+    module: "maintenance",
+    purpose: "Оборудование мастерской: покупка, гарантия и сроки UVV-проверок.",
+    columns:
+      "name text, description text, purchased_on date, purchase_cost numeric, supplier text, " +
+      "serial_number text, status text (active|retired), warranty_until date, uvv_interval_months int, " +
+      "last_check date, next_uvv date, days_to_uvv int (минус — просрочена)",
+  },
+  // ── Жалобы ────────────────────────────────────────────────────────────
+  {
+    name: "ai.complaints",
+    module: "claims",
+    purpose: "Жалобы и рекламации: тип, статусы, сумма ущерба, водитель и машина.",
+    columns:
+      "parcel_number text, driver text, occurred_on date, type text (damage|loss|delay|other), " +
+      "gls_status text (open|submitted|accepted|rejected), internal_status text (open|in_progress|resolved), " +
+      "value numeric, plate_number text",
+  },
+  // ── Сотрудники ────────────────────────────────────────────────────────
+  {
+    name: "ai.employees",
+    module: "hr",
+    purpose: "Сотрудники: должность, занятость, права, машина. Кадровых номеров и реквизитов здесь нет.",
+    columns:
+      "id uuid, employee_code text, full_name text, job_role text, is_driver bool, is_flex bool, " +
+      "employment_type text (full_time|part_time|mini_job|temporary|lent_out|borrowed|managing_director|unknown), " +
+      "employed_since date, employed_until date, birth_date date, licence_categories text[], " +
+      "licence_country text, phone text, is_active bool, is_archived bool, assigned_vehicle text",
+  },
+  // ── Отпуска ───────────────────────────────────────────────────────────
+  {
+    name: "ai.absences",
+    module: "scheduling",
+    purpose:
+      "Отсутствия с числом дней; сотрудники БЕЗ отсутствий тоже в выборке (kind = null) — так решается «кто не был в отпуске».",
+    columns:
+      "employee text, job_role text, kind text (vacation|unpaid|other|sick, null — отсутствий не было), " +
+      "starts_on date, ends_on date, days int, status text (planned|approved), year int",
+  },
+  {
+    name: "ai.vacation_balance",
+    module: "scheduling",
+    purpose: "Отпуск за текущий год: положено, использовано, остаток — то же число, что в карточке сотрудника.",
+    columns:
+      "employee text, year int, entitlement_full int, entitlement int (с учётом даты приёма), " +
+      "adjustment int, used int, remaining int",
+  },
+  {
+    name: "ai.tours",
+    module: "scheduling",
+    purpose: "Туры: номер, зона, закреплённый водитель и его машина.",
+    columns: "tour_number text, zone text, is_active bool, driver text, vehicle text",
+  },
+  // ── Страховки ─────────────────────────────────────────────────────────
+  {
+    name: "ai.policies",
+    module: "insurance",
+    purpose: "Полисы: страховщик, покрытие, сроки и дата, после которой договор продлевается сам.",
+    columns:
+      "scope text (company|fleet|vehicle), kind text (kfz_haftpflicht|kfz_teilkasko|kfz_vollkasko|" +
+      "verkehrshaftung|betriebshaftpflicht|rechtsschutz|inhalt|elektronik|vertrauensschaden|" +
+      "betriebsunterbrechung|cyber|do_versicherung|gebaeude|bg_verkehr|other), insurer text, " +
+      "policy_number text, broker text, plate_number text, starts_on date, expires_on date, days_left int, " +
+      "main_due_on date, notice_months int, notice_deadline date (последний день отказа), " +
+      "coverage_amount numeric, required_coverage numeric, deductible numeric, status text (active|cancelled|expired)",
+  },
+  {
+    name: "ai.premiums",
+    module: "insurance",
+    purpose: "Взносы по полисам, включая пересчёт в сумму за год — сравнивать месячный с квартальным можно только так.",
+    columns:
+      "policy_number text, kind text, insurer text, valid_from date, amount numeric, " +
+      "period text (month|quarter|half_year|year), amount_per_year numeric",
+  },
+  // ── Marktzugang ───────────────────────────────────────────────────────
+  {
+    name: "ai.marktzugang",
+    module: "compliance",
+    purpose: "Регистрация в Anbieterverzeichnis BNetzA и справки (Nachweise) со сроками.",
+    columns:
+      "bnetza_status text (not_submitted|submitted|provisional|registered|rejected), bnetza_stammnummer text, " +
+      "bnetza_applied_on date, bnetza_registered_on date, bnetza_provisional_until date, " +
+      "doc_type text (gewerbeanmeldung|schuldnerverzeichnis|finanzamt|gemeindesteueramt|" +
+      "erklaerung_strafverfahren|fuehrungszeugnis|gueterkraft_lizenz|zuverlaessigkeitsnachweis|bnetza), " +
+      "label text, issued_on date, valid_until date, days_left int",
+  },
+];
+
+/**
+ * Названия разделов так, как они подписаны в самом приложении. Ассистент
+ * произносит их человеку («нет доступа к разделу „Страховки“»), поэтому здесь
+ * не ключи и не свои синонимы: человек должен узнать раздел, который видит на
+ * экране. Меняется подпись в интерфейсе — меняется и здесь.
+ */
+const SECTION_LABEL: Record<string, string> = {
+  fleet: "Автопарк",
+  fuel: "Топливо",
+  inspection: "Осмотр авто",
+  maintenance: "Мастерская",
+  claims: "Жалобы",
+  hr: "Сотрудники",
+  scheduling: "Отпуска",
+  insurance: "Страховки",
+  compliance: "Marktzugang",
+};
+
+/** Порядок разделов в перечислении закрытых — как в каталоге витрин. */
+const MODULE_ORDER: ModuleKey[] = DATASETS.reduce<ModuleKey[]>((acc, d) => {
+  if (!acc.includes(d.module)) acc.push(d.module);
+  return acc;
+}, []);
+
+/**
+ * Витрины, доступные пользователю. Правило то же, что у `filterTools`: чтение
+ * при `view` или `edit`, админ-байпас отдаёт всё. Запись через витрины
+ * невозможна в принципе, поэтому режима «edit» здесь нет.
+ */
+export function datasetsFor(access: ModuleAccess, adminBypass: boolean): Dataset[] {
+  if (adminBypass) return DATASETS;
+  return DATASETS.filter((d) => access[d.module] === "view" || access[d.module] === "edit");
+}
+
+/**
+ * Разделы, которые пользователю закрыты. Отдаются ключами модулей — человеческое
+ * название подставит `catalogText`, а вызывающему коду удобнее ключ.
+ */
+export function closedModulesFor(access: ModuleAccess, adminBypass: boolean): ModuleKey[] {
+  if (adminBypass) return [];
+  const open = new Set(datasetsFor(access, adminBypass).map((d) => d.module));
+  return MODULE_ORDER.filter((m) => !open.has(m));
+}
+
+/**
+ * Текст каталога для системной подсказки.
+ *
+ * Открытые витрины идут со структурой, закрытые разделы — только названием.
+ * Имён закрытых витрин в тексте нет намеренно: то, о чём модель не знает, она
+ * не попробует прочитать, и один оборот на отказ шлюза не потратится.
+ */
+export function catalogText(available: Dataset[], closedModules: string[]): string {
+  const lines: string[] = [];
+
+  lines.push(
+    "ДАННЫЕ ДЛЯ run_query. Схема ai, только select. Считать в SQL, а не в уме:",
+    "суммы, средние и разницы дат — запросом. Витрины уже фильтруют твою организацию.",
+    "",
+  );
+
+  if (available.length === 0) {
+    // Пустых прав почти не бывает, но ответ «у меня нет данных» в этом случае —
+    // враньё: данные есть, доступа нет. Разница для человека принципиальная.
+    lines.push("Открытых тебе витрин нет — считать не по чему.");
+  } else {
+    for (const d of available) {
+      lines.push(`${d.name} — ${d.purpose}`);
+      lines.push(`  ${d.columns}`);
+    }
+  }
+
+  if (closedModules.length > 0) {
+    const labels = closedModules.map((m) => SECTION_LABEL[m] ?? m).map((l) => `«${l}»`);
+    lines.push(
+      "",
+      `ЗАКРЫТЫЕ РАЗДЕЛЫ (данные есть, доступа у пользователя нет): ${labels.join(", ")}.`,
+      "Спросили про такой раздел — скажи прямо, что доступа к нему нет, и назови раздел.",
+      "Не отвечай «не знаю» и «данных нет»: это разные вещи, и человек примет решение по неверной картине.",
+    );
+  }
+
+  return lines.join("\n");
+}

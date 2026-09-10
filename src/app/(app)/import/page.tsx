@@ -1,4 +1,5 @@
 // src/app/(app)/import/page.tsx
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -21,7 +22,14 @@ export default async function ImportPage() {
   return (
     <div>
       <h1 className="mb-1 text-xl font-semibold">{t(locale, "importTitle")}</h1>
-      <p className="mb-4 text-sm text-muted-foreground">{t(locale, "importDesc")}</p>
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="text-sm text-muted-foreground">{t(locale, "importDesc")}</p>
+        {/* Вход в архив держим рядом с самой загрузкой: человек вспоминает про
+            «что я вчера залил» ровно в тот момент, когда пришёл загружать снова. */}
+        <Link href="/import/runs" className="text-sm underline">
+          {t(locale, "importRunsTitle")}
+        </Link>
+      </div>
       {/* Без ключа ИИ разбор чужих файлов не работает, но шаблонный — работает:
           мастер показываем всегда, предупреждение ставим над ним. */}
       {!configured && (

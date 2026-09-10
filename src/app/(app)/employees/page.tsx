@@ -7,6 +7,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
 import { onboardingProgress } from "@/lib/personnel/onboarding";
+import { isIntern, type EmploymentPeriod } from "@/lib/personnel/employment-periods";
 import { anniversaryPeople, birthdayPeople, todayIso, yearsLabel } from "@/lib/personnel/celebrations";
 import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
 import { TourManager } from "@/components/personnel/tour-manager";
@@ -102,6 +103,28 @@ export default async function EmployeesPage({
   for (const v of (vehicles as { fleet_number: string; assigned_employee_id: string | null }[] | null) ?? []) {
     if (v.assigned_employee_id) vehByEmp.set(v.assigned_employee_id, v.fleet_number);
   }
+
+  // Метка «стажёр» в списке: у человека прямо сейчас идёт практика. Одним
+  // запросом на всех — по карточке на сотрудника список бы не выдержал.
+  const { data: periodRows } = await supabase
+    .from("employment_periods")
+    .select("employee_id, kind, starts_on, ends_on")
+    .eq("organization_id", orgId);
+  const periodsByEmployee = new Map<string, EmploymentPeriod[]>();
+  for (const p of periodRows ?? []) {
+    const key = p.employee_id as string;
+    const list = periodsByEmployee.get(key) ?? [];
+    list.push({
+      id: `${key}-${p.starts_on as string}`,
+      kind: p.kind as "internship" | "contract",
+      starts_on: p.starts_on as string,
+      ends_on: (p.ends_on as string | null) ?? null,
+    });
+    periodsByEmployee.set(key, list);
+  }
+  const interns = new Set(
+    [...periodsByEmployee.entries()].filter(([, list]) => isIntern(list)).map(([id]) => id),
+  );
 
   const empName = new Map(all.map((e) => [e.id, e.full_name]));
   const managedTours = ((tours as { id: string; tour_number: string; zone: string | null; assigned_employee_id: string | null }[] | null) ?? []).map((tr) => ({
@@ -211,6 +234,11 @@ export default async function EmployeesPage({
             {birthday && <span className="mr-1" aria-hidden>🎂</span>}
             {!birthday && years && <span className="mr-1" aria-hidden>🎉</span>}
             {e.full_name}
+            {interns.has(e.id) && (
+              <span className="ml-1.5 rounded-md bg-sky-100 px-1.5 py-0.5 align-middle text-[10px] font-medium text-sky-700">
+                {t(locale, "employmentIntern")}
+              </span>
+            )}
           </p>
           {sub && <p className="truncate text-xs text-muted-foreground">{sub}</p>}
         </div>

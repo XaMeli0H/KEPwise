@@ -3,7 +3,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, isAdmin } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { renderAusweisNoticeHtml } from "@/lib/report/ausweis-notice-html";
@@ -143,6 +143,38 @@ export async function setOnboardingItem(input: {
   const session = await requirePersonnelAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
+
+  // Пункт должен существовать, быть включённым и быть положенным должности.
+  // Интерфейс это уже показывает, но действие вызывается и напрямую: без
+  // проверки сюда пролезал выключенный пункт, пункт чужой должности и вовсе
+  // произвольный ключ, который просто раздувал бы jsonb в карточке.
+  const { data: item } = await supabase
+    .from("onboarding_items")
+    .select("responsible_member_id, roles, is_active")
+    .eq("organization_id", orgId)
+    .eq("key", input.item)
+    .maybeSingle();
+  if (!item || !item.is_active) throw new Error("onboardingUnknownItem");
+
+  const { data: person } = await supabase
+    .from("employees")
+    .select("job_role")
+    .eq("id", input.employee_id)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  const roles = (item.roles as string[]) ?? [];
+  if (roles.length && !roles.includes(person?.job_role as string)) {
+    throw new Error("onboardingUnknownItem");
+  }
+
+  // Пункт с назначенным ответственным отмечает он сам или админ. Пункт без
+  // ответственного отмечает любой, кто ведёт кадры, — так было до настраиваемого
+  // списка, и у пилота ответственных ещё нет: запрети мы всем, чек-лист бы
+  // встал целиком.
+  const owner = (item.responsible_member_id as string | null) ?? null;
+  if (!isAdmin(session) && owner && owner !== session.membership?.id) {
+    throw new Error("onboardingOtherOwner");
+  }
 
   // Read-modify-write on the onboarding jsonb. Two concurrent toggles on the
   // same employee can lose one update — acceptable for a few office users; if it

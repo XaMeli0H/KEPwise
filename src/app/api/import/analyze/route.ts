@@ -1,6 +1,6 @@
 // Импорт-анализ файла: guard → лимит ИИ → Claude → учёт вызова и токенов.
 // Любой вызов ИИ (Vision, импорт) проходит через квоту организации.
-import { getSessionContext, hasModuleAccess, isAdmin, hasAiAccess } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { detectKind, extract } from "@/lib/import/extract";
 import { parseTemplateWorkbook, type TemplateParse } from "@/lib/import/template-parse";
@@ -162,16 +162,75 @@ async function parseTemplates(
   }));
 }
 
+
+/**
+ * Завести загрузку в архиве и положить исходник в бакет.
+ *
+ * Делается ДО записи в базу и только на успешном разборе: файл, который не
+ * разобрался, в архиве не нужен — он не менял данные.
+ *
+ * Промах архива НЕ отменяет импорт: человек пришёл загрузить данные, а не
+ * заполнить журнал. Но тогда возвращается null, и откат по этой загрузке
+ * будет недоступен — врать про эту возможность нельзя.
+ */
+async function startRun(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  userId: string,
+  files: File[],
+  buffers: Buffer[],
+  sheet: "employees" | "vehicles" | "cards" | "mixed",
+): Promise<string | null> {
+  try {
+    const file = files[0];
+    // Идентификатор загрузки заводим здесь, а не ждём от базы: путь в бакете
+    // содержит его, а файл кладётся ДО записи в базу — если запись упадёт,
+    // исходник всё равно останется, и будет что разбирать. Дописать путь
+    // потом нельзя: прямой UPDATE по загрузкам отозван (миграция 110), и
+    // отозван намеренно — им переписывали отметки об откате.
+    const runId = crypto.randomUUID();
+    const safeName = file.name.replace(/[^\w.\-]+/g, "_").slice(-80);
+    // Путь: <org>/<лист>/<id загрузки>/<имя> — лист в пути не для красоты, по
+    // нему политика бакета проверяет право, не заглядывая в таблицу. Форму
+    // пути сторожит и check-constraint на самой таблице.
+    const path = `${orgId}/${sheet}/${runId}/${safeName}`;
+    const up = await supabase.storage
+      .from("imports")
+      .upload(path, buffers[0], { contentType: file.type || "application/octet-stream" });
+
+    const { error } = await supabase.from("import_runs").insert({
+      id: runId,
+      organization_id: orgId,
+      uploaded_by: userId,
+      sheet,
+      file_name: files.map((f) => f.name).join(", ").slice(0, 300),
+      // Файл не залился — строку всё равно заводим: снимки строк и откат от
+      // исходника не зависят, а потерять возможность откатить из-за сбоя
+      // хранилища было бы хуже, чем остаться без файла.
+      file_path: up.error ? "" : path,
+      file_size: buffers.reduce((n, b) => n + b.length, 0),
+    });
+    if (error) return null;
+    return runId;
+  } catch {
+    return null;
+  }
+}
+
 // Большие/многофайловые импорты на Opus могут думать дольше минуты.
 export const maxDuration = 300;
 
 export async function POST(req: Request) {
   const session = await getSessionContext();
+  // Право на ЗАПИСЬ, а не на просмотр: разбор файла заводит строку загрузки и
+  // кладёт исходник в наше хранилище, и организация в режиме только-чтения по
+  // подписке делать этого не должна (canEditModule включает биллинг-гейт).
+  // `hr` здесь наравне с автопарком: кадровый файл грузит кадровик.
   if (
-    !session?.organization ||
-    (!isAdmin(session) &&
-      !hasModuleAccess(session, "fleet") &&
-      !hasModuleAccess(session, "fuel"))
+    !hasOrgContext(session) ||
+    (!canEditModule(session, "fleet") &&
+      !canEditModule(session, "fuel") &&
+      !canEditModule(session, "hr"))
   ) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
@@ -210,12 +269,26 @@ export async function POST(req: Request) {
     const result = markMissing(markDuplicates(template.result, existing));
     // Только после разметки дублей известно, какой record_id признан своим.
     await loadClearable(supabase, orgId, result);
+    const sheets = [
+      result.employees.length ? "employees" : null,
+      result.vehicles.length ? "vehicles" : null,
+      result.cards.length ? "cards" : null,
+    ].filter(Boolean);
+    const runId = await startRun(
+      supabase,
+      orgId,
+      session.userId,
+      files,
+      buffers,
+      (sheets.length === 1 ? sheets[0] : "mixed") as "employees" | "vehicles" | "cards" | "mixed",
+    );
     return Response.json({
       ...result,
       issues: template.issues,
       // Записи, которых в вернувшемся файле нет: не удаляем, но предупреждаем.
       untouched: countUntouched(template.result, existing),
       source: "template",
+      runId,
     });
   }
 

@@ -5,7 +5,11 @@ import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session"
 import { resolveLocale } from "@/lib/i18n/messages";
 import { createClient } from "@/lib/supabase/server";
 import { xlsxResponse } from "@/lib/export/workbook";
-import { buildTemplateWorkbook, type TemplateSuggestions } from "@/lib/import/template-file";
+import {
+  buildTemplateWorkbook,
+  templateFileName,
+  type TemplateSuggestions,
+} from "@/lib/import/template-file";
 import { TEMPLATE_SHEETS, type TemplateSheetKey } from "@/lib/import/template-schema";
 import { listVehicleCatalog } from "@/lib/import/catalog";
 import { exportRows } from "@/lib/import/export-rows";
@@ -73,9 +77,7 @@ export async function GET(req: Request) {
     only ? [only] : undefined,
     // Кадровые номера и реквизиты — только тем, у кого есть право кадров.
     await exportRows(supabase, orgId, sheets, isAdmin(session) || hasModuleAccess(session, "hr")),
+    session.organization.name,
   );
-  const name = only
-    ? `kepwise-${only}-${locale}.xlsx`
-    : `kepwise-${locale}.xlsx`;
-  return xlsxResponse(buffer, name);
+  return xlsxResponse(buffer, templateFileName(session.organization.name, only, locale));
 }

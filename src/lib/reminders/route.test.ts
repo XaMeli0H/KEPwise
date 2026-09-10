@@ -59,3 +59,40 @@ describe("visibleReminders", () => {
     expect(visibleReminders([r("fuel")], { responsibilities: resp, viewerMemberId: null, ownerMemberId: "owner" })).toEqual([]);
   });
 });
+
+describe("visibleReminders — адресное напоминание", () => {
+  const addressed = (memberId: string | null): Reminder => ({
+    ...r("onboarding"),
+    key: `onboarding-${memberId}`,
+    memberId,
+  });
+
+  it("напоминание с адресатом идёт ему, а не ответственному за категорию", () => {
+    // Пункты приёма назначают поимённо: одежду выдаёт кладовщик, сканер —
+    // мастер. Слать оба кадровику значит слать их в никуда.
+    const out = visibleReminders([addressed("m-store")], {
+      responsibilities: [{ category: "hr" as const, member_id: "m-hr" }],
+      viewerMemberId: "m-store",
+      ownerMemberId: "owner",
+    });
+    expect(out).toHaveLength(1);
+  });
+
+  it("чужому адресату не показывается, даже если он ответственный за категорию", () => {
+    const out = visibleReminders([addressed("m-store")], {
+      responsibilities: [{ category: "hr" as const, member_id: "m-hr" }],
+      viewerMemberId: "m-hr",
+      ownerMemberId: "owner",
+    });
+    expect(out).toHaveLength(0);
+  });
+
+  it("без адресата работает прежняя маршрутизация по категории", () => {
+    const out = visibleReminders([addressed(null)], {
+      responsibilities: [{ category: "hr" as const, member_id: "m-hr" }],
+      viewerMemberId: "m-hr",
+      ownerMemberId: "owner",
+    });
+    expect(out).toHaveLength(1);
+  });
+});

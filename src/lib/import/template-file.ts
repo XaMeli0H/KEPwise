@@ -11,6 +11,7 @@
 import ExcelJS from "exceljs";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { KEPWISE_LOGO_PNG, KEPWISE_LOGO_SIZE } from "./logo";
+import { companyFileName } from "@/lib/export/file-name";
 import {
   BASE_MAKES,
   BASE_MODELS,
@@ -87,6 +88,20 @@ function colLetter(index: number): string {
   return out;
 }
 
+
+/**
+ * Имя файла шаблона: название фирмы первым, потом направление и язык.
+ *
+ * Общая часть — в `companyFileName`: те же правила нужны и отчётным выгрузкам.
+ */
+export function templateFileName(
+  orgName: string,
+  sheet: string | undefined,
+  locale: string,
+): string {
+  return companyFileName(orgName, sheet, locale);
+}
+
 /** Собирает шаблон импорта. Возвращает содержимое xlsx. */
 export async function buildTemplateWorkbook(
   locale: Locale,
@@ -99,6 +114,11 @@ export async function buildTemplateWorkbook(
   only?: TemplateSheetKey[],
   /** Выгрузка: строки, уже заведённые в системе. Пусто — чистый шаблон. */
   data: TemplateRows = {},
+  /**
+   * Название фирмы. Идёт в свойства файла и в шапку справки: один офис нередко
+   * ведёт две фирмы, и без подписи внутри файла перепутать их — вопрос дня.
+   */
+  orgName = "",
 ): Promise<Buffer> {
   const sheets = only?.length
     ? TEMPLATE_SHEETS.filter((s) => only.includes(s.key))
@@ -118,6 +138,13 @@ export async function buildTemplateWorkbook(
   };
   const wb = new ExcelJS.Workbook();
   wb.creator = "KEPwise";
+  // Свойства файла: Excel показывает их в «Сведениях», а поиск в проводнике
+  // ищет по ним. Название фирмы здесь — второй ответ на «чей это файл», после
+  // имени и шапки справки.
+  if (orgName) {
+    wb.title = orgName;
+    wb.company = orgName;
+  }
   wb.created = new Date();
 
 
@@ -251,6 +278,13 @@ export async function buildTemplateWorkbook(
     tl: { col: 0.35, row: 0.4 },
     ext: KEPWISE_LOGO_SIZE,
   });
+  // Название фирмы — прямо под знаком, крупно. Человек открывает файл и сразу
+  // видит, чей он, не заглядывая в имя и не вспоминая, откуда скачал.
+  if (orgName) {
+    const who = help.getCell(2, 1);
+    who.value = orgName;
+    who.font = { bold: true, size: 12, color: { argb: BRAND_BLUE } };
+  }
   const title = help.getCell(3, 1);
   title.value = t(locale, "tplHelpIntro");
   title.font = { bold: true, size: 14, color: { argb: BRAND_NAVY } };

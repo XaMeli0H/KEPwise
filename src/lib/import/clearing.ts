@@ -37,11 +37,14 @@ const DB_COLUMN: Record<string, string> = {
 
 /**
  * Чем закрывается опустевшая колонка. `""` — у not null text, `null` — у
- * необязательных. Ключ — колонка ФАЙЛА. Всё, чего здесь нет, очистить нельзя:
- * либо это связь (водитель, тур), либо колонка без осмысленной пустоты, либо
- * поле соседней таблицы (полис живёт в vehicle_documents).
+ * необязательных, `[]` — у массива (колонка `not null default '{}'`, туда
+ * нельзя писать null). Ключ — колонка ФАЙЛА. Всё, чего здесь нет, очистить
+ * нельзя: либо это связь (водитель, тур), либо колонка без осмысленной
+ * пустоты, либо поле соседней таблицы (полис живёт в vehicle_documents).
  */
-const CLEARS: Record<TemplateSheetKey, Record<string, "" | null>> = {
+type ClearValue = "" | null | readonly string[];
+
+const CLEARS: Record<TemplateSheetKey, Record<string, ClearValue>> = {
   employees: {
     employee_code: null,
     phone: "",
@@ -54,7 +57,9 @@ const CLEARS: Record<TemplateSheetKey, Record<string, "" | null>> = {
     social_security_number: "",
     health_insurance: "",
     iban: "",
-    bic: "",
+    children_count: null,
+    licence_categories: [],
+    licence_country: null,
   },
   vehicles: {
     make: "",
@@ -82,9 +87,9 @@ export function clearableColumns(sheet: TemplateSheetKey): string[] {
  * Патч для UPDATE из списка опустевших колонок. Всё непонятное отбрасывается,
  * поэтому вызывающему не нужно ничего проверять заранее.
  */
-export function clearPatch(sheet: TemplateSheetKey, columns: string[]): Record<string, "" | null> {
+export function clearPatch(sheet: TemplateSheetKey, columns: string[]): Record<string, ClearValue> {
   const allowed = CLEARS[sheet];
-  const out: Record<string, "" | null> = {};
+  const out: Record<string, ClearValue> = {};
   for (const key of columns) {
     if ((CLEAR_PROTECTED as readonly string[]).includes(key)) continue;
     if (!(key in allowed)) continue;

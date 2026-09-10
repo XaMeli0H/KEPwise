@@ -24,11 +24,12 @@ import {
 import { clearPatch } from "@/lib/import/clearing";
 import { isJobRole } from "@/lib/personnel/job-roles";
 import {
-  normalizeBic,
   normalizeIban,
   normalizeSvNumber,
   normalizeTaxId,
 } from "@/lib/personnel/ids";
+import { normalizeLicenceCountry, parseLicenceCategories } from "@/lib/personnel/licence";
+import { seqCounter, snapshotBefore, snapshotCreated } from "@/lib/import/archive-writer";
 import type {
   ImportPayload,
   ImportSummary,
@@ -58,7 +59,15 @@ async function updateRow(
   id: string,
   patch: Record<string, unknown>,
   /** Опустевшие колонки строки: их надо именно стереть, а не пропустить. */
-  clear?: Record<string, "" | null>,
+  // `[]` — очистка массива (категории прав): в колонку not null default '{}'
+  // нельзя писать null, поэтому пустота у неё своя.
+  clear?: Record<string, "" | null | readonly string[]>,
+  /**
+   * Загрузка, к которой относится правка. Есть — снимаем прежнее значение
+   * ДО записи: после неё снимать уже нечего, и откат по строке станет
+   * невозможен. Нет — импорт идёт как раньше (например, из старого клиента).
+   */
+  archive?: { runId: string | null | undefined; seq: () => number },
 ): Promise<string | null> {
   const clean: Record<string, unknown> = {
     ...Object.fromEntries(
@@ -67,6 +76,13 @@ async function updateRow(
     ...(clear ?? {}),
   };
   if (!Object.keys(clean).length) return null;
+  if (archive?.runId) {
+    const snapErr = await snapshotBefore(supabase, archive.runId, orgId, table, id, archive.seq());
+    // Снимок не удался — говорим об этом, но запись не отменяем: человек
+    // пришёл импортировать, а не архивировать. Зато он узнает, что откат по
+    // этой строке работать не будет.
+    if (snapErr) return snapErr;
+  }
   // `.select("id")` не для данных, а ради счётчика строк: без него UPDATE,
   // не нашедший ни одной записи, возвращает успех. Подделанный или чужой
   // record_id давал «обновлено: 1» и ссылку на несуществующую карточку.
@@ -114,6 +130,7 @@ async function importEmployees(
   supabase: Db,
   session: SessionContext,
   rows: EmployeeCandidate[],
+  archive: { runId: string | null | undefined; seq: () => number },
 ): Promise<SectionSummary> {
   const out = section();
   const orgId = session.organization!.id;
@@ -150,14 +167,47 @@ async function importEmployees(
           : undefined,
         health_insurance: r.health_insurance,
         iban: r.iban ? normalizeIban(r.iban) : undefined,
-        bic: r.bic ? normalizeBic(r.bic) : undefined,
-      }, clearPatch("employees", r.cleared ?? []));
+        children_count: r.children_count,
+        licence_categories: r.licence_categories
+          ? parseLicenceCategories(r.licence_categories)
+          : undefined,
+        licence_country: r.licence_country
+          ? normalizeLicenceCountry(r.licence_country)
+          : undefined,
+      }, clearPatch("employees", r.cleared ?? []), archive);
       if (err) {
         out.errors.push(`${name}: ${err}`);
         out.skipped++;
       } else {
         out.updated = (out.updated ?? 0) + 1;
         out.created?.push({ id: r.record_id, label: name });
+        // Срок Ausweis лежит в соседней таблице, и обновлять его надо именно
+        // здесь: продление документа — главный повод вернуть файл. С номером
+        // это было неважно (он не менялся), со сроком — наоборот.
+        if (r.ausweis_expires_on) {
+          const { data: doc } = await supabase
+            .from("employee_documents")
+            .select("id")
+            .eq("organization_id", orgId)
+            .eq("employee_id", r.record_id)
+            .eq("doc_type", "ausweis")
+            .maybeSingle();
+          const { error: docErr } = doc
+            ? await supabase
+                .from("employee_documents")
+                .update({ expires_on: r.ausweis_expires_on })
+                .eq("id", doc.id)
+                .eq("organization_id", orgId)
+                .select("id")
+                .maybeSingle()
+            : await supabase.from("employee_documents").insert({
+                organization_id: orgId,
+                employee_id: r.record_id,
+                doc_type: "ausweis",
+                expires_on: r.ausweis_expires_on,
+              });
+          if (docErr) out.errors.push(`${name} (Ausweis): ${docErr.message}`);
+        }
       }
       continue;
     }
@@ -180,14 +230,17 @@ async function importEmployees(
     }
     out.inserted++;
     out.created?.push({ id: inserted.id, label: name });
+    // Созданную строку тоже отмечаем: при откате она уходит в архив.
+    const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "employees", inserted.id, archive.seq());
+    if (snapErr) out.errors.push(`${name}: ${snapErr}`);
     if (r.tour_number?.trim()) tourOf.set(r.tour_number.trim(), inserted.id);
-    if (r.ausweis_number) {
+    if (r.ausweis_expires_on) {
       // Ausweis — документ сотрудника; ошибка не валит импорт.
       const { error: docErr } = await supabase.from("employee_documents").insert({
         organization_id: orgId,
         employee_id: inserted.id,
         doc_type: "ausweis",
-        number: r.ausweis_number,
+        expires_on: r.ausweis_expires_on,
       });
       if (docErr) out.errors.push(`${name} (Ausweis): ${docErr.message}`);
     }
@@ -333,6 +386,7 @@ async function importVehiclesSection(
   session: SessionContext,
   rows: VehicleCandidate[],
   employees: Map<string, string>,
+  archive: { runId: string | null | undefined; seq: () => number },
 ): Promise<SectionSummary> {
   const out = section();
   const orgId = session.organization!.id;
@@ -383,7 +437,7 @@ async function importVehiclesSection(
         has_fire_extinguisher: r.has_fire_extinguisher,
         has_cargo_net: r.has_cargo_net,
         has_blaue_mappe: r.has_blaue_mappe,
-      }, clearPatch("vehicles", r.cleared ?? []));
+      }, clearPatch("vehicles", r.cleared ?? []), archive);
       if (err) {
         out.errors.push(`${fleet}: ${err}`);
         out.skipped++;
@@ -434,6 +488,11 @@ async function importVehiclesSection(
     }
     out.inserted++;
     out.created?.push({ id: inserted.id, label: fleet });
+    {
+      // Созданную строку отмечаем: при откате она уходит в архив, а не удаляется.
+      const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "vehicles", inserted.id, archive.seq());
+      if (snapErr) out.errors.push(`${fleet}: ${snapErr}`);
+    }
     added.push({ make: r.make, model: r.model });
     if (r.tuv_until) {
       // TÜV/HU — срок в документах ТС; ошибка не валит импорт.
@@ -457,6 +516,7 @@ async function importCardsSection(
   session: SessionContext,
   rows: FuelCardCandidate[],
   employees: Map<string, string>,
+  archive: { runId: string | null | undefined; seq: () => number },
 ): Promise<SectionSummary> {
   const out = section();
   const orgId = session.organization!.id;
@@ -483,7 +543,7 @@ async function importCardsSection(
         consumption_norm: r.consumption_norm,
         monthly_limit_liters: r.monthly_limit_liters,
         note: r.note,
-      }, clearPatch("cards", r.cleared ?? []));
+      }, clearPatch("cards", r.cleared ?? []), archive);
       if (err) {
         out.errors.push(`${number}: ${err}`);
         out.skipped++;
@@ -518,6 +578,11 @@ async function importCardsSection(
     }
     out.inserted++;
     out.created?.push({ id: inserted.id, label: number });
+    {
+      // Созданную строку отмечаем: при откате она уходит в архив, а не удаляется.
+      const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "fuel_cards", inserted.id, archive.seq());
+      if (snapErr) out.errors.push(`${number}: ${snapErr}`);
+    }
   }
   return out;
 }
@@ -764,12 +829,61 @@ async function importDamagesSection(
 }
 
 /** Единый коммит всех подтверждённых разделов в порядке зависимостей. */
-export async function importAll(payload: ImportPayload): Promise<ImportSummary> {
+/**
+ * Загрузка, к которой можно писать снимки этого payload.
+ *
+ * `runId` приходит от клиента, а снимок — это целая строка таблицы. Кадровая
+ * строка, положенная в загрузку с листом «машины», станет читаемой всякому, у
+ * кого есть автопарк: политика снимков проверяет право по листу ЗАГРУЗКИ.
+ * Поэтому не совпало — архива для этого вызова просто нет; импорт при этом
+ * проходит, откатить его будет нельзя.
+ */
+async function matchingRun(
+  supabase: Db,
+  orgId: string,
+  runId: string | null | undefined,
+  payload: ImportPayload,
+): Promise<string | null> {
+  if (!runId) return null;
+  const { data: run } = await supabase
+    .from("import_runs")
+    .select("sheet")
+    .eq("id", runId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!run) return null;
+  const sheet = run.sheet as string;
+  if (sheet === "mixed") return runId;
+  const sections: [keyof ImportPayload, string][] = [
+    ["employees", "employees"],
+    ["vehicles", "vehicles"],
+    ["cards", "cards"],
+  ];
+  for (const [key, allowed] of sections) {
+    if (payload[key].length && sheet !== allowed) return null;
+  }
+  return runId;
+}
+
+export async function importAll(
+  payload: ImportPayload,
+  /**
+   * Загрузка из архива (создаётся при разборе файла). Есть — импорт снимает
+   * прежние значения строк и его можно будет откатить. Нет — работает как
+   * раньше: старый клиент, повторный вызов, ручной payload.
+   */
+  runId?: string | null,
+): Promise<ImportSummary> {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new Error("Unauthorized");
   const supabase = await createClient();
   const orgId = session.organization.id;
   const summary: ImportSummary = {};
+  // Лист загрузки сверяем с содержимым payload. Иначе кадровые снимки —
+  // целые строки employees с IBAN, налоговым номером и адресом — можно было
+  // положить в загрузку с листом 'vehicles', а её читает любой, у кого есть
+  // автопарк: политика снимков смотрит на лист ЗАГРУЗКИ, а не на таблицу.
+  const archive = { runId: await matchingRun(supabase, orgId, runId, payload), seq: seqCounter() };
 
   const denied = (rows: unknown[]): SectionSummary => ({
     inserted: 0,
@@ -780,7 +894,7 @@ export async function importAll(payload: ImportPayload): Promise<ImportSummary> 
 
   if (payload.employees.length) {
     summary.employees = canEditModule(session, "hr")
-      ? await importEmployees(supabase, session, payload.employees)
+      ? await importEmployees(supabase, session, payload.employees, archive)
       : denied(payload.employees);
   }
 
@@ -792,7 +906,7 @@ export async function importAll(payload: ImportPayload): Promise<ImportSummary> 
 
   if (payload.vehicles.length) {
     summary.vehicles = canEditModule(session, "fleet")
-      ? await importVehiclesSection(supabase, session, payload.vehicles, employees)
+      ? await importVehiclesSection(supabase, session, payload.vehicles, employees, archive)
       : denied(payload.vehicles);
   }
 
@@ -809,7 +923,7 @@ export async function importAll(payload: ImportPayload): Promise<ImportSummary> 
 
   if (payload.cards.length) {
     summary.cards = canEditModule(session, "fuel")
-      ? await importCardsSection(supabase, session, payload.cards, employees)
+      ? await importCardsSection(supabase, session, payload.cards, employees, archive)
       : denied(payload.cards);
   }
 
@@ -835,6 +949,36 @@ export async function importAll(payload: ImportPayload): Promise<ImportSummary> 
       canEditModule(session, "inspection") || canEditModule(session, "fleet")
         ? await importDamagesSection(supabase, session, payload.damages, vehicles)
         : denied(payload.damages);
+  }
+
+  // Итог загрузки — в архив. Пишем даже когда всё упало: строка о загрузке
+  // остаётся навсегда, и по ней потом разбирают, что именно произошло.
+  if (archive.runId) {
+    const totals = Object.values(summary).reduce(
+      (acc, sec) => ({
+        inserted: acc.inserted + (sec?.inserted ?? 0),
+        updated: acc.updated + (sec?.updated ?? 0),
+        skipped: acc.skipped + (sec?.skipped ?? 0),
+        errors: acc.errors + (sec?.errors?.length ?? 0),
+      }),
+      { inserted: 0, updated: 0, skipped: 0, errors: 0 },
+    );
+    // Через служебную функцию, а не UPDATE: прямая запись по загрузкам
+    // отозвана в миграции 110 — ею переписывали отметку об откате и срок.
+    const { data: finished, error: finishError } = await supabase.rpc("finish_import_run", {
+      p_run: archive.runId,
+      p_created: totals.inserted,
+      p_updated: totals.updated,
+      p_skipped: totals.skipped,
+      p_errors: totals.errors,
+    });
+    // Отказ здесь тихий по устройству: функция возвращает false, а не ошибку.
+    // Не заметить его нельзя — без `finished_at` предупреждение об откате
+    // начнёт считать «правки после импорта» от времени ЗАГРУЗКИ файла, и
+    // человек примет решение по неверному числу.
+    if (finishError || finished === false) {
+      console.error("[import] finish_import_run failed:", finishError?.message ?? "returned false");
+    }
   }
 
   revalidatePath("/", "layout");

@@ -2,6 +2,7 @@ import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session"
 import { createClient } from "@/lib/supabase/server";
 import { buildWorkbook, xlsxResponse, type Cell } from "@/lib/export/workbook";
 import { t, resolveLocale } from "@/lib/i18n/messages";
+import { companyFileName } from "@/lib/export/file-name";
 
 const TYPE_KEY: Record<string, string> = {
   vacation: "vacation",
@@ -64,5 +65,5 @@ export async function GET() {
     headers,
     rows,
   });
-  return xlsxResponse(buffer, "scheduling-plan.xlsx");
+  return xlsxResponse(buffer, companyFileName(session.organization.name, "scheduling-plan"));
 }

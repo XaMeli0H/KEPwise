@@ -5,15 +5,14 @@
 // ни обращений к сети — только чистые функции.
 import { LOCALES, t } from "@/lib/i18n/messages";
 import {
-  isValidBic,
   isValidIban,
   isValidSvNumber,
   isValidTaxId,
-  normalizeBic,
   normalizeIban,
   normalizeSvNumber,
   normalizeTaxId,
 } from "@/lib/personnel/ids";
+import { isValidLicenceCountry, normalizeLicenceCountry } from "@/lib/personnel/licence";
 import { BASE_MAKES, BASE_MODELS, type TemplateColumn } from "./template-schema";
 
 /** Значение ячейки в том виде, в каком его отдаёт Excel или поле ввода. */
@@ -179,8 +178,12 @@ export function looksWrong(key: string, value: string | number | boolean): boole
     // Проверки ждут канонический вид — нормализуем ровно как форма карточки.
     case "iban":
       return !isValidIban(normalizeIban(text));
-    case "bic":
-      return !isValidBic(normalizeBic(text));
+    case "licence_country":
+      return !isValidLicenceCountry(normalizeLicenceCountry(text));
+    case "children_count":
+      // Ограничение в схеме (0..20) уронило бы всю строку с сырым текстом
+      // «violates check constraint» вместо подсветки ячейки.
+      return !/^\d{1,2}$/.test(text) || Number(text) > 20;
     case "tax_id":
       return !isValidTaxId(normalizeTaxId(text));
     case "social_security_number":

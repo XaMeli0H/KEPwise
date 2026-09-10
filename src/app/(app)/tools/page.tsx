@@ -105,6 +105,9 @@ export default async function ToolsPage() {
         {admin && (
           <HubRow href="/settings/responsibilities" icon="target" label={t(locale, "responsibilities")} />
         )}
+        {admin && (
+          <HubRow href="/settings/onboarding" icon="users" label={t(locale, "onboardingSettings")} />
+        )}
         {session.isPlatformAdmin && <HubRow href="/platform" icon="globe" label={t(locale, "platform")} />}
         <ToolsInstallItem />
         <form action={signOut}>

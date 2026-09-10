@@ -14,7 +14,13 @@ import { ProposalCard, type ProposalOutcome } from "./proposal-card";
 import type { AssistantProposal, ChatMessage } from "@/lib/assistant/chat-types";
 
 type Entry =
-  | { kind: "msg"; role: "user" | "assistant"; text: string }
+  | {
+      kind: "msg";
+      role: "user" | "assistant";
+      text: string;
+      /** Запросы, которыми посчитан ответ — для «показать, как посчитано». */
+      queries?: { sql: string; rowCount: number }[];
+    }
   | { kind: "proposal"; proposal: AssistantProposal }
   | { kind: "nav"; text: string; href: string; label: string };
 
@@ -143,7 +149,14 @@ export function AssistantWidget({ userKey = "" }: { userKey?: string }) {
       setEntries((cur) => [
         ...cur,
         ...(data.reply
-          ? [{ kind: "msg", role: "assistant", text: data.reply } as Entry]
+          ? [
+              {
+                kind: "msg",
+                role: "assistant",
+                text: data.reply,
+                queries: Array.isArray(data.queries) ? data.queries : undefined,
+              } as Entry,
+            ]
           : []),
         ...(data.proposals as AssistantProposal[]).map(
           (p): Entry => ({ kind: "proposal", proposal: p }),
@@ -351,6 +364,25 @@ export function AssistantWidget({ userKey = "" }: { userKey?: string }) {
                           <path d="M18.8 5.5a9.5 9.5 0 0 1 0 13" />
                         </svg>
                       </button>
+                    )}
+                    {/* «Как посчитано» — свёрнуто. Человек принимает решения по
+                        этим цифрам, и возможность проверить одну из них решает
+                        доверие ко всем остальным. Развёрнутым по умолчанию быть
+                        не может: окошко маленькое, а SQL мало кому нужен. */}
+                    {e.role === "assistant" && e.queries && e.queries.length > 0 && (
+                      <details className="mt-2 border-t border-border/60 pt-1.5">
+                        <summary className="cursor-pointer text-[11px] text-muted-foreground">
+                          {t("assistHowCounted")}
+                        </summary>
+                        {e.queries.map((q, qi) => (
+                          <pre
+                            key={qi}
+                            className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-background/70 p-2 text-[10.5px] leading-snug text-muted-foreground"
+                          >
+                            {q.sql}
+                          </pre>
+                        ))}
+                      </details>
                     )}
                   </div>
                 ) : (

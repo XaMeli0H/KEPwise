@@ -3,6 +3,10 @@ export const STORAGE_BUCKETS = {
   damagePhotos: "damage-photos",
   documents: "documents",
   invoices: "invoices",
+  // Исходники импорта. Путь здесь длиннее общего правила —
+  // <орг>/<лист>/<загрузка>/<файл>, — его строит сам импорт: политика бакета
+  // проверяет право на лист по второму сегменту.
+  imports: "imports",
 } as const;
 
 export type StorageBucket =

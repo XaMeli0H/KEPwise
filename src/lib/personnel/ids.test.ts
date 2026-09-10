@@ -5,11 +5,9 @@ import {
   formatTaxId,
   parsePersonalIds,
   formatSvNumber,
-  isValidBic,
   isValidIban,
   isValidSvNumber,
   isValidTaxId,
-  normalizeBic,
   normalizeIban,
   normalizeSvNumber,
   normalizeTaxId,
@@ -109,26 +107,6 @@ describe("formatIban", () => {
   });
 });
 
-describe("normalizeBic", () => {
-  it("upper-cases and trims", () => {
-    expect(normalizeBic(" cobadeffxxx ")).toBe("COBADEFFXXX");
-  });
-});
-
-describe("isValidBic", () => {
-  it("accepts eight and eleven character codes", () => {
-    expect(isValidBic("COBADEFF")).toBe(true);
-    expect(isValidBic("COBADEFFXXX")).toBe(true);
-  });
-  it("rejects other lengths and stray digits in the bank code", () => {
-    expect(isValidBic("COBADEF")).toBe(false);
-    expect(isValidBic("COBADEFFXX")).toBe(false);
-    expect(isValidBic("C0BADEFF")).toBe(false);
-  });
-  it("treats an empty field as «not filled»", () => {
-    expect(isValidBic("")).toBe(true);
-  });
-});
 
 describe("parsePersonalIds", () => {
   const form = (entries: Record<string, string>) => {
@@ -144,7 +122,6 @@ describe("parsePersonalIds", () => {
         social_security_number: "12 190555 m 123",
         health_insurance: "  AOK Bayern ",
         iban: "de89 3704 0044 0532 0130 00",
-        bic: " cobadeffxxx ",
       }),
     );
     expect(values).toEqual({
@@ -152,7 +129,6 @@ describe("parsePersonalIds", () => {
       social_security_number: "12190555M123",
       health_insurance: "AOK Bayern",
       iban: "DE89370400440532013000",
-      bic: "COBADEFFXXX",
     });
   });
 
@@ -176,16 +152,14 @@ describe("parsePersonalIds", () => {
 });
 
 describe("pickPersonalIds — фильтр на границе server action", () => {
-  it("оставляет ровно пять известных полей", () => {
+  it("оставляет ровно четыре известных поля", () => {
     const out = pickPersonalIds({
       tax_id: "12345678901",
       social_security_number: "12190555M123",
       health_insurance: "AOK",
       iban: "DE89370400440532013000",
-      bic: "COBADEFFXXX",
     });
     expect(Object.keys(out!).sort()).toEqual([
-      "bic",
       "health_insurance",
       "iban",
       "social_security_number",
@@ -211,7 +185,7 @@ describe("pickPersonalIds — фильтр на границе server action", (
   });
 
   it("нестроковое значение отбрасывается, а не приводится к строке", () => {
-    const out = pickPersonalIds({ tax_id: 12345678901, iban: null, bic: { a: 1 } });
+    const out = pickPersonalIds({ tax_id: 12345678901, iban: null, health_insurance: { a: 1 } });
     expect(out).toEqual({});
   });
 

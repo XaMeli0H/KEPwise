@@ -157,7 +157,7 @@ const de: LandingCopy = {
   },
   header: { login: "Login", app: "Zur App", cta: "30 Tage testen" },
   hero: {
-    eyebrow: "Für Subunternehmer in der Paketlogistik",
+    eyebrow: "Für Transportunternehmen",
     title1: "Sie führen einen Betrieb.",
     title2: "Keinen ",
     title2Accent: "Papierstapel.",
@@ -168,7 +168,7 @@ const de: LandingCopy = {
     ctaWhatsApp: "Kurz per WhatsApp fragen",
     ctaEmail: "Kurz per E-Mail fragen",
     waPrefill: "Hallo, ich habe ___ Fahrzeuge und möchte KEPwise sehen.",
-    trust: "Von Praktikern aus der Paketlogistik entwickelt — läuft täglich in einem echten GLS-Subunternehmen.",
+    trust: "Von Praktikern gebaut — aus einem Betrieb mit über 10 Jahren am Markt.",
   },
   pains: {
     title: "Ihr Tag klingt so?",
@@ -448,7 +448,7 @@ const ru: LandingCopy = {
   },
   header: { login: "Войти", app: "В приложение", cta: "Тест 30 дней" },
   hero: {
-    eyebrow: "Для субподрядчиков в доставке посылок",
+    eyebrow: "Для транспортных компаний",
     title1: "Вы управляете фирмой.",
     title2: "А не ",
     title2Accent: "стопкой бумаг.",
@@ -459,7 +459,7 @@ const ru: LandingCopy = {
     ctaWhatsApp: "Спросить в WhatsApp",
     ctaEmail: "Спросить по почте",
     waPrefill: "Здравствуйте, у меня ___ машин, хочу посмотреть KEPwise.",
-    trust: "Создано практиками посылочной логистики — каждый день работает в реальном GLS-субподряде.",
+    trust: "Создано практиками компании с 10+ лет на рынке.",
   },
   pains: {
     title: "Ваш день выглядит так?",
@@ -739,7 +739,7 @@ const ro: LandingCopy = {
   },
   header: { login: "Autentificare", app: "La aplicație", cta: "Test 30 de zile" },
   hero: {
-    eyebrow: "Pentru subcontractori în livrarea de colete",
+    eyebrow: "Pentru firme de transport",
     title1: "Conduceți o firmă.",
     title2: "Nu un ",
     title2Accent: "teanc de hârtii.",
@@ -750,7 +750,7 @@ const ro: LandingCopy = {
     ctaWhatsApp: "Întrebați pe WhatsApp",
     ctaEmail: "Întrebați pe e-mail",
     waPrefill: "Bună ziua, am ___ vehicule și aș vrea să văd KEPwise.",
-    trust: "Dezvoltat de practicieni din logistica de colete — folosit zilnic la un subcontractor GLS real.",
+    trust: "Creat de practicieni dintr-o firmă cu peste 10 ani pe piață.",
   },
   pains: {
     title: "Așa arată ziua dvs.?",
@@ -1029,7 +1029,7 @@ const en: LandingCopy = {
   },
   header: { login: "Log in", app: "Open the app", cta: "Try 30 days" },
   hero: {
-    eyebrow: "For parcel-logistics subcontractors",
+    eyebrow: "For transport companies",
     title1: "You run a business.",
     title2: "Not a ",
     title2Accent: "pile of paper.",
@@ -1040,7 +1040,7 @@ const en: LandingCopy = {
     ctaWhatsApp: "Ask us on WhatsApp",
     ctaEmail: "Ask us by e-mail",
     waPrefill: "Hello, I have ___ vehicles and would like to see KEPwise.",
-    trust: "Built by people from parcel logistics — running every day in a real GLS subcontractor.",
+    trust: "Built by practitioners from a company with 10+ years in the market.",
   },
   pains: {
     title: "Does your day sound like this?",
@@ -1319,7 +1319,7 @@ const tr: LandingCopy = {
   },
   header: { login: "Giriş", app: "Uygulamaya git", cta: "30 gün deneyin" },
   hero: {
-    eyebrow: "Paket lojistiğindeki taşeronlar için",
+    eyebrow: "Nakliye şirketleri için",
     title1: "Siz bir işletme yönetiyorsunuz.",
     title2: "Bir ",
     title2Accent: "kâğıt yığını değil.",
@@ -1330,7 +1330,7 @@ const tr: LandingCopy = {
     ctaWhatsApp: "WhatsApp'tan sorun",
     ctaEmail: "E-posta ile sorun",
     waPrefill: "Merhaba, ___ aracım var ve KEPwise'ı görmek istiyorum.",
-    trust: "Paket lojistiğinin içinden gelenlerce geliştirildi — her gün gerçek bir GLS taşeronunda çalışıyor.",
+    trust: "Piyasada 10+ yıl geçirmiş bir şirketin sahadan gelen ekibi tarafından yapıldı.",
   },
   pains: {
     title: "Gününüz böyle mi geçiyor?",
@@ -1609,7 +1609,7 @@ const pl: LandingCopy = {
   },
   header: { login: "Zaloguj się", app: "Do aplikacji", cta: "Test 30 dni" },
   hero: {
-    eyebrow: "Dla podwykonawców w logistyce paczkowej",
+    eyebrow: "Dla firm transportowych",
     title1: "Prowadzicie firmę.",
     title2: "Nie ",
     title2Accent: "stos papierów.",
@@ -1620,7 +1620,7 @@ const pl: LandingCopy = {
     ctaWhatsApp: "Zapytaj na WhatsAppie",
     ctaEmail: "Zapytaj mailem",
     waPrefill: "Dzień dobry, mam ___ pojazdów i chciałbym zobaczyć KEPwise.",
-    trust: "Zbudowane przez praktyków logistyki paczkowej — działa codziennie u prawdziwego podwykonawcy GLS.",
+    trust: "Zbudowane przez praktyków z firmy z ponad 10-letnim stażem na rynku.",
   },
   pains: {
     title: "Tak wygląda Twój dzień?",

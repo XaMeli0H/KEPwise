@@ -41,6 +41,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "remCatCard");
     case "insurance":
       return t(l, "remCatInsurance");
+    case "onboarding":
+      return t(l, "remCatOnboarding");
   }
 }
 
@@ -112,8 +114,13 @@ export default async function RemindersPage() {
         ...routed,
       ];
 
-  const action = reminders.filter((r) => r.actionRequired);
-  const info = reminders.filter((r) => !r.actionRequired);
+  // Приём на работу — отдельной группой и первой. Это разговор про человека, а
+  // не про технику: вперемешку со сроками ТО он теряется, а цена промедления
+  // здесь другая — неоформленный сотрудник ходит на работу.
+  const hiring = reminders.filter((r) => r.category === "onboarding");
+  const rest = reminders.filter((r) => r.category !== "onboarding");
+  const action = rest.filter((r) => r.actionRequired);
+  const info = rest.filter((r) => !r.actionRequired);
 
   return (
     <div className="space-y-5">
@@ -125,6 +132,16 @@ export default async function RemindersPage() {
         </p>
       ) : (
         <>
+          {hiring.length > 0 && (
+            <section className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {t(locale, "remCatOnboarding")}
+              </p>
+              {hiring.map((r) => (
+                <ReminderRow key={r.key} r={r} locale={locale} />
+              ))}
+            </section>
+          )}
           {action.length > 0 && (
             <section className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">

@@ -225,3 +225,69 @@ describe("splitPaidUnpaid", () => {
     expect(splitPaidUnpaid(0, 10)).toBeNull();
   });
 });
+
+describe("отпуск от даты контракта (стажировка в стаж не идёт)", () => {
+  it("контракт не задан — расчёт прежний, от даты приёма", () => {
+    expect(proratedEntitlement(24, "2026-07-01", 2026, { contractSince: null })).toBe(12);
+    expect(proratedEntitlement(24, "2026-07-01", 2026, { contractSince: undefined })).toBe(12);
+    expect(proratedEntitlement(24, "2026-07-01", 2026, { contractSince: "" })).toBe(12);
+  });
+
+  it("контракт позже приёма — считаем от контракта, стажировка отпуска не даёт", () => {
+    // Пришёл на стажировку в марте, контракт с июля: 6/12 от 24 = 12, а не 20.
+    expect(proratedEntitlement(24, "2026-03-01", 2026, { contractSince: "2026-07-01" })).toBe(12);
+  });
+
+  it("контракт совпадает с приёмом — ничего не меняется", () => {
+    expect(proratedEntitlement(24, "2026-07-01", 2026, { contractSince: "2026-07-01" })).toBe(
+      proratedEntitlement(24, "2026-07-01", 2026),
+    );
+  });
+
+  it("год стажировки отпуска не даёт вовсе", () => {
+    // Стажировка с ноября 2025, контракт с февраля 2026 → за 2025 ноль.
+    expect(proratedEntitlement(24, "2025-11-01", 2025, { contractSince: "2026-02-01" })).toBe(0);
+  });
+
+  it("контракт в прошлом году — полный лимит", () => {
+    expect(proratedEntitlement(24, "2025-03-01", 2026, { contractSince: "2025-09-01" })).toBe(24);
+  });
+
+  it("контракт в году расчёта без пропорции — полный лимит с первого дня контракта", () => {
+    expect(
+      proratedEntitlement(24, "2026-03-01", 2026, { contractSince: "2026-07-01", prorated: false }),
+    ).toBe(24);
+    // но за год до контракта по-прежнему ноль
+    expect(
+      proratedEntitlement(24, "2025-11-01", 2025, { contractSince: "2026-02-01", prorated: false }),
+    ).toBe(0);
+  });
+
+  it("контракт с декабря — одна двенадцатая, не ноль и не полный лимит", () => {
+    expect(proratedEntitlement(24, "2026-05-01", 2026, { contractSince: "2026-12-15" })).toBe(2);
+  });
+
+  it("даты приёма нет, а контракт есть — считаем от контракта", () => {
+    expect(proratedEntitlement(24, null, 2026, { contractSince: "2026-07-01" })).toBe(12);
+  });
+
+  it("кривая дата контракта не роняет расчёт", () => {
+    expect(proratedEntitlement(24, "2026-03-01", 2026, { contractSince: "не дата" })).toBe(24);
+  });
+
+  it("остаток считается от контракта: отпуск во время стажировки съедает контрактные дни", () => {
+    // Стажировка с марта, контракт с июля → лимит 12; отгуляно 5 дней в марте → 7.
+    expect(
+      remainingVacation(24, [v("2026-03-02", "2026-03-06")], 2026, {
+        employedSince: "2026-03-01",
+        contractSince: "2026-07-01",
+      }),
+    ).toBe(7);
+  });
+
+  it("поправка остатка считается от той же базы, что и показ", () => {
+    const opts = { employedSince: "2026-03-01", contractSince: "2026-07-01" };
+    const delta = adjustmentForBalance(10, 24, [], 2026, opts);
+    expect(remainingVacation(24, [], 2026, { ...opts, adjustment: delta })).toBe(10);
+  });
+});

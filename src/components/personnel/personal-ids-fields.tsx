@@ -8,11 +8,9 @@ import {
   formatIban,
   formatSvNumber,
   formatTaxId,
-  isValidBic,
   isValidIban,
   isValidSvNumber,
   isValidTaxId,
-  normalizeBic,
   normalizeIban,
   normalizeSvNumber,
   normalizeTaxId,
@@ -23,7 +21,7 @@ export type PersonalIdsValues = {
   social_security_number?: string;
   health_insurance?: string;
   iban?: string;
-  bic?: string;
+  children_count?: number | null;
 };
 
 type Check = {
@@ -103,14 +101,32 @@ export function PersonalIdsFields({ values = {} }: { values?: PersonalIdsValues 
             />
           </div>
         </div>
-        <div>
-          <Label htmlFor="health_insurance">{t("healthInsurance")}</Label>
-          <Input
-            id="health_insurance"
-            name="health_insurance"
-            autoComplete="off"
-            defaultValue={values.health_insurance ?? ""}
-          />
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="health_insurance">{t("healthInsurance")}</Label>
+            <Input
+              id="health_insurance"
+              name="health_insurance"
+              autoComplete="off"
+              defaultValue={values.health_insurance ?? ""}
+            />
+          </div>
+          <div>
+            {/* Число детей — кадровые данные (Kinderfreibeträge, надбавка к
+                Pflegeversicherung у бездетных), поэтому в защищённом блоке,
+                а не среди общих полей карточки. */}
+            <Label htmlFor="children_count">{t("childrenCount")}</Label>
+            <Input
+              id="children_count"
+              name="children_count"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={20}
+              step={1}
+              defaultValue={values.children_count ?? ""}
+            />
+          </div>
         </div>
       </fieldset>
 
@@ -133,23 +149,6 @@ export function PersonalIdsFields({ values = {} }: { values?: PersonalIdsValues 
               isValid: isValidIban,
               format: formatIban,
               message: t("invalidIban"),
-            })}
-          />
-        </div>
-        <div>
-          <Label htmlFor="bic">{t("bicLabel")}</Label>
-          <Input
-            id="bic"
-            name="bic"
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            placeholder="COBADEFFXXX"
-            defaultValue={values.bic ?? ""}
-            {...guard({
-              normalize: normalizeBic,
-              isValid: isValidBic,
-              message: t("invalidBic"),
             })}
           />
         </div>

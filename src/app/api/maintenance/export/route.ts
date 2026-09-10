@@ -3,6 +3,7 @@ import { getRepairs } from "@/lib/maintenance/query";
 import { severityLabel, statusLabel } from "@/lib/maintenance/labels";
 import { buildWorkbook, xlsxResponse } from "@/lib/export/workbook";
 import { t, resolveLocale } from "@/lib/i18n/messages";
+import { companyFileName } from "@/lib/export/file-name";
 
 export async function GET() {
   const session = await getSessionContext();
@@ -51,5 +52,5 @@ export async function GET() {
     headers,
     rows: data,
   });
-  return xlsxResponse(buffer, "maintenance-report.xlsx");
+  return xlsxResponse(buffer, companyFileName(session.organization.name, "maintenance-report"));
 }

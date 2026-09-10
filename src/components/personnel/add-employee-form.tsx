@@ -71,6 +71,13 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
           <Input id="employed_since" name="employed_since" type="date" />
         </div>
       </div>
+      {/* Стажировка по умолчанию: так берут почти всех, и забытая галочка
+          дороже лишней — без периода отпуск начнёт считаться от первого дня
+          практики, то есть щедрее положенного. Снять её можно всегда. */}
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="start_internship" defaultChecked className="size-4" />
+        {t("employmentStartInternship")}
+      </label>
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor="vacation_days_per_year">{t("vacationEntitlement")}</Label>

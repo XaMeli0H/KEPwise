@@ -76,11 +76,18 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
   {
     h: "6. Speicherdauer",
     body: (
-      <p>
-        Daten werden gelöscht, sobald sie für die Zwecke nicht mehr erforderlich sind, unter
-        Beachtung gesetzlicher Aufbewahrungsfristen (z. B. § 257 HGB, § 147 AO — i. d. R. 6 bzw. 10
-        Jahre). Einzelheiten im Löschkonzept.
-      </p>
+      <>
+        <p className="mb-1.5">
+          Daten werden gelöscht, sobald sie für die Zwecke nicht mehr erforderlich sind, unter
+          Beachtung gesetzlicher Aufbewahrungsfristen (z. B. § 257 HGB, § 147 AO — i. d. R. 6 bzw. 10
+          Jahre). Einzelheiten im Löschkonzept.
+        </p>
+        <p>
+          <b>Import-Dateien:</b> Von Ihnen hochgeladene Dateien (Excel/CSV zur Datenübernahme)
+          werden 90 Tage nach dem Upload automatisch gelöscht; der Eintrag über den Upload selbst
+          bleibt als Nachweis erhalten. Auf Wunsch löschen wir eine Datei jederzeit früher.
+        </p>
+      </>
     ),
   },
   {

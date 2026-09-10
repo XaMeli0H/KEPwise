@@ -32,6 +32,12 @@ type Analyzed = AnalyzeResult & {
   source?: "template";
   /** Сколько записей раздела не вернулось в файле — их импорт не трогает. */
   untouched?: Partial<Record<ImportSection, number>>;
+  /**
+   * Загрузка в архиве, заведённая при разборе. Доезжает до записи, чтобы импорт
+   * снял прежние значения строк и его можно было откатить. null — архив не
+   * завёлся; импорт пройдёт, но откатить его будет нельзя.
+   */
+  runId?: string | null;
 };
 
 // Адаптивный вход: таблицы, документы, текст и фото/скриншоты таблиц.
@@ -429,7 +435,7 @@ export function ImportWizard() {
         }
       }
       setFillLater(todo);
-      setSummary(await importAll(payload));
+      setSummary(await importAll(payload, result?.runId ?? null));
     });
   }
 

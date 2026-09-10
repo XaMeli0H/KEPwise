@@ -8,6 +8,7 @@
 // закрывает, но выгрузка уходит человеку файлом, и полагаться на один слой тут
 // нельзя.
 import type { createClient } from "@/lib/supabase/server";
+import { formatLicenceCategories } from "@/lib/personnel/licence";
 import type { TemplateRows } from "./template-file";
 import type { TemplateSheetKey } from "./template-schema";
 import { splitFullName } from "./values";
@@ -40,7 +41,7 @@ export async function exportRows(
         await supabase
           .from("employees")
           .select(
-            "id, full_name, first_name, last_name, employee_code, phone, address, birth_date, employed_since, employment_type, job_role, is_flex, vacation_days_per_year, vacation_prorated, tax_id, social_security_number, health_insurance, iban, bic, notes",
+            "id, full_name, first_name, last_name, employee_code, phone, address, birth_date, employed_since, employment_type, job_role, is_flex, licence_categories, licence_country, vacation_days_per_year, vacation_prorated, tax_id, social_security_number, health_insurance, iban, children_count, notes",
           )
           .eq("organization_id", orgId)
           .is("archived_at", null)
@@ -77,11 +78,13 @@ export async function exportRows(
       (
         await supabase
           .from("employee_documents")
-          .select("employee_id, number")
+          .select("employee_id, expires_on")
           .eq("organization_id", orgId)
           .eq("doc_type", "ausweis")
       ).data ?? [];
-    const ausweisByEmployee = new Map(docs.filter((d) => d.number).map((d) => [d.employee_id, d.number!]));
+    const ausweisByEmployee = new Map(
+      docs.filter((d) => d.expires_on).map((d) => [d.employee_id, d.expires_on!]),
+    );
     const plateByEmployee = new Map(
       vehicles.filter((v) => v.assigned_employee_id).map((v) => [v.assigned_employee_id!, v.plate_number]),
     );
@@ -93,7 +96,7 @@ export async function exportRows(
             social_security_number: e.social_security_number,
             health_insurance: e.health_insurance,
             iban: e.iban,
-            bic: e.bic,
+            children_count: e.children_count,
           }
         : {};
       // В старых карточках заполнено только составное имя. Подставлять его
@@ -112,8 +115,10 @@ export async function exportRows(
         job_role: e.job_role,
         tour_number: tourByEmployee.get(e.id),
         is_flex: e.is_flex ? "true" : null,
+        licence_categories: formatLicenceCategories(e.licence_categories ?? []),
+        licence_country: e.licence_country,
         vehicle_ref: plateByEmployee.get(e.id),
-        ausweis_number: ausweisByEmployee.get(e.id),
+        ausweis_expires_on: ausweisByEmployee.get(e.id),
         vacation_days_per_year: e.vacation_days_per_year,
         // asRow выбрасывает пустое, поэтому «нет» пишем строкой, а не false.
         vacation_prorated: e.vacation_prorated ? "true" : "false",

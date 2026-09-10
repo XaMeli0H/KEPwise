@@ -98,7 +98,10 @@ export type EmployeeCandidate = Dup & {
   // молча ронял бы «Geschäftsführer» при возврате выгруженного файла.
   employment_type?: EmploymentType;
   job_role?: JobRole;
-  ausweis_number?: string; // → employee_documents (doc_type 'ausweis')
+  // Срок действия KEP-Ausweis → employee_documents (doc_type 'ausweis').
+  // Номер убран 10.09.2026 по отзыву кадровой службы: он не понадобился ни разу,
+  // а срок питает напоминания — просроченный Ausweis снимает водителя с тура.
+  ausweis_expires_on?: string; // YYYY-MM-DD
   vehicle_ref?: string; // закреплённая машина (номер/бортовой)
   // Поля шаблонного импорта (см. комментарий у VehicleCandidate).
   first_name?: string;
@@ -113,7 +116,9 @@ export type EmployeeCandidate = Dup & {
   social_security_number?: string;
   health_insurance?: string;
   iban?: string;
-  bic?: string;
+  children_count?: number;
+  licence_categories?: string;
+  licence_country?: string;
   notes?: string;
 };
 

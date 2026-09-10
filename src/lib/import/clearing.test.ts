@@ -130,7 +130,8 @@ describe("имена колонок патча — из базы, а не из �
       employees: [
         "employee_code", "phone", "address", "birth_date", "employed_since",
         "vacation_days_per_year", "notes", "tax_id", "social_security_number",
-        "health_insurance", "iban", "bic",
+        "health_insurance", "iban", "children_count",
+        "licence_categories", "licence_country",
       ],
       vehicles: [
         "make", "model", "year", "vin", "avg_fuel_consumption",

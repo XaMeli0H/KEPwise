@@ -594,7 +594,12 @@ export interface Employee {
   health_insurance: string;
   /** IBAN без пробелов, верхний регистр. */
   iban: string;
-  bic: string;
+  /** Число детей: Kinderfreibeträge и надбавка Pflegeversicherung у бездетных. null — не указано. */
+  children_count: number | null;
+  /** Категории водительского удостоверения (2006/126/EG). Рабочие данные, не кадровые. */
+  licence_categories: string[];
+  /** Страна выдачи удостоверения, ISO 3166-1 alpha-2. */
+  licence_country: string | null;
   vacation_days_per_year: number | null;
   /** Служебная поправка остатка: считается из введённого остатка, не вводится руками. */
   vacation_days_adjustment: number;
@@ -994,4 +999,44 @@ export interface VehicleTelematicsMap {
   external_name: string;
   created_at: string;
   updated_at: string;
+}
+
+// --- Архив импорта (миграция 106) ---
+
+/** Направление загрузки; `mixed` — книга сразу с несколькими листами. */
+export type ImportSheet = "employees" | "vehicles" | "cards" | "mixed";
+
+export interface ImportRun {
+  id: string;
+  organization_id: string;
+  uploaded_by: string | null;
+  sheet: ImportSheet;
+  file_name: string;
+  /** Путь в бакете `imports`; пусто — файл загрузить не удалось. */
+  file_path: string;
+  file_size: number | null;
+  created_count: number;
+  updated_count: number;
+  skipped_count: number;
+  error_count: number;
+  created_at: string;
+  finished_at: string | null;
+  /** До какого момента храним исходник (90 дней). */
+  expires_at: string;
+  /** Файл удалён по сроку; строка о загрузке остаётся. */
+  file_deleted_at: string | null;
+  rolled_back_at: string | null;
+  rolled_back_by: string | null;
+}
+
+export interface ImportRowSnapshot {
+  id: string;
+  organization_id: string;
+  run_id: string;
+  table_name: string;
+  record_id: string;
+  /** Значения ДО импорта; `null` — записи не было, её создал импорт. */
+  before: Record<string, unknown> | null;
+  seq: number;
+  created_at: string;
 }

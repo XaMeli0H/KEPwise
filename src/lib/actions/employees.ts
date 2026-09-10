@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { parsePersonalIds, pickPersonalIds, type PersonalIds } from "@/lib/personnel/ids";
+import { normalizeLicenceCountry, parseLicenceCategories } from "@/lib/personnel/licence";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { JOB_ROLES, type EmploymentType, type JobRole } from "@/types/database";
 import { adjustmentForBalance } from "@/lib/scheduling/vacation";
@@ -76,7 +77,7 @@ export async function addEmployeeFormAction(
   // отключённым JS или подделанным запросом.
   const personalIds = parsePersonalIds(formData);
   if (!personalIds.valid) return { error: "personalIdsInvalid" };
-  const { error } = await supabase.from("employees").insert({
+  const { data: created, error } = await supabase.from("employees").insert({
     organization_id: session.organization!.id,
     full_name: fullName,
     first_name: firstName,
@@ -104,10 +105,35 @@ export async function addEmployeeFormAction(
         )
       : 0,
     ...personalIds.values,
-  });
+  }).select("id").maybeSingle();
   if (error) {
     return { error: error.code === "23505" ? "codeTaken" : "addFailed" };
   }
+
+  // Стажировка заводится по умолчанию: так берут почти всех, и без периода
+  // отпуск начал бы считаться от первого дня практики — щедрее положенного.
+  // Галочку можно снять и завести человека сразу на контракт.
+  //
+  // Право проверяем отдельно: сотрудника заводит и автопарк, а периоды по RLS
+  // пишет только кадровик. Без этой проверки запись молча отбивалась бы
+  // политикой, ошибка уходила в никуда, а отпуск у человека считался бы от
+  // даты приёма — то есть щедрее положенного, ровно та ошибка, ради которой
+  // периоды и заводились.
+  if (created?.id && canEditModule(session, "hr")) {
+    const kind = formData.get("start_internship") !== null ? "internship" : "contract";
+    const { error: periodError } = await supabase.from("employment_periods").insert({
+      organization_id: session.organization!.id,
+      employee_id: created.id as string,
+      kind,
+      starts_on: employedSince || new Date().toISOString().slice(0, 10),
+      created_by: session.userId,
+    });
+    // Наверх не поднимаем: сотрудник уже заведён, и возврат формы с ошибкой
+    // заставил бы завести его вторым нажатием дважды. Но в лог — обязательно:
+    // молча потерянный период проявится только через год, в расчёте отпуска.
+    if (periodError) console.error("[addEmployee] period insert failed:", periodError.message);
+  }
+
   revalidatePath("/employees");
   revalidatePath("/fleet");
   return { ok: true };
@@ -134,6 +160,11 @@ export async function setEmployeeDetails(input: {
   /** FLEX-водитель («универсальный»): ездит по разным турам со своей машиной. */
   is_flex?: boolean;
   job_role?: JobRole;
+  /** Категории прав. Приходят как есть — чистим здесь, см. ниже. */
+  licence_categories?: string[];
+  licence_country?: string | null;
+  /** Число детей; null — «не указано» (это не то же самое, что ноль). */
+  children_count?: number | null;
   vacation_days_per_year?: number | null;
   vacation_prorated?: boolean;
   /**
@@ -165,6 +196,24 @@ export async function setEmployeeDetails(input: {
   if (input.is_flex !== undefined) patch.is_flex = input.is_flex;
   if (input.job_role !== undefined && JOB_ROLES.includes(input.job_role)) {
     patch.job_role = input.job_role;
+  }
+  // Действие зовут и мимо формы, поэтому категории прогоняем через разбор:
+  // в базу попадают только известные категории, в каноническом порядке и без
+  // повторов. Ограничение в схеме (employees_licence_categories_known) — второй
+  // слой, а не единственный.
+  if (input.licence_categories !== undefined) {
+    patch.licence_categories = parseLicenceCategories(input.licence_categories.join(","));
+  }
+  if (input.licence_country !== undefined) {
+    const code = normalizeLicenceCountry(input.licence_country ?? "");
+    // Одна буква или мусор — это «не указано», а не повод уронить сохранение
+    // всей карточки: страна выдачи поле необязательное.
+    patch.licence_country = code.length === 2 ? code : null;
+  }
+  if (input.children_count !== undefined) {
+    const n = input.children_count;
+    patch.children_count =
+      n == null || !Number.isFinite(n) ? null : Math.min(20, Math.max(0, Math.round(n)));
   }
   if (input.vacation_days_per_year !== undefined)
     patch.vacation_days_per_year = input.vacation_days_per_year;

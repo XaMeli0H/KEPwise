@@ -48,32 +48,56 @@ export function vacationDaysUsed(
 }
 
 /**
- * Годовой лимит с учётом даты приёма «работает с». За год приёма начисляется
- * пропорционально: 1/12 лимита за каждый месяц с месяца приёма по декабрь
- * (German pro-rata). До года приёма — 0; в последующие годы — полный лимит.
+ * С какой даты человеку начисляется отпуск. Дат в жизни две: «когда пришёл»
+ * (первый день, включая стажировку) и «с какого дня отпуск» (начало рабочего
+ * контракта). Стажировка в стаж не идёт, поэтому контракт, если он известен,
+ * всегда важнее. Пока периодов занятости в базе нет, контракт не передают —
+ * и всё считается по-старому, от `employed_since`.
+ */
+export function vacationBaseSince(
+  employedSince: string | null | undefined,
+  contractSince?: string | null,
+): string | null | undefined {
+  return contractSince ? contractSince : employedSince;
+}
+
+/**
+ * Годовой лимит с учётом даты, с которой начисляется отпуск. За первый год
+ * начисляется пропорционально: 1/12 лимита за каждый месяц с этого месяца по
+ * декабрь (German pro-rata). До него — 0; в последующие годы — полный лимит.
+ *
+ * `opts.contractSince` перебивает `employedSince`: стажировочные недели отпуска
+ * не дают, иначе лишние дни всплывут при увольнении, когда их надо выплачивать.
  */
 export function proratedEntitlement(
   entitlement: number | null,
   employedSince: string | null | undefined,
   year: number,
-  opts?: { prorated?: boolean },
+  opts?: { prorated?: boolean; contractSince?: string | null },
 ): number | null {
   if (entitlement == null) return null;
-  if (!employedSince) return entitlement;
-  const hireYear = Number(employedSince.slice(0, 4));
-  if (!Number.isFinite(hireYear)) return entitlement;
-  if (year < hireYear) return 0; // ещё не работал — не начислено ничего
-  if (year > hireYear) return entitlement;
-  // Пропорция выключена: полный годовой лимит с первого рабочего дня.
+  const since = vacationBaseSince(employedSince, opts?.contractSince);
+  if (!since) return entitlement;
+  const startYear = Number(since.slice(0, 4));
+  if (!Number.isFinite(startYear)) return entitlement;
+  if (year < startYear) return 0; // ещё не работал по контракту — не начислено ничего
+  if (year > startYear) return entitlement;
+  // Пропорция выключена: полный годовой лимит с первого дня.
   if (opts?.prorated === false) return entitlement;
-  const hireMonth = Number(employedSince.slice(5, 7)); // 1..12
-  const months = Math.max(0, 13 - hireMonth); // месяц приёма..декабрь включительно
+  const startMonth = Number(since.slice(5, 7)); // 1..12
+  const months = Math.max(0, 13 - startMonth); // месяц начала..декабрь включительно
   return Math.round((entitlement * months) / 12);
 }
 
 export interface VacationOpts {
   countStatuses?: LeaveStatus[];
   employedSince?: string | null;
+  /**
+   * Начало первого рабочего контракта. Если задано — база расчёта именно оно,
+   * а не employedSince: стажировка в стаж не идёт. Не задано (периодов ещё нет)
+   * — считаем по-старому, от даты приёма.
+   */
+  contractSince?: string | null;
   /** Служебная поправка. Её больше не вводят руками — см. adjustmentForBalance. */
   adjustment?: number | null;
   /** false = полный годовой лимит с первого дня, без пропорции за год приёма. */

@@ -11,6 +11,19 @@ import { EmployeePhotoForm } from "@/components/personnel/employee-photo-form";
 import { getSignedUrl, getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OnboardingChecklist } from "@/components/personnel/onboarding-checklist";
+import { EmploymentHistory, type PeriodView } from "@/components/personnel/employment-history";
+import { contractSince } from "@/lib/personnel/employment-periods";
+
+// Подпись документа в выборе договора к периоду. Тот же словарь, что в разделе
+// документов; держать его здесь дешевле, чем экспортировать из клиентского
+// компонента в серверный.
+const DOC_TYPE_LABEL: Record<string, string> = {
+  contract: "contractDoc",
+  ausweis: "ausweisDoc",
+  drivers_license: "licenseDoc",
+  other: "otherDoc",
+};
+import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { DocumentsSection } from "@/components/personnel/documents-section";
 import { AusweisNoticeSection } from "@/components/personnel/ausweis-notice-section";
 import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
@@ -27,6 +40,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
+import { LICENCE_CATEGORIES, formatLicenceCategories } from "@/lib/personnel/licence";
 import { formatIban, formatSvNumber, formatTaxId, parsePersonalIds } from "@/lib/personnel/ids";
 import { adjustmentForBalance, remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
 import { parseNumber } from "@/lib/import/values";
@@ -85,6 +99,9 @@ export default async function EmployeeDetailPage({
 
   const supabase = await createClient();
   const orgId = session.organization.id;
+  // Пункты приёма настраивает компания: чек-лист карточки строится по ним, а не
+  // по нашему списку из восьми.
+  const onboardingItems = await getOnboardingItems(orgId);
 
   const [{ data: employee }, { data: documents }, { data: sickLeaves }, { data: vacationLeaves }] =
     await Promise.all([
@@ -156,8 +173,28 @@ export default async function EmployeeDetailPage({
   );
   // История передач: и то, что человек получал, и то, что сдавал.
   const handovers = await getHandoverHistory(orgId, { employeeId: id });
+
+  // История занятости. Отпуск считается СО ДНЯ РАБОЧЕГО КОНТРАКТА — стажировка
+  // в стаж не идёт. Периодов нет — считаем по-старому, от даты приёма, и
+  // карточки заведённых раньше людей продолжают работать без переноса данных.
+  const { data: periodRows } = await supabase
+    .from("employment_periods")
+    .select("id, kind, starts_on, ends_on, note, document_id")
+    .eq("employee_id", id)
+    .eq("organization_id", orgId)
+    .order("starts_on", { ascending: true });
+  const periods: PeriodView[] = (periodRows ?? []).map((p) => ({
+    id: p.id as string,
+    kind: p.kind as "internship" | "contract",
+    starts_on: p.starts_on as string,
+    ends_on: (p.ends_on as string | null) ?? null,
+    note: (p.note as string) ?? "",
+    documentId: (p.document_id as string | null) ?? null,
+  }));
+
   const vacationOpts = {
     employedSince: e.employed_since,
+    contractSince: contractSince(periods),
     prorated: e.vacation_prorated,
   };
   const remaining = remainingVacation(e.vacation_days_per_year, leavesThisYear, year, {
@@ -169,6 +206,7 @@ export default async function EmployeeDetailPage({
     "use server";
     const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
     const balanceRaw = String(formData.get("vacation_balance") ?? "").trim();
+    const childrenRaw = String(formData.get("children_count") ?? "").trim();
     const prorated = formData.get("vacation_prorated") !== null;
     // Через parseNumber, а не Number(): «12,5» и «двадцать» иначе дают NaN,
     // а колонка integer not null — запись падает пятисоткой.
@@ -203,6 +241,10 @@ export default async function EmployeeDetailPage({
       is_flex: formData.get("is_flex") === "on",
       personal_ids: personalIds.values,
       job_role: String(formData.get("job_role") ?? e.job_role) as JobRole,
+      licence_categories: formData.getAll("licence_categories").map(String),
+      licence_country: String(formData.get("licence_country") ?? "").trim() || null,
+      // Пустое поле — «не указано», а не ноль детей: разница существенная.
+      children_count: childrenRaw ? (parseNumber(childrenRaw) ?? null) : null,
       vacation_days_per_year: entitlement == null ? null : Math.round(entitlement),
       vacation_prorated: prorated,
       vacation_days_adjustment: adjustmentDays,
@@ -224,6 +266,14 @@ export default async function EmployeeDetailPage({
           ? `${t(locale, JOB_ROLE_KEY[e.job_role])} · FLEX`
           : t(locale, JOB_ROLE_KEY[e.job_role]),
     },
+    ...(e.licence_categories?.length
+      ? [{
+          label: t(locale, "licenceCategories"),
+          value: e.licence_country
+            ? `${formatLicenceCategories(e.licence_categories)} · ${e.licence_country}`
+            : formatLicenceCategories(e.licence_categories),
+        }]
+      : []),
     ...(e.phone ? [{ label: t(locale, "phone"), value: e.phone }] : []),
     ...(e.birth_date ? [{ label: t(locale, "birthDate"), value: e.birth_date }] : []),
     ...(e.employed_since ? [{ label: t(locale, "employedSince"), value: e.employed_since }] : []),
@@ -245,7 +295,9 @@ export default async function EmployeeDetailPage({
       ? [{ label: t(locale, "healthInsurance"), value: e.health_insurance }]
       : []),
     ...(e.iban ? [{ label: t(locale, "ibanLabel"), value: formatIban(e.iban) }] : []),
-    ...(e.bic ? [{ label: t(locale, "bicLabel"), value: e.bic }] : []),
+    ...(e.children_count != null
+      ? [{ label: t(locale, "childrenCount"), value: String(e.children_count) }]
+      : []),
   ];
 
   const { data: orgVehicles } = await supabase
@@ -459,6 +511,44 @@ export default async function EmployeeDetailPage({
             </div>
           </div>
           <Checkbox name="is_flex" label={t(locale, "flexDriver")} defaultChecked={e.is_flex} />
+          {/* Права — рабочие данные, а не кадровые: по категориям решают, кого
+              можно посадить за конкретный фургон. Поэтому здесь, а не в
+              защищённом блоке рядом со Steuer-ID.
+              Галочки, а не поле ввода: набранное руками «B1» или кириллическую
+              «Х» пришлось бы молча отбрасывать, а тихо терять категорию нельзя. */}
+          <fieldset className="space-y-2 rounded-xl border border-border p-3">
+            <legend className="px-1 text-xs font-semibold text-muted-foreground">
+              {t(locale, "licenceSection")}
+            </legend>
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              {LICENCE_CATEGORIES.map((c) => (
+                <label key={c} className="flex min-h-11 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    name="licence_categories"
+                    value={c}
+                    defaultChecked={(e.licence_categories ?? []).includes(c)}
+                    className="size-5 rounded"
+                  />
+                  {c}
+                </label>
+              ))}
+            </div>
+            <div className="max-w-40">
+              <Label htmlFor="licence_country">{t(locale, "licenceCountry")}</Label>
+              <Input
+                id="licence_country"
+                name="licence_country"
+                maxLength={2}
+                autoCapitalize="characters"
+                autoComplete="off"
+                spellCheck={false}
+                pattern="[A-Za-z]{2}"
+                placeholder="DE"
+                defaultValue={e.licence_country ?? ""}
+              />
+            </div>
+          </fieldset>
           <div>
             <Label htmlFor="phone">{t(locale, "phone")}</Label>
             <Input id="phone" name="phone" type="tel" inputMode="tel" defaultValue={e.phone} />
@@ -476,6 +566,9 @@ export default async function EmployeeDetailPage({
             <div>
               <Label htmlFor="employed_since">{t(locale, "employedSince")}</Label>
               <Input id="employed_since" name="employed_since" type="date" defaultValue={e.employed_since ?? ""} />
+              {/* Без этой строки поле читают как «с какого дня идёт отпуск», а
+                  отпуск считается от контракта — это разные даты. */}
+              <p className="mt-1 text-xs text-muted-foreground">{t(locale, "employedSinceHint")}</p>
             </div>
             <div>
               <Label htmlFor="employed_until">{t(locale, "employedUntil")}</Label>
@@ -598,7 +691,30 @@ export default async function EmployeeDetailPage({
         </section>
       )}
 
-      <OnboardingChecklist employeeId={id} onboarding={e.onboarding} locale={locale} canEdit={canEdit} />
+      <EmploymentHistory
+        employeeId={id}
+        periods={periods}
+        documents={((documents as EmployeeDocument[]) ?? []).map((d) => ({
+          id: d.id,
+          title: [t(locale, DOC_TYPE_LABEL[d.doc_type] ?? "otherDoc"), d.number]
+            .filter(Boolean)
+            .join(" · "),
+        }))}
+        // Периоды по RLS пишет только кадровик. Показывать кнопки автопарку
+        // значило бы обещать действие, которое отобьётся отказом.
+        canEdit={canEditModule(session, "hr")}
+      />
+
+      <OnboardingChecklist
+        employeeId={id}
+        onboarding={e.onboarding}
+        items={onboardingItems}
+        jobRole={e.job_role}
+        locale={locale}
+        canEdit={canEdit}
+        memberId={session.membership?.id ?? null}
+        isAdmin={isAdmin(session)}
+      />
 
       <EmployeeAccessSection
         employeeId={id}

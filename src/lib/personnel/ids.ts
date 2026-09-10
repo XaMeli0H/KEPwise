@@ -1,5 +1,8 @@
 // Чистая логика кадровых номеров сотрудника: Steuer-ID, номер социального
-// страхования, IBAN и BIC. Нормализация + проверка формата, без I/O.
+// страхования и IBAN. Нормализация + проверка формата, без I/O.
+//
+// BIC убран 10.09.2026 по отзыву кадровой службы: для SEPA внутри ЕС банк
+// определяется по IBAN, отдельного смысла в нём нет.
 //
 // Пустая строка везде считается валидной: поле необязательное, «не заполнено»
 // — это не ошибка ввода. Вызывающий сам решает, требовать ли значение.
@@ -88,22 +91,11 @@ export function formatIban(value: string): string {
   return value.replace(/(.{4})(?=.)/g, "$1 ");
 }
 
-export function normalizeBic(raw: string): string {
-  return raw.replace(/\s/g, "").toUpperCase();
-}
-
-/** BIC по ISO 9362: 6 букв (банк+страна), 2 символа локации, опционально 3 — филиал. */
-export function isValidBic(value: string): boolean {
-  if (!value) return true;
-  return /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(value);
-}
-
 export type PersonalIds = {
   tax_id: string;
   social_security_number: string;
   health_insurance: string;
   iban: string;
-  bic: string;
 };
 
 /**
@@ -118,23 +110,20 @@ export function parsePersonalIds(formData: FormData): { values: PersonalIds; val
     social_security_number: normalizeSvNumber(read("social_security_number")),
     health_insurance: read("health_insurance").trim(),
     iban: normalizeIban(read("iban")),
-    bic: normalizeBic(read("bic")),
   };
   const valid =
     isValidTaxId(values.tax_id) &&
     isValidSvNumber(values.social_security_number) &&
-    isValidIban(values.iban) &&
-    isValidBic(values.bic);
+    isValidIban(values.iban);
   return { values, valid };
 }
 
-/** Ровно те пять колонок, что составляют блок кадровых номеров. */
+/** Ровно те четыре колонки, что составляют блок кадровых номеров. */
 const PERSONAL_ID_KEYS = [
   "tax_id",
   "social_security_number",
   "health_insurance",
   "iban",
-  "bic",
 ] as const;
 
 /**

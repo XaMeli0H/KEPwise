@@ -9,7 +9,8 @@ import { getOrgSecret, orgSecretConfigured } from "@/lib/platform/secrets";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
-import { TOOLS, filterTools } from "@/lib/assistant/tools";
+import { RUN_QUERY_TOOL, TOOLS, filterTools } from "@/lib/assistant/tools";
+import { catalogText, closedModulesFor, datasetsFor } from "@/lib/assistant/datasets";
 import { executeReadTool, buildProposal } from "@/lib/assistant/execute";
 import { systemPrompt, volatileContext } from "@/lib/assistant/prompt";
 import { trimHistory } from "@/lib/assistant/history";
@@ -104,7 +105,11 @@ export async function POST(req: Request) {
   const locale = resolveLocale(session.profile?.locale);
   // Модель функции «чат»: настройка владельца платформы → env → дефолт.
   const MODEL = await getFeatureModel("chat");
-  const tools = filterTools(TOOLS, session.membership?.module_access ?? {}, canAdmin(session));
+  const access = session.membership?.module_access ?? {};
+  const adminBypass = canAdmin(session);
+  // run_query добавляется ПОСЛЕ фильтра: его права — это каталог витрин, а не
+  // строка в module_access (см. RUN_QUERY_TOOL).
+  const tools = [...filterTools(TOOLS, access, adminBypass), RUN_QUERY_TOOL];
   const apiKey = await getOrgSecret(orgId, "ANTHROPIC_API_KEY");
   const anthropic = new Anthropic({ apiKey: apiKey! });
   // Кэшируем стабильную часть (инструменты + промпт, ~30K токенов): метка на
@@ -118,6 +123,12 @@ export async function POST(req: Request) {
         orgName: session.organization.name,
         userName: session.profile?.full_name ?? "",
         today: todayIn(session.organization.timezone),
+        // Стабилен для пользователя, поэтому попадает в кэшируемый блок вместе
+        // с промптом; меняется только когда меняют права.
+        dataCatalog: catalogText(
+          datasetsFor(access, adminBypass),
+          closedModulesFor(access, adminBypass),
+        ),
       }),
       cache_control: { type: "ephemeral" },
     },
@@ -132,6 +143,10 @@ export async function POST(req: Request) {
     content: m.content,
   }));
   const proposals: AssistantProposal[] = [];
+  // Запросы к данным доезжают до клиента ради «показать, как посчитано».
+  // Владелец принимает решения по этим числам; возможность проверить одно из
+  // них решает вопрос доверия ко всем остальным.
+  const queries: { sql: string; rowCount: number }[] = [];
   let replyText = "";
   let inTok = 0;
   let outTok = 0;
@@ -186,7 +201,17 @@ export async function POST(req: Request) {
             });
           }
         } else {
-          const r = await executeReadTool(tu.name, input, orgId);
+          const r = await executeReadTool(tu.name, input, orgId, {
+            access,
+            adminBypass,
+            userId: session.userId,
+          });
+          if (tu.name === "run_query" && r.ok) {
+            const j = r.json as { sql?: string; row_count?: number };
+            if (typeof j?.sql === "string") {
+              queries.push({ sql: j.sql, rowCount: j.row_count ?? 0 });
+            }
+          }
           results.push({
             type: "tool_result",
             tool_use_id: tu.id,
@@ -247,7 +272,7 @@ export async function POST(req: Request) {
     });
     if (rpcError) console.error("increment_ai_usage failed:", rpcError.message);
 
-    return Response.json({ reply: replyText, proposals });
+    return Response.json({ reply: replyText, proposals, queries });
   } catch (e) {
     console.error("[api/assistant] failed:", e);
     // Ключ Anthropic упёрся в лимит расходов/баланс: клиенту — нейтральное

@@ -3,6 +3,7 @@ import { getComplaints } from "@/lib/complaints/query";
 import { typeLabel, glsLabel, internalLabel } from "@/lib/complaints/labels";
 import { buildWorkbook, xlsxResponse } from "@/lib/export/workbook";
 import { t, resolveLocale } from "@/lib/i18n/messages";
+import { companyFileName } from "@/lib/export/file-name";
 
 export async function GET() {
   const session = await getSessionContext();
@@ -45,5 +46,5 @@ export async function GET() {
     headers,
     rows: data,
   });
-  return xlsxResponse(buffer, "complaints-report.xlsx");
+  return xlsxResponse(buffer, companyFileName(session.organization.name, "complaints-report"));
 }

@@ -6,6 +6,7 @@
  */
 import { createClient } from "@supabase/supabase-js";
 import { readFileSync, existsSync } from "fs";
+import sharp from "sharp";
 import { resolve } from "path";
 
 function loadEnv() {
@@ -243,7 +244,15 @@ async function main() {
       social_security_number: `${String(12 + (i % 8)).padStart(2, "0")}${String(190555 + i).padStart(6, "0")}${name.trim().slice(-1).toUpperCase().replace(/[^A-Z]/, "M")}${String(100 + i).slice(0, 3)}`,
       health_insurance: KRANKENKASSEN[i % KRANKENKASSEN.length],
       iban: IBANS[i % IBANS.length],
-      bic: "COBADEFFXXX",
+      // Права: у всех B, у каждого третьего C1 (до 7,5 т), у каждого шестого
+      // ещё и прицеп. Иначе фильтр «кого можно посадить за фургон» после сида
+      // не на чем показать.
+      licence_categories:
+        i % 6 === 0 ? ["B", "C1", "C1E"] : i % 3 === 0 ? ["B", "C1"] : ["B"],
+      licence_country: ["DE", "RO", "TR", "PL"][i % 4],
+      // Число детей: у части не указано (null) — это отдельное состояние,
+      // и его тоже надо видеть в карточке.
+      children_count: i % 4 === 3 ? null : i % 3,
       // Отпуск: 24 дня — типовой договор, 30 — у двоих «стажистов».
       vacation_days_per_year: i % 7 === 0 ? 30 : 24,
       // Одному отключаем пропорцию за год приёма: галочку тоже надо видеть.
@@ -1136,6 +1145,129 @@ async function main() {
         const { error: fErr } = await supabase.from("fuel_entries").insert(entries);
         if (fErr) throw fErr;
         console.log("Inserted", entries.length, "fuel entries for card holders");
+      }
+    }
+  }
+
+  // ── Передачи авто: выдача, возврат, замена ───────────────────────────────
+  // Без них раздел «История передач» в карточках машины и сотрудника пуст, и
+  // увидеть, какие машины человек брал и отдавал, после сида негде.
+  {
+    const { count: hCount } = await supabase
+      .from("vehicle_handovers")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!hCount) {
+      const { data: owner } = await supabase
+        .from("organization_members")
+        .select("user_id")
+        .eq("organization_id", orgId)
+        .eq("is_owner", true)
+        .maybeSingle();
+      const by = owner?.user_id as string;
+      const { data: vans } = await supabase
+        .from("vehicles")
+        .select("id, plate_number, current_odometer, assigned_employee_id")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .not("assigned_employee_id", "is", null)
+        .order("plate_number")
+        .limit(3);
+      const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString();
+
+      // У первой машины полная история: выдали давно, вернули, выдали снова —
+      // ровно тот случай, ради которого историю и заводили.
+      const acts = (vans ?? []).flatMap((v, i) => {
+        const base = (v.current_odometer as number) ?? 100000;
+        const rows = [
+          {
+            organization_id: orgId,
+            vehicle_id: v.id,
+            from_employee_id: null as string | null,
+            to_employee_id: (v.assigned_employee_id as string | null),
+            odometer_km: Math.max(0, base - 12000 - i * 500),
+            reason: "reassignment",
+            reason_note: null as string | null,
+            note: "",
+            status: "submitted",
+            created_by: by,
+            submitted_at: day(-180 - i * 10),
+            fuel_percent: 80,
+            fuel_liters: null as number | null,
+            reading_source: "manual",
+          },
+        ];
+        if (i === 0) {
+          rows.push({
+            organization_id: orgId,
+            vehicle_id: v.id,
+            from_employee_id: v.assigned_employee_id as string | null,
+            to_employee_id: null as string | null,
+            odometer_km: Math.max(0, base - 4000),
+            reason: "scheduled",
+            reason_note: null,
+            note: "",
+            status: "submitted",
+            created_by: by,
+            submitted_at: day(-40),
+            fuel_percent: 55,
+            fuel_liters: null,
+            reading_source: "manual",
+          });
+          rows.push({
+            organization_id: orgId,
+            vehicle_id: v.id,
+            from_employee_id: null as string | null,
+            to_employee_id: v.assigned_employee_id as string | null,
+            odometer_km: Math.max(0, base - 3800),
+            reason: "reassignment",
+            reason_note: null,
+            note: "",
+            status: "submitted",
+            created_by: by,
+            submitted_at: day(-38),
+            fuel_percent: 95,
+            fuel_liters: null,
+            reading_source: "manual",
+          });
+        }
+        return rows;
+      });
+
+      if (acts.length) {
+        const { data: made, error: hErr } = await supabase
+          .from("vehicle_handovers")
+          .insert(acts)
+          .select("id, to_employee_id, from_employee_id");
+        if (hErr) console.log("handovers skipped:", hErr.message);
+        else if (made) {
+          // Подпись — росчерк-SVG в бакет signatures по боевому пути.
+          const WAVE = "M 20 105 C 60 40, 100 145, 145 85 S 225 45, 262 98 S 340 128, 385 72";
+          for (const act of made) {
+            const png = await sharp(
+              Buffer.from(
+                `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><path d="${WAVE}" stroke="#1e2a4a" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`,
+              ),
+            )
+              .png()
+              .toBuffer();
+            const role = act.to_employee_id ? "driver_to" : "driver_from";
+            const path = `${orgId}/${act.id}/${role}.png`;
+            const up = await supabase.storage
+              .from("signatures")
+              .upload(path, png, { contentType: "image/png", upsert: true });
+            if (up.error) continue;
+            await supabase.from("vehicle_handover_signatures").insert({
+              organization_id: orgId,
+              handover_id: act.id,
+              role,
+              signer_employee_id: act.to_employee_id ?? act.from_employee_id,
+              signer_name: "—",
+              signature_path: path,
+            });
+          }
+          console.log("Inserted", made.length, "vehicle handovers with signatures");
+        }
       }
     }
   }

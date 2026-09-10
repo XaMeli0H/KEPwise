@@ -3,6 +3,7 @@
 // complaints/fuel. Each underlying query is RLS-scoped, so users only see
 // signals from modules they can access.
 import { createClient } from "@/lib/supabase/server";
+import { DEFAULT_ITEM_LABEL_KEY } from "@/lib/personnel/onboarding-items";
 import { getComplaints } from "@/lib/complaints/query";
 import { getFuelOverview } from "@/lib/fuel/query";
 import { ausweisValid } from "@/lib/marktzugang/calc";
@@ -50,7 +51,8 @@ export type ReminderCategory =
   | "warranty"
   | "uvv"
   | "card"
-  | "insurance";
+  | "insurance"
+  | "onboarding";
 export type Reminder = {
   key: string;
   category: ReminderCategory;
@@ -62,6 +64,12 @@ export type Reminder = {
   actionRequired: boolean;
   /** Для обхода: дней до срока (≤0 — просрочен); рендерится локализованно. */
   daysUntil?: number | null;
+  /**
+   * Поимённый адресат (`organization_members.id`) — перебивает маршрутизацию по
+   * категории. Нужен приёму на работу: одежду выдаёт кладовщик, сканер — мастер,
+   * и слать оба кадровику значит слать их в никуда.
+   */
+  memberId?: string | null;
 };
 
 const SERVICE_SOON = 2000; // km
@@ -81,6 +89,13 @@ function vehicleTitle(
 const AUSWEIS_SOON_DAYS = 60;
 const DOC_SOON_DAYS = 60;
 const BIRTHDAY_WINDOW_DAYS = 7;
+/**
+ * Сколько дней человек считается новичком для напоминаний о приёме.
+ *
+ * Три месяца — с запасом на испытательный срок. Дальше оформление либо
+ * закончено, либо о нём напоминает не лента, а отдел кадров.
+ */
+const ONBOARDING_WINDOW_DAYS = 90;
 
 function addDays(iso: string, days: number): string {
   const d = new Date(iso);
@@ -109,6 +124,10 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   // ошибки его: машина без действующей страховки не выедет. Полисы на фирму
   // редки, и владелец видит их как запасной адресат.
   insurance: "fleet",
+  // Приём на работу — кадровое дело; поимённые пункты уходят своим адресатам
+  // через `Reminder.memberId`, а всё остальное (конец стажировки, решение по
+  // человеку) — кадровику.
+  onboarding: "hr",
 };
 
 // Цикл обновления → i18n-ключ maCycle<...>.
@@ -144,6 +163,9 @@ export function visibleReminders(
 ): Reminder[] {
   if (!opts.viewerMemberId) return [];
   return reminders.filter((r) => {
+    // Поимённый адресат сильнее категории: если напоминание завели на кладовщика,
+    // кадровику оно не нужно, даже если категория его.
+    if (r.memberId != null) return r.memberId === opts.viewerMemberId;
     const category = REMINDER_RESPONSIBILITY[r.category];
     if (!category) return false;
     const responsible = resolveResponsible(category, opts.responsibilities, opts.ownerMemberId);
@@ -155,6 +177,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
   const supabase = await createClient();
   const today = new Date().toISOString().slice(0, 10);
   const soonCutoff = addDays(today, AUSWEIS_SOON_DAYS);
+  const ONBOARDING_WINDOW = addDays(today, -ONBOARDING_WINDOW_DAYS);
   const out: Reminder[] = [];
 
   // 1. Service due (km until service <= threshold).
@@ -726,6 +749,140 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
         severity: "yellow",
         actionRequired: true,
         daysUntil: days,
+      });
+    }
+  }
+
+  // 15. Приём на работу: конец стажировки, решение по человеку и незакрытые
+  // пункты чек-листа. Отдельной группой, а не вперемешку со сроками ТО:
+  // «оформить человека» и «поменять масло» — разговоры к разным людям и с
+  // разной ценой промедления.
+  const [{ data: periodRows }, { data: obItems }, { data: newcomers }] = await Promise.all([
+    supabase
+      .from("employment_periods")
+      .select("employee_id, kind, starts_on, ends_on")
+      .eq("organization_id", orgId),
+    supabase
+      .from("onboarding_items")
+      .select("key, title, roles, responsible_member_id, due_days, is_active")
+      .eq("organization_id", orgId)
+      .eq("is_active", true),
+    supabase
+      .from("employees")
+      .select("id, full_name, job_role, onboarding, employed_since")
+      .eq("organization_id", orgId)
+      .is("archived_at", null),
+  ]);
+
+  const byEmployee = new Map<string, { kind: string; starts_on: string; ends_on: string | null }[]>();
+  for (const p of periodRows ?? []) {
+    const key = p.employee_id as string;
+    const list = byEmployee.get(key) ?? [];
+    list.push({
+      kind: p.kind as string,
+      starts_on: p.starts_on as string,
+      ends_on: (p.ends_on as string | null) ?? null,
+    });
+    byEmployee.set(key, list);
+  }
+
+  const items = (obItems ?? []).map((i) => ({
+    key: i.key as string,
+    title: (i.title as string) ?? "",
+    roles: (i.roles as string[]) ?? [],
+    responsible: (i.responsible_member_id as string | null) ?? null,
+    dueDays: (i.due_days as number | null) ?? null,
+  }));
+
+  for (const e of newcomers ?? []) {
+    const id = e.id as string;
+    const name = e.full_name as string;
+    const periods = byEmployee.get(id) ?? [];
+
+    // Конец стажировки: за пять дней. Раньше — человек ещё работает и решение
+    // принимать не на чем; позже — договор не успеют оформить.
+    for (const p of periods) {
+      if (p.kind !== "internship" || !p.ends_on) continue;
+      const days = wsDaysUntil(p.ends_on, today);
+      const hasContract = periods.some((c) => c.kind === "contract");
+      if (days >= 0 && days <= 5 && !hasContract) {
+        out.push({
+          key: `onboarding-internship-${id}`,
+          category: "onboarding",
+          title: name,
+          detail: tFormat("de", "remInternshipEnding", { name, days: String(days) }),
+          href: `/employees/${id}`,
+          severity: "yellow",
+          actionRequired: true,
+          daysUntil: days,
+        });
+      } else if (days < 0 && !hasContract) {
+        // Стажировка кончилась, контракта нет — красным и без срока давности.
+        // Тихо тянуть это нельзя: человек ходит на работу неоформленным, и
+        // отвечает за это компания, а не он.
+        out.push({
+          key: `onboarding-undecided-${id}`,
+          category: "onboarding",
+          title: name,
+          detail: tFormat("de", "remInternshipEnded", { name }),
+          href: `/employees/${id}`,
+          severity: "red",
+          actionRequired: true,
+          daysUntil: days,
+        });
+      }
+    }
+
+    // Незакрытые пункты — только по НОВИЧКАМ. У компании, которая завела
+    // систему на действующем штате, чек-лист пуст у всех разом: без этого
+    // окна лента получает по строке на каждого сотрудника и тонет, а вместе с
+    // ней тонут сроки ТО и страховок. Задним числом эти галочки всё равно
+    // никто не проставит.
+    const startedAt =
+      periods.map((p) => p.starts_on).sort().at(-1) ?? (e.employed_since as string | null);
+    if (!startedAt || startedAt < ONBOARDING_WINDOW) continue;
+
+    const state = (e.onboarding as Record<string, unknown>) ?? {};
+    const role = e.job_role as string;
+    const mine = items.filter(
+      (i) => (i.roles.length === 0 || i.roles.includes(role)) && !state[i.key],
+    );
+    if (!mine.length) continue;
+
+    const overdue = e.employed_since
+      ? mine.filter((i) => i.dueDays != null && addDays(e.employed_since as string, i.dueDays) < today)
+      : [];
+    for (const i of overdue) {
+      out.push({
+        key: `onboarding-overdue-${id}-${i.key}`,
+        category: "onboarding",
+        title: name,
+        detail: tFormat("de", "remOnboardingOverdue", {
+          name,
+          item: i.title || t("de", DEFAULT_ITEM_LABEL_KEY[i.key] ?? "onboarding"),
+        }),
+        href: `/employees/${id}`,
+        severity: "red",
+        actionRequired: true,
+        memberId: i.responsible,
+      });
+    }
+
+    const byOwner = new Map<string | null, number>();
+    for (const i of mine) {
+      if (overdue.includes(i)) continue;
+      byOwner.set(i.responsible, (byOwner.get(i.responsible) ?? 0) + 1);
+    }
+    for (const [owner, count] of byOwner) {
+      out.push({
+        key: `onboarding-open-${id}-${owner ?? "any"}`,
+        category: "onboarding",
+        title: name,
+        detail: tFormat("de", "remOnboardingOpen", { name, count: String(count) }),
+        href: `/employees/${id}`,
+        severity: "yellow",
+        actionRequired: true,
+        memberId: owner,
       });
     }
   }

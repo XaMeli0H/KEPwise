@@ -338,7 +338,6 @@ describe("parseTemplateWorkbook", () => {
             iban: "DE89 3704 0044 0532 0130 00",
             tax_id: "12 345 678 901",
             social_security_number: "12 190555 M 123",
-            bic: "COBADEFFXXX",
             phone: "+49 170 5551234",
           },
         ],

@@ -1,0 +1,298 @@
+"use server";
+
+// Архив импорта: список загрузок, ссылка на исходник и откат.
+//
+// Откат — самое опасное действие во всём импорте: он пишет поверх текущих
+// данных. Поэтому здесь всё построено вокруг двух вещей — права на каждый
+// затронутый модуль (а не на «импорт вообще») и честное число правок, которые
+// откат унесёт вместе с собой.
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { getSignedUrl } from "@/lib/storage/client";
+import { recordAuditEvent } from "@/lib/audit/log";
+import { resolveLocale, t } from "@/lib/i18n/messages";
+import {
+  planRollback,
+  rollbackBlock,
+  type RollbackBlock,
+  type SnapshotRow,
+} from "@/lib/import/rollback";
+import type { ImportRun } from "@/types/database";
+
+/** Таблицы, которые правит импорт, и модуль, дающий право их вернуть. */
+const MODULE_BY_TABLE = {
+  employees: "hr",
+  vehicles: "fleet",
+  fuel_cards: "fuel",
+} as const;
+
+type TrackedTable = keyof typeof MODULE_BY_TABLE;
+
+/**
+ * Колонки, которые из снимка не пишем обратно.
+ *
+ * `id`/`organization_id` — ключ, по нему и ищем. `created_at` неизменен по
+ * смыслу. `updated_at` ставит триггер: записав старое значение, мы бы скрыли
+ * сам факт отката. `is_driver` — производное от должности, его считает триггер.
+ */
+const SKIP_COLUMNS = new Set([
+  "id",
+  "organization_id",
+  "created_at",
+  "updated_at",
+  "is_driver",
+]);
+
+export interface RollbackPreview {
+  /** Сколько записей вернём к прежним значениям. */
+  restore: number;
+  /** Сколько созданных импортом уйдут в архив. */
+  archive: number;
+  /** Сколько из затронутых правили руками после импорта. */
+  editedAfter: number;
+  /** Почему откат недоступен; `null` — доступен. */
+  block: RollbackBlock | "no_permission" | "nothing";
+  /** Правки после импорта посчитать не удалось — число `editedAfter` неполно. */
+  editedUnknown: boolean;
+}
+
+export interface RollbackResult {
+  restored: number;
+  archived: number;
+  errors: string[];
+}
+
+async function loadRun(runId: string) {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new Error("Unauthorized");
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+  // RLS уже отсекает чужую организацию и чужое направление, но условие по
+  // организации оставляем: запрос ходит по идентификатору из формы.
+  const { data: run } = await supabase
+    .from("import_runs")
+    .select("*")
+    .eq("id", runId)
+    .eq("organization_id", orgId)
+    .maybeSingle<ImportRun>();
+  if (!run) throw new Error("Not found");
+  return { session, supabase, orgId, run };
+}
+
+type Db = Awaited<ReturnType<typeof createClient>>;
+
+/** Сколько снимков читаем за один запрос: у PostgREST потолок строк на ответ. */
+const PAGE = 500;
+/** Идентификаторов в одном `in(...)`: длинный список не влезает в строку запроса. */
+const CHUNK = 100;
+
+/** Снимки загрузки плюс текущие отметки правки затронутых строк. */
+async function loadSnapshots(supabase: Db, orgId: string, runId: string) {
+  // Читаем страницами. Одним запросом нельзя: PostgREST отдаёт не больше
+  // тысячи строк, и на смешанном файле откат молча обрывался бы на первой
+  // тысяче — а отметка «откачено» ставится один раз, и остальное потерялось бы
+  // навсегда.
+  const snapshots: SnapshotRow[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("import_row_snapshots")
+      .select("table_name, record_id, before, seq")
+      .eq("run_id", runId)
+      .order("seq", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    const page = data ?? [];
+    for (const s of page) {
+      snapshots.push({
+        table: s.table_name as string,
+        record_id: s.record_id as string,
+        before: (s.before ?? null) as Record<string, unknown> | null,
+      });
+    }
+    if (page.length < PAGE) break;
+  }
+
+  const byTable = new Map<TrackedTable, string[]>();
+  for (const row of snapshots) {
+    if (!Object.hasOwn(MODULE_BY_TABLE, row.table)) continue;
+    const table = row.table as TrackedTable;
+    const list = byTable.get(table) ?? [];
+    list.push(row.record_id);
+    byTable.set(table, list);
+  }
+
+  const updatedAt = new Map<string, string>();
+  // «Не знаем, правили ли» — отдельное состояние. Молча показать «правок нет»
+  // нельзя: ровно этим числом человек и решает, откатывать ли.
+  let editedUnknown = false;
+  for (const [table, ids] of byTable) {
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      const { data: rows, error } = await supabase
+        .from(table)
+        .select("id, updated_at")
+        .eq("organization_id", orgId)
+        .in("id", ids.slice(i, i + CHUNK));
+      if (error) {
+        editedUnknown = true;
+        continue;
+      }
+      for (const r of rows ?? []) updatedAt.set(r.id as string, r.updated_at as string);
+    }
+  }
+
+  return { snapshots, byTable, updatedAt, editedUnknown };
+}
+
+/**
+ * Право на откат — это право на КАЖДЫЙ затронутый модуль, а не на импорт в
+ * целом. Смешанный файл трогает и кадры, и автопарк: у кого только автопарк,
+ * тот не должен одним нажатием переписать кадровые карточки.
+ */
+function missingModule(
+  session: Parameters<typeof canEditModule>[0],
+  byTable: Map<TrackedTable, string[]>,
+): boolean {
+  for (const table of byTable.keys()) {
+    if (!canEditModule(session, MODULE_BY_TABLE[table])) return true;
+  }
+  return false;
+}
+
+export async function previewRollback(runId: string): Promise<RollbackPreview> {
+  const { session, supabase, orgId, run } = await loadRun(runId);
+  const { snapshots, byTable, updatedAt, editedUnknown } = await loadSnapshots(supabase, orgId, runId);
+  const plan = planRollback(snapshots, updatedAt, run.finished_at ?? run.created_at);
+
+  // Порядок причин — от самой объясняющей к остальным: сперва «уже откачено» и
+  // срок, потом права, и только потом «нечего откатывать».
+  const block =
+    rollbackBlock(run, new Date()) ??
+    (missingModule(session, byTable)
+      ? "no_permission"
+      // Ни одного снимка по известным таблицам — откатывать нечего, и метку
+      // «откачено» за это ставить не за что.
+      : byTable.size === 0
+        ? "nothing"
+        : null);
+
+  return {
+    restore: plan.restore.length,
+    archive: plan.archive.length,
+    editedAfter: plan.editedAfter,
+    block,
+    editedUnknown,
+  };
+}
+
+export async function rollbackImport(runId: string): Promise<RollbackResult> {
+  const { session, supabase, orgId, run } = await loadRun(runId);
+  const { snapshots, byTable, updatedAt } = await loadSnapshots(supabase, orgId, runId);
+
+  // Права проверяем до заявки: заявка необратима, а отказ по правам должен
+  // оставлять загрузку откатываемой.
+  if (missingModule(session, byTable)) throw new Error("no permission");
+  if (!snapshots.length || byTable.size === 0) throw new Error("nothing_to_rollback");
+  // Быстрый ответ на понятную причину, чтобы человек увидел «уже откачено», а
+  // не безымянный отказ заявки.
+  const blocked = rollbackBlock(run, new Date());
+  if (blocked) throw new Error(blocked === "already" ? "already_rolled_back" : "rollback_expired");
+
+  // Право на откат забираем ОДНИМ запросом и ДО восстановления строк: срок и
+  // «уже откачено» проверяются там же, в базе. Прерванный посередине откат
+  // чинится руками по снимкам — они на месте; двойной откат затирает всё, что
+  // сделали после первого, и чинить это нечем.
+  const { data: claimed, error: claimError } = await supabase.rpc("claim_import_rollback", {
+    p_run: runId,
+  });
+  if (claimError) throw new Error(claimError.message);
+  if (!claimed) throw new Error("already_rolled_back");
+
+  const plan = planRollback(snapshots, updatedAt, run.finished_at ?? run.created_at);
+  const errors: string[] = [];
+  let restored = 0;
+  let archived = 0;
+
+  // Возврат идёт в обратном порядке: если одну строку импорт трогал дважды,
+  // последним применится самый ранний снимок — то есть исходное состояние.
+  for (const row of [...plan.restore].reverse()) {
+    if (!Object.hasOwn(MODULE_BY_TABLE, row.table) || !row.before) continue;
+    const patch: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(row.before)) {
+      if (!SKIP_COLUMNS.has(key)) patch[key] = value;
+    }
+    const { error } = await supabase
+      .from(row.table)
+      .update(patch)
+      .eq("id", row.record_id)
+      .eq("organization_id", orgId);
+    if (error) errors.push(`${row.table} ${row.record_id}: ${error.message}`);
+    else restored += 1;
+  }
+
+  // Созданные импортом — в архив, не в удаление: за строкой уже могли появиться
+  // чужие отметки (выданная одежда, акт передачи, движение по складу), и
+  // удаление унесло бы их вместе с собой.
+  const reason = t(resolveLocale(session.profile?.locale), "importRollbackReason");
+  const now = new Date().toISOString();
+  for (const row of plan.archive) {
+    let error: { message: string } | null = null;
+    if (row.table === "employees") {
+      ({ error } = await supabase
+        .from("employees")
+        .update({ archived_at: now, archived_by: session.userId, archive_reason: reason })
+        .eq("id", row.record_id)
+        .eq("organization_id", orgId));
+    } else if (row.table === "vehicles") {
+      ({ error } = await supabase
+        .from("vehicles")
+        .update({ is_archived: true, archived_at: now, status: "out_of_service" })
+        .eq("id", row.record_id)
+        .eq("organization_id", orgId));
+    } else if (row.table === "fuel_cards") {
+      ({ error } = await supabase
+        .from("fuel_cards")
+        .update({ status: "archived" })
+        .eq("id", row.record_id)
+        .eq("organization_id", orgId));
+    } else {
+      continue;
+    }
+    if (error) errors.push(`${row.table} ${row.record_id}: ${error.message}`);
+    else archived += 1;
+  }
+
+  // Самое опасное действие импорта — в общий журнал. Отметка в самой строке
+  // загрузки для этого не годится: она про «откачено», а не про «кто и когда».
+  try {
+    await recordAuditEvent({
+      organizationId: orgId,
+      actorId: session.userId,
+      entityType: "import_run",
+      entityId: runId,
+      action: "rollback",
+      payload: { restored, archived, errors: errors.length },
+    });
+  } catch (e) {
+    // Журнал не должен ронять уже применённый откат: данные вернулись, отметка
+    // стоит, и падение здесь только запутает человека.
+    console.error("[import rollback] audit failed:", e);
+  }
+
+  revalidatePath("/", "layout");
+  return { restored, archived, errors };
+}
+
+/** Подписанная ссылка на исходник. Живёт час — как остальные документы. */
+export async function importFileUrl(runId: string): Promise<string> {
+  const { orgId, run } = await loadRun(runId);
+  if (!run.file_path || run.file_deleted_at) throw new Error("file_gone");
+  // Второй слой к политике бакета: путь обязан лежать внутри своей организации
+  // и своего направления. Первый слой — политика — сегодня держит, но
+  // единственный слой на кадровом файле это слишком мало.
+  if (!run.file_path.startsWith(`${orgId}/${run.sheet}/${run.id}/`)) {
+    throw new Error("file_gone");
+  }
+  return getSignedUrl("imports", run.file_path);
+}

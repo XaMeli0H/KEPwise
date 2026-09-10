@@ -12,7 +12,8 @@
 //
 // Без I/O, поэтому инвариант проверяется тестом, а не глазами.
 import { isJobRole } from "@/lib/personnel/job-roles";
-import { normalizeBic, normalizeIban, normalizeSvNumber, normalizeTaxId } from "@/lib/personnel/ids";
+import { normalizeIban, normalizeSvNumber, normalizeTaxId } from "@/lib/personnel/ids";
+import { normalizeLicenceCountry, parseLicenceCategories } from "@/lib/personnel/licence";
 import type { EmployeeCandidate, FuelCardCandidate, VehicleCandidate } from "./schema";
 
 type Values = Record<string, unknown>;
@@ -46,7 +47,11 @@ export function employeeValues(orgId: string, r: EmployeeCandidate, fullName: st
   put(out, "social_security_number", r.social_security_number && normalizeSvNumber(r.social_security_number));
   put(out, "health_insurance", r.health_insurance);
   put(out, "iban", r.iban && normalizeIban(r.iban));
-  put(out, "bic", r.bic && normalizeBic(r.bic));
+  put(out, "children_count", r.children_count);
+  // Категории приводим тем же разбором, что и форма: в файле их пишут как
+  // придётся — «B,C1E», «B / CE», «b ce».
+  put(out, "licence_categories", r.licence_categories && parseLicenceCategories(r.licence_categories));
+  put(out, "licence_country", r.licence_country && normalizeLicenceCountry(r.licence_country));
   return out;
 }
 

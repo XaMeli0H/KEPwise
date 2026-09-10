@@ -24,12 +24,15 @@ describe("buildStoragePath", () => {
 });
 
 describe("STORAGE_BUCKETS", () => {
-  it("exposes the four private buckets", () => {
+  it("exposes the private buckets", () => {
+    // Все бакеты приватные: публичным не должен становиться ни один — в них
+    // лежат фотографии повреждений, документы и присланные клиентом файлы.
     expect(Object.values(STORAGE_BUCKETS)).toEqual([
       "vehicle-photos",
       "damage-photos",
       "documents",
       "invoices",
+      "imports",
     ]);
   });
 });

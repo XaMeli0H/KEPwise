@@ -1,37 +1,46 @@
 // src/components/personnel/onboarding-checklist.tsx
+//
+// Чек-лист приёма в карточке сотрудника. Список пунктов задаёт компания
+// (`onboarding_items`), а не наш код: бухгалтеру не нужны сканер, машина и тур,
+// и прогресс «2 из 8» у полностью оформленного человека — не мелочь, по нему
+// решают, кого ещё дооформить.
 import { setOnboardingItem } from "@/lib/actions/personnel";
-import {
-  ONBOARDING_ITEMS,
-  onboardingProgress,
-  type OnboardingItem,
-} from "@/lib/personnel/onboarding";
+import { applicableItems, progressFor } from "@/lib/personnel/onboarding-config";
+import { onboardingItemLabel, type OnboardingItemRow } from "@/lib/personnel/onboarding-items";
 import { t, type Locale } from "@/lib/i18n/messages";
-
-// Exhaustive: a new ONBOARDING_ITEMS entry must add its label key here.
-const ITEM_LABEL_KEY: Record<OnboardingItem, string> = {
-  contract: "obContract",
-  id: "obId",
-  clothing: "obClothing",
-  scanner: "obScanner",
-  training: "obTraining",
-  vehicle: "obVehicle",
-  card: "obCard",
-  tour: "obTour",
-};
 
 export function OnboardingChecklist({
   employeeId,
   onboarding,
+  items,
+  jobRole,
   locale,
   canEdit = true,
+  memberId = null,
+  isAdmin = false,
 }: {
   employeeId: string;
   onboarding: Record<string, unknown>;
+  /** Пункты компании целиком; отбор по должности делает сам компонент. */
+  items: OnboardingItemRow[];
+  jobRole: string;
   locale: Locale;
   canEdit?: boolean;
+  /** `organization_members.id` смотрящего — по нему видно, чьи пункты его. */
+  memberId?: string | null;
+  isAdmin?: boolean;
 }) {
-  const progress = onboardingProgress(onboarding);
+  const mine = applicableItems(items, jobRole);
+  const progress = progressFor(onboarding, mine);
   const complete = progress.percent >= 100;
+
+  /**
+   * Отмечать может админ, ответственный за пункт и любой кадровик — если
+   * ответственного не назначили. Чужой пункт остаётся видимым: без него не
+   * понять, чего ждёт оформление, — но не нажимается.
+   */
+  const canMark = (item: OnboardingItemRow) =>
+    canEdit && (isAdmin || !item.responsible || item.responsible === memberId);
 
   const body = (
     <>
@@ -42,27 +51,28 @@ export function OnboardingChecklist({
         />
       </div>
       <ul className="space-y-1">
-        {ONBOARDING_ITEMS.map((item) => {
-          const done = Boolean(onboarding[item]);
+        {mine.map((item) => {
+          const done = Boolean(onboarding[item.key]);
+          const editable = canMark(item);
           return (
-            <li key={item}>
+            <li key={item.key}>
               <form
                 action={async () => {
                   "use server";
                   await setOnboardingItem({
                     employee_id: employeeId,
-                    item,
+                    item: item.key,
                     done: !done,
                   });
                 }}
               >
                 <button
                   type="submit"
-                  disabled={!canEdit}
-                  className={`flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left text-sm ${canEdit ? "hover:bg-background" : "cursor-default"}`}
+                  disabled={!editable}
+                  className={`flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left text-sm ${editable ? "hover:bg-background" : "cursor-default"}`}
                 >
                   <span
-                    className={`flex size-5 items-center justify-center rounded-full border text-xs ${
+                    className={`flex size-5 shrink-0 items-center justify-center rounded-full border text-xs ${
                       done
                         ? "border-emerald-500 bg-emerald-500 text-white"
                         : "border-border text-transparent"
@@ -71,14 +81,22 @@ export function OnboardingChecklist({
                     ✓
                   </span>
                   <span className={done ? "text-foreground" : "text-muted-foreground"}>
-                    {t(locale, ITEM_LABEL_KEY[item])}
+                    {onboardingItemLabel(item, (key) => t(locale, key))}
                   </span>
+                  {!editable && item.responsible && (
+                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                      {t(locale, "onboardingOtherOwner")}
+                    </span>
+                  )}
                 </button>
               </form>
             </li>
           );
         })}
       </ul>
+      {mine.length === 0 && (
+        <p className="px-2 text-sm text-muted-foreground">{t(locale, "onboardingNoItems")}</p>
+      )}
     </>
   );
 

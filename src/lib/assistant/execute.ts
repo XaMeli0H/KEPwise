@@ -20,8 +20,10 @@ import { latestByType, nachweisValidUntil } from "@/lib/marktzugang/nachweise";
 import { COMPLIANCE_REFERENCE } from "./compliance-reference";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { t, type Locale } from "@/lib/i18n/messages";
-import { MA_DOCUMENT_TYPES } from "@/types/database";
+import { MA_DOCUMENT_TYPES, type ModuleAccess } from "@/types/database";
 import type { AssistantProposal } from "./chat-types";
+import { DATASETS, datasetsFor } from "./datasets";
+import { checkQuery } from "./sql-guard";
 
 const MAX_ROWS = 40; // защита контекста: длинные списки режем
 
@@ -29,6 +31,35 @@ const MAX_ROWS = 40; // защита контекста: длинные спис
 const LEAVE_KEY = { vacation: "vacation", unpaid: "unpaid", other: "otherLeave" } as const;
 
 export type ExecResult = { ok: true; json: unknown } | { ok: false; error: string };
+
+/**
+ * Журнал запросов. Пишется всегда, но НИКОГДА не роняет ответ: если человек
+ * получил цифру, а журнал не записался — это наша проблема, а не его.
+ */
+async function logQuery(
+  orgId: string,
+  userId: string,
+  purpose: string,
+  sql: string,
+  rowCount: number | null,
+  ms: number,
+  error: string | null,
+): Promise<void> {
+  try {
+    const supabase = await createClient();
+    await supabase.from("ai_query_log").insert({
+      organization_id: orgId,
+      user_id: userId,
+      purpose,
+      sql: sql.slice(0, 4000),
+      row_count: rowCount,
+      duration_ms: ms,
+      error: error?.slice(0, 500) ?? null,
+    });
+  } catch {
+    // Намеренно молча: см. комментарий выше.
+  }
+}
 
 async function resolveVehicle(orgId: string, ref: string) {
   const supabase = await createClient();
@@ -128,14 +159,94 @@ async function resolveTour(orgId: string, tourRef: string) {
 }
 
 /** Read-инструменты: имя → компактный JSON. Ошибка — текстом (Claude её перескажет). */
+/** Контекст для run_query: какие витрины открыты и кто спрашивает (для журнала). */
+export interface ReadToolContext {
+  access: ModuleAccess;
+  adminBypass: boolean;
+  userId: string;
+}
+
+/** Ответ длиннее этого модели не нужен — она всё равно не сможет им распорядиться. */
+const MAX_RESULT_BYTES = 50_000;
+
 export async function executeReadTool(
   name: string,
   input: Record<string, unknown>,
   orgId: string,
+  ctx?: ReadToolContext,
 ): Promise<ExecResult> {
   const supabase = await createClient();
   try {
     switch (name) {
+      /*
+       * Запрос к витринам. Три вещи, которые здесь важнее кода:
+       *
+       * 1. Отказ по правам возвращается как ДАННЫЕ (ok: true), а не как ошибка
+       *    инструмента. Для модели это не сбой, а ответ: «раздел закрыт» — то,
+       *    что она должна пересказать человеку, назвав раздел.
+       * 2. Ошибку синтаксиса отдаём модели текстом, чтобы она переписала запрос.
+       *    Число попыток ограничивает вызывающий, здесь мы просто честно
+       *    сообщаем, что не так.
+       * 3. Запрос попадает в журнал в любом случае — и удачный, и упавший.
+       *    Иначе разбирать инцидент «откуда он взял эту цифру» будет нечем.
+       */
+      case "run_query": {
+        if (!ctx) return { ok: false, error: "context required" };
+        const sql = typeof input.sql === "string" ? input.sql : "";
+        const purpose = typeof input.purpose === "string" ? input.purpose.slice(0, 300) : "";
+
+        const available = datasetsFor(ctx.access, ctx.adminBypass);
+        const allowed = new Map(available.map((d) => [d.name, d.module as string]));
+        const known = new Map(DATASETS.map((d) => [d.name, d.module as string]));
+
+        const verdict = checkQuery(sql, allowed, known);
+        if (!verdict.ok) {
+          const e = verdict.error;
+          await logQuery(orgId, ctx.userId, purpose, sql, null, 0, e.kind);
+          if (e.kind === "module_forbidden") {
+            return { ok: true, json: { error: "module_forbidden", module: e.module } };
+          }
+          return { ok: true, json: { error: e.kind, detail: "detail" in e ? e : undefined } };
+        }
+
+        const started = Date.now();
+        const { data, error } = await supabase.rpc("ai_run_query", {
+          p_sql: sql,
+          p_org: orgId,
+          p_limit: 200,
+        });
+        const ms = Date.now() - started;
+
+        if (error) {
+          // Второй слой проверки живёт в базе и говорит на своём языке: имя
+          // закрытого модуля приходит внутри текста ошибки.
+          const forbidden = /module_forbidden:([a-z_]+)/.exec(error.message);
+          await logQuery(orgId, ctx.userId, purpose, sql, null, ms, error.message);
+          if (forbidden) {
+            return { ok: true, json: { error: "module_forbidden", module: forbidden[1] } };
+          }
+          return { ok: true, json: { error: "sql_error", message: error.message } };
+        }
+
+        const rows = Array.isArray(data) ? data : [];
+        if (JSON.stringify(rows).length > MAX_RESULT_BYTES) {
+          // Резать строки молча нельзя: модель посчитает по обрезку и выдаст
+          // цифру, которая выглядит полной. Пусть лучше сузит запрос сама.
+          await logQuery(orgId, ctx.userId, purpose, sql, rows.length, ms, "too_much");
+          return {
+            ok: true,
+            json: {
+              error: "too_much",
+              rows: rows.length,
+              hint: "Ответ слишком большой. Сузь запрос: добавь фильтр, группировку или limit.",
+            },
+          };
+        }
+        await logQuery(orgId, ctx.userId, purpose, sql, rows.length, ms, null);
+        // sql возвращаем вместе с данными: на нём держится «показать, как
+        // посчитано» — единственный способ для человека проверить цифру.
+        return { ok: true, json: { rows, sql, row_count: rows.length } };
+      }
       case "list_vehicles": {
         // driver — чтобы ассистент видел, кто на машине (свободна/занята).
         const { data } = await supabase
