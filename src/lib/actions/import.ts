@@ -22,13 +22,14 @@ import {
   vehicleValues,
 } from "@/lib/import/insert-values";
 import { clearPatch } from "@/lib/import/clearing";
+import { explainDbError } from "./explain-error";
 import { isJobRole } from "@/lib/personnel/job-roles";
 import {
   normalizeIban,
   normalizeSvNumber,
   normalizeTaxId,
 } from "@/lib/personnel/ids";
-import { normalizeLicenceCountry, parseLicenceCategories } from "@/lib/personnel/licence";
+import { licenceCountryCode, parseLicenceCategories } from "@/lib/personnel/licence";
 import { seqCounter, snapshotBefore, snapshotCreated } from "@/lib/import/archive-writer";
 import type {
   ImportPayload,
@@ -43,6 +44,20 @@ import type {
 } from "@/lib/import/schema";
 
 const norm = (s: string) => s.toUpperCase().replace(/\s+/g, "");
+
+/**
+ * Причина отказа базы — словами и на языке человека.
+ *
+ * Список ошибок импорта показывается прямо на экране, поэтому текст Postgres в
+ * него попадать не должен: «violates check constraint
+ * "employees_licence_country_iso2"» не объясняет ничего и только пугает.
+ */
+function why(
+  session: SessionContext,
+  error: { code?: string | null; message?: string | null } | null | undefined,
+): string {
+  return t(resolveLocale(session.profile?.locale), explainDbError(error ?? {}));
+}
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 
@@ -172,7 +187,8 @@ async function importEmployees(
           ? parseLicenceCategories(r.licence_categories)
           : undefined,
         licence_country: r.licence_country
-          ? normalizeLicenceCountry(r.licence_country)
+          // Непонятая страна не пишется, но строку не роняет — см. insert-values.
+          ? licenceCountryCode(r.licence_country)
           : undefined,
       }, clearPatch("employees", r.cleared ?? []), archive);
       if (err) {
@@ -206,7 +222,7 @@ async function importEmployees(
                 doc_type: "ausweis",
                 expires_on: r.ausweis_expires_on,
               });
-          if (docErr) out.errors.push(`${name} (Ausweis): ${docErr.message}`);
+          if (docErr) out.errors.push(`${name} (Ausweis): ${why(session, docErr)}`);
         }
       }
       continue;
@@ -224,7 +240,7 @@ async function importEmployees(
       .select("id")
       .single();
     if (error || !inserted) {
-      out.errors.push(`${name}: ${error?.message ?? "insert failed"}`);
+      out.errors.push(`${name}: ${why(session, error)}`);
       out.skipped++;
       continue;
     }
@@ -242,7 +258,7 @@ async function importEmployees(
         doc_type: "ausweis",
         expires_on: r.ausweis_expires_on,
       });
-      if (docErr) out.errors.push(`${name} (Ausweis): ${docErr.message}`);
+      if (docErr) out.errors.push(`${name} (Ausweis): ${why(session, docErr)}`);
     }
   }
 
@@ -254,7 +270,7 @@ async function importEmployees(
   if (tourOf.size && !canTours) {
     out.errors.push(t(resolveLocale(session.profile?.locale), "forbidden"));
   } else if (tourOf.size) {
-    const tours = await ensureTours(supabase, orgId, [...tourOf.keys()], out.errors);
+    const tours = await ensureTours(supabase, session, orgId, [...tourOf.keys()], out.errors);
     for (const [number, employeeId] of tourOf) {
       const tourId = tours.get(norm(number));
       if (!tourId) continue;
@@ -264,7 +280,7 @@ async function importEmployees(
         .update({ assigned_employee_id: employeeId })
         .eq("id", tourId)
         .is("assigned_employee_id", null);
-      if (error) out.errors.push(`Tour ${number}: ${error.message}`);
+      if (error) out.errors.push(`Tour ${number}: ${why(session, error)}`);
     }
   }
   return out;
@@ -277,6 +293,7 @@ async function importEmployees(
  */
 async function saveInsurance(
   supabase: Db,
+  session: SessionContext,
   orgId: string,
   vehicleId: string,
   r: VehicleCandidate,
@@ -305,7 +322,7 @@ async function saveInsurance(
         .update(values)
         .eq("id", policyId)
         .eq("organization_id", orgId);
-      if (error) return void errors.push(`${label} (Versicherung): ${error.message}`);
+      if (error) return void errors.push(`${label} (Versicherung): ${why(session, error)}`);
     }
   } else {
     // Вид обязателен в реестре, а в файле его могли не указать. Haftpflicht —
@@ -322,7 +339,7 @@ async function saveInsurance(
       .select("id")
       .single();
     if (error || !created) {
-      return void errors.push(`${label} (Versicherung): ${error?.message ?? "insert failed"}`);
+      return void errors.push(`${label} (Versicherung): ${why(session, error)}`);
     }
     policyId = created.id;
   }
@@ -352,11 +369,12 @@ async function saveInsurance(
     amount: premium.amount,
     period: premium.period,
   });
-  if (premErr) errors.push(`${label} (Beitrag): ${premErr.message}`);
+  if (premErr) errors.push(`${label} (Beitrag): ${why(session, premErr)}`);
 }
 
 async function ensureTours(
   supabase: Db,
+  session: SessionContext,
   orgId: string,
   tourNumbers: string[],
   errors: string[],
@@ -375,7 +393,7 @@ async function ensureTours(
       .insert({ organization_id: orgId, tour_number: number, is_active: true })
       .select("id")
       .single();
-    if (error || !ins) errors.push(`Tour ${number}: ${error?.message ?? "insert failed"}`);
+    if (error || !ins) errors.push(`Tour ${number}: ${why(session, error)}`);
     else map.set(norm(number), ins.id);
   }
   return map;
@@ -404,6 +422,7 @@ async function importVehiclesSection(
   const seen = new Set<string>();
   const tours = await ensureTours(
     supabase,
+    session,
     orgId,
     rows.map((r) => r.tour_number ?? ""),
     out.errors,
@@ -445,7 +464,7 @@ async function importVehiclesSection(
         out.updated = (out.updated ?? 0) + 1;
         out.created?.push({ id: r.record_id, label: fleet });
         added.push({ make: r.make, model: r.model });
-        await saveInsurance(supabase, orgId, r.record_id, r, out.errors, fleet);
+        await saveInsurance(supabase, session, orgId, r.record_id, r, out.errors, fleet);
       }
       continue;
     }
@@ -475,14 +494,14 @@ async function importVehiclesSection(
         out.errors.push(`${fleet}: driver already assigned elsewhere`);
         const { error: retryErr } = await supabase.from("vehicles").insert(values);
         if (retryErr) {
-          out.errors.push(`${fleet}: ${retryErr.message}`);
+          out.errors.push(`${fleet}: ${why(session, retryErr)}`);
           out.skipped++;
           continue;
         }
         out.inserted++;
         continue;
       }
-      out.errors.push(`${fleet}: ${error?.message ?? "insert failed"}`);
+      out.errors.push(`${fleet}: ${why(session, error)}`);
       out.skipped++;
       continue;
     }
@@ -502,9 +521,9 @@ async function importVehiclesSection(
         doc_type: "tuv_hu",
         expires_on: r.tuv_until,
       });
-      if (docErr) out.errors.push(`${fleet} (TÜV): ${docErr.message}`);
+      if (docErr) out.errors.push(`${fleet} (TÜV): ${why(session, docErr)}`);
     }
-    await saveInsurance(supabase, orgId, inserted.id, r, out.errors, fleet);
+    await saveInsurance(supabase, session, orgId, inserted.id, r, out.errors, fleet);
   }
 
   await recordVehicleCatalog(supabase, orgId, added);
@@ -572,7 +591,7 @@ async function importCardsSection(
       .select("id")
       .single();
     if (error || !inserted) {
-      out.errors.push(`${number}: ${error?.message ?? "insert failed"}`);
+      out.errors.push(`${number}: ${why(session, error)}`);
       out.skipped++;
       continue;
     }

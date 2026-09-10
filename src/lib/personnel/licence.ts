@@ -67,3 +67,18 @@ export function isValidLicenceCountry(value: string): boolean {
   if (!value) return true;
   return /^[A-Z]{2}$/.test(value);
 }
+
+/**
+ * Код страны или `null`, если распознать не удалось.
+ *
+ * Нужен там, где значение приходит из кадрового файла: человек пишет страну на
+ * своём языке («Rumänien», «Польша»), а хранится она кодом ISO. Угадывать по
+ * названию нельзя — обрезка до двух букв даёт «RU» вместо «RO», — но и ронять
+ * из-за этого всю строку сотрудника неправильно: остальные поля верны.
+ *
+ * Поэтому: код — пишем, непонятное — не пишем и просим дозаполнить в карточке.
+ */
+export function licenceCountryCode(raw: string): string | null {
+  const code = normalizeLicenceCountry(raw ?? "");
+  return isValidLicenceCountry(code) && code ? code : null;
+}

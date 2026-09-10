@@ -5,6 +5,7 @@ import {
   isValidLicenceCountry,
   normalizeLicenceCountry,
   parseLicenceCategories,
+  licenceCountryCode,
 } from "./licence";
 
 describe("parseLicenceCategories", () => {
@@ -96,5 +97,29 @@ describe("страна выдачи", () => {
     expect(isValidLicenceCountry("D")).toBe(false);
     expect(isValidLicenceCountry("DEU")).toBe(false);
     expect(isValidLicenceCountry("D1")).toBe(false);
+  });
+});
+
+describe("licenceCountryCode — код страны или ничего", () => {
+  it("готовый код принимает", () => {
+    expect(licenceCountryCode("ro")).toBe("RO");
+    expect(licenceCountryCode(" DE ")).toBe("DE");
+  });
+
+  it("название страны кодом не считает", () => {
+    // «Rumänien» → «RUMNIEN», это не код. Обрезать до двух букв нельзя: выйдет
+    // «RU», то есть Россия — правдоподобно и молча неверно.
+    expect(licenceCountryCode("Rumänien")).toBeNull();
+    expect(licenceCountryCode("Österreich")).toBeNull();
+    expect(licenceCountryCode("Польша")).toBeNull();
+  });
+
+  it("пустое значение — пустое, а не ошибка", () => {
+    expect(licenceCountryCode("")).toBeNull();
+    expect(licenceCountryCode("   ")).toBeNull();
+  });
+
+  it("код с точками и дефисами разбирает", () => {
+    expect(licenceCountryCode("R.O.")).toBe("RO");
   });
 });

@@ -13,7 +13,7 @@
 // Без I/O, поэтому инвариант проверяется тестом, а не глазами.
 import { isJobRole } from "@/lib/personnel/job-roles";
 import { normalizeIban, normalizeSvNumber, normalizeTaxId } from "@/lib/personnel/ids";
-import { normalizeLicenceCountry, parseLicenceCategories } from "@/lib/personnel/licence";
+import { licenceCountryCode, parseLicenceCategories } from "@/lib/personnel/licence";
 import type { EmployeeCandidate, FuelCardCandidate, VehicleCandidate } from "./schema";
 
 type Values = Record<string, unknown>;
@@ -51,7 +51,9 @@ export function employeeValues(orgId: string, r: EmployeeCandidate, fullName: st
   // Категории приводим тем же разбором, что и форма: в файле их пишут как
   // придётся — «B,C1E», «B / CE», «b ce».
   put(out, "licence_categories", r.licence_categories && parseLicenceCategories(r.licence_categories));
-  put(out, "licence_country", r.licence_country && normalizeLicenceCountry(r.licence_country));
+  // Непонятая страна («Rumänien») не пишется вовсе — но и строку не роняет:
+  // остальные поля сотрудника верны, а страну человек допишет в карточке.
+  put(out, "licence_country", r.licence_country && licenceCountryCode(r.licence_country));
   return out;
 }
 
