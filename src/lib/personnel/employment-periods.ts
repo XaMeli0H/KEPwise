@@ -55,3 +55,25 @@ export function currentPeriod(periods: EmploymentPeriod[]): EmploymentPeriod | n
 export function isIntern(periods: EmploymentPeriod[]): boolean {
   return currentPeriod(periods)?.kind === "internship";
 }
+
+/**
+ * Каким днём закрыть стажировку, когда человека переводят на контракт.
+ *
+ * По смыслу это день перед началом контракта: два открытых периода подряд
+ * означали бы, что человек в один день и стажёр, и контрактник.
+ *
+ * Но не раньше начала самой стажировки. Перевод в тот же день, когда её завели,
+ * — обычное дело: человека оформили утром, к обеду решили брать. «День раньше»
+ * дал бы период, который кончился до того, как начался, и база такую строку не
+ * примет — человек увидит отказ там, где сделал всё правильно.
+ */
+export function internshipEndFor(
+  contractStartsOn: string,
+  internshipStartsOn: string,
+): string {
+  const start = Date.parse(contractStartsOn);
+  if (Number.isNaN(start)) return internshipStartsOn;
+  const dayBefore = new Date(start - 86_400_000).toISOString().slice(0, 10);
+  // Лексикографическое сравнение дат YYYY-MM-DD совпадает с календарным.
+  return dayBefore < internshipStartsOn ? internshipStartsOn : dayBefore;
+}

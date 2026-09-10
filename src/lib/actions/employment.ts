@@ -14,6 +14,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
+import { internshipEndFor } from "@/lib/personnel/employment-periods";
 
 async function requireHr() {
   const session = await getSessionContext();
@@ -161,20 +162,28 @@ export async function convertToContract(input: {
   if (!input.contract_starts_on) throw new Error("employmentNoStart");
 
   if (input.internship_id) {
-    // Стажировку закрываем днём раньше начала контракта, если дату конца не
-    // назвали: два открытых периода подряд означали бы, что человек в один день
-    // и стажёр, и контрактник.
+    // Начало стажировки нужно, чтобы не закрыть её раньше, чем она началась:
+    // перевод в тот же день — обычное дело, а «день раньше» дал бы период,
+    // который кончился до начала, и база отказала бы человеку, сделавшему всё
+    // правильно.
+    const { data: internship } = await supabase
+      .from("employment_periods")
+      .select("starts_on")
+      // Период именно этого человека: иначе перепутанный идентификатор закроет
+      // стажировку соседу, а контракт откроет тому, кого переводят.
+      .eq("id", input.internship_id)
+      .eq("employee_id", input.employee_id)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    if (!internship) throw new Error("Not found");
+
     const ends =
       input.internship_ends_on ||
-      new Date(new Date(input.contract_starts_on).getTime() - 86_400_000)
-        .toISOString()
-        .slice(0, 10);
+      internshipEndFor(input.contract_starts_on, internship.starts_on as string);
     const { error } = await supabase
       .from("employment_periods")
       .update({ ends_on: ends })
       .eq("id", input.internship_id)
-      // Период именно этого человека: иначе перепутанный идентификатор закроет
-      // стажировку соседу, а контракт откроет тому, кого переводят.
       .eq("employee_id", input.employee_id)
       .eq("organization_id", orgId);
     if (error) throw new Error(error.message);
