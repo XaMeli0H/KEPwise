@@ -306,7 +306,7 @@ export default async function HomePage() {
                   ))}
                 </ul>
               </div>
-              <figure className="w-[230px] shrink-0 sm:w-[250px]">
+              <figure className="w-[230px] shrink-0 sm:w-[250px] lg:ml-auto">
                 <PhoneFrame
                   src={shot("import.png")}
                   alt={t.onboarding.title}
@@ -341,21 +341,13 @@ export default async function HomePage() {
               {t.solutions.subtitle}
             </p>
           </Reveal>
-          <div className="mt-12 space-y-16 sm:space-y-20">
+          <div className="mt-12 space-y-12 sm:space-y-16">
             {t.solutions.items.map((item, i) => (
               <Reveal key={item.title}>
-                <div
-                  className={`flex flex-col items-center gap-8 lg:gap-16 ${
-                    i % 2 ? "lg:flex-row-reverse" : "lg:flex-row"
-                  }`}
-                >
-                  <div className="w-[230px] shrink-0 sm:w-[250px]">
-                    <PhoneFrame
-                      src={shot(SOLUTION_SHOTS[i])}
-                      alt={item.title}
-                      sizes="(min-width: 640px) 250px, 230px"
-                    />
-                  </div>
+                {/* Сначала текст, потом снимок — и в разметке, и на экране.
+                    Чередование сторон убрано намеренно: у половины рядов оно
+                    ставило картинку перед объяснением, а на телефоне — у всех. */}
+                <div className="flex flex-col items-center gap-8 lg:flex-row lg:gap-16">
                   <div className="max-w-lg">
                     {item.badge && (
                       <span className="mb-3 inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-amber-700">
@@ -376,6 +368,13 @@ export default async function HomePage() {
                         </li>
                       ))}
                     </ul>
+                  </div>
+                  <div className="w-[230px] shrink-0 sm:w-[250px] lg:ml-auto">
+                    <PhoneFrame
+                      src={shot(SOLUTION_SHOTS[i])}
+                      alt={item.title}
+                      sizes="(min-width: 640px) 250px, 230px"
+                    />
                   </div>
                 </div>
               </Reveal>
@@ -484,7 +483,7 @@ export default async function HomePage() {
         {/* Телематика: откуда берутся цифры, если их никто не вводит. */}
         <section id="telematik" className="bg-white py-16 ring-1 ring-slate-200 sm:py-20">
           <Reveal className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="flex flex-col items-center gap-10 lg:flex-row-reverse lg:gap-16">
+            <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-16">
               <div className="max-w-xl">
                 <span className="mb-3 inline-block rounded-full bg-slate-200 px-3 py-1 text-xs font-bold uppercase tracking-wide text-slate-700">
                   ⌁ {t.telematics.badge}
@@ -505,7 +504,7 @@ export default async function HomePage() {
                   ))}
                 </ul>
               </div>
-              <figure className="w-[230px] shrink-0 sm:w-[250px]">
+              <figure className="w-[230px] shrink-0 sm:w-[250px] lg:ml-auto">
                 <PhoneFrame
                   src={shot("telematics.png")}
                   alt={t.telematics.shotCaption}
@@ -523,13 +522,6 @@ export default async function HomePage() {
         <section id="assistent" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
           <Reveal>
             <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-16">
-              <div className="w-[230px] shrink-0 sm:w-[250px]">
-                <PhoneFrame
-                  src={shot("assistant.png")}
-                  alt={t.ai.title}
-                  sizes="(min-width: 640px) 250px, 230px"
-                />
-              </div>
               <div className="max-w-xl">
                 <span className="mb-3 inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-[#1d4ed8]">
                   ✦ {t.ai.badge}
@@ -550,6 +542,13 @@ export default async function HomePage() {
                   ))}
                 </ul>
               </div>
+              <div className="w-[230px] shrink-0 sm:w-[250px] lg:ml-auto">
+                <PhoneFrame
+                  src={shot("assistant.png")}
+                  alt={t.ai.title}
+                  sizes="(min-width: 640px) 250px, 230px"
+                />
+              </div>
             </div>
           </Reveal>
         </section>
@@ -557,17 +556,7 @@ export default async function HomePage() {
         {/* Кадры: праздники, номера, отсутствия. Светлая секция. */}
         <section id="personal" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
           <Reveal>
-            <div className="flex flex-col items-center gap-10 lg:flex-row-reverse lg:gap-16">
-              <figure className="w-[230px] shrink-0 sm:w-[250px]">
-                <PhoneFrame
-                  src={shot("birthday.png")}
-                  alt={t.people.shotCaption}
-                  sizes="(min-width: 640px) 250px, 230px"
-                />
-                <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-500">
-                  {t.people.shotCaption}
-                </figcaption>
-              </figure>
+            <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-16">
               <div className="max-w-xl">
                 <span className="mb-3 inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-[#1d4ed8]">
                   ♥ {t.people.badge}
@@ -588,6 +577,16 @@ export default async function HomePage() {
                   ))}
                 </ul>
               </div>
+              <figure className="w-[230px] shrink-0 sm:w-[250px] lg:ml-auto">
+                <PhoneFrame
+                  src={shot("birthday.png")}
+                  alt={t.people.shotCaption}
+                  sizes="(min-width: 640px) 250px, 230px"
+                />
+                <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-500">
+                  {t.people.shotCaption}
+                </figcaption>
+              </figure>
             </div>
           </Reveal>
         </section>
