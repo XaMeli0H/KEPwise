@@ -24,8 +24,8 @@ const MANUAL_SYNC_COOLDOWN_MS = 10 * 60_000;
 
 // Что можно выбрать в настройках: «нет» (пробеги вручную) или живой провайдер.
 // Стаб-драйвер существует только для юнит-тестов и снаружи недоступен.
-const SETTABLE_PROVIDERS = ["none", "reveal", "geotab"] as const;
-const LIVE_PROVIDERS = new Set(["reveal", "geotab"]);
+const SETTABLE_PROVIDERS = ["none", "reveal", "geotab", "kepgeo"] as const;
+const LIVE_PROVIDERS = new Set(["reveal", "geotab", "kepgeo"]);
 
 // Гейт раздела — как в responsibilities: админ организации, без aal2.
 async function requireAdmin() {
@@ -71,6 +71,7 @@ export async function saveTelematicsSettings(input: {
   username?: string;
   password?: string;
   appId?: string;
+  apiKey?: string;
 }): Promise<{ ok: boolean; error?: string }> {
   const session = await requireAdmin();
   const orgId = session.organization!.id;
@@ -124,9 +125,14 @@ export async function saveTelematicsSettings(input: {
   const username = cleanField(input.username);
   const password = cleanField(input.password);
   const appId = cleanField(input.appId);
+  // Ключ KEPgeo вместо логина и пароля: он выдан на фирму и не привязан к
+  // человеку. Пустое поле, как и у пароля, означает «оставить прежний» —
+  // ключ не перепечатывают при каждом сохранении.
+  const apiKey = cleanField(input.apiKey);
   if (username) patch.username = username;
   if (password) patch.password = password;
   if (appId) patch.appId = appId;
+  if (apiKey) patch.apiKey = apiKey;
   if (Object.keys(patch).length > 0) {
     let existing: TelematicsCredentials = {};
     try {

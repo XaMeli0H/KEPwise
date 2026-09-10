@@ -142,6 +142,7 @@ export function TelematicsForm({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [appId, setAppId] = useState("");
+  const [apiKey, setApiKey] = useState("");
 
   const [saving, startSaving] = useTransition();
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
@@ -180,6 +181,7 @@ export function TelematicsForm({
           <option value="none">{t("telemProviderNone")}</option>
           <option value="reveal">{t("telemProviderReveal")}</option>
           <option value="geotab">{t("telemProviderGeotab")}</option>
+          <option value="kepgeo">{t("telemProviderKepgeo")}</option>
         </select>
 
         {provider === "none" && (
@@ -269,6 +271,32 @@ export function TelematicsForm({
             />
           </div>
         )}
+        {provider === "kepgeo" && (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">{t("telemKepgeoHint")}</p>
+            {/* Ни логина, ни пароля: ключ выдаётся в KEPgeo на фирму и
+                показывает ровно её машины. */}
+            <FieldWithHelp help={t("telemHelpKepgeoKey")} helpLabel={helpLabel}>
+              <input
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder={t("telemApiKeyLabel")}
+                type="password"
+                autoComplete="new-password"
+                className={inputCls}
+              />
+            </FieldWithHelp>
+            <HostRow
+              label={t("telemBaseUrlLabel")}
+              value={baseUrl}
+              fallback="api.kepgeo.de"
+              editing={showHost}
+              onToggle={() => setShowHost((v) => !v)}
+              onChange={setBaseUrl}
+              editLabel={t("edit")}
+            />
+          </div>
+        )}
         {live && credsSaved && (
           <p className="text-xs text-muted-foreground">{t("telemCredsSavedHint")}</p>
         )}
@@ -301,6 +329,7 @@ export function TelematicsForm({
                   username,
                   password,
                   appId,
+                  apiKey,
                 });
                 setSaveMsg(r.ok ? "ok" : (r.error ?? "error"));
                 if (r.ok) {

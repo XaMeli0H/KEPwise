@@ -37,6 +37,12 @@ export interface TelematicsCredentials {
   username?: string;
   password?: string;
   appId?: string; // Reveal: Atmosphere App ID
+  /**
+   * KEPgeo: служебный ключ. Не логин и пароль сотрудника: ключ выдаётся на
+   * фирму, не привязан к человеку, не протухает и отзывается поодиночке.
+   * Увольнение человека связь не рвёт, и чужого пароля мы не храним.
+   */
+  apiKey?: string;
 }
 
 /** Несекретная часть — колонка config в telematics_connections. */

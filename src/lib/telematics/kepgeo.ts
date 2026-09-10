@@ -1,13 +1,24 @@
 // Драйвер KEPgeo — собственная телематика на Traccar с трекерами Teltonika.
 //
-// Отличие от Reveal и Geotab: KEPgeo отдаёт не только пробег, но и уровень
-// топлива. По шине CAN через ECAN02 приходят и проценты, и литры — литры
-// точнее и сразу сравнимы с заправочным чеком, поэтому берём их, когда есть.
+// Отличие от Reveal и Geotab: KEPgeo отдаёт не сырой ответ телематики, а
+// собственный контракт, где **единица стоит в имени поля**: odometerMeters,
+// speedKmh, fuelLiters. Это не украшение — это устранение целого класса
+// ошибок, каждая из которых проходит молча.
 //
-// Авторизация: POST /api/login (логин и пароль) → сессионная кука, дальше
-// GET /api/devices и GET /api/positions. Живого прогона с трекерами ещё не
-// было — железо в пути; расхождения формата всплывут в last_sync_message, как
-// и у Reveal.
+// Прежняя версия драйвера разбирала ответ Traccar сама и ошибалась дважды:
+//
+//   * читала `odometer`, считая его показанием приборов. На живом сервере это
+//     пробег с установки трекера: 2 840 км там, где на приборах 187 075.
+//     Число правдоподобное — подмену никто бы не заметил.
+//   * искала литры в `fuelLiters`, а Traccar такого поля не заводит вовсе:
+//     литры лежат в `fuel`. Топливо не пришло бы никогда.
+//
+// Оба разошедшихся места теперь на стороне KEPgeo, в одном модуле, и
+// проверены живым прогоном. Здесь остаётся только чтение готовых чисел.
+//
+// Авторизация: служебный ключ в заголовке `Authorization: Bearer`. Ключ
+// выдаётся на фирму, не привязан к человеку и не протухает: логин и пароль
+// живого сотрудника этой системе больше не нужны.
 import { odometerKm } from "./readings";
 import type {
   TelematicsConfig,
@@ -17,30 +28,43 @@ import type {
   TelematicsVehicle,
 } from "./types";
 
-interface KepgeoDevice {
-  id?: number | string;
-  uniqueId?: string;
+/** Машина в контракте KEPgeo. Чего нет — того нет: поля просто отсутствуют. */
+interface KepgeoVehicle {
+  /** Постоянный номер машины в KEPgeo, переживающий замену трекера. */
+  id?: string;
+  plate?: string;
   name?: string;
-  attributes?: Record<string, unknown>;
+  trackerId?: string;
+  trackerModel?: string;
+  /** Читается ли топливо у этой машины: у неверной модели устройства — нет. */
+  canReadFuel?: boolean;
+  tankLiters?: number;
+  tankLitersDerived?: boolean;
 }
 
-interface KepgeoPosition {
-  deviceId?: number | string;
-  speed?: number;
-  deviceTime?: string;
+/** Машина, которая в связь не идёт, и почему. */
+interface KepgeoProblem {
+  name?: string;
+  trackerId?: string;
+  reason?: string;
+}
+
+interface KepgeoReading {
+  vehicleId?: string;
   fixTime?: string;
-  serverTime?: string;
-  attributes?: Record<string, unknown>;
+  odometerMeters?: number;
+  odometerSource?: "dashboard" | "traccar";
+  speedKmh?: number;
+  ignition?: boolean;
+  moving?: boolean;
+  fuelPercent?: number;
+  fuelLiters?: number;
+  totalFuelUsedLiters?: number;
 }
 
-/** Число из атрибутов Traccar: приходит и числом, и строкой. */
+/** Число или ничего. Ноль — это ноль, а не «нет данных». */
 function num(value: unknown): number | undefined {
-  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-  if (typeof value === "string" && value.trim()) {
-    const n = Number(value);
-    return Number.isFinite(n) ? n : undefined;
-  }
-  return undefined;
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 export function createKepgeoDriver(
@@ -48,94 +72,76 @@ export function createKepgeoDriver(
   creds: TelematicsCredentials,
 ): TelematicsDriver {
   const base = (config.baseUrl || "").replace(/\/+$/, "");
-  const { username, password } = creds;
-  let cookie: string | null = null;
-
-  async function login(): Promise<string> {
-    if (cookie) return cookie;
-    if (!base) throw new Error("KEPgeo: keine Adresse");
-    if (!username || !password) throw new Error("KEPgeo: kein Benutzer/Passwort");
-    const res = await fetch(`${base}/api/login`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: username, password }),
-    });
-    if (!res.ok) throw new Error(`KEPgeo: Login ${res.status}`);
-    // Сессия живёт в куке; заголовок отдаёт её одной строкой.
-    const set = res.headers.get("set-cookie");
-    if (!set) throw new Error("KEPgeo: keine Sitzung");
-    cookie = set.split(";")[0];
-    return cookie;
-  }
+  const key = creds.apiKey?.trim();
 
   async function get<T>(path: string): Promise<T> {
+    if (!base) throw new Error("KEPgeo: keine Adresse");
+    // Проверяется до запроса: без ключа ходить некуда, и пустой заголовок
+    // выглядел бы у той стороны как попытка подбора.
+    if (!key) throw new Error("KEPgeo: kein Schlüssel");
     const res = await fetch(`${base}${path}`, {
-      headers: { cookie: await login(), accept: "application/json" },
+      headers: { authorization: `Bearer ${key}`, accept: "application/json" },
     });
-    if (!res.ok) throw new Error(`KEPgeo: ${path} ${res.status}`);
+    if (!res.ok) {
+      // 429 отличается от 401 намеренно: «слишком часто» лечится паузой, а не
+      // перевыпуском ключа. Смешать их значило бы менять ключ на ровном месте.
+      if (res.status === 429) throw new Error("KEPgeo: zu viele Anfragen");
+      if (res.status === 401) throw new Error("KEPgeo: Schlüssel ungültig");
+      throw new Error(`KEPgeo: ${path} ${res.status}`);
+    }
     return (await res.json()) as T;
   }
 
   async function listVehicles(): Promise<TelematicsVehicle[]> {
-    const devices = await get<KepgeoDevice[]>("/api/devices");
-    return (devices ?? []).map((d) => ({
-      // uniqueId — заводской номер трекера, он же ключ связи с машиной.
-      externalId: String(d.uniqueId ?? d.id ?? ""),
-      name: d.name ?? "",
-      // Госномер в Traccar кладут в атрибут; если его нет — берём имя.
-      plate: String(d.attributes?.plate ?? d.attributes?.licensePlate ?? d.name ?? ""),
-    })).filter((v) => v.externalId);
+    const тело = await get<{ vehicles?: KepgeoVehicle[]; problems?: KepgeoProblem[] }>(
+      "/v1/vehicles",
+    );
+    // Машины, которые в связь не идут, KEPgeo называет отдельно — с причиной.
+    // Молчаливое исчезновение машины из списка хуже любой ошибки: человек
+    // ищет её месяцами и не находит, куда смотреть.
+    for (const беда of тело.problems ?? []) {
+      console.warn(
+        `KEPgeo: машина «${беда.name ?? беда.trackerId}» не участвует в связи (${беда.reason})`,
+      );
+    }
+    return (тело.vehicles ?? [])
+      .map((v) => ({
+        // Постоянный номер машины, а не номер трекера: сгоревший трекер
+        // меняют, и по номеру железа история пробега оборвалась бы.
+        externalId: String(v.id ?? ""),
+        name: v.name ?? "",
+        plate: v.plate ?? v.name ?? "",
+      }))
+      .filter((v) => v.externalId);
   }
 
-  /** Свежие точки по всем устройствам, разложенные по внешнему id. */
   async function readings(externalIds: string[]): Promise<Map<string, TelematicsReading>> {
-    const wanted = new Set(externalIds);
-    const [devices, positions] = await Promise.all([
-      get<KepgeoDevice[]>("/api/devices"),
-      get<KepgeoPosition[]>("/api/positions"),
-    ]);
-    // Позиция ссылается на числовой id устройства, а связь у нас по uniqueId.
-    const idToExternal = new Map(
-      (devices ?? []).map((d) => [String(d.id), String(d.uniqueId ?? d.id ?? "")]),
-    );
-
     const out = new Map<string, TelematicsReading>();
-    for (const p of positions ?? []) {
-      const externalId = idToExternal.get(String(p.deviceId));
-      if (!externalId || !wanted.has(externalId)) continue;
-      const a = p.attributes ?? {};
+    if (externalIds.length === 0) return out;
+    // Спрашиваем поимённо: на трёхстах машинах отдавать всё разом — лишний
+    // трафик каждые несколько минут.
+    const запрос = externalIds
+      .map((id) => `vehicle=${encodeURIComponent(id)}`)
+      .join("&");
+    const тело = await get<{ readings?: KepgeoReading[] }>(`/v1/readings?${запрос}`);
 
-      // Пробег: два разных числа с разными единицами, и перепутать их нельзя.
-      // `totalDistance` Traccar накапливает сам, всегда в метрах.
-      // `odometer` приходит от устройства в ЕГО единицах и, если машина отдаёт
-      // шину, это настоящий одометр. Какое из них верно для конкретного парка,
-      // выясняется на живом железе — до тех пор берём документированное.
-      const deviceOdo = num(a.odometer);
-      const totalMeters = num(a.totalDistance);
-      const useDevice = deviceOdo != null && config.odometerFromDevice === true;
-
-      const speedKnots = num(p.speed);
+    for (const r of тело.readings ?? []) {
+      if (!r.vehicleId) continue;
       const reading: TelematicsReading = {
-        odometerRaw: useDevice ? deviceOdo : totalMeters,
-        odometerUnit: useDevice ? config.odometerUnit ?? "km" : "m",
-        fuelPercent: num(a.fuelLevel),
-        // Литры приходят отдельным параметром, когда его читает ECAN02
-        // (Teltonika AVL 84, точность 0,1 л). `fuel` не берём: у разных
-        // устройств это то литры, то проценты.
-        fuelLiters: num(a.fuelLiters),
-        // Накопительный счётчик расхода (AVL 86, Total Fuel Used). Считает
-        // блок управления по форсункам — для аудита это точное число, в
-        // отличие от уровня в баке.
-        totalFuelUsedLiters: num(a.fuelConsumption) ?? num(a.totalFuelUsed) ?? num(a.fuelUsed),
-        // Traccar отдаёт скорость в узлах — переводим, иначе «10» прочитается
-        // как «стоит», хотя это восемнадцать километров в час.
-        speedKmh: speedKnots != null ? Math.round(speedKnots * 1.852) : undefined,
-        // Зажигание надёжнее скорости: заглушённая машина точно не едет.
-        moving: typeof a.ignition === "boolean" ? a.ignition && (speedKnots ?? 0) > 1 : undefined,
-        at: p.fixTime ?? p.deviceTime ?? p.serverTime ?? null,
+        // Метры — и это сказано в имени поля, а не в документации.
+        odometerRaw: num(r.odometerMeters),
+        odometerUnit: "m",
+        fuelPercent: num(r.fuelPercent),
+        fuelLiters: num(r.fuelLiters),
+        totalFuelUsedLiters: num(r.totalFuelUsedLiters),
+        // Уже километры в час: KEPgeo перевёл их у себя. Второй перевод
+        // сделал бы из пятидесяти километров девяносто три.
+        speedKmh: num(r.speedKmh),
+        moving: typeof r.moving === "boolean" ? r.moving : undefined,
+        at: r.fixTime ?? null,
       };
       reading.odometerKm = odometerKm(reading) ?? undefined;
-      out.set(externalId, reading);
+      out.set(r.vehicleId, reading);
     }
     return out;
   }
