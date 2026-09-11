@@ -9,7 +9,14 @@ import { addCard, updateCard } from "@/lib/actions/cards";
 import { Spinner } from "@/components/ui/spinner";
 import type { FuelCard } from "@/types/database";
 
-export function CardForm({ card }: { card?: FuelCard }) {
+export function CardForm({
+  card,
+  returnTo,
+}: {
+  card?: FuelCard;
+  /** Куда уйти после записи — когда форма открыта отдельным экраном. */
+  returnTo?: string;
+}) {
   const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
@@ -41,6 +48,10 @@ export function CardForm({ card }: { card?: FuelCard }) {
       const r = card ? await updateCard(card.id, input) : await addCard(input);
       if (!r.ok) {
         setError(tError(r.error));
+        return;
+      }
+      if (returnTo) {
+        router.push(returnTo);
         return;
       }
       router.refresh();

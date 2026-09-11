@@ -7,6 +7,7 @@ import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { getCards } from "@/lib/cards/query";
 import { needsAttention, overspendPct } from "@/lib/cards/logic";
 import { CardForm } from "@/components/cards/card-form";
+import { FocusScreen } from "@/components/ui/focus-screen";
 import { CardLine } from "@/components/cards/card-line";
 import { FleetSearchList } from "@/components/fleet/fleet-search-list";
 import { MonthSwitcher } from "@/components/cards/month-switcher";
@@ -18,7 +19,7 @@ type Filter = "all" | "overspend" | "expiring" | "blocked";
 export default async function CardsRegistryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ f?: string; m?: string }>;
+  searchParams: Promise<{ f?: string; m?: string; add?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -55,6 +56,18 @@ export default async function CardsRegistryPage({
   const href = (f: Filter) =>
     `/cards/registry?${new URLSearchParams(f === "all" ? { m: month } : { f, m: month })}`;
   const monthLiters = visible.reduce((sum, c) => sum + c.spentInMonth, 0);
+
+  // Новая карта — отдельным экраном: реестр остаётся на своей странице, а после
+  // сохранения форма возвращает к нему, где карта уже в списке.
+  if (canEdit && sp.add) {
+    return (
+      <FocusScreen title={t(locale, "fcAdd")}>
+        <div className="rounded-2xl bg-card p-4 shadow-sm">
+          <CardForm returnTo="/cards/registry" />
+        </div>
+      </FocusScreen>
+    );
+  }
 
   return (
     <div className="space-y-3">
@@ -110,15 +123,12 @@ export default async function CardsRegistryPage({
       />
 
       {canEdit && (
-        <details className="group rounded-2xl bg-card p-4 shadow-sm">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
-            ＋ {t(locale, "fcAdd")}
-            <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
-          </summary>
-          <div className="mt-3">
-            <CardForm />
-          </div>
-        </details>
+        <Link
+          href="/cards/registry?add=1"
+          className="flex items-center gap-2 rounded-2xl bg-card p-4 text-sm font-medium shadow-sm hover:bg-muted"
+        >
+          ＋ {t(locale, "fcAdd")}
+        </Link>
       )}
 
       <p className="rounded-2xl border border-dashed border-border p-4 text-xs text-muted-foreground">

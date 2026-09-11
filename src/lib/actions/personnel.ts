@@ -33,6 +33,10 @@ async function requireSickLeaveAccess() {
   if (!hasOrgContext(session)) {
     throw new Error("Unauthorized");
   }
+  // Больничные закрыты для провайдера самой базой (миграция 038, ст. 9 DSGVO:
+  // данные о здоровье). Проверяем и здесь, чтобы отказ пришёл объяснением, а не
+  // пятисоткой из RLS: интерфейс кнопку прячет, но действие зовут и напрямую.
+  if (session.isPlatformAdmin) throw new Error("sickProviderBlocked");
   const canAccess =
     canEditModule(session, "hr") ||
     canEditModule(session, "scheduling");

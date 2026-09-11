@@ -102,6 +102,23 @@ export default async function TeamSettingsPage() {
       <div className="mb-4">
         <AddAccountForm viewerIsOwner={viewerIsOwner} />
       </div>
+
+      {/* Правила приёма живут здесь, а не в общем списке настроек: это устройство
+          процесса для тех же людей, которым тут раздают права. Заодно экран
+          закрыт 2FA, как и всё остальное в этом разделе. */}
+      <Link
+        href="/settings/onboarding"
+        className="mb-4 flex items-center gap-3 rounded-2xl bg-card p-4 text-sm font-medium shadow-sm hover:bg-muted"
+      >
+        <AppIcon name="users" className="size-5 text-muted-foreground" />
+        <span className="min-w-0">
+          {t(locale, "onboardingSettings")}
+          <span className="block text-xs font-normal text-muted-foreground">
+            {t(locale, "onboardingSettingsDesc")}
+          </span>
+        </span>
+        <AppIcon name="chevron" className="ml-auto size-4 shrink-0 -rotate-90 text-muted-foreground" />
+      </Link>
       <div className="space-y-2">
         {profiles.map(({ member, profile }) => {
           const linkedEmployee = employeeByUserId.get(member.user_id);

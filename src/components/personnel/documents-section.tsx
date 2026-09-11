@@ -1,8 +1,11 @@
 // src/components/personnel/documents-section.tsx
 import { addEmployeeDocument, updateEmployeeDocument, deleteEmployeeDocument } from "@/lib/actions/personnel";
+import { redirect } from "next/navigation";
+import { setEmployeeDetails } from "@/lib/actions/employees";
+import { LicenceDocFields } from "@/components/personnel/licence-doc-fields";
 import { documentStatus, type DocumentStatus } from "@/lib/personnel/documents";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { Input, Label, Select } from "@/components/ui/input";
+import { Input, Label } from "@/components/ui/input";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { DocumentType, EmployeeDocument } from "@/types/database";
 
@@ -27,11 +30,35 @@ const STATUS_BADGE: Record<DocumentStatus, string> = {
   no_expiry: "bg-muted text-muted-foreground",
 };
 
+/**
+ * Категории из формы — только когда документ действительно удостоверение.
+ *
+ * Иначе сохранение любого другого документа стирало бы права: полей в форме
+ * нет, `getAll` возвращает пустой список, и он выглядит как «снял все галочки».
+ * Такую потерю никто не заметит до дня, когда водителя надо ставить на тур.
+ *
+ * Функция лежит на уровне модуля, а не внутри компонента, СПЕЦИАЛЬНО: серверное
+ * действие в разметке замыкает всё, что видит вокруг себя, и функцию из
+ * замыкания React передать клиенту не может — страница падает уже в рантайме,
+ * сборка этого не ловит.
+ */
+async function saveLicence(employeeId: string, formData: FormData, docType: DocumentType) {
+  if (docType !== "drivers_license") return;
+  await setEmployeeDetails({
+    employee_id: employeeId,
+    licence_categories: formData.getAll("licence_categories").map(String),
+    licence_country: String(formData.get("licence_country") ?? "").trim() || null,
+  });
+}
+
 export function DocumentsSection({
   employeeId,
   documents,
   today,
   locale,
+  licenceCategories = [],
+  licenceCountry = null,
+  returnTo,
   showList = true,
   showAdd = true,
   canEdit = true,
@@ -40,6 +67,15 @@ export function DocumentsSection({
   documents: EmployeeDocument[];
   today: string;
   locale: Locale;
+  /** Категории и страна — данные человека, форма документа их только спрашивает. */
+  licenceCategories?: string[];
+  licenceCountry?: string | null;
+  /**
+   * Куда уйти после записи. Задан, когда форма открыта отдельным экраном:
+   * человек нажал «Сохранить» — значит, он закончил, и место документа теперь
+   * в списке, а не в пустой форме.
+   */
+  returnTo?: string;
   showList?: boolean;
   showAdd?: boolean;
   canEdit?: boolean;
@@ -48,14 +84,17 @@ export function DocumentsSection({
     "use server";
     // Trimmed-or-null: blank/whitespace optional fields become null.
     const field = (key: string) => String(formData.get(key) ?? "").trim() || null;
+    const docType = String(formData.get("doc_type")) as DocumentType;
     await addEmployeeDocument({
       employee_id: employeeId,
-      doc_type: String(formData.get("doc_type")) as DocumentType,
+      doc_type: docType,
       provider: field("provider"),
       number: field("number"),
       issued_on: field("issued_on"),
       expires_on: field("expires_on"),
     });
+    await saveLicence(employeeId, formData, docType);
+    if (returnTo) redirect(returnTo);
   }
 
   return (
@@ -98,24 +137,26 @@ export function DocumentsSection({
                     action={async (formData: FormData) => {
                       "use server";
                       const field = (k: string) => String(formData.get(k) ?? "").trim() || null;
+                      const docType = String(formData.get("doc_type")) as DocumentType;
                       await updateEmployeeDocument({
                         id: doc.id,
                         employee_id: employeeId,
-                        doc_type: String(formData.get("doc_type")) as DocumentType,
+                        doc_type: docType,
                         provider: field("provider"),
                         number: field("number"),
                         issued_on: field("issued_on"),
                         expires_on: field("expires_on"),
                       });
+                      await saveLicence(employeeId, formData, docType);
                     }}
                     className="space-y-2"
                   >
-                    <Select name="doc_type" defaultValue={doc.doc_type}>
-                      <option value="contract">{t(locale, "contractDoc")}</option>
-                      <option value="ausweis">{t(locale, "ausweisDoc")}</option>
-                      <option value="drivers_license">{t(locale, "licenseDoc")}</option>
-                      <option value="other">{t(locale, "otherDoc")}</option>
-                    </Select>
+                    <LicenceDocFields
+                      locale={locale}
+                      defaultType={doc.doc_type}
+                      categories={licenceCategories}
+                      country={licenceCountry}
+                    />
                     <div className="grid grid-cols-2 gap-2">
                       <Input name="provider" defaultValue={doc.provider ?? ""} placeholder={t(locale, "provider")} />
                       <Input name="number" defaultValue={doc.number ?? ""} placeholder={t(locale, "docNumber")} />
@@ -153,18 +194,19 @@ export function DocumentsSection({
 
       {showAdd && canEdit && (
       <form action={addDoc} className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}>
-        <p className="text-xs font-semibold text-muted-foreground">
-          {t(locale, "addDocument")}
-        </p>
-        <div>
-          <Label htmlFor="doc_type">{t(locale, "documentType")}</Label>
-          <Select id="doc_type" name="doc_type" defaultValue="ausweis">
-            <option value="contract">{t(locale, "contractDoc")}</option>
-            <option value="ausweis">{t(locale, "ausweisDoc")}</option>
-            <option value="drivers_license">{t(locale, "licenseDoc")}</option>
-            <option value="other">{t(locale, "otherDoc")}</option>
-          </Select>
-        </div>
+        {/* Подпись — только под списком: на отдельном экране заголовок в шапке. */}
+        {showList && (
+          <p className="text-xs font-semibold text-muted-foreground">
+            {t(locale, "addDocument")}
+          </p>
+        )}
+        <LicenceDocFields
+          locale={locale}
+          defaultType="ausweis"
+          categories={licenceCategories}
+          country={licenceCountry}
+          id="doc_type"
+        />
         <div className="grid grid-cols-2 gap-2">
           <div>
             <Label htmlFor="provider">{t(locale, "provider")}</Label>

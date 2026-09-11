@@ -1,5 +1,4 @@
 // src/app/(app)/employees/[id]/page.tsx
-import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -25,6 +24,7 @@ const DOC_TYPE_LABEL: Record<string, string> = {
 };
 import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { DocumentsSection } from "@/components/personnel/documents-section";
+import { FocusScreen } from "@/components/ui/focus-screen";
 import { AusweisNoticeSection } from "@/components/personnel/ausweis-notice-section";
 import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
@@ -40,7 +40,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
-import { LICENCE_CATEGORIES, formatLicenceCategories } from "@/lib/personnel/licence";
+import { formatLicenceCategories } from "@/lib/personnel/licence";
 import { formatIban, formatSvNumber, formatTaxId, parsePersonalIds } from "@/lib/personnel/ids";
 import { adjustmentForBalance, remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
 import { parseNumber } from "@/lib/import/values";
@@ -92,7 +92,11 @@ export default async function EmployeeDetailPage({
   const canEditNotices = canEditModule(session, "hr") || canEditModule(session, "compliance");
   // sick_leaves: RLS пишет только hr|scheduling (fleet видит, кто на больничном,
   // но не оформляет) — уже отдельный canEdit тут не годится, см. personnel.ts.
-  const canEditSickLeave = canEditModule(session, "hr") || canEditModule(session, "scheduling");
+  // Провайдеру больничные закрыты политикой БД — кнопку не показываем, иначе
+  // она обещает действие, которое отобьётся отказом.
+  const canSeeSickLeave = !session.isPlatformAdmin;
+  const canEditSickLeave =
+    canSeeSickLeave && (canEditModule(session, "hr") || canEditModule(session, "scheduling"));
   const showEdit = canEdit && sp.edit === "1";
   const showAddDoc = canEdit && sp.add === "doc";
   const showAddSick = canEditSickLeave && sp.add === "sick";
@@ -243,14 +247,15 @@ export default async function EmployeeDetailPage({
       is_flex: formData.get("is_flex") === "on",
       personal_ids: personalIds.values,
       job_role: String(formData.get("job_role") ?? e.job_role) as JobRole,
-      licence_categories: formData.getAll("licence_categories").map(String),
-      licence_country: String(formData.get("licence_country") ?? "").trim() || null,
       // Пустое поле — «не указано», а не ноль детей: разница существенная.
       children_count: childrenRaw ? (parseNumber(childrenRaw) ?? null) : null,
       vacation_days_per_year: entitlement == null ? null : Math.round(entitlement),
       vacation_prorated: prorated,
       vacation_days_adjustment: adjustmentDays,
     });
+    // Правка — отдельный экран, и «Сохранить» его закрывает: человек хочет
+    // увидеть карточку с новыми данными, а не ту же форму ещё раз.
+    redirect(`/employees/${id}`);
   }
 
   // У старых записей first_name/last_name пустые, но есть full_name — разбираем его,
@@ -422,39 +427,29 @@ export default async function EmployeeDetailPage({
     fullName: nameByUserId.get(m.user_id) ?? "",
   }));
 
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-end gap-2">
-        {canEdit && <EmployeeActionsMenu employeeId={id} canAddSickLeave={canEditSickLeave} />}
-      </div>
-
-      {/* Панели из меню «⋯» */}
-      {showAddDoc && (
-        <div className="mb-1">
-          <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-semibold">{t(locale, "addDocument")}</p>
-            <Link href={`/employees/${id}`} className="text-xs text-muted-foreground hover:underline">
-              ✕ {t(locale, "cancel")}
-            </Link>
-          </div>
+  // Действие из меню «⋯» — отдельным экраном, а не плашкой над карточкой:
+  // форма занимает страницу целиком, «Сохранить» возвращает обратно в карточку,
+  // где запись уже видна на своём месте.
+  if (showAddDoc || showAddSick || showEdit) {
+    const back = `/employees/${id}`;
+    return (
+      <FocusScreen
+        title={t(locale, showAddDoc ? "addDocument" : showAddSick ? "addSickLeave" : "editEmployee")}
+      >
+        {showAddDoc && (
           <DocumentsSection
             employeeId={id}
             documents={(documents as EmployeeDocument[]) ?? []}
             today={today}
             locale={locale}
+            licenceCategories={e.licence_categories ?? []}
+            licenceCountry={e.licence_country ?? null}
             showList={false}
             showAdd
+            returnTo={back}
           />
-        </div>
-      )}
-      {showAddSick && (
-        <div className="mb-1">
-          <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-semibold">{t(locale, "addSickLeave")}</p>
-            <Link href={`/employees/${id}`} className="text-xs text-muted-foreground hover:underline">
-              ✕ {t(locale, "cancel")}
-            </Link>
-          </div>
+        )}
+        {showAddSick && (
           <SickLeaveSection
             employeeId={id}
             leaves={(sickLeaves as SickLeave[]) ?? []}
@@ -463,18 +458,11 @@ export default async function EmployeeDetailPage({
             showList={false}
             showAdd
             canEdit={canEditSickLeave}
+            returnTo={back}
           />
-        </div>
-      )}
-
-      {showEdit && (
+        )}
+        {showEdit && (
       <section className="rounded-2xl bg-card p-4 shadow-sm">
-        <div className="mb-2 flex items-center justify-between">
-          <p className="text-sm font-semibold">{t(locale, "editEmployee")}</p>
-          <Link href={`/employees/${id}`} className="text-xs text-muted-foreground hover:underline">
-            ✕ {t(locale, "cancel")}
-          </Link>
-        </div>
         <div className="mb-4">
           <EmployeePhotoForm employeeId={id} currentUrl={photoUrl} fullName={e.full_name} />
         </div>
@@ -513,44 +501,6 @@ export default async function EmployeeDetailPage({
             </div>
           </div>
           <Checkbox name="is_flex" label={t(locale, "flexDriver")} defaultChecked={e.is_flex} />
-          {/* Права — рабочие данные, а не кадровые: по категориям решают, кого
-              можно посадить за конкретный фургон. Поэтому здесь, а не в
-              защищённом блоке рядом со Steuer-ID.
-              Галочки, а не поле ввода: набранное руками «B1» или кириллическую
-              «Х» пришлось бы молча отбрасывать, а тихо терять категорию нельзя. */}
-          <fieldset className="space-y-2 rounded-xl border border-border p-3">
-            <legend className="px-1 text-xs font-semibold text-muted-foreground">
-              {t(locale, "licenceSection")}
-            </legend>
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              {LICENCE_CATEGORIES.map((c) => (
-                <label key={c} className="flex min-h-11 items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    name="licence_categories"
-                    value={c}
-                    defaultChecked={(e.licence_categories ?? []).includes(c)}
-                    className="size-5 rounded"
-                  />
-                  {c}
-                </label>
-              ))}
-            </div>
-            <div className="max-w-40">
-              <Label htmlFor="licence_country">{t(locale, "licenceCountry")}</Label>
-              <Input
-                id="licence_country"
-                name="licence_country"
-                maxLength={2}
-                autoCapitalize="characters"
-                autoComplete="off"
-                spellCheck={false}
-                pattern="[A-Za-z]{2}"
-                placeholder="DE"
-                defaultValue={e.licence_country ?? ""}
-              />
-            </div>
-          </fieldset>
           <div>
             <Label htmlFor="phone">{t(locale, "phone")}</Label>
             <Input id="phone" name="phone" type="tel" inputMode="tel" defaultValue={e.phone} />
@@ -637,7 +587,17 @@ export default async function EmployeeDetailPage({
           </SubmitButton>
         </form>
       </section>
-      )}
+        )}
+      </FocusScreen>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-end gap-2">
+        {canEdit && <EmployeeActionsMenu employeeId={id} canAddSickLeave={canEditSickLeave} />}
+      </div>
+
 
       {/* Карточка сотрудника — ключевая информация */}
       <section className="rounded-2xl bg-card p-4 shadow-sm">
@@ -737,6 +697,8 @@ export default async function EmployeeDetailPage({
         documents={(documents as EmployeeDocument[]) ?? []}
         today={today}
         locale={locale}
+        licenceCategories={e.licence_categories ?? []}
+        licenceCountry={e.licence_country ?? null}
         showAdd={false}
         canEdit={canEdit}
       />
@@ -752,14 +714,23 @@ export default async function EmployeeDetailPage({
         </section>
       )}
 
-      <SickLeaveSection
-        employeeId={id}
-        leaves={(sickLeaves as SickLeave[]) ?? []}
-        today={today}
-        locale={locale}
-        showAdd={false}
-        canEdit={canEditSickLeave}
-      />
+      {canSeeSickLeave ? (
+        <SickLeaveSection
+          employeeId={id}
+          leaves={(sickLeaves as SickLeave[]) ?? []}
+          today={today}
+          locale={locale}
+          showAdd={false}
+          canEdit={canEditSickLeave}
+        />
+      ) : (
+        // Пустой список здесь врал бы: «больничных нет» и «больничные не видны»
+        // — разные вещи, и по первому принимают решения.
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-1 text-sm font-semibold">{t(locale, "sickLeaves")}</p>
+          <p className="text-sm text-muted-foreground">{t(locale, "sickProviderBlocked")}</p>
+        </section>
+      )}
 
       {canEdit && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">

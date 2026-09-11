@@ -9,6 +9,7 @@ import {
 import { MonthAbsenceCalendar } from "@/components/scheduling/month-absence-calendar";
 import { YearPlanGrid } from "@/components/scheduling/year-plan-grid";
 import { LeaveManager } from "@/components/scheduling/leave-manager";
+import { FocusScreen } from "@/components/ui/focus-screen";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import type { Leave, SickLeave } from "@/types/database";
@@ -157,6 +158,25 @@ export default async function SchedulingPage({
     );
   }
 
+  // Добавление отсутствия — отдельным экраном, а не формой над календарём:
+  // «Сохранить» возвращает к календарю, где отпуск уже отрисован.
+  if (showAddLeave) {
+    return (
+      <FocusScreen
+        title={t(locale, "addLeave")}
+      >
+        <LeaveManager
+          employees={empList}
+          leaves={(leaves as Leave[] | null) ?? []}
+          locale={locale}
+          showAddForm
+          showList={false}
+          returnTo="/scheduling"
+        />
+      </FocusScreen>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
@@ -169,14 +189,13 @@ export default async function SchedulingPage({
         />
       </div>
 
-      {showAddLeave && (
-        <LeaveManager
-          employees={empList}
-          leaves={(leaves as Leave[] | null) ?? []}
-          locale={locale}
-          showAddForm
-          showList={false}
-        />
+      {/* Больничные провайдеру не видны (миграция 038, ст. 9 DSGVO). Без этой
+          строки календарь у него выглядел бы полным, а дни болезни просто
+          отсутствовали — и по такому календарю ставили бы людей на туры. */}
+      {session.isPlatformAdmin && (
+        <p className="rounded-2xl bg-card p-3 text-xs text-muted-foreground shadow-sm">
+          {t(locale, "sickProviderBlocked")}
+        </p>
       )}
 
       <div className="flex gap-3">

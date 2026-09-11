@@ -1,4 +1,5 @@
 // src/components/personnel/sick-leave-section.tsx
+import { redirect } from "next/navigation";
 import { addSickLeave, endSickLeave } from "@/lib/actions/personnel";
 import { sickLeaveStats } from "@/lib/personnel/sick-leave";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -11,6 +12,7 @@ export function SickLeaveSection({
   leaves,
   today,
   locale,
+  returnTo,
   showList = true,
   showAdd = true,
   canEdit = true,
@@ -19,6 +21,8 @@ export function SickLeaveSection({
   leaves: SickLeave[];
   today: string;
   locale: Locale;
+  /** Куда уйти после записи — когда форма открыта отдельным экраном. */
+  returnTo?: string;
   showList?: boolean;
   showAdd?: boolean;
   canEdit?: boolean;
@@ -33,6 +37,7 @@ export function SickLeaveSection({
       ends_on: String(formData.get("ends_on") ?? "").trim() || null,
       note: String(formData.get("note") ?? "").trim(),
     });
+    if (returnTo) redirect(returnTo);
   }
 
   return (
@@ -89,9 +94,13 @@ export function SickLeaveSection({
 
       {showAdd && canEdit && (
       <form action={add} className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}>
-        <p className="text-xs font-semibold text-muted-foreground">
-          {t(locale, "addSickLeave")}
-        </p>
+        {/* Подпись нужна, только когда форма стоит под списком: на отдельном
+            экране заголовок уже есть в шапке, и второй читается как ошибка. */}
+        {showList && (
+          <p className="text-xs font-semibold text-muted-foreground">
+            {t(locale, "addSickLeave")}
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <div>
             <Label htmlFor="starts_on">{t(locale, "sickFrom")}</Label>

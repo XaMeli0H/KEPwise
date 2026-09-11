@@ -1,4 +1,5 @@
 // src/components/fleet/vehicle-documents-section.tsx
+import { redirect } from "next/navigation";
 import { addVehicleDocument, updateVehicleDocument, deleteVehicleDocument } from "@/lib/actions/vehicle-documents";
 import { documentStatus, type DocumentStatus } from "@/lib/personnel/documents";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -49,6 +50,7 @@ export function VehicleDocumentsSection({
   fileUrls = {},
   today,
   locale,
+  returnTo,
   showList = true,
   showAdd = true,
   canEdit = true,
@@ -59,6 +61,8 @@ export function VehicleDocumentsSection({
   fileUrls?: Record<string, string>;
   today: string;
   locale: Locale;
+  /** Куда уйти после записи — когда форма открыта отдельным экраном. */
+  returnTo?: string;
   showList?: boolean;
   showAdd?: boolean;
   canEdit?: boolean;
@@ -77,6 +81,7 @@ export function VehicleDocumentsSection({
       expires_on: field("expires_on"),
       file: file instanceof File ? file : null,
     });
+    if (returnTo) redirect(returnTo);
   }
 
   const byType = new Map<VehicleDocumentType, VehicleDocument[]>();
@@ -220,7 +225,9 @@ export function VehicleDocumentsSection({
 
       {showAdd && canEdit && (
         <form action={addDoc} className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}>
-          <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addDocument")}</p>
+          {showList && (
+            <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addDocument")}</p>
+          )}
           <VehicleDocTypeFields idPrefix="new-doc" />
           <div className="grid grid-cols-2 gap-2">
             <div>

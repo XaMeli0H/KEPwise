@@ -10,12 +10,13 @@ import { isLowStock, itemFitsVehicle, modelKey, stockValue } from "@/lib/worksho
 import { StockSections } from "@/components/workshop/stock-sections";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { StockItemForm } from "@/components/workshop/stock-item-form";
+import { FocusScreen } from "@/components/ui/focus-screen";
 import { ModelFilter } from "@/components/workshop/model-filter";
 
 export default async function WorkshopStockPage({
   searchParams,
 }: {
-  searchParams: Promise<{ model?: string; archived?: string }>;
+  searchParams: Promise<{ model?: string; archived?: string; add?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -36,6 +37,17 @@ export default async function WorkshopStockPage({
   const low = items.filter((i) => isLowStock(i.balance, i.min_quantity));
   const lowCount = low.length;
   const value = stockValue(items);
+
+  // Новая позиция склада — отдельным экраном, а сохранение возвращает к списку.
+  if (canEdit && sp.add) {
+    return (
+      <FocusScreen title={t(locale, "wsAddItem")}>
+        <div className="rounded-2xl bg-card p-4 shadow-sm">
+          <StockItemForm models={models} returnTo="/workshop/stock" />
+        </div>
+      </FocusScreen>
+    );
+  }
 
   return (
     <div className="space-y-3">
@@ -85,15 +97,12 @@ export default async function WorkshopStockPage({
       <StockSections items={visible} vehicles={vehicles} canEdit={canEdit} />
 
       {canEdit && !showArchived && (
-        <details className="group rounded-2xl bg-card p-4 shadow-sm">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
-            ＋ {t(locale, "wsAddItem")}
-            <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
-          </summary>
-          <div className="mt-3">
-            <StockItemForm models={models} />
-          </div>
-        </details>
+        <Link
+          href="/workshop/stock?add=1"
+          className="flex items-center gap-2 rounded-2xl bg-card p-4 text-sm font-medium shadow-sm hover:bg-muted"
+        >
+          ＋ {t(locale, "wsAddItem")}
+        </Link>
       )}
 
       {archivedItems.length > 0 && (

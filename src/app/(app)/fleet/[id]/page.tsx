@@ -15,6 +15,7 @@ import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
 import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
+import { FocusScreen } from "@/components/ui/focus-screen";
 import { VehicleCoverage } from "@/components/insurance/vehicle-coverage";
 import { coverageForVehicle } from "@/lib/insurance/coverage";
 import { VehicleHistorySection } from "@/components/fleet/vehicle-history-section";
@@ -230,6 +231,45 @@ export default async function VehicleDetailPage({
       active ? "bg-accent text-accent-foreground" : "bg-card text-muted-foreground"
     }`;
 
+  // Действие из меню «⋯» — отдельным экраном: форма занимает страницу целиком,
+  // а «Сохранить» возвращает в карточку авто, где запись уже на своём месте.
+  const focusAddTask = canEditFleet && showAddTask;
+  const focusAddDoc = canEditDocs && showAddDoc;
+  const focusEdit = canEditFleet && showEdit;
+  if (focusAddTask || focusAddDoc || focusEdit) {
+    const back = `/fleet/${id}`;
+    return (
+      <FocusScreen
+        title={t(locale, focusAddTask ? "addTask" : focusAddDoc ? "addDocument" : "editVehicle")}
+      >
+        {focusAddTask && (
+          <VehicleTasksSection vehicleId={id} tasks={tasks} showList={false} showAdd returnTo={back} />
+        )}
+        {focusAddDoc && (
+          <VehicleDocumentsSection
+            vehicleId={id}
+            documents={(vehicleDocs as VehicleDocument[]) ?? []}
+            fileUrls={docFileUrls}
+            today={today}
+            locale={locale}
+            showList={false}
+            showAdd
+            returnTo={back}
+          />
+        )}
+        {focusEdit && (
+          <section className="rounded-2xl bg-card p-4 shadow-sm">
+            <VehicleForm
+              vehicle={v}
+              employees={(employees as EmployeeRef[]) ?? []}
+              occupiedBy={occupiedBy}
+            />
+          </section>
+        )}
+      </FocusScreen>
+    );
+  }
+
   return (
     <div>
       <div className="mb-3 flex items-center justify-end gap-2">
@@ -352,53 +392,6 @@ export default async function VehicleDetailPage({
         </div>
       ) : (
       <>
-      {/* Панели по действию из меню «⋯» */}
-      {canEditFleet && showAddTask && (
-        <div className="mb-4">
-          <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-semibold">{t(locale, "addTask")}</p>
-            <Link href={`/fleet/${id}`} className="text-xs text-muted-foreground hover:underline">
-              ✕ {t(locale, "cancel")}
-            </Link>
-          </div>
-          <VehicleTasksSection vehicleId={id} tasks={tasks} showList={false} showAdd />
-        </div>
-      )}
-      {canEditDocs && showAddDoc && (
-        <div className="mb-4">
-          <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-semibold">{t(locale, "addDocument")}</p>
-            <Link href={`/fleet/${id}`} className="text-xs text-muted-foreground hover:underline">
-              ✕ {t(locale, "cancel")}
-            </Link>
-          </div>
-          <VehicleDocumentsSection
-            vehicleId={id}
-            documents={(vehicleDocs as VehicleDocument[]) ?? []}
-            fileUrls={docFileUrls}
-            today={today}
-            locale={locale}
-            showList={false}
-            showAdd
-          />
-        </div>
-      )}
-      {canEditFleet && showEdit && (
-        <div className="mb-4 rounded-2xl bg-card p-4 shadow-sm">
-          <div className="mb-3 flex items-center justify-between">
-            <p className="text-sm font-semibold">{t(locale, "editVehicle")}</p>
-            <Link href={`/fleet/${id}`} className="text-xs text-muted-foreground hover:underline">
-              ✕ {t(locale, "cancel")}
-            </Link>
-          </div>
-          <VehicleForm
-            vehicle={v}
-            employees={(employees as EmployeeRef[]) ?? []}
-            occupiedBy={occupiedBy}
-          />
-        </div>
-      )}
-
       {/* Карточка авто — ключевая информация */}
       <section className="mb-4 rounded-2xl bg-card p-4 shadow-sm">
         <div className="flex items-start justify-between gap-3">

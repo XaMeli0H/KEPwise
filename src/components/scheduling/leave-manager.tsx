@@ -1,5 +1,5 @@
 // src/components/scheduling/leave-manager.tsx
-import Link from "next/link";
+import { redirect } from "next/navigation";
 import { addLeave, deleteLeave } from "@/lib/actions/scheduling";
 import { LeaveEmployeeFilter } from "./leave-employee-filter";
 import { LeaveSplitHint } from "./leave-split-hint";
@@ -18,6 +18,7 @@ export function LeaveManager({
   employees,
   leaves,
   locale,
+  returnTo,
   showAddForm = true,
   showList = true,
   filterEmployeeId = "",
@@ -27,6 +28,8 @@ export function LeaveManager({
   employees: { id: string; full_name: string; remaining?: number | null }[];
   leaves: Leave[];
   locale: Locale;
+  /** Куда уйти после записи — когда форма открыта отдельным экраном. */
+  returnTo?: string;
   showAddForm?: boolean;
   showList?: boolean;
   filterEmployeeId?: string;
@@ -50,6 +53,7 @@ export function LeaveManager({
       ends_on: String(formData.get("ends_on")),
       status: "approved",
     });
+    if (returnTo) redirect(returnTo);
   }
 
   const row = (l: Leave) => (
@@ -118,11 +122,8 @@ export function LeaveManager({
       {showAddForm && (
       <form action={add} className={`space-y-3 ${showList ? "border-t border-border pt-3" : ""}`}>
         <div className="flex items-center justify-between">
-          <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addLeave")}</p>
-          {!showList && (
-            <Link href="/scheduling" className="text-xs text-muted-foreground hover:underline">
-              ✕ {t(locale, "cancel")}
-            </Link>
+          {showList && (
+            <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addLeave")}</p>
           )}
         </div>
         <div>

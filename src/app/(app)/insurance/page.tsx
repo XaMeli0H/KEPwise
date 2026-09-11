@@ -6,6 +6,7 @@ import { resolveLocale, t } from "@/lib/i18n/messages";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/components/ui/app-icon";
 import { PolicyForm } from "@/components/insurance/policy-form";
+import { FocusScreen } from "@/components/ui/focus-screen";
 import { PolicyRow } from "@/components/insurance/policy-row";
 import type { InsurancePolicy } from "@/types/database";
 
@@ -53,21 +54,13 @@ export default async function InsurancePage({
     { scope: "vehicle" as const, titleKey: "insScopeVehicle" },
   ];
 
-  return (
-    <div className="space-y-3">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold">{t(locale, "insTitle")}</h1>
-          <p className="text-sm text-muted-foreground">{t(locale, "insSubtitle")}</p>
-        </div>
-        {canEdit && !sp.add && (
-          <Link href="/insurance?add=1">
-            <Button className="px-3">＋ {t(locale, "insAddPolicy")}</Button>
-          </Link>
-        )}
-      </div>
-
-      {canEdit && sp.add && (
+  // Новый полис — отдельным экраном: список остаётся на своей странице, а после
+  // сохранения форма сама возвращает к нему (PolicyForm уходит на /insurance).
+  if (canEdit && sp.add) {
+    return (
+      <FocusScreen
+        title={t(locale, "insAddPolicy")}
+      >
         <PolicyForm
           locale={locale}
           vehicles={(vehicles ?? []).map((v) => ({
@@ -75,9 +68,25 @@ export default async function InsurancePage({
             label: `${v.fleet_number} · ${v.plate_number}`,
           }))}
         />
-      )}
+      </FocusScreen>
+    );
+  }
 
-      {rows.length === 0 && !sp.add && (
+  return (
+    <div className="space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-semibold">{t(locale, "insTitle")}</h1>
+          <p className="text-sm text-muted-foreground">{t(locale, "insSubtitle")}</p>
+        </div>
+        {canEdit && (
+          <Link href="/insurance?add=1">
+            <Button className="px-3">＋ {t(locale, "insAddPolicy")}</Button>
+          </Link>
+        )}
+      </div>
+
+      {rows.length === 0 && (
         <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
           {t(locale, "insNone")}
         </p>

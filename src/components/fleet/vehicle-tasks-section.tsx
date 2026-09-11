@@ -1,6 +1,7 @@
 "use client";
 
 import { AppIcon } from "@/components/ui/app-icon";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -26,17 +27,21 @@ const TYPE_KEY: Record<VehicleTaskType, string> = {
 export function VehicleTasksSection({
   vehicleId,
   tasks,
+  returnTo,
   showList = true,
   showAdd = true,
   canEdit = true,
 }: {
   vehicleId: string;
   tasks: VehicleTaskRow[];
+  /** Куда уйти после добавления — когда форма открыта отдельным экраном. */
+  returnTo?: string;
   showList?: boolean;
   showAdd?: boolean;
   canEdit?: boolean;
 }) {
   const { t } = useI18n();
+  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [title, setTitle] = useState("");
   const [taskType, setTaskType] = useState<VehicleTaskType>("tires");
@@ -54,6 +59,7 @@ export function VehicleTasksSection({
       setTitle("");
       setDueDate("");
       setTaskType("tires");
+      if (returnTo) router.push(returnTo);
     });
   }
 
@@ -120,7 +126,9 @@ export function VehicleTasksSection({
 
       {showAdd && (
       <div className={`space-y-3 ${showList ? "border-t border-border pt-3" : ""}`}>
-        <p className="text-xs font-semibold text-muted-foreground">{t("addTask")}</p>
+        {showList && (
+          <p className="text-xs font-semibold text-muted-foreground">{t("addTask")}</p>
+        )}
         <div>
           <Label htmlFor="task_title">{t("taskTitle")}</Label>
           <Input

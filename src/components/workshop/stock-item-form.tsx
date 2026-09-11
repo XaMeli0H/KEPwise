@@ -24,10 +24,13 @@ export function StockItemForm({
   models,
   item,
   onDone,
+  returnTo,
 }: {
   models: CompatibleModel[];
   item?: WorkshopItem;
   onDone?: () => void;
+  /** Куда уйти после записи — когда форма открыта отдельным экраном. */
+  returnTo?: string;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -70,6 +73,10 @@ export function StockItemForm({
       const r = item ? await updateStockItem(item.id, input) : await addStockItem(input);
       if (!r.ok) {
         setError(tError(r.error));
+        return;
+      }
+      if (returnTo) {
+        router.push(returnTo);
         return;
       }
       router.refresh();
