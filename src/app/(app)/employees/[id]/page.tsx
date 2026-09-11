@@ -1,4 +1,6 @@
 // src/app/(app)/employees/[id]/page.tsx
+import Link from "next/link";
+import { homePath } from "@/lib/auth/home";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -41,6 +43,7 @@ import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
 import { formatLicenceCategories } from "@/lib/personnel/licence";
+import { todayIn } from "@/lib/i18n/datetime";
 import { formatIban, formatSvNumber, formatTaxId, parsePersonalIds } from "@/lib/personnel/ids";
 import { adjustmentForBalance, remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
 import { parseNumber } from "@/lib/import/values";
@@ -83,7 +86,7 @@ export default async function EmployeeDetailPage({
     isAdmin(session) ||
     hasModuleAccess(session, "hr") ||
     hasModuleAccess(session, "fleet");
-  if (!canAccess) redirect("/fleet");
+  if (!canAccess) redirect(homePath(session));
   const canEdit = canEditModule(session, "hr") || canEditModule(session, "fleet");
   // § 2a — HR/compliance-артефакт: fleet-редактор без hr журнал не видит (RLS)
   // и фиксировать вручение не может — секцию ему не показываем вовсе.
@@ -166,7 +169,9 @@ export default async function EmployeeDetailPage({
     return { id: n.id, notified_on: n.notified_on, url };
   });
   const locale = resolveLocale(session.profile?.locale);
-  const today = new Date().toISOString().slice(0, 10);
+  // В поясе фирмы: статусы документов и стажа считаются от «сегодня», а UTC
+  // ночью даёт вчера.
+  const today = todayIn(session.organization.timezone);
   const year = Number(today.slice(0, 4));
   const leavesThisYear = (vacationLeaves as VacationLeaveLite[] | null) ?? [];
   // Отпуска и больничные одной лентой: вопрос у руководителя один — сколько
@@ -349,6 +354,14 @@ export default async function EmployeeDetailPage({
 
   // --- Доступ в приложение: связь сотрудника с аккаунтом организации ---
   const canManageAccess = isAdmin(session);
+  // Действия из team.ts требуют aal2 и КИДАЮТ, а не возвращают отказ. Без этой
+  // проверки админ без аутентификатора нажимал «Создать аккаунт» и получал
+  // английский экран ошибки вместо экрана настройки 2FA (прогон 11.09, B-4).
+  let accessAal2 = true;
+  if (canManageAccess) {
+    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    accessAal2 = aal?.currentLevel === "aal2";
+  }
   type MemberRow = {
     id: string;
     user_id: string;
@@ -455,6 +468,7 @@ export default async function EmployeeDetailPage({
             leaves={(sickLeaves as SickLeave[]) ?? []}
             today={today}
             locale={locale}
+            timezone={session.organization.timezone}
             showList={false}
             showAdd
             canEdit={canEditSickLeave}
@@ -653,6 +667,9 @@ export default async function EmployeeDetailPage({
         </section>
       )}
 
+      {/* Периоды по RLS читают кадры и планирование. Остальным блок не рисуем:
+          «Истории пока нет» у человека с действующим контрактом — ложь. */}
+      {(hasModuleAccess(session, "hr") || hasModuleAccess(session, "scheduling") || isAdmin(session)) && (
       <EmploymentHistory
         employeeId={id}
         periods={periods}
@@ -667,6 +684,7 @@ export default async function EmployeeDetailPage({
         canEdit={canEditModule(session, "hr")}
         timezone={session.organization.timezone}
       />
+      )}
 
       <OnboardingChecklist
         employeeId={id}
@@ -679,12 +697,18 @@ export default async function EmployeeDetailPage({
         isAdmin={isAdmin(session)}
       />
 
+      {canManageAccess && !accessAal2 && (
+        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
+          {t(locale, "twoFaTeamGate")}{" "}
+          <Link href="/settings/team" className="underline">{t(locale, "team")}</Link>
+        </p>
+      )}
       <EmployeeAccessSection
         employeeId={id}
         employeeName={e.full_name}
         linked={linkedAccount}
         unlinkedMembers={unlinkedMembers}
-        canManage={canManageAccess}
+        canManage={canManageAccess && accessAal2}
       />
 
       <div className="mb-4">
@@ -720,6 +744,7 @@ export default async function EmployeeDetailPage({
           leaves={(sickLeaves as SickLeave[]) ?? []}
           today={today}
           locale={locale}
+          timezone={session.organization.timezone}
           showAdd={false}
           canEdit={canEditSickLeave}
         />

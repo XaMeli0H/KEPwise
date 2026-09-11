@@ -119,7 +119,10 @@ export function RepairForm({
               placeholder={t("repairVehicleSearch")}
               className={field}
             />
-            <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} className={field} required>
+            {vehicleOptions.length === 0 && !vehicleSearch && (
+              <p className="text-sm text-muted-foreground">{t("emptyNoVehiclesHint")}</p>
+            )}
+            <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} className={field} required disabled={vehicleOptions.length === 0 && !vehicleSearch}>
               {!vehicleOptions.some((v) => v.id === vehicleId) && <option value="">—</option>}
               {vehicleOptions.map((v) => (
                 <option key={v.id} value={v.id}>{vehicleText(v)}</option>

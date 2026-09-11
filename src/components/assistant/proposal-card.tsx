@@ -3,6 +3,7 @@
 // Клик «Записать» вызывает существующий server action — гарды прав,
 // авторство и revalidate работают как при ручном вводе.
 import { useState, useTransition } from "react";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { AppIcon } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
 import { addInspection } from "@/lib/actions/inspection";
@@ -67,9 +68,10 @@ export function ProposalCard({
   /** Исход уходит в разговор — ассистент видит, что случилось. */
   onDone: (outcome: ProposalOutcome) => void;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [pending, start] = useTransition();
   const [state, setState] = useState<"idle" | ProposalOutcome>("idle");
+  const [reason, setReason] = useState<string | null>(null);
 
   function save() {
     start(async () => {
@@ -77,7 +79,10 @@ export function ProposalCard({
         await ACTIONS[proposal.action](proposal.payload);
         setState("saved");
         onDone("saved");
-      } catch {
+      } catch (e) {
+        // Объект ошибки раньше выбрасывался целиком, и переведённое объяснение
+        // (например, про ст. 9 DSGVO у провайдера) превращалось в «Ошибка».
+        setReason(tError(errorCode(e)));
         setState("failed");
         onDone("failed");
       }
@@ -130,7 +135,7 @@ export function ProposalCard({
           {state === "saved"
             ? `✓ ${t("assistSaved")}`
             : state === "failed"
-              ? t("error")
+              ? (reason ?? t("error"))
               : t("assistCancelled")}
         </p>
       )}

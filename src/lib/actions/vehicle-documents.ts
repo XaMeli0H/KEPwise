@@ -2,6 +2,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
@@ -14,11 +15,11 @@ const DOC_MAX_BYTES = 15 * 1024 * 1024;
 
 async function requireVehicleDocAccess() {
   const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new Error("Unauthorized");
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   const ok =
     canEditModule(session, "fleet") ||
     canEditModule(session, "maintenance");
-  if (!ok) throw new Error("Forbidden");
+  if (!ok) throw new ActionError("Forbidden");
   return session;
 }
 
@@ -30,7 +31,7 @@ async function uploadDocScan(
   vehicleId: string,
   file: File,
 ): Promise<string> {
-  if (file.size > DOC_MAX_BYTES) throw new Error("file_too_large");
+  if (file.size > DOC_MAX_BYTES) throw new ActionError("file_too_large");
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_") || "scan";
   const path = `${orgId}/${vehicleId}/${Date.now()}-${safeName}`;
   const { error } = await supabase.storage
@@ -129,7 +130,7 @@ export async function deleteVehicleDocument(input: { id: string; vehicle_id: str
     .eq("organization_id", orgId)
     .select("id");
   if (error) throw new Error(error.message);
-  if (!deleted?.length) throw new Error("delete_failed");
+  if (!deleted?.length) throw new ActionError("delete_failed");
   if (existing?.file_path) {
     // Удаление объекта в bucket 'documents' в RLS разрешено только
     // org-админам (008), а сюда допускается любой fleet/maintenance-редактор

@@ -2,6 +2,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext, isAdmin } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
@@ -14,12 +15,12 @@ import type { DocumentType, EmploymentType } from "@/types/database";
 async function requirePersonnelAccess() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) {
-    throw new Error("Unauthorized");
+    throw new ActionError("Unauthorized");
   }
   const canAccess =
     canEditModule(session, "hr") ||
     canEditModule(session, "fleet");
-  if (!canAccess) throw new Error("Forbidden");
+  if (!canAccess) throw new ActionError("Forbidden");
   return session;
 }
 
@@ -31,16 +32,16 @@ async function requirePersonnelAccess() {
 async function requireSickLeaveAccess() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) {
-    throw new Error("Unauthorized");
+    throw new ActionError("Unauthorized");
   }
   // Больничные закрыты для провайдера самой базой (миграция 038, ст. 9 DSGVO:
   // данные о здоровье). Проверяем и здесь, чтобы отказ пришёл объяснением, а не
   // пятисоткой из RLS: интерфейс кнопку прячет, но действие зовут и напрямую.
-  if (session.isPlatformAdmin) throw new Error("sickProviderBlocked");
+  if (session.isPlatformAdmin) throw new ActionError("sickProviderBlocked");
   const canAccess =
     canEditModule(session, "hr") ||
     canEditModule(session, "scheduling");
-  if (!canAccess) throw new Error("Forbidden");
+  if (!canAccess) throw new ActionError("Forbidden");
   return session;
 }
 
@@ -122,12 +123,16 @@ export async function deleteEmployeeDocument(input: {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  const { error } = await supabase
+  const { data: removed, error } = await supabase
     .from("employee_documents")
     .delete()
     .eq("id", input.id)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("id");
   if (error) throw new Error(error.message);
+  // Ноль строк — отказ политики. Без проверки в журнал на десять лет уходило
+  // «удалено» о строке, которая осталась.
+  if (!removed?.length) throw new ActionError("errNoRightsHere");
 
   await recordAuditEvent({
     organizationId: orgId,
@@ -159,7 +164,7 @@ export async function setOnboardingItem(input: {
     .eq("organization_id", orgId)
     .eq("key", input.item)
     .maybeSingle();
-  if (!item || !item.is_active) throw new Error("onboardingUnknownItem");
+  if (!item || !item.is_active) throw new ActionError("onboardingUnknownItem");
 
   const { data: person } = await supabase
     .from("employees")
@@ -169,7 +174,7 @@ export async function setOnboardingItem(input: {
     .maybeSingle();
   const roles = (item.roles as string[]) ?? [];
   if (roles.length && !roles.includes(person?.job_role as string)) {
-    throw new Error("onboardingUnknownItem");
+    throw new ActionError("onboardingUnknownItem");
   }
 
   // Пункт с назначенным ответственным отмечает он сам или админ. Пункт без
@@ -178,7 +183,7 @@ export async function setOnboardingItem(input: {
   // встал целиком.
   const owner = (item.responsible_member_id as string | null) ?? null;
   if (!isAdmin(session) && owner && owner !== session.membership?.id) {
-    throw new Error("onboardingOtherOwner");
+    throw new ActionError("onboardingOtherOwner");
   }
 
   // Read-modify-write on the onboarding jsonb. Two concurrent toggles on the
@@ -243,8 +248,9 @@ export async function addSickLeave(input: {
   note?: string;
 }) {
   const session = await requireSickLeaveAccess();
-  // Порядок дат: sick_leaves не имеет DB-CHECK; ends_on опционален («по сей день»).
-  if (input.ends_on && input.ends_on < input.starts_on) throw new Error("invalid_date_range");
+  // Порядок дат проверяем здесь, чтобы отказ пришёл объяснением: в базе тоже
+  // стоит `sick_leaves_dates_order`, но его текст человеку не показать.
+  if (input.ends_on && input.ends_on < input.starts_on) throw new ActionError("errDatesConflict");
   const supabase = await createClient();
   const orgId = session.organization!.id;
   await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
@@ -274,6 +280,61 @@ export async function addSickLeave(input: {
   revalidatePath(`/employees/${input.employee_id}`);
 }
 
+/**
+ * Правка дат больничного. Без неё промах в дате был неисправим: «Закончить»
+ * только проставляет конец сегодняшним числом, а удалить было нечем — при том
+ * что база и то и другое разрешает (прогон 11.09, обратимость).
+ */
+export async function setSickLeaveDates(input: {
+  id: string;
+  employee_id: string;
+  starts_on: string;
+  ends_on: string | null;
+}) {
+  const session = await requireSickLeaveAccess();
+  if (!input.starts_on) throw new ActionError("errFieldMissing");
+  if (input.ends_on && input.ends_on < input.starts_on) throw new ActionError("errDatesConflict");
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  const { data, error } = await supabase
+    .from("sick_leaves")
+    .update({ starts_on: input.starts_on, ends_on: input.ends_on })
+    .eq("id", input.id)
+    .eq("employee_id", input.employee_id)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+  revalidatePath(`/employees/${input.employee_id}`);
+  revalidatePath("/scheduling");
+}
+
+/** Удалить больничный, заведённый по ошибке (не тому человеку, не та дата). */
+export async function deleteSickLeave(input: { id: string; employee_id: string }) {
+  const session = await requireSickLeaveAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  const { data, error } = await supabase
+    .from("sick_leaves")
+    .delete()
+    .eq("id", input.id)
+    .eq("employee_id", input.employee_id)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "sick_leave",
+    entityId: input.id,
+    action: "deleted",
+    payload: { employee_id: input.employee_id },
+  });
+  revalidatePath(`/employees/${input.employee_id}`);
+  revalidatePath("/scheduling");
+}
+
 export async function endSickLeave(input: {
   id: string;
   employee_id: string;
@@ -283,12 +344,24 @@ export async function endSickLeave(input: {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  const { error } = await supabase
+  // Конец раньше начала база отобьёт ограничением `sick_leaves_dates_order` —
+  // сырым текстом. Говорим человеку, что именно не так, до запроса.
+  const { data: current } = await supabase
+    .from("sick_leaves")
+    .select("starts_on")
+    .eq("id", input.id)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (current && input.ends_on < (current.starts_on as string)) throw new ActionError("errDatesConflict");
+
+  const { data: updated, error } = await supabase
     .from("sick_leaves")
     .update({ ends_on: input.ends_on })
     .eq("id", input.id)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("id");
   if (error) throw new Error(error.message);
+  if (!updated?.length) throw new ActionError("errNoRightsHere");
 
   // Closing a sick leave fixes the official return-to-work date — audit it.
   await recordAuditEvent({
@@ -387,9 +460,9 @@ export async function restoreEmployee(input: { id: string }) {
 // уперся бы в неё с 500 и файлом-сиротой в бакете.
 export async function recordAusweisNotice(input: { employee_id: string }) {
   const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new Error("Unauthorized");
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   if (!canEditModule(session, "hr") && !canEditModule(session, "compliance")) {
-    throw new Error("Forbidden");
+    throw new ActionError("Forbidden");
   }
   const supabase = await createClient();
   const orgId = session.organization!.id;

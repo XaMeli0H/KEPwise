@@ -1,6 +1,9 @@
 // src/app/(app)/scheduling/page.tsx
+import { todayIn } from "@/lib/i18n/datetime";
+import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import {
   type AbsencePeriod,
@@ -33,7 +36,7 @@ export default async function SchedulingPage({
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "scheduling")) {
-    redirect("/fleet");
+    redirect(homePath(session));
   }
   const sp = await searchParams;
   const canEdit = canEditModule(session, "scheduling") || canEditModule(session, "hr");
@@ -54,8 +57,14 @@ export default async function SchedulingPage({
       .select("id, full_name, vacation_days_per_year, vacation_days_adjustment, vacation_prorated, employed_since")
       .eq("organization_id", orgId)
       .order("full_name"),
-    supabase.from("leaves").select("*").eq("organization_id", orgId),
-    supabase.from("sick_leaves").select("*").eq("organization_id", orgId),
+    // Страницами: из этой же выборки считается остаток отпуска, и обрезание на
+    // тысяче завышало его — система разрешала отгулять лишнее.
+    readAll((from, to) =>
+      supabase.from("leaves").select("*").eq("organization_id", orgId).order("starts_on").order("id").range(from, to),
+    ),
+    readAll((from, to) =>
+      supabase.from("sick_leaves").select("*").eq("organization_id", orgId).order("starts_on").order("id").range(from, to),
+    ),
   ]);
 
   const locale = resolveLocale(session.profile?.locale);
@@ -72,7 +81,9 @@ export default async function SchedulingPage({
   const nameById = new Map(rows.map((e) => [e.id, e.full_name]));
 
   // Остаток на текущий год — тот же расчёт, что в карточке сотрудника.
-  const thisYear = new Date().getFullYear();
+  // Год — по поясу фирмы: в новогоднюю ночь UTC ещё в прошлом году, и остаток
+  // показывался декабрьский при январском календаре на том же экране.
+  const thisYear = Number(todayIn(session.organization.timezone).slice(0, 4));
   const leavesByEmployee = new Map<string, VacationLeaveLite[]>();
   for (const l of (leaves as Leave[] | null) ?? []) {
     const list = leavesByEmployee.get(l.employee_id) ?? [];
@@ -107,7 +118,9 @@ export default async function SchedulingPage({
     })),
   ];
 
-  const today = new Date();
+  // Дата в поясе фирмы, представленная как UTC-полночь: дальше getUTC* отдают
+  // календарные значения ЭТОГО дня, а не UTC-вчера в понедельник ночью.
+  const today = new Date(`${todayIn(session.organization.timezone)}T00:00:00Z`);
   const y = today.getUTCFullYear();
   const m = today.getUTCMonth();
   // Monday of the current calendar week, so "this/next week" mean Mon–Sun.

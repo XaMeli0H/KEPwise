@@ -32,7 +32,9 @@ export function OnboardingChecklist({
 }) {
   const mine = applicableItems(items, jobRole);
   const progress = progressFor(onboarding, mine);
-  const complete = progress.percent >= 100;
+  // Ноль пунктов — не «оформлен», а «оформлять нечего». Расчёт это предвидел
+  // (`total === 0`), интерфейс — нет: рисовал «0/0 · 100% ✓».
+  const complete = progress.total > 0 && progress.percent >= 100;
 
   /**
    * Отмечать может админ, ответственный за пункт и любой кадровик — если
@@ -107,7 +109,9 @@ export function OnboardingChecklist({
         {complete ? <span className="text-emerald-500"> ✓</span> : null}
       </p>
       <span className="text-xs text-muted-foreground">
-        {progress.done}/{progress.total} · {progress.percent}%
+        {progress.total === 0
+          ? t(locale, "onboardingNoItems")
+          : `${progress.done}/${progress.total} · ${progress.percent}%`}
       </span>
     </div>
   );

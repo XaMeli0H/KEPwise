@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { homePath } from "@/lib/auth/home";
 import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -29,7 +30,7 @@ export default async function VehicleFuelPage({
   const sp = await searchParams;
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect("/fleet");
+  if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const data = await getVehicleFuelHistory(session.organization.id, vehicleId);
   if (!data) notFound();

@@ -7,6 +7,7 @@
 // Клиентская она ради одного: набор видов зависит от области. Показывать
 // Betriebshaftpflicht в списке для одной машины — сбивать человека.
 import { useState } from "react";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { createInsurancePolicy, updateInsurancePolicy } from "@/lib/actions/insurance";
@@ -80,7 +81,7 @@ export function PolicyForm({
             router.push("/insurance");
           }
         } catch (e) {
-          setError(e instanceof Error ? e.message : "error");
+          setError(errorCode(e) ?? "error");
         }
       }}
       className="space-y-3 rounded-2xl bg-card p-4 shadow-sm"
@@ -102,7 +103,10 @@ export function PolicyForm({
       {scope === "vehicle" && (
         <div>
           <Label htmlFor="vehicle_id">{t("vehicle")}</Label>
-          <Select id="vehicle_id" name="vehicle_id" defaultValue={policy?.vehicle_id ?? ""} required>
+          {vehicles.length === 0 && (
+            <p className="text-sm text-muted-foreground">{t("emptyNoVehiclesHint")}</p>
+          )}
+          <Select id="vehicle_id" name="vehicle_id" defaultValue={policy?.vehicle_id ?? ""} required disabled={vehicles.length === 0}>
             {vehicles.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.label}

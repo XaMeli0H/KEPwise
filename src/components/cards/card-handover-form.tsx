@@ -3,6 +3,7 @@
 "use client";
 
 import { useState } from "react";
+import { localToday } from "@/lib/i18n/local-date";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
@@ -12,7 +13,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { DriverOption } from "@/lib/cards/query";
 
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localToday();
 }
 
 export function CardHandoverForm({
@@ -86,11 +87,13 @@ export function CardHandoverForm({
       {action === "issued" && (
         <label className="block space-y-1 text-xs text-muted-foreground">
           {t("fcIssueTo")}
+          {drivers.length === 0 && <span className="block text-sm">{t("emptyNoDriversHint")}</span>}
           <select
             value={employeeId}
             onChange={(e) => setEmployeeId(e.target.value)}
             className={field}
             required
+            disabled={drivers.length === 0}
           >
             <option value="">{t("fcIssueTo")}</option>
             {drivers.map((d) => (

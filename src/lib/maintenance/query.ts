@@ -1,6 +1,7 @@
 // src/lib/maintenance/query.ts
 // Server-side reads for the maintenance module. RLS scopes to the org.
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import type { Repair, RepairPart } from "@/types/database";
@@ -32,9 +33,16 @@ export async function getRepairs(
   range?: DateRange | null,
 ): Promise<RepairListItem[]> {
   const supabase = await createClient();
-  let query = supabase.from("repairs").select("*").eq("organization_id", orgId);
-  if (range) query = query.gte("occurred_on", range.from).lte("occurred_on", range.to);
-  const { data: repairs } = await query.order("occurred_on", { ascending: false });
+  const { data: repairs } = await readAll((from, to) => {
+    let query = supabase
+      .from("repairs")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("occurred_on", { ascending: false })
+      .range(from, to);
+    if (range) query = query.gte("occurred_on", range.from).lte("occurred_on", range.to);
+    return query;
+  });
   const { data: parts } = await supabase
     .from("repair_parts")
     .select("repair_id, cost")

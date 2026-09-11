@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
@@ -19,11 +20,14 @@ export default async function InsurancePage({
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "insurance")) redirect("/fleet");
+  if (!isAdmin(session) && !hasModuleAccess(session, "insurance")) redirect(homePath(session));
 
   const sp = await searchParams;
   const locale = resolveLocale(session.profile?.locale);
-  const canEdit = isAdmin(session) || canEditModule(session, "insurance");
+  // Без `isAdmin ||`: canEditModule уже включает админа И гейт подписки. С обходом
+  // кнопки оставались активными в режиме только чтения, а отказ гарда говорил
+  // администратору «обратись к администратору».
+  const canEdit = canEditModule(session, "insurance");
   const orgId = session.organization.id;
   const supabase = await createClient();
 

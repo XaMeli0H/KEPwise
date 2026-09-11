@@ -37,7 +37,7 @@ export function PremiumHistory({
       <p className="mb-3 text-sm font-semibold">{t(locale, "insPremiumHistory")}</p>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">—</p>
+        <p className="text-sm text-muted-foreground">{t(locale, "premiumsNone")}</p>
       ) : (
         <ul className="space-y-1.5">
           {rows.map((r, i) => {

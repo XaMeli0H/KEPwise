@@ -14,6 +14,7 @@
 // `onboarding-lists.ts`.
 
 import { useState, useTransition } from "react";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
@@ -61,7 +62,7 @@ export function OnboardingItemsForm({
       try {
         await fn();
       } catch (e) {
-        setError(tError(e instanceof Error ? e.message : null));
+        setError(tError(errorCode(e)));
       }
     });
   };

@@ -3,6 +3,7 @@
 // открывается в браузере (печать → PDF через кнопку в документе); ?download=1
 // отдаёт как файл. Доступ — admin | hr | compliance (сотрудник должен быть в своей
 // организации; это НЕ ставит запись в журнал вручений — только рендер документа).
+import { todayIn } from "@/lib/i18n/datetime";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
@@ -41,7 +42,9 @@ export async function GET(
 
   const plzCity = [profile?.postal_code, profile?.city].filter((s) => s && s.trim()).join(" ");
   const orgAddress = [profile?.street, plzCity].filter((s) => s && s.trim()).join(", ");
-  const date = new Date().toISOString().slice(0, 10);
+  // В поясе фирмы — как и запись в журнале (personnel.ts), иначе на бумаге и в
+  // журнале за одно вручение стояли разные числа.
+  const date = todayIn(session.organization.timezone);
 
   const html = renderAusweisNoticeHtml({
     orgName: session.organization.name,

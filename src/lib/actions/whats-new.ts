@@ -2,6 +2,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext } from "@/lib/auth/session";
 import { WHATS_NEW_VERSION } from "@/lib/whats-new";
@@ -15,7 +16,7 @@ import { WHATS_NEW_VERSION } from "@/lib/whats-new";
  */
 export async function dismissWhatsNew() {
   const session = await getSessionContext();
-  if (!session) throw new Error("Unauthorized");
+  if (!session) throw new ActionError("Unauthorized");
 
   const supabase = await createClient();
   const { error } = await supabase

@@ -2,6 +2,7 @@
 // Server-side reads + aggregation for the fuel module. Imported by server
 // components. RLS scopes rows to the caller's organization.
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import type { VehicleFuelType } from "@/types/database";
@@ -110,11 +111,14 @@ async function loadOrg(orgId: string) {
       .eq("organization_id", orgId)
       .eq("is_archived", false)
       .order("fleet_number"),
-    supabase
-      .from("fuel_entries")
-      .select("id, vehicle_id, period_month, odometer, liters, comment, recorded_by")
-      .eq("organization_id", orgId)
-      .order("period_month", { ascending: true }),
+    readAll((from, to) =>
+      supabase
+        .from("fuel_entries")
+        .select("id, vehicle_id, period_month, odometer, liters, comment, recorded_by")
+        .eq("organization_id", orgId)
+        .order("period_month", { ascending: true })
+        .range(from, to),
+    ),
   ]);
   return {
     // Номера теперь числовые (миграция 063) — сортируем численно, не по алфавиту.

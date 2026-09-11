@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { homePath } from "@/lib/auth/home";
 import { AppIcon } from "@/components/ui/app-icon";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -62,7 +63,7 @@ export default async function VehicleDetailPage({
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!hasModuleAccess(session, "fleet")) {
-    redirect("/fleet");
+    redirect(homePath(session));
   }
   // Права на редактирование (иначе — только просмотр, кнопки скрыты).
   const canEditFleet = canEditModule(session, "fleet");
@@ -534,7 +535,8 @@ export default async function VehicleDetailPage({
             events={history.events}
             title={t(locale, "vehicleHistory")}
             showAllLabel={tFormat(locale, "historyShowAll", { count: history.events.length })}
-            showReportLinks={canEditFleet}
+            emptyLabel={t(locale, "historyNone")}
+            showReportLinks={hasModuleAccess(session, "fleet")}
             reportLinkAriaLabel={t(locale, "historyReportLinkAria")}
           />
         </div>

@@ -212,7 +212,7 @@ export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history,
       <div className="rounded-2xl bg-card p-4 shadow-sm">
         <h2 className="mb-2 text-sm font-semibold">{t('dmgHistory')}</h2>
         {history.length === 0 ? (
-          <p className="py-2 text-sm text-muted-foreground">—</p>
+          <p className="py-2 text-sm text-muted-foreground">{t('historyNone')}</p>
         ) : (
           history.map((h) =>
             h.kind === 'inspection' ? (

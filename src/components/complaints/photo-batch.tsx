@@ -4,6 +4,7 @@
 // (/api/assistant/complaint-photo, ≤3 параллельно) → редактируемые карточки →
 // подтверждение КАЖДОЙ отдельно (фото в Storage + addComplaint).
 import { useRef, useState } from "react";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { compressImage } from "@/lib/fleet/photo-upload";
 import { uploadComplaintPhoto } from "@/lib/complaints/photo";
 import { addComplaint } from "@/lib/actions/complaints";
@@ -196,7 +197,7 @@ export function PhotoBatch({
       patch(card.id, {
         status: "ready",
         errorKey:
-          e instanceof Error && e.message.startsWith("storage") ? "cbatchPhotoFail" : "error",
+          (errorCode(e) ?? "").startsWith("storage") ? "cbatchPhotoFail" : "error",
       });
     }
   }

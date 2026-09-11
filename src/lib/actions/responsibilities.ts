@@ -2,6 +2,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, isAdmin, assertCanWrite } from "@/lib/auth/session";
 import type { ResponsibilityCategory } from "@/types/database";
@@ -9,7 +10,7 @@ import type { ResponsibilityCategory } from "@/types/database";
 async function requireAdmin() {
   const session = await getSessionContext();
   if (!session || !isAdmin(session) || !session.organization) {
-    throw new Error("Forbidden");
+    throw new ActionError("Forbidden");
   }
   assertCanWrite(session); // read-only орг не меняет назначения ответственных
   return session;

@@ -46,13 +46,30 @@ export async function exportEmployeeData(
   };
 }
 
-// Безвозвратное удаление сотрудника и его данных. Доступ: только владелец/админ. Org-scoped.
-// employee_documents / sick_leaves / leaves имеют FK на employees с ON DELETE CASCADE —
-// поэтому удаления строки сотрудника достаточно, дочерние строки удалятся автоматически.
-// Файлы в Storage не каскадятся — собираем их пути заранее и удаляем best-effort.
+/**
+ * Право на стирание (DSGVO Art. 17).
+ *
+ * Два исхода, и оба — «данных о человеке больше нет»:
+ *
+ *  • **Удаление строки.** Когда за сотрудником нет подписанных актов передачи и
+ *    закреплений машин. Дочерние строки (документы, больничные, отпуска,
+ *    уведомления, периоды) уходят каскадом.
+ *
+ *  • **Обезличивание.** Когда акты есть. Подписанный акт передачи хранится
+ *    10 лет по HGB и потому запрещает удаление строки (`ON DELETE RESTRICT` на
+ *    `vehicle_handovers.to_employee_id` и `vehicle_assignments.employee_id`).
+ *    Раньше это выглядело так: человек нажимал «Удалить безвозвратно»,
+ *    внешний ключ отказывал, а интерфейс молчал — запрос субъекта данных
+ *    считался выполненным и не выполнялся. Теперь строка остаётся ради актов,
+ *    но всё личное из неё вычищается, дочерние таблицы удаляются явно, аккаунт
+ *    отвязывается, файлы стираются. Акт продолжает ссылаться на «удалённого
+ *    сотрудника» — это и есть стандартный ответ Art. 17 при сроке хранения.
+ *
+ * Возвращаем `mode`, чтобы интерфейс сказал человеку, что именно произошло.
+ */
 export async function deleteEmployeeData(
   employeeId: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; mode?: "deleted" | "anonymized" }> {
   const session = await getSessionContext();
   if (!session || !isAdmin(session) || !session.organization) return { ok: false, error: "forbidden" };
   if (!canWrite(session)) return { ok: false, error: "subscription_read_only" };
@@ -61,10 +78,23 @@ export async function deleteEmployeeData(
   const supabase = await createClient();
 
   // Сначала собираем пути файлов, пока строки ещё существуют.
-  const [{ data: employee }, { data: documents }] = await Promise.all([
-    supabase.from("employees").select("photo_path").eq("id", employeeId).eq("organization_id", orgId).single(),
-    supabase.from("employee_documents").select("file_path").eq("employee_id", employeeId).eq("organization_id", orgId),
-  ]);
+  const [{ data: employee }, { data: documents }, { data: notices }, { count: acts }, { count: assignments }] =
+    await Promise.all([
+      supabase.from("employees").select("photo_path").eq("id", employeeId).eq("organization_id", orgId).single(),
+      supabase.from("employee_documents").select("file_path").eq("employee_id", employeeId).eq("organization_id", orgId),
+      // HTML-снимок уведомления § 2a содержит полное имя — его тоже стираем.
+      supabase.from("employee_ausweis_notices").select("file_path").eq("employee_id", employeeId).eq("organization_id", orgId),
+      supabase
+        .from("vehicle_handovers")
+        .select("*", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .eq("to_employee_id", employeeId),
+      supabase
+        .from("vehicle_assignments")
+        .select("*", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .eq("employee_id", employeeId),
+    ]);
 
   if (!employee) return { ok: false, error: "not_found" };
 
@@ -73,14 +103,75 @@ export async function deleteEmployeeData(
   for (const d of documents ?? []) {
     if (d.file_path) paths.push(d.file_path);
   }
+  for (const n of notices ?? []) {
+    if (n.file_path) paths.push(n.file_path as string);
+  }
 
-  // Удаляем строку сотрудника (org-scoped) — дочерние строки уйдут каскадом.
-  const { error: delErr } = await supabase
-    .from("employees")
-    .delete()
-    .eq("id", employeeId)
-    .eq("organization_id", orgId);
-  if (delErr) return { ok: false, error: delErr.message };
+  const mustKeepRow = (acts ?? 0) > 0 || (assignments ?? 0) > 0;
+  let mode: "deleted" | "anonymized";
+
+  if (!mustKeepRow) {
+    // `.select("id")` обязателен: отказ политики — не ошибка, а ноль строк.
+    const { data: removed, error: delErr } = await supabase
+      .from("employees")
+      .delete()
+      .eq("id", employeeId)
+      .eq("organization_id", orgId)
+      .select("id");
+    if (delErr) return { ok: false, error: delErr.message };
+    if (!removed?.length) return { ok: false, error: "forbidden" };
+    mode = "deleted";
+  } else {
+    // Дочерние таблицы — явно: каскад срабатывает только при удалении строки.
+    // `employee_ausweis_notices` в списке нет намеренно: у таблицы нет политики на
+    // удаление (070, append-only как доказательство вручения), `.delete()`
+    // вернул бы ноль строк молча. Строка остаётся — после обезличивания она
+    // ссылается на «Gelöschte Person» и никого не называет; файл с именем
+    // стирается из бакета выше.
+    for (const table of ["employee_documents", "sick_leaves", "leaves", "employment_periods"] as const) {
+      // Ноль строк здесь законен (у человека могло не быть больничных), поэтому
+      // по результату не отказываем — но ошибку политики видим и не глотаем.
+      const { error } = await supabase
+        .from(table)
+        .delete()
+        .eq("employee_id", employeeId)
+        .eq("organization_id", orgId)
+        .select("id");
+      if (error) return { ok: false, error: error.message };
+    }
+    const { data: scrubbed, error: updErr } = await supabase
+      .from("employees")
+      .update({
+        full_name: "Gelöschte Person",
+        first_name: "",
+        last_name: "",
+        employee_code: null,
+        phone: "",
+        address: "",
+        birth_date: null,
+        tax_id: "",
+        social_security_number: "",
+        health_insurance: "",
+        iban: "",
+        notes: "",
+        photo_path: null,
+        licence_categories: [],
+        licence_country: null,
+        children_count: null,
+        onboarding: {},
+        user_id: null,
+        is_active: false,
+        archived_at: new Date().toISOString(),
+        archived_by: session.userId,
+        archive_reason: "DSGVO Art. 17",
+      })
+      .eq("id", employeeId)
+      .eq("organization_id", orgId)
+      .select("id");
+    if (updErr) return { ok: false, error: updErr.message };
+    if (!scrubbed?.length) return { ok: false, error: "forbidden" };
+    mode = "anonymized";
+  }
 
   // Удаляем файлы из Storage — best-effort, ошибка не валит операцию.
   if (paths.length > 0) {
@@ -88,5 +179,5 @@ export async function deleteEmployeeData(
   }
 
   revalidatePath("/employees");
-  return { ok: true };
+  return { ok: true, mode };
 }

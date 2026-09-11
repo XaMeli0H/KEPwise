@@ -7,6 +7,7 @@
 // отдаёт сообщение провайдера, это отладка админом СВОЕЙ интеграции.
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertCanWrite, getSessionContext, isAdmin } from "@/lib/auth/session";
@@ -31,7 +32,7 @@ const LIVE_PROVIDERS = new Set(["reveal", "geotab", "kepgeo"]);
 async function requireAdmin() {
   const session = await getSessionContext();
   if (!session || !isAdmin(session) || !session.organization) {
-    throw new Error("Forbidden");
+    throw new ActionError("Forbidden");
   }
   assertCanWrite(session); // read-only организация настройки не меняет
   return session;

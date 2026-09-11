@@ -182,6 +182,20 @@ async function main() {
     { onConflict: "organization_id,period_month" },
   );
 
+  // ——— Вход в ПУСТУЮ организацию.
+  //
+  // Demo Nord — ноль машин, ноль сотрудников, ничего. Без своего пользователя в
+  // неё нельзя войти, а значит обходу (npm run qa:routes) негде проверить
+  // экраны «когда ещё ничего нет». Именно на них ломаются пустые списки.
+  {
+    const emptyId = await ensureUser("empty@kepwise.local", "kepwise-demo", "Leerer Betrieb");
+    await supabase.from("profiles").upsert({ id: emptyId, full_name: "Leerer Betrieb", locale: "de" });
+    await supabase.from("organization_members").upsert(
+      { organization_id: nordId, user_id: emptyId, is_owner: true, module_access: {}, is_active: true },
+      { onConflict: "organization_id,user_id" },
+    );
+  }
+
   for (const user of USERS) {
     const userId = await ensureUser(user.email, user.password, user.name);
     await supabase.from("profiles").upsert({
@@ -1269,6 +1283,111 @@ async function main() {
           console.log("Inserted", made.length, "vehicle handovers with signatures");
         }
       }
+    }
+  }
+
+  // ——— По одной записи в модули, которые сид обходил стороной.
+  //
+  // Ремонты, рекламации и осмотры стояли пустыми, и из-за этого их страницы
+  // с идентификатором (`/maintenance/[id]`, `/complaints/[id]`) не открывал
+  // никто: обходу нечего было подставить в адрес. Три модуля целиком не
+  // участвовали в проверке, и заметили это только сторожа.
+  //
+  // Правило: в сиде есть хотя бы одна запись КАЖДОГО модуля — иначе его
+  // страницы не проверяет никто. См. docs/testing-system.md.
+  {
+    // Автор записи: владелец организации. Переменная userId объявлена выше в
+    // другом блоке и сюда не дотягивается — берём из базы.
+    const { data: ownerMember } = await supabase
+      .from("organization_members")
+      .select("user_id")
+      .eq("organization_id", orgId)
+      .eq("is_owner", true)
+      .limit(1)
+      .maybeSingle();
+    const recordedBy = ownerMember?.user_id as string | undefined;
+
+    const { data: anyVehicle } = await supabase
+      .from("vehicles")
+      .select("id")
+      .eq("organization_id", orgId)
+      .limit(1)
+      .maybeSingle();
+
+    const { count: repairCount } = await supabase
+      .from("repairs")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+
+    if (anyVehicle && recordedBy && !repairCount) {
+      const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+      const { error: repErr } = await supabase.from("repairs").insert({
+        organization_id: orgId,
+        vehicle_id: anyVehicle.id,
+        occurred_on: day(-12),
+        severity: "minor",
+        description: "Замена передних колодок",
+        is_external: true,
+        service_name: "Autohaus Berlin Mitte",
+        status: "done",
+        labor_cost: 180,
+        invoice_number: "RB-2026-0412",
+        recorded_by: recordedBy,
+      });
+      if (repErr) console.log("repair skipped:", repErr.message);
+      else console.log("Inserted 1 repair");
+
+      const { error: compErr } = await supabase.from("complaints").insert({
+        organization_id: orgId,
+        parcel_number: "GLS-4711-0099",
+        occurred_on: day(-5),
+        type: "damage",
+        description: "Повреждение упаковки при доставке",
+        value: 45,
+        recorded_by: recordedBy,
+      });
+      if (compErr) console.log("complaint skipped:", compErr.message);
+      else console.log("Inserted 1 complaint");
+
+      const { error: inspErr } = await supabase.from("vehicle_inspections").insert({
+        organization_id: orgId,
+        vehicle_id: anyVehicle.id,
+        inspected_on: day(-3),
+        notes: "Abfahrtkontrolle: замечаний нет",
+      });
+      if (inspErr) console.log("inspection skipped:", inspErr.message);
+      else console.log("Inserted 1 vehicle inspection");
+    }
+  }
+
+  // ——— «Голый» сотрудник: как он приезжает импортом из файла.
+  //
+  // Заводится ПОСЛЕДНИМ и намеренно: ни один блок выше не успеет прицепить к
+  // нему документ, тур, отпуск или период занятости. У всех остальных в сиде
+  // всё заполнено — и из-за этого пустые состояния ни разу не отрисовывались
+  // при ручной проверке. Пустой список «Договор…» в истории занятости вылез
+  // только у клиента на проде, потому что у него люди пришли импортом.
+  //
+  // Правило простое: в сиде всегда должен быть один человек, у которого нет
+  // ничего. См. docs/testing-policy.md.
+  {
+    const { count: bareCount } = await supabase
+      .from("employees")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .eq("employee_code", "IMP01");
+
+    if (!bareCount) {
+      // Отдельной вставкой, а не в общем пакете: PostgREST строит один INSERT по
+      // объединению ключей и подставляет NULL вместо умолчаний схемы.
+      const { error: bareErr } = await supabase.from("employees").insert({
+        organization_id: orgId,
+        full_name: "Marius Albu",
+        employee_code: "IMP01",
+        job_role: "driver",
+      });
+      if (bareErr) throw new Error(`bare employee insert failed: ${bareErr.message}`);
+      console.log("Inserted bare employee (IMP01) — без документов и истории");
     }
   }
 

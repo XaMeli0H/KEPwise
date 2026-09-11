@@ -8,14 +8,17 @@
 // Плюс сюда цепляются сами договоры — стажировочный на 14 дней и полноценный.
 
 import { useState, useTransition } from "react";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { currentPeriod, type EmploymentPeriod } from "@/lib/personnel/employment-periods";
 import {
   addEmploymentPeriod,
   convertToContract,
+  deleteEmploymentPeriod,
   endEmploymentPeriod,
   setEmploymentPeriodDates,
   setPeriodDocument,
@@ -57,6 +60,7 @@ export function EmploymentHistory({
   timezone: string | null;
 }) {
   const { t, tError } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -70,7 +74,7 @@ export function EmploymentHistory({
         await fn();
         setAdding(false);
       } catch (e) {
-        setError(tError(e instanceof Error ? e.message : null));
+        setError(tError(errorCode(e)));
       }
     });
   };
@@ -174,6 +178,17 @@ export function EmploymentHistory({
                     {t("employmentEnd")}
                   </Button>
                 )}
+                <Button
+                  variant="ghost"
+                  disabled={pending}
+                  onClick={async () => {
+                    if (!(await confirm(t("employmentDeleteConfirm")))) return;
+                    run(() => deleteEmploymentPeriod({ id: p.id }));
+                  }}
+                  className="min-h-8 px-2 text-xs text-danger"
+                >
+                  {t("employmentDeletePeriod")}
+                </Button>
                 {!p.ends_on && p.kind === "internship" && (
                   <Button
                     disabled={pending}
@@ -194,21 +209,33 @@ export function EmploymentHistory({
                 {/* Договор берём из уже загруженных документов сотрудника: свой
                     механизм загрузки здесь был бы вторым, и файлы разошлись бы
                     по двум местам. */}
-                <Select
-                  value={p.documentId ?? ""}
-                  disabled={pending}
-                  onChange={(e) =>
-                    run(() => setPeriodDocument({ id: p.id, document_id: e.target.value || null }))
-                  }
-                  className="ml-auto max-w-[55%] text-xs"
-                >
-                  <option value="">{t("employmentDocument")}…</option>
-                  {documents.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.title}
-                    </option>
-                  ))}
-                </Select>
+                {/* Пустой список выглядел поломкой: человек открывал «Договор…»
+                    и не находил ни одной строки. Документов у сотрудника просто
+                    нет — так и говорим, и сразу даём, куда их загрузить. */}
+                {documents.length === 0 ? (
+                  <a
+                    href={`/employees/${employeeId}?add=doc`}
+                    className="ml-auto text-xs text-muted-foreground underline"
+                  >
+                    {t("employmentNoDocuments")}
+                  </a>
+                ) : (
+                  <Select
+                    value={p.documentId ?? ""}
+                    disabled={pending}
+                    onChange={(e) =>
+                      run(() => setPeriodDocument({ id: p.id, document_id: e.target.value || null }))
+                    }
+                    className="ml-auto max-w-[55%] text-xs"
+                  >
+                    <option value="">{t("employmentDocument")}…</option>
+                    {documents.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.title}
+                      </option>
+                    ))}
+                  </Select>
+                )}
               </div>
             )}
 
@@ -259,6 +286,8 @@ export function EmploymentHistory({
           </button>
         </div>
       )}
+
+      {dialog}
     </section>
   );
 }

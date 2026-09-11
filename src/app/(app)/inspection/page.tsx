@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
@@ -8,7 +9,7 @@ export default async function InspectionPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "inspection") && !hasModuleAccess(session, "fleet")) {
-    redirect("/fleet");
+    redirect(homePath(session));
   }
   const locale = resolveLocale(session.profile?.locale);
   const rows = await getInspectionOverview(session.organization.id);
@@ -28,6 +29,9 @@ export default async function InspectionPage() {
       </p>
 
       <div className="space-y-2">
+        {rows.length === 0 && (
+          <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">{t(locale, "noVehicles")}</p>
+        )}
         {rows.map((r) => (
           <Link
             key={r.vehicleId}

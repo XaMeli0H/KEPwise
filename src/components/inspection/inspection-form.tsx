@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { localToday } from "@/lib/i18n/local-date";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -20,7 +21,7 @@ const EQUIP_KEY: Record<InspectionEquipmentKey, string> = {
 };
 
 function todayISO() {
-  return new Date().toISOString().slice(0, 10);
+  return localToday();
 }
 
 export function InspectionForm({

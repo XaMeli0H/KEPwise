@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { createClient } from "@/lib/supabase/server";
@@ -14,7 +15,7 @@ import type { OrganizationMember, Profile } from "@/types/database";
 export default async function TeamSettingsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session)) redirect("/fleet");
+  if (!isAdmin(session)) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
 
   const supabase = await createClient();

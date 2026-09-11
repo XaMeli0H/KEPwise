@@ -17,7 +17,10 @@ export function buildYearPlan(periods: AbsencePeriod[], year: number): YearPlanR
 
   for (const p of periods) {
     const startMs = Date.parse(`${p.starts_on}T00:00:00Z`);
-    const endMs = p.ends_on ? Date.parse(`${p.ends_on}T00:00:00Z`) : startMs;
+    // Открытый период (без даты конца) — человек всё ещё отсутствует, как и
+    // в месячном календаре (absentEmployeesInRange). Раньше годовая сетка
+    // считала его одним днём, и на одном экране было два ответа.
+    const endMs = p.ends_on ? Date.parse(`${p.ends_on}T00:00:00Z`) : yEnd;
     if (Number.isNaN(startMs)) continue;
 
     let t = Math.max(startMs, yStart);

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { getDriverOccupancy } from "@/lib/fleet/occupancy";
@@ -24,7 +25,7 @@ export default async function ReplaceVehiclePage({
   const sp = await searchParams;
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!canEditModule(session, "fleet")) redirect("/fleet");
+  if (!canEditModule(session, "fleet")) redirect(homePath(session));
 
   const orgId = session.organization.id;
   const supabase = await createClient();

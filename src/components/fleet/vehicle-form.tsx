@@ -318,6 +318,10 @@ export function VehicleForm({
               </Link>
             </div>
           ) : (
+            <>
+            {employees.length === 0 && (
+              <p className="mb-1 text-sm text-muted-foreground">{t("emptyNoEmployeesHint")}</p>
+            )}
             <Select id="assigned_employee_id" name="assigned_employee_id" defaultValue="">
               <option value="">—</option>
               {employees.map((e) => {
@@ -330,6 +334,7 @@ export function VehicleForm({
                 );
               })}
             </Select>
+            </>
           )}
         </div>
         {/* Тур и индекс у машины НЕ редактируются: водитель — якорь, тур (и его

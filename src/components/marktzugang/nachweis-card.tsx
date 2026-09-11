@@ -118,7 +118,7 @@ export function NachweisCard({
         cardStatus === "not_required" ? (
           <p className="text-xs text-muted-foreground">{t(locale, routeLabelKey)}</p>
         ) : (
-          <p className="text-sm text-muted-foreground">—</p>
+          <p className="text-xs text-muted-foreground">{t(locale, "maDocNoneYet")}</p>
         )
       ) : (
         <div className="rounded-xl border border-border p-3 text-sm">

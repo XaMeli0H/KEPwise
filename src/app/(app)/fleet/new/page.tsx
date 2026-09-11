@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { VehicleForm } from "@/components/fleet/vehicle-form";
@@ -10,7 +11,7 @@ export default async function NewVehiclePage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!canEditModule(session, "fleet")) {
-    redirect("/fleet");
+    redirect(homePath(session));
   }
 
   const supabase = await createClient();

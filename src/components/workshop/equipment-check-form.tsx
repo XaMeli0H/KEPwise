@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from "react";
+import { localToday } from "@/lib/i18n/local-date";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
@@ -10,7 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { WorkshopCheckResult } from "@/types/database";
 
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localToday();
 }
 
 export function EquipmentCheckForm({ equipmentId }: { equipmentId: string }) {

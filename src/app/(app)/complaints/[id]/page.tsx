@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { homePath } from "@/lib/auth/home";
 import { notFound, redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { createClient } from "@/lib/supabase/server";
@@ -18,7 +19,7 @@ export default async function ComplaintDetailPage({
   const { id } = await params;
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "claims")) redirect("/fleet");
+  if (!isAdmin(session) && !hasModuleAccess(session, "claims")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const data = await getComplaint(session.organization.id, id);
   if (!data) notFound();
@@ -55,7 +56,7 @@ export default async function ComplaintDetailPage({
             {complaint.parcel_number || typeLabel(complaint.type, locale)}
           </h1>
           <p className="text-xs text-muted-foreground">
-            {formatDate(complaint.occurred_on, null, locale)} · {driverName} · {typeLabel(complaint.type, locale)}
+            {formatDate(complaint.occurred_on, null, locale)} · {driverName || t(locale, "noDriver")} · {typeLabel(complaint.type, locale)}
           </p>
         </div>
         {canEdit && (

@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { homePath } from "@/lib/auth/home";
 import { AppIcon } from "@/components/ui/app-icon";
 import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { formatNumber, formatDate } from "@/lib/i18n/datetime";
+import { formatNumber, formatDate, todayIn } from "@/lib/i18n/datetime";
 import { getRepair } from "@/lib/maintenance/query";
 import {
   updateRepair,
@@ -30,13 +31,13 @@ export default async function RepairDetailPage({
   const sp = await searchParams;
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect("/fleet");
+  if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const data = await getRepair(session.organization.id, id);
   if (!data) notFound();
 
   const { repair, parts, vehicle, total } = data;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIn(session.organization.timezone);
   const warranty = vehicle ? isUnderWarranty(vehicle.warranty_expires_at, today) : false;
   const canEdit = canEditModule(session, "maintenance");
   const showDelete = canEdit && sp.delete === "1";
@@ -182,7 +183,7 @@ export default async function RepairDetailPage({
         <div className="border-t border-border pt-3">
           <p className="mb-2 text-sm font-medium">{t(locale, "repairParts")}</p>
           {parts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">—</p>
+            <p className="text-sm text-muted-foreground">{t(locale, "partsNone")}</p>
           ) : (
             <div className="mb-3 space-y-2">
               {parts.map((p) => (

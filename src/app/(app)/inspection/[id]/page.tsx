@@ -1,4 +1,5 @@
 import { redirect, notFound } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
 import { AppIcon } from "@/components/ui/app-icon";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
@@ -32,7 +33,7 @@ export default async function InspectionRecordPage({
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "inspection") && !hasModuleAccess(session, "fleet")) {
-    redirect("/fleet");
+    redirect(homePath(session));
   }
   const orgId = session.organization.id;
   const supabase = await createClient();

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { homePath } from "@/lib/auth/home";
 import { AppIcon } from "@/components/ui/app-icon";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
@@ -27,7 +28,7 @@ export default async function ComplaintsPage({
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "claims")) redirect("/fleet");
+  if (!isAdmin(session) && !hasModuleAccess(session, "claims")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
 
   const sp = await searchParams;
@@ -122,7 +123,7 @@ function LogTab({
                     <span className="text-xs font-normal text-muted-foreground">· {formatDate(c.occurred_on, null, locale)}</span>
                   </p>
                   <p className="truncate text-sm text-muted-foreground">
-                    {c.driverName} · {typeLabel(c.type, locale)}
+                    {c.driverName || t(locale, "noDriver")} · {typeLabel(c.type, locale)}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {glsLabel(c.gls_status, locale)} · {internalLabel(c.internal_status, locale)}
@@ -271,7 +272,7 @@ function StatsTab({
               <ul className="space-y-1.5">
                 {leaderboard.map((s) => (
                   <li key={s.driverId ?? "none"} className="flex items-center justify-between gap-2 text-sm">
-                    <span className="truncate">{s.driverName}</span>
+                    <span className="truncate">{s.driverName || t(locale, "noDriver")}</span>
                     <span className="shrink-0 text-muted-foreground">
                       {s.count}
                       {s.totalValue > 0 ? ` · ${s.totalValue.toFixed(0)} €` : ""}

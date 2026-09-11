@@ -7,7 +7,7 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { reportChromeHtml } from "@/lib/report/damage-report-html";
 
@@ -23,7 +23,9 @@ export async function GET(
   }
   const session = await getSessionContext();
   if (!session?.organization) return new NextResponse("unauthorized", { status: 401 });
-  if (!canEditModule(session, "fleet")) return new NextResponse("forbidden", { status: 403 });
+  // Прочитать подписанный акт — чтение, а не запись: организация в режиме
+  // только просмотра обязана видеть собственные документы.
+  if (!hasModuleAccess(session, "fleet")) return new NextResponse("forbidden", { status: 403 });
   const orgId = session.organization.id;
   const supabase = await createClient();
 

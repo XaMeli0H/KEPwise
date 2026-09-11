@@ -1,5 +1,6 @@
 // src/lib/inspection/query.ts
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import type { VehicleInspection } from "@/types/database";
@@ -96,12 +97,13 @@ export async function getVehicleInspections(
   vehicleId: string,
 ): Promise<VehicleInspectionRow[]> {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("vehicle_inspections")
+  const { data } = await readAll((from, to) =>
+      supabase.from("vehicle_inspections")
     .select("*")
     .eq("organization_id", orgId)
     .eq("vehicle_id", vehicleId)
-    .order("inspected_on", { ascending: false });
+    .order("inspected_on", { ascending: false }).range(from, to),
+    );
   const rows = (data as VehicleInspection[]) ?? [];
   const authors = await authorNames(supabase, rows.map((r) => r.inspected_by));
   return rows.map((r) => ({ ...r, authorName: authors.get(r.inspected_by ?? "") ?? "" }));

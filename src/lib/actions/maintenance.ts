@@ -1,6 +1,8 @@
 // src/lib/actions/maintenance.ts
 "use server";
 
+import { todayIn } from "@/lib/i18n/datetime";
+import { ActionError } from "@/lib/actions/action-error";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
@@ -9,9 +11,9 @@ import type { RepairSeverity, RepairStatus } from "@/types/database";
 
 async function requireMaintenanceAccess() {
   const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new Error("Unauthorized");
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   if (!canEditModule(session, "maintenance")) {
-    throw new Error("Forbidden");
+    throw new ActionError("Forbidden");
   }
   return session;
 }
@@ -260,7 +262,7 @@ export async function saveRepair(input: {
       .insert({
         organization_id: orgId,
         vehicle_id: input.vehicleId,
-        occurred_on: new Date().toISOString().slice(0, 10),
+        occurred_on: todayIn(session.organization!.timezone),
         severity: input.severity,
         description: input.description,
         is_external: false,
@@ -283,7 +285,21 @@ export async function saveRepair(input: {
   // Стоимость запчастей одной строкой: заменяем агрегатную запись (детальные
   // позиции можно вести внутри ремонта инлайн — там полный список).
   if (input.partsCost !== undefined) {
-    await supabase.from("repair_parts").delete().eq("repair_id", repairId).eq("organization_id", orgId);
+    // «Удалить агрегат, вставить новый»: если удаление молча отказало, строк
+    // становится две и стоимость ремонта удваивается. Сверяем число.
+    const { data: existing } = await supabase
+      .from("repair_parts")
+      .select("id")
+      .eq("repair_id", repairId)
+      .eq("organization_id", orgId);
+    const { data: removed, error: delErr } = await supabase
+      .from("repair_parts")
+      .delete()
+      .eq("repair_id", repairId)
+      .eq("organization_id", orgId)
+      .select("id");
+    if (delErr) throw new Error(delErr.message);
+    if ((existing?.length ?? 0) > (removed?.length ?? 0)) throw new ActionError("errNoRightsHere");
     if (input.partsCost > 0) {
       await supabase.from("repair_parts").insert({
         organization_id: orgId,

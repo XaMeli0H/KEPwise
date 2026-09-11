@@ -201,6 +201,9 @@ export function canWrite(session: SessionContext): boolean {
 
 // Типизированная ошибка «орг в режиме только-чтение по подписке» (для телеметрии/UI).
 export class SubscriptionReadOnlyError extends Error {
+  // `digest` — единственное, что Next доносит до клиента в прод-сборке
+  // (см. src/lib/actions/action-error.ts); без него read-only показывал «Ошибка».
+  readonly digest = "subscription_read_only";
   constructor() {
     super("subscription_read_only");
     this.name = "SubscriptionReadOnlyError";

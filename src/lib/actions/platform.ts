@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
@@ -29,13 +30,13 @@ import type { BillingCycle, DiscountKind, SubscriptionStatus } from "@/types/dat
 
 async function requirePlatform() {
   const session = await getSessionContext();
-  if (!session?.isPlatformAdmin) throw new Error("Forbidden");
+  if (!session?.isPlatformAdmin) throw new ActionError("Forbidden");
   // 2FA: если у админа зарегистрирован аутентификатор, платформенные действия
   // требуют завершённого челленджа (aal2) в текущей сессии.
   const supabase = await createClient();
   const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
-    throw new Error("Forbidden");
+    throw new ActionError("Forbidden");
   }
   return session;
 }

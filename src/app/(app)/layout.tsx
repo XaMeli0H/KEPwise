@@ -41,6 +41,13 @@ export default async function AppLayout({
   // Права разделов внутри «Инструментов» проверяет сама страница /tools;
   // шеллу нужен только доступ к топливу — от него зависит вкладка «Карты».
   const canFuel = isAdmin(session) || hasModuleAccess(session, "fuel");
+  // «Сотрудники» и «Автопарк» тоже по праву: у роли «только топливо» обе
+  // вкладки вели в петлю редиректов.
+  const canEmployees = isAdmin(session) || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "hr");
+  const canFleet = isAdmin(session) || hasModuleAccess(session, "fleet");
+  // Вкладка «Мастерская» показывалась всем, а четыре из пяти её пунктов молча
+  // отскакивали назад у того, кто без права на модуль.
+  const canWorkshop = isAdmin(session) || hasModuleAccess(session, "maintenance");
 
   // Права на РЕДАКТИРОВАНИЕ по модулям (для скрытия кнопок при «Просмотре»).
   const editMap = {
@@ -161,7 +168,10 @@ export default async function AppLayout({
     <I18nProvider locale={locale} messages={messagesFor(locale)}>
       <CanEditProvider value={editMap}>
       <AppShell
+        canEmployees={canEmployees}
+        canFleet={canFleet}
         canFuel={canFuel}
+        canWorkshop={canWorkshop}
         isPlatformAdmin={session.isPlatformAdmin}
         activeOrgName={session.isPlatformAdmin ? (session.organization?.name ?? null) : null}
         observerMode={session.observerMode}

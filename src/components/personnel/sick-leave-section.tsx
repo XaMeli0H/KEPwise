@@ -2,6 +2,8 @@
 import { redirect } from "next/navigation";
 import { addSickLeave, endSickLeave } from "@/lib/actions/personnel";
 import { sickLeaveStats } from "@/lib/personnel/sick-leave";
+import { todayIn } from "@/lib/i18n/datetime";
+import { SickLeaveRowActions } from "@/components/personnel/sick-leave-row-actions";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
 import { t, type Locale } from "@/lib/i18n/messages";
@@ -12,6 +14,7 @@ export function SickLeaveSection({
   leaves,
   today,
   locale,
+  timezone,
   returnTo,
   showList = true,
   showAdd = true,
@@ -21,6 +24,8 @@ export function SickLeaveSection({
   leaves: SickLeave[];
   today: string;
   locale: Locale;
+  /** Часовой пояс фирмы: «сегодня» для закрытия больничного берётся из него. */
+  timezone: string | null;
   /** Куда уйти после записи — когда форма открыта отдельным экраном. */
   returnTo?: string;
   showList?: boolean;
@@ -46,19 +51,20 @@ export function SickLeaveSection({
         <>
       <div className="mb-3 flex items-center justify-between">
         <p className="text-sm font-semibold">{t(locale, "sickLeaves")}</p>
-        <span className="text-xs text-muted-foreground">
-          {stats.episodes} · {stats.totalDays}d
-          {stats.currentlyOff ? ` · ${t(locale, "currentlyOff")}` : ""}
-        </span>
+        {/* «0 · 0d» без подписей не читается. При нуле — словами. */}
+        {leaves.length > 0 && (
+          <span className="text-xs text-muted-foreground">
+            {stats.episodes} · {stats.totalDays}d
+            {stats.currentlyOff ? ` · ${t(locale, "currentlyOff")}` : ""}
+          </span>
+        )}
       </div>
 
       <ul className="space-y-2">
-        {leaves.length === 0 && <li className="text-sm text-muted-foreground">—</li>}
+        {leaves.length === 0 && <li className="text-sm text-muted-foreground">{t(locale, "sickNone")}</li>}
         {leaves.map((leave) => (
-          <li
-            key={leave.id}
-            className="flex items-center justify-between rounded-xl border border-border p-3 text-sm"
-          >
+          <li key={leave.id} className="rounded-xl border border-border p-3 text-sm">
+            <div className="flex items-center justify-between gap-2">
             <span>
               {t(locale, "sickFrom")} {leave.starts_on}{" "}
               {leave.ends_on
@@ -72,9 +78,12 @@ export function SickLeaveSection({
                   await endSickLeave({
                     id: leave.id,
                     employee_id: employeeId,
-                    // Compute now (not the render-time `today`) so a tab left
-                    // open across midnight still closes with the real date.
-                    ends_on: new Date().toISOString().slice(0, 10),
+                    // Считаем в момент нажатия, а не при отрисовке (вкладка могла
+                    // висеть открытой через полночь) — и в поясе ФИРМЫ: UTC с
+                    // полуночи до двух ночи по Берлину даёт вчера, а вчера может
+                    // быть раньше начала больничного, и база отвечала отказом с
+                    // сырым текстом ограничения.
+                    ends_on: todayIn(timezone),
                   });
                 }}
               >
@@ -86,6 +95,8 @@ export function SickLeaveSection({
                 </button>
               </form>
             )}
+            </div>
+            {canEdit && <SickLeaveRowActions leave={leave} employeeId={employeeId} />}
           </li>
         ))}
       </ul>

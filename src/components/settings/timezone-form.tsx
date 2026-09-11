@@ -1,15 +1,18 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { setOrgTimezone } from "@/lib/actions/organization";
 import { europeTimezoneOptions } from "@/lib/i18n/datetime";
 import { useI18n } from "@/lib/i18n/context";
 
 export function TimezoneForm({ value }: { value: string }) {
   const { t, locale } = useI18n();
+  const { tError } = useI18n();
   const [tz, setTz] = useState(value);
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const options = europeTimezoneOptions(new Date(), locale);
 
   return (
@@ -17,13 +20,22 @@ export function TimezoneForm({ value }: { value: string }) {
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          await setOrgTimezone(tz);
-          setSaved(true);
-          setTimeout(() => setSaved(false), 1500);
+          // Отказ подписки (read-only) раньше выбрасывался наверх и заменял всю
+          // страницу английским экраном ошибки. Причина одна и понятная —
+          // показываем её словами.
+          try {
+            await setOrgTimezone(tz);
+            setError(null);
+            setSaved(true);
+            setTimeout(() => setSaved(false), 1500);
+          } catch (e) {
+            setError(tError(errorCode(e)));
+          }
         });
       }}
-      className="flex items-center gap-2"
+      className="flex flex-wrap items-center gap-2"
     >
+      {error && <p className="w-full text-sm text-danger">{error}</p>}
       <select
         value={tz}
         onChange={(e) => setTz(e.target.value)}

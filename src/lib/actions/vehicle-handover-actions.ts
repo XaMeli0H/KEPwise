@@ -195,7 +195,22 @@ async function createHandoverLeg(
       // никакая логика удаления, поэтому убираем сразу.
       await supabase.storage.from("signatures").remove(uploaded);
     }
-    if (inspectionId) await supabase.from("vehicle_damage_inspections").delete().eq("id", inspectionId);
+    if (inspectionId) {
+      // Как и с актом ниже: осмотр мог стать submitted, а политика удаляет
+      // только черновики. Возвращаем в draft и проверяем результат.
+      await supabase
+        .from("vehicle_damage_inspections")
+        .update({ status: "draft" })
+        .eq("id", inspectionId)
+        .eq("organization_id", p.orgId);
+      const { data: removedInspection } = await supabase
+        .from("vehicle_damage_inspections")
+        .delete()
+        .eq("id", inspectionId)
+        .eq("organization_id", p.orgId)
+        .select("id");
+      if (!removedInspection?.length) console.error("createHandoverLeg: осмотр не удалился", inspectionId);
+    }
     // Акт мог успеть стать submitted, а политика удаления пускает только
     // черновики. Возвращаем в draft, иначе строка молча останется висеть.
     await supabase

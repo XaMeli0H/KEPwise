@@ -3,6 +3,7 @@
 // complaints/fuel. Each underlying query is RLS-scoped, so users only see
 // signals from modules they can access.
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import { DEFAULT_ITEM_LABEL_KEY } from "@/lib/personnel/onboarding-items";
 import { getComplaints } from "@/lib/complaints/query";
 import { getFuelOverview } from "@/lib/fuel/query";
@@ -311,10 +312,14 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
   };
 
   const [{ data: vDocs }, { data: activeVehicles }] = await Promise.all([
-    supabase
-      .from("vehicle_documents")
-      .select("id, vehicle_id, doc_type, expires_on")
-      .eq("organization_id", orgId),
+    readAll((from, to) =>
+      supabase
+        .from("vehicle_documents")
+        .select("id, vehicle_id, doc_type, expires_on")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to),
+    ),
     supabase
       .from("vehicles")
       .select("id, fleet_number, plate_number, make, model")
@@ -574,10 +579,16 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
       .eq("organization_id", orgId)
       .is("archived_at", null)
       .gt("min_quantity", 0),
-    supabase
-      .from("workshop_movements")
-      .select("item_id, kind, quantity")
-      .eq("organization_id", orgId),
+    // Журнал движений растёт бесконечно; остаток — сумма по нему. Без страниц
+    // лента и карточка позиции считали три разных числа для одного остатка.
+    readAll((from, to) =>
+      supabase
+        .from("workshop_movements")
+        .select("item_id, kind, quantity")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to),
+    ),
   ]);
   if (wsItems?.length) {
     const byItem = new Map<string, number>();
@@ -638,11 +649,14 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
   }
 
   // 13. UVV-проверки оборудования: первая не проведена / скоро / просрочена.
-  const { data: wsChecks } = await supabase
-    .from("workshop_equipment_checks")
-    .select("equipment_id, checked_on")
-    .eq("organization_id", orgId)
-    .order("checked_on", { ascending: false });
+  const { data: wsChecks } = await readAll((from, to) =>
+    supabase
+      .from("workshop_equipment_checks")
+      .select("equipment_id, checked_on")
+      .eq("organization_id", orgId)
+      .order("checked_on", { ascending: false })
+      .range(from, to),
+  );
   const lastCheckByEq = new Map<string, string>();
   for (const c of wsChecks ?? []) {
     if (!lastCheckByEq.has(c.equipment_id)) lastCheckByEq.set(c.equipment_id, c.checked_on);
@@ -758,10 +772,14 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
   // «оформить человека» и «поменять масло» — разговоры к разным людям и с
   // разной ценой промедления.
   const [{ data: periodRows }, { data: obItems }, { data: newcomers }] = await Promise.all([
-    supabase
-      .from("employment_periods")
-      .select("employee_id, kind, starts_on, ends_on")
-      .eq("organization_id", orgId),
+    readAll((from, to) =>
+      supabase
+        .from("employment_periods")
+        .select("employee_id, kind, starts_on, ends_on")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to),
+    ),
     supabase
       .from("onboarding_items")
       .select("key, title, roles, responsible_member_id, due_days, is_active")

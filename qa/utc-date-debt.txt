@@ -1,0 +1,16 @@
+src/app/(app)/complaints/page.tsx
+src/app/(app)/fleet/[id]/page.tsx
+src/app/(app)/fuel/[vehicleId]/page.tsx
+src/app/(app)/marktzugang/documents/page.tsx
+src/app/(app)/marktzugang/page.tsx
+src/app/(app)/marktzugang/report/route.ts
+src/app/(app)/marktzugang/subcontractors/page.tsx
+src/app/(app)/workshop/equipment/page.tsx
+src/app/(app)/workshop/warranty/page.tsx
+src/app/api/assistant/suggestions/route.ts
+src/components/assistant/assistant-widget.tsx
+src/lib/assistant/execute.ts
+src/lib/inspection/query.ts
+src/lib/insurance/coverage.ts
+src/lib/marktzugang/query.ts
+src/lib/reminders/query.ts

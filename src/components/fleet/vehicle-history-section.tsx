@@ -17,14 +17,18 @@ export function VehicleHistorySection({
   showAllLabel,
   showReportLinks,
   reportLinkAriaLabel,
+  emptyLabel,
 }: {
   events: VehicleHistoryEvent[];
   title: string;
   showAllLabel: string;
-  // Маршрут отчёта требует canEditModule("fleet") — читателю с одним
-  // hasModuleAccess ссылка дала бы 403, поэтому её не показываем без права.
+  // Маршрут отчёта с 11.09 открыт на чтение (hasModuleAccess("fleet")):
+  // подписанный акт — документ, а не действие. Флаг остаётся на случай роли,
+  // которой автопарк закрыт целиком.
   showReportLinks: boolean;
   reportLinkAriaLabel: string;
+  /** Что показать вместо списка при нуле событий — «Записей пока нет», не прочерк. */
+  emptyLabel: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? events : events.slice(0, PREVIEW_COUNT);
@@ -33,7 +37,7 @@ export function VehicleHistorySection({
     <section className="rounded-2xl bg-card p-4 shadow-sm">
       <p className="mb-3 text-sm font-semibold">{title}</p>
       {events.length === 0 ? (
-        <p className="text-sm text-muted-foreground">—</p>
+        <p className="text-sm text-muted-foreground">{emptyLabel}</p>
       ) : (
         <>
           <ul className="space-y-3">

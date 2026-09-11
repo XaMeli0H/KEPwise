@@ -2,6 +2,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import {
   canEditModule,
@@ -22,16 +23,16 @@ const STATUSES = ["active", "cancelled", "expired"] as const;
 
 async function requireInsuranceEdit() {
   const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new Error("Unauthorized");
-  if (!canEditModule(session, "insurance")) throw new Error("Forbidden");
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  if (!canEditModule(session, "insurance")) throw new ActionError("Forbidden");
   return session;
 }
 
 /** Чтение открыто и на «просмотр»: водителю нужен скан, а не право правки. */
 export async function requireInsuranceRead() {
   const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new Error("Unauthorized");
-  if (!hasModuleAccess(session, "insurance")) throw new Error("Forbidden");
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  if (!hasModuleAccess(session, "insurance")) throw new ActionError("Forbidden");
   return session;
 }
 
@@ -39,14 +40,14 @@ export async function requireInsuranceRead() {
 function policyFields(form: FormData, orgId: string) {
   const text = (name: string) => String(form.get(name) ?? "").trim();
   const scope = text("scope") as InsuranceScope;
-  if (!SCOPES.includes(scope)) throw new Error("invalid_scope");
+  if (!SCOPES.includes(scope)) throw new ActionError("invalid_scope");
   const kind = text("kind");
-  if (!isInsuranceKind(kind)) throw new Error("invalid_kind");
-  if (!kindFitsScope(kind, scope)) throw new Error("invalid_kind");
+  if (!isInsuranceKind(kind)) throw new ActionError("invalid_kind");
+  if (!kindFitsScope(kind, scope)) throw new ActionError("invalid_kind");
   const vehicleId = text("vehicle_id") || null;
   // Машина указывается тогда и только тогда, когда полис на машину — то же
   // правило стоит check-constraint'ом в базе.
-  if ((scope === "vehicle") !== Boolean(vehicleId)) throw new Error("invalid_scope");
+  if ((scope === "vehicle") !== Boolean(vehicleId)) throw new ActionError("invalid_scope");
   const status = text("status");
   const note = text("note").slice(0, MAX_NOTE);
 
@@ -86,7 +87,7 @@ export async function createInsurancePolicy(form: FormData) {
       .eq("id", values.vehicle_id)
       .eq("organization_id", orgId)
       .maybeSingle();
-    if (!data) throw new Error("vehicle_not_found");
+    if (!data) throw new ActionError("vehicle_not_found");
   }
 
   const { error } = await supabase
@@ -110,7 +111,7 @@ export async function updateInsurancePolicy(id: string, form: FormData) {
       .eq("id", values.vehicle_id)
       .eq("organization_id", orgId)
       .maybeSingle();
-    if (!data) throw new Error("vehicle_not_found");
+    if (!data) throw new ActionError("vehicle_not_found");
   }
 
   // `.select` ради счётчика строк: UPDATE без совпадений ошибки не даёт.
@@ -121,7 +122,7 @@ export async function updateInsurancePolicy(id: string, form: FormData) {
     .eq("organization_id", orgId)
     .select("id");
   if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("policy_not_found");
+  if (!data?.length) throw new ActionError("policy_not_found");
   revalidatePath("/insurance");
   revalidatePath(`/insurance/${id}`);
   revalidatePath("/fleet");
@@ -134,8 +135,8 @@ export async function updateInsurancePolicy(id: string, form: FormData) {
  */
 export async function deleteInsurancePolicy(id: string) {
   const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new Error("Unauthorized");
-  if (!isAdmin(session)) throw new Error("Forbidden");
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  if (!isAdmin(session)) throw new ActionError("Forbidden");
   const orgId = session.organization!.id;
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -145,7 +146,7 @@ export async function deleteInsurancePolicy(id: string) {
     .eq("organization_id", orgId)
     .select("id");
   if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("policy_not_found");
+  if (!data?.length) throw new ActionError("policy_not_found");
   revalidatePath("/insurance");
   revalidatePath("/fleet");
 }
@@ -157,9 +158,9 @@ export async function addInsurancePremium(policyId: string, form: FormData) {
   const supabase = await createClient();
 
   const amount = parseAmount(String(form.get("amount") ?? ""));
-  if (amount == null) throw new Error("invalid_amount");
+  if (amount == null) throw new ActionError("invalid_amount");
   const validFrom = String(form.get("valid_from") ?? "").trim();
-  if (!validFrom) throw new Error("invalid_date");
+  if (!validFrom) throw new ActionError("invalid_date");
   const period = String(form.get("period") ?? "year");
 
   const { data: own } = await supabase
@@ -168,7 +169,7 @@ export async function addInsurancePremium(policyId: string, form: FormData) {
     .eq("id", policyId)
     .eq("organization_id", orgId)
     .maybeSingle();
-  if (!own) throw new Error("policy_not_found");
+  if (!own) throw new ActionError("policy_not_found");
 
   const { error } = await supabase.from("insurance_premiums").insert({
     organization_id: orgId,
@@ -190,8 +191,8 @@ export async function addInsurancePremium(policyId: string, form: FormData) {
  */
 export async function deleteInsurancePremium(id: string, policyId: string) {
   const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new Error("Unauthorized");
-  if (!isAdmin(session)) throw new Error("Forbidden");
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  if (!isAdmin(session)) throw new ActionError("Forbidden");
   const orgId = session.organization!.id;
   const supabase = await createClient();
   // `.select` ради счётчика: политика удаления узкая, и DELETE без совпадений
@@ -203,7 +204,7 @@ export async function deleteInsurancePremium(id: string, policyId: string) {
     .eq("organization_id", orgId)
     .select("id");
   if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("premium_not_found");
+  if (!data?.length) throw new ActionError("premium_not_found");
   revalidatePath(`/insurance/${policyId}`);
 }
 
@@ -214,8 +215,8 @@ export async function addInsuranceFile(policyId: string, form: FormData) {
   const supabase = await createClient();
 
   const file = form.get("file");
-  if (!(file instanceof File) || file.size === 0) throw new Error("no_file");
-  if (file.size > MAX_FILE_BYTES) throw new Error("file_too_large");
+  if (!(file instanceof File) || file.size === 0) throw new ActionError("no_file");
+  if (file.size > MAX_FILE_BYTES) throw new ActionError("file_too_large");
 
   const { data: own } = await supabase
     .from("insurance_policies")
@@ -223,7 +224,7 @@ export async function addInsuranceFile(policyId: string, form: FormData) {
     .eq("id", policyId)
     .eq("organization_id", orgId)
     .maybeSingle();
-  if (!own) throw new Error("policy_not_found");
+  if (!own) throw new ActionError("policy_not_found");
 
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_") || "police";
   const path = `${orgId}/insurance/${policyId}/${Date.now()}-${safeName}`;
@@ -246,7 +247,7 @@ export async function addInsuranceFile(policyId: string, form: FormData) {
 export async function deleteInsuranceFile(id: string, policyId: string) {
   const session = await requireInsuranceEdit();
   // Скан полиса — доказательство перед заказчиком: удаляет администратор (101).
-  if (!isAdmin(session)) throw new Error("Forbidden");
+  if (!isAdmin(session)) throw new ActionError("Forbidden");
   const orgId = session.organization!.id;
   const supabase = await createClient();
   const { data: row } = await supabase

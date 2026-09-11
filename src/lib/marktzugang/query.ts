@@ -1,6 +1,7 @@
 // src/lib/marktzugang/query.ts — Marktzugang (§§ 4–6 PostG) evidence aggregation
 // over fleet (M1) + personnel (M6). Единственный I/O-файл модуля.
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import type { VehicleClass, EmploymentType } from "@/types/database";
 import { ausweisValid } from "./calc";
 import { headcountOn } from "./headcount";
@@ -59,11 +60,15 @@ export async function getMarktzugangSummary(orgId: string): Promise<MarktzugangS
       .eq("organization_id", orgId)
       .is("archived_at", null)
       .order("full_name"),
-    supabase
-      .from("employee_documents")
-      .select("employee_id, expires_on")
-      .eq("organization_id", orgId)
-      .eq("doc_type", "ausweis"),
+    readAll((from, to) =>
+      supabase
+        .from("employee_documents")
+        .select("employee_id, expires_on")
+        .eq("organization_id", orgId)
+        .eq("doc_type", "ausweis")
+        .order("id")
+        .range(from, to),
+    ),
   ]);
   for (const r of summaryResults) {
     if (r.error) throw new Error(r.error.message);

@@ -28,7 +28,7 @@ export function PolicyFiles({
       <p className="mb-3 text-sm font-semibold">{t(locale, "insFiles")}</p>
 
       {files.length === 0 ? (
-        <p className="text-sm text-muted-foreground">—</p>
+        <p className="text-sm text-muted-foreground">{t(locale, "filesNone")}</p>
       ) : (
         <ul className="space-y-1.5">
           {files.map((f) => {

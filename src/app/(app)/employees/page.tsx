@@ -1,12 +1,16 @@
 // src/app/(app)/employees/page.tsx — "Team" operational overview:
 // today's availability + attention items, then a rich roster of cards.
+import { todayIn } from "@/lib/i18n/datetime";
+import { homePath } from "@/lib/auth/home";
+import { readAll } from "@/lib/supabase/paged";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
-import { onboardingProgress } from "@/lib/personnel/onboarding";
+import { applicableItems, progressFor } from "@/lib/personnel/onboarding-config";
+import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { isIntern, type EmploymentPeriod } from "@/lib/personnel/employment-periods";
 import { anniversaryPeople, birthdayPeople, todayIso, yearsLabel } from "@/lib/personnel/celebrations";
 import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
@@ -36,12 +40,12 @@ export default async function EmployeesPage({
 
   const canAccess =
     isAdmin(session) || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "hr");
-  if (!canAccess) redirect("/fleet");
+  if (!canAccess) redirect(homePath(session));
   const canEdit = canEditModule(session, "fleet") || canEditModule(session, "hr");
 
   const supabase = await createClient();
   const orgId = session.organization.id;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIn(session.organization.timezone);
 
   const sp = await searchParams;
   const statusFilter: Status | null =
@@ -61,9 +65,30 @@ export default async function EmployeesPage({
     { data: tours },
   ] = await Promise.all([
     supabase.from("employees").select("*").eq("organization_id", orgId).order("full_name"),
-    supabase.from("employee_documents").select("employee_id, expires_on").eq("organization_id", orgId),
-    supabase.from("leaves").select("employee_id, starts_on, ends_on").eq("organization_id", orgId),
-    supabase.from("sick_leaves").select("employee_id, starts_on, ends_on").eq("organization_id", orgId),
+    readAll((from, to) =>
+      supabase
+        .from("employee_documents")
+        .select("employee_id, expires_on")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to),
+    ),
+    readAll((from, to) =>
+      supabase
+        .from("leaves")
+        .select("employee_id, starts_on, ends_on")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to),
+    ),
+    readAll((from, to) =>
+      supabase
+        .from("sick_leaves")
+        .select("employee_id, starts_on, ends_on")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to),
+    ),
     supabase.from("vehicles").select("fleet_number, assigned_employee_id").eq("organization_id", orgId),
     canManageTours
       ? supabase
@@ -106,10 +131,11 @@ export default async function EmployeesPage({
 
   // Метка «стажёр» в списке: у человека прямо сейчас идёт практика. Одним
   // запросом на всех — по карточке на сотрудника список бы не выдержал.
-  const { data: periodRows } = await supabase
-    .from("employment_periods")
+  const { data: periodRows } = await readAll((from, to) =>
+      supabase.from("employment_periods")
     .select("employee_id, kind, starts_on, ends_on")
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId).order("id").range(from, to),
+    );
   const periodsByEmployee = new Map<string, EmploymentPeriod[]>();
   for (const p of periodRows ?? []) {
     const key = p.employee_id as string;
@@ -143,7 +169,16 @@ export default async function EmployeesPage({
   }
 
   const docList = active.filter((e) => docWarn.has(e.id));
-  const obList = active.filter((e) => onboardingProgress(e.onboarding).percent < 100);
+  // Считаем по пунктам КОМПАНИИ и должности, как карточка, а не по нашим восьми:
+  // иначе список пугал «онбординг не завершён» у бухгалтера, которому положены
+  // два пункта, и у фирмы, выключившей чек-лист вовсе. Ноль пунктов — не долг.
+  const onboardingItems = await getOnboardingItems(orgId);
+  const onboardingOf = (e: Employee) =>
+    progressFor(e.onboarding, applicableItems(onboardingItems, e.job_role));
+  const obList = active.filter((e) => {
+    const p = onboardingOf(e);
+    return p.total > 0 && p.percent < 100;
+  });
 
   // Светофор: работает — зелёный, в отпуске — жёлтый, на больничном — красный.
   const CHIP: Record<Status, { key: string; cls: string }> = {
@@ -152,10 +187,13 @@ export default async function EmployeesPage({
     sick: { key: "onSick", cls: "bg-danger/15 text-danger" },
   };
 
+  // Провайдеру больничные закрыты самой базой (038, ст. 9 DSGVO): выборка
+  // отдаёт ноль строк, и счётчик «0 Больничный» с фильтром «Пока нет
+  // сотрудников» утверждали то, чего нет. Вместо счётчика — объяснение.
   const summary: { n: number; key: string; cls: string; status: Status }[] = [
     { n: availN, key: "available", cls: "text-success", status: "available" },
     { n: vacN, key: "vacation", cls: "text-warning", status: "vacation" },
-    { n: sickN, key: "onSick", cls: "text-danger", status: "sick" },
+    ...(session.isPlatformAdmin ? [] : [{ n: sickN, key: "onSick", cls: "text-danger", status: "sick" as Status }]),
   ];
 
   // Именинники — наверх списка: если человека поздравляют, он должен попасться
@@ -193,7 +231,7 @@ export default async function EmployeesPage({
   }
 
   function card(e: Employee) {
-    const prog = onboardingProgress(e.onboarding);
+    const prog = onboardingOf(e);
     const chip = CHIP[statusOf(e.id)];
     const veh = vehByEmp.get(e.id);
     const birthday = celebrating.has(e.id);
@@ -283,6 +321,9 @@ export default async function EmployeesPage({
 
       {/* Today's availability — tap to filter the roster, tap again to clear */}
       <div className="grid grid-cols-3 gap-2">
+        {session.isPlatformAdmin && (
+          <p className="w-full text-xs text-muted-foreground">{t(locale, "sickProviderBlocked")}</p>
+        )}
         {summary.map((s) => {
           const isActive = statusFilter === s.status;
           return (

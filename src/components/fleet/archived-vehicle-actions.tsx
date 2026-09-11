@@ -20,7 +20,7 @@ export function ArchivedVehicleActions({
   /** Только админ организации может удалять безвозвратно. */
   canDelete: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
   const { confirm, dialog } = useConfirm();
@@ -48,7 +48,9 @@ export function ArchivedVehicleActions({
             if (!(await confirm(t("deleteVehicleForeverConfirm").replace("{plate}", plate)))) return;
             start(async () => {
               const r = await deleteVehiclePermanently(vehicleId);
-              if (!r.ok) alert(t("error"));
+              // Сервер отдаёт причину («у машины подписанные акты — архивируй»);
+              // голое «Ошибка» заставляло жать кнопку снова.
+              if (!r.ok) alert(tError(r.error));
               else router.refresh();
             });
           }}

@@ -4,6 +4,7 @@
 // готовности + «Требует действий» (ampel-задачи) + «Разделы» со статусами + компактная
 // строка сотрудников/водителей. Индекс считает computeReadiness (readiness.ts).
 import Link from "next/link";
+import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { ReadinessRing } from "@/components/marktzugang/readiness-ring";
@@ -42,7 +43,7 @@ const REG_STATUS_LABEL_KEY: Record<MaRegistrationStatus, string> = {
 export default async function MarktzugangPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) redirect("/fleet");
+  if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const orgId = session.organization.id;
   const today = new Date().toISOString().slice(0, 10);

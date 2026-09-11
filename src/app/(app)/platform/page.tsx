@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
 import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
@@ -44,7 +45,7 @@ import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionC
 export default async function PlatformPage() {
   const session = await getSessionContext();
   if (!session) redirect("/login");
-  if (!session.isPlatformAdmin) redirect("/fleet");
+  if (!session.isPlatformAdmin) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
 
   const supabase = await createClient();

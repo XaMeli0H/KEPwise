@@ -4,6 +4,8 @@
 // клиентом о содержимом файла) и «верни как было» (импорт записал не то).
 // Первое живёт 90 дней, второе — 30; сроки на экране названы, чтобы человек не
 // узнавал о них в момент, когда файл уже удалён.
+import { readAll } from "@/lib/supabase/paged";
+import { homePath } from "@/lib/auth/home";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
@@ -23,19 +25,25 @@ export default async function ImportRunsPage() {
     hasModuleAccess(session, "fleet") ||
     hasModuleAccess(session, "fuel") ||
     hasModuleAccess(session, "hr");
-  if (!canAccess) redirect("/fleet");
+  if (!canAccess) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);
   const supabase = await createClient();
   // Направления, на которые у человека нет права, отсекает RLS — здесь нарочно
   // нет второго фильтра по листу: иначе правило пришлось бы держать в согласии
   // в двух местах.
-  const { data } = await supabase
-    .from("import_runs")
-    .select("*")
-    .eq("organization_id", session.organization.id)
-    .order("created_at", { ascending: false })
-    .limit(50);
+  // Без потолка: файл обещан на 90 дней, а с `.limit(50)` 51-я загрузка
+  // выпадала из списка, пока её исходник ещё лежал в бакете — дотянуться до
+  // него было нечем. Читаем страницами; горизонт и так ограничен чисткой.
+  const orgId = session.organization.id;
+  const { data } = await readAll((from, to) =>
+    supabase
+      .from("import_runs")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("created_at", { ascending: false })
+      .range(from, to),
+  );
 
   const runs = (data ?? []) as ImportRun[];
   const names = await authorNames(supabase, runs.map((r) => r.uploaded_by));

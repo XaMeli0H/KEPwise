@@ -78,7 +78,7 @@ export function YearPlanGrid({
             <span className={`size-2 rounded-full ${dotCls(0)}`} />
             <span suppressHydrationWarning>{monthName(m)}</span>
           </span>
-          <span className="text-muted-foreground">—</span>
+          <span className="text-xs text-muted-foreground">{t("monthNoAbsences")}</span>
         </div>
       );
     }

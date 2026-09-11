@@ -36,6 +36,8 @@ export function IssueActBlock({
         )}
         <Link
           href={act.reportUrl}
+          // Отчёт — route handler, не страница: без этого Link префетчит его как RSC и получает 404.
+          prefetch={false}
           target="_blank"
           rel="noopener"
           className="inline-block text-xs font-medium text-accent"

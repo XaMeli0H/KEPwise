@@ -1,5 +1,6 @@
 "use server";
 
+import { todayIn } from "@/lib/i18n/datetime";
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -158,7 +159,21 @@ export async function submitVehicleInspection(
   }
 
   const rollback = async () => {
-    await supabase.from("vehicle_damage_inspections").delete().eq("id", inspection.id);
+    // Черновик → submitted происходит внутри этого же действия; если сбой
+    // случился после, политика удаления (только draft) молча вернула бы ноль
+    // строк. Возвращаем в draft и проверяем результат.
+    await supabase
+      .from("vehicle_damage_inspections")
+      .update({ status: "draft" })
+      .eq("id", inspection.id)
+      .eq("organization_id", orgId);
+    const { data: removed } = await supabase
+      .from("vehicle_damage_inspections")
+      .delete()
+      .eq("id", inspection.id)
+      .eq("organization_id", orgId)
+      .select("id");
+    if (!removed?.length) console.error("[inspection] откат: строка осталась", inspection.id);
   };
 
   const markRows = marks.map((m) => ({
@@ -376,7 +391,7 @@ export async function createBodyRepair(
     await supabase.from("repairs").insert({
       organization_id: orgId,
       vehicle_id: vehicleId,
-      occurred_on: new Date().toISOString().slice(0, 10),
+      occurred_on: todayIn(session.organization!.timezone),
       severity: "minor",
       description: `${t(locale, "dmgBodyRepair")}: ${panels}`,
       status: "done",
@@ -509,37 +524,53 @@ export async function completeVehicleDamageInspection(
     translateNote(estimateNote),
   ]);
 
-  const { data: completion, error: completionError } = await supabase
+  // Дозаполнение ВОЗОБНОВЛЯЕМОЕ, а не откатываемое.
+  //
+  // Раньше при сбое загрузки подписи звался откат — `.delete()` по
+  // completions. Но у этой таблицы нет политики на удаление (append-only по
+  // 077): удаление молча возвращало ноль строк, строка оставалась, повтор
+  // падал на уникальном ключе, а файл подписи с `upsert: false` добивал.
+  // Осмотр застревал навсегда — редко, но навсегда (прогон 11.09, B-7).
+  //
+  // Теперь каждый шаг переживает повтор: строка completion берётся, если уже
+  // есть; подпись грузится с перезаписью; строка подписи — единственный
+  // необратимый маркер — идёт последней.
+  const { data: existing } = await supabase
     .from("vehicle_damage_inspection_completions")
-    .insert({
-      organization_id: orgId,
-      inspection_id: inspectionId,
-      culprit_employee_id: culpritEmployeeId ?? null,
-      culprit_note: culpritNote?.trim() || null,
-      culprit_note_i18n: culpritNoteI18n,
-      repair_cost_estimate: repairCostEstimate ?? null,
-      estimate_note: estimateNote?.trim() || null,
-      estimate_note_i18n: estimateNoteI18n,
-      created_by: session.userId,
-    })
     .select("id")
-    .single();
-  if (completionError || !completion) {
-    return { success: false, error: completionError?.message ?? "save_failed" };
-  }
+    .eq("inspection_id", inspectionId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
 
-  const rollback = async () => {
-    await supabase.from("vehicle_damage_inspection_completions").delete().eq("id", completion.id);
-  };
+  let completionId = existing?.id as string | undefined;
+  if (!completionId) {
+    const { data: completion, error: completionError } = await supabase
+      .from("vehicle_damage_inspection_completions")
+      .insert({
+        organization_id: orgId,
+        inspection_id: inspectionId,
+        culprit_employee_id: culpritEmployeeId ?? null,
+        culprit_note: culpritNote?.trim() || null,
+        culprit_note_i18n: culpritNoteI18n,
+        repair_cost_estimate: repairCostEstimate ?? null,
+        estimate_note: estimateNote?.trim() || null,
+        estimate_note_i18n: estimateNoteI18n,
+        created_by: session.userId,
+      })
+      .select("id")
+      .single();
+    if (completionError || !completion) {
+      return { success: false, error: completionError?.message ?? "save_failed" };
+    }
+    completionId = completion.id;
+  }
 
   const path = `${orgId}/${inspectionId}/inspector.png`;
   const { error: uploadError } = await supabase.storage
     .from("signatures")
-    .upload(path, png, { contentType: "image/png", upsert: false });
-  if (uploadError) {
-    await rollback();
-    return { success: false, error: uploadError.message };
-  }
+    .upload(path, png, { contentType: "image/png", upsert: true });
+  if (uploadError) return { success: false, error: uploadError.message };
+
   const { error: sigError } = await supabase.from("vehicle_damage_signatures").insert({
     organization_id: orgId,
     inspection_id: inspectionId,
@@ -548,10 +579,7 @@ export async function completeVehicleDamageInspection(
     signer_name: signature.name.trim(),
     signature_path: path,
   });
-  if (sigError) {
-    await rollback();
-    return { success: false, error: sigError.message };
-  }
+  if (sigError) return { success: false, error: sigError.message };
 
   revalidatePath(`/fleet/${inspection.vehicle_id}`);
   revalidatePath(`/fleet/${inspection.vehicle_id}/damage`);

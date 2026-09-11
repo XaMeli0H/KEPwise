@@ -61,6 +61,7 @@ export function HandoverWizard({
   mode,
   orgId,
   employees,
+  totalEmployees,
   vehicles,
   performerName,
   issueActs = {},
@@ -69,6 +70,8 @@ export function HandoverWizard({
   mode: HandoverMode;
   orgId: string;
   employees: HandoverDriverOption[];
+  /** Сколько сотрудников в компании вообще — чтобы «все заняты» не говорить, когда никого нет. */
+  totalEmployees?: number;
   vehicles: HandoverVehicleOption[];
   /** Акты выдачи по водителю — только для возврата. */
   issueActs?: Record<string, IssueActSummary>;
@@ -76,7 +79,7 @@ export function HandoverWizard({
   /** Имя того, кто сейчас работает: подставляем в подпись от фирмы. */
   performerName: string;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const router = useRouter();
   const isIssue = mode === "issue";
 
@@ -176,7 +179,9 @@ export function HandoverWizard({
         router.push(`/fleet/${vehicle.id}`);
         router.refresh();
       } else {
-        setError(t("handoverSaveError"));
+        // Сервер различает четыре причины (машина занята, у водителя уже есть
+        // машина, архив, сотрудник не найден) — показываем её, а не одну фразу.
+        setError(result.error ? tError(result.error) : t("handoverSaveError"));
       }
     });
   }
@@ -193,9 +198,17 @@ export function HandoverWizard({
   // Пустые списки объясняем точно: «нет свободных машин» и «все водители уже с
   // машиной» — разные тупики, и человек должен понимать, что чинить.
   if (employees.length === 0) {
+    // Третий тупик: сотрудников нет вовсе. «У всех водителей уже есть машина»
+    // в пустой компании уводило человека искать, кому выдали машины.
+    const key =
+      totalEmployees === 0
+        ? "handoverNoEmployees"
+        : isIssue
+          ? "handoverAllDriversBusy"
+          : "handoverNobodyToReturn";
     return (
       <p className="rounded-2xl border border-border p-4 text-sm text-muted-foreground">
-        {t(isIssue ? "handoverAllDriversBusy" : "handoverNobodyToReturn")}
+        {t(key)}
       </p>
     );
   }

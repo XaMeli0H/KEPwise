@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getVehicleHistory } from "@/lib/fleet/history";
@@ -12,7 +13,7 @@ export default async function VehicleHistoryPage({
   const { id } = await params;
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "fleet")) redirect("/fleet");
+  if (!isAdmin(session) && !hasModuleAccess(session, "fleet")) redirect(homePath(session));
   // Маршрут отчёта требует canEditModule("fleet") — читателю с одним
   // hasModuleAccess ссылка дала бы 403, поэтому её не показываем без права.
   const showReportLinks = canEditModule(session, "fleet");
@@ -38,7 +39,7 @@ export default async function VehicleHistoryPage({
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-3 text-sm font-semibold">{t(locale, "vehicleHistory")}</p>
         {data.events.length === 0 ? (
-          <p className="text-sm text-muted-foreground">—</p>
+          <p className="text-sm text-muted-foreground">{t(locale, "historyNone")}</p>
         ) : (
           <ul className="space-y-3">
             {data.events.map((e, i) => (

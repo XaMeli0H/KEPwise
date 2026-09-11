@@ -4,6 +4,7 @@
 "use client";
 
 import { useState } from "react";
+import { localToday } from "@/lib/i18n/local-date";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -53,7 +54,7 @@ export function StockQuickSheet({
         quantity: q,
         unitPrice: kind === "in" && unitPrice !== "" ? Number(unitPrice) : null,
         vehicleId: kind === "out" ? vehicleId : null,
-        occurredOn: new Date().toISOString().slice(0, 10),
+        occurredOn: localToday(),
       });
       if (!r.ok) {
         setError(tError(r.error));
@@ -102,11 +103,13 @@ export function StockQuickSheet({
           {kind === "out" && (
             <label className="block space-y-1 text-xs text-muted-foreground">
               {t("wsMoveVehicle")}
+              {vehicles.length === 0 && <span className="block text-sm">{t("emptyNoVehiclesHint")}</span>}
               <select
                 value={vehicleId}
                 onChange={(e) => setVehicleId(e.target.value)}
                 className={field}
                 required
+                disabled={vehicles.length === 0}
               >
                 <option value="">{t("wsPickVehicle")}</option>
                 {vehicles.map((v) => (

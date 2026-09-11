@@ -1,0 +1,32 @@
+// src/lib/auth/home.ts — куда сажать человека, если он попал не в свой раздел.
+//
+// Раньше все «нет права → redirect("/fleet")», а /fleet без права на автопарк
+// отправлял на /login, а /login вошедшего — снова на /fleet. Пока у всех был
+// автопарк, петля не замыкалась; с миграцией 115 появились роли «только
+// топливо» и «только мастерская» — и они входили в бесконечную перезагрузку.
+//
+// Без I/O: порядок — что человек, скорее всего, пришёл делать.
+import { hasModuleAccess } from "@/lib/auth/session";
+import type { SessionContext } from "@/types/database";
+
+const HOMES: [module: string, path: string][] = [
+  ["fleet", "/fleet"],
+  ["hr", "/employees"],
+  ["fuel", "/cards"],
+  ["maintenance", "/workshop"],
+  ["scheduling", "/scheduling"],
+  ["claims", "/complaints"],
+  ["inspection", "/inspection"],
+  ["insurance", "/insurance"],
+  ["compliance", "/marktzugang"],
+];
+
+/** Домашняя страница по правам; `/tools` открыт всем членам организации. */
+export function homePathFor(has: (module: string) => boolean): string {
+  return HOMES.find(([module]) => has(module))?.[1] ?? "/tools";
+}
+
+export function homePath(session: SessionContext): string {
+  if (!session.organization) return session.isPlatformAdmin ? "/platform" : "/login";
+  return homePathFor((module) => hasModuleAccess(session, module));
+}

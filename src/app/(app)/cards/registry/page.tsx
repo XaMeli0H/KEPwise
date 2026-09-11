@@ -11,7 +11,7 @@ import { FocusScreen } from "@/components/ui/focus-screen";
 import { CardLine } from "@/components/cards/card-line";
 import { FleetSearchList } from "@/components/fleet/fleet-search-list";
 import { MonthSwitcher } from "@/components/cards/month-switcher";
-import { formatNumber } from "@/lib/i18n/datetime";
+import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { FC_HEALTH_KEY } from "@/lib/cards/labels";
 
 type Filter = "all" | "overspend" | "expiring" | "blocked";
@@ -26,7 +26,7 @@ export default async function CardsRegistryPage({
   if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect("/cards");
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "fuel");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIn(session.organization.timezone);
 
   const sp = await searchParams;
   const filter: Filter =

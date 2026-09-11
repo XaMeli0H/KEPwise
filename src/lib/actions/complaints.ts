@@ -2,6 +2,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { findOrCreateTour } from "@/lib/tours/resolve";
@@ -14,9 +15,9 @@ import type {
 
 async function requireClaimsAccess() {
   const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new Error("Unauthorized");
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   if (!canEditModule(session, "claims")) {
-    throw new Error("Forbidden");
+    throw new ActionError("Forbidden");
   }
   return session;
 }

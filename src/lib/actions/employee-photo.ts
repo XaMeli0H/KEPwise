@@ -1,6 +1,7 @@
 "use server";
 
 import sharp from "sharp";
+import { ActionError } from "@/lib/actions/action-error";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
@@ -8,11 +9,11 @@ import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 
 async function requireEmployeeAccess() {
   const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new Error("Unauthorized");
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   const ok =
     canEditModule(session, "fleet") ||
     canEditModule(session, "hr");
-  if (!ok) throw new Error("Forbidden");
+  if (!ok) throw new ActionError("Forbidden");
   return session;
 }
 

@@ -4,6 +4,7 @@
 // ist keine PostG-Pflichtangabe mehr (siehe readiness.ts), Personal-Kategorien
 // werden direkt in "Mitarbeiter" gepflegt (/employees).
 import Link from "next/link";
+import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
 import { Input, Label } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -23,10 +24,13 @@ async function addSub(formData: FormData) {
 export default async function MaSubcontractorsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) redirect("/fleet");
+  if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   // view-уровень видит данные, но не редактирует (сервер всё равно проверит).
-  const canEdit = isAdmin(session) || canEditModule(session, "compliance");
+  // Без `isAdmin ||`: canEditModule уже включает админа И гейт подписки. С обходом
+  // кнопки оставались активными в режиме только чтения, а отказ гарда говорил
+  // администратору «обратись к администратору».
+  const canEdit = canEditModule(session, "compliance");
   const orgId = session.organization.id;
   const today = new Date().toISOString().slice(0, 10);
 

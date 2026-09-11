@@ -1,5 +1,6 @@
 // src/app/(app)/import/page.tsx
 import Link from "next/link";
+import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -14,7 +15,7 @@ export default async function ImportPage() {
     isAdmin(session) ||
     hasModuleAccess(session, "fleet") ||
     hasModuleAccess(session, "fuel");
-  if (!canAccess) redirect("/fleet");
+  if (!canAccess) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);
   const configured = await importConfigured(session.organization.id);

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -48,7 +49,7 @@ function Metric({
 export default async function FuelPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect("/fleet");
+  if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const vehicles = await getFuelOverview(session.organization.id);
   const stats = summarizeFleetFuel(
@@ -101,6 +102,9 @@ export default async function FuelPage() {
         </div>
       )}
       <div className="space-y-2">
+        {vehicles.length === 0 && (
+          <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">{t(locale, "noVehicles")}</p>
+        )}
         {vehicles.map((v) => (
           <Link
             key={v.vehicleId}

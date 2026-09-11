@@ -1,4 +1,5 @@
 import { cookies, headers } from "next/headers";
+import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
 import Script from "next/script";
 import { signIn } from "@/lib/actions/auth";
@@ -40,8 +41,7 @@ export default async function LoginPage({
   if (session) {
     const safeNext = params.next ? safeNextPath(params.next, "") || null : null;
     if (safeNext) redirect(safeNext);
-    if (session.isPlatformAdmin) redirect(session.organization ? "/fleet" : "/platform");
-    if (session.organization) redirect("/fleet");
+    if (session.isPlatformAdmin || session.organization) redirect(homePath(session));
   }
 
   // No profile yet — use the explicit cookie choice, else the browser language.

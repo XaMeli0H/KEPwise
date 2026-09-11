@@ -14,9 +14,14 @@
     "seed:demo": "tsx scripts/seed-demo.ts",
     "screenshots": "tsx scripts/seed-demo.ts && tsx scripts/screenshots.ts",
     "db:reset": "supabase db reset",
-    "test:smoke": "tsx scripts/smoke-health.ts",
     "eval:assistant": "tsx scripts/assistant-eval.ts",
-    "i18n:add": "node scripts/i18n-add.mjs"
+    "i18n:add": "node scripts/i18n-add.mjs",
+    "qa:grants": "node scripts/check-grants.mjs",
+    "qa:map": "node scripts/qa-map.mjs",
+    "qa:routes": "node scripts/qa-routes.mjs",
+    "test:health": "tsx scripts/smoke-health.ts",
+    "qa:rls": "node scripts/qa-rls.mjs",
+    "seed:heavy": "tsx scripts/seed-heavy.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.105.0",

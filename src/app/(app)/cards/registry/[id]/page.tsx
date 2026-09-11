@@ -3,7 +3,7 @@
 import { redirect, notFound } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
+import { formatDate, formatDateTime, formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { getCard } from "@/lib/cards/query";
 import { daysUntilExpiry, limitProgress, limitTone } from "@/lib/cards/logic";
 import { FC_HEALTH_KEY, FC_HEALTH_TONE, TONE_PILL, TONE_RAIL } from "@/lib/cards/labels";
@@ -19,7 +19,7 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "fuel");
   const tz = session.organization.timezone;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIn(session.organization.timezone);
 
   const { id } = await params;
   const data = await getCard(session.organization.id, id, today);

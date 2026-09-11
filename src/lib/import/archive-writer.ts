@@ -9,8 +9,24 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 type Db = SupabaseClient;
 
-/** Таблицы, которые импорт правит и, значит, обязан уметь возвращать. */
-export type TrackedTable = "employees" | "vehicles" | "fuel_cards";
+/**
+ * Таблицы, которые импорт правит и, значит, обязан уметь возвращать.
+ *
+ * Первая тройка была с самого начала. Остальные пять добавлены после прогона
+ * 11.09: шаблонный импорт писал в них без снимков, диалог отката считал только
+ * по трём таблицам, а заметка о выпуске обещала «вернём к состоянию до
+ * загрузки». Худший случай — повторная загрузка перезаписывала срок Ausweis,
+ * и прежнего значения не было нигде.
+ */
+export type TrackedTable =
+  | "employees"
+  | "vehicles"
+  | "fuel_cards"
+  | "employee_documents"
+  | "vehicle_documents"
+  | "tours"
+  | "insurance_policies"
+  | "insurance_premiums";
 
 /**
  * Снимок существующей строки перед обновлением.

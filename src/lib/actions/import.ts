@@ -1,5 +1,9 @@
 "use server";
 
+import { todayIn } from "@/lib/i18n/datetime";
+import { ActionError } from "@/lib/actions/action-error";
+import { readAll } from "@/lib/supabase/paged";
+
 // Импорт данных из файла: один вызов пишет все подтверждённые разделы в
 // правильном порядке (сотрудники → туры → машины → топливо → отпуска →
 // повреждения), чтобы перекрёстные ссылки (водитель↔машина↔тур) сошлись.
@@ -208,20 +212,36 @@ async function importEmployees(
             .eq("employee_id", r.record_id)
             .eq("doc_type", "ausweis")
             .maybeSingle();
-          const { error: docErr } = doc
-            ? await supabase
-                .from("employee_documents")
-                .update({ expires_on: r.ausweis_expires_on })
-                .eq("id", doc.id)
-                .eq("organization_id", orgId)
-                .select("id")
-                .maybeSingle()
-            : await supabase.from("employee_documents").insert({
+          let docErr: { message: string } | null = null;
+          if (doc) {
+            // Снимок ДО записи: срок Ausweis перезаписывается, и без снимка
+            // прежнего значения не было нигде — откат его не возвращал.
+            const snapErr = await snapshotBefore(supabase, archive.runId, orgId, "employee_documents", doc.id, archive.seq());
+            if (snapErr) out.errors.push(`${name}: ${snapErr}`);
+            ({ error: docErr } = await supabase
+              .from("employee_documents")
+              .update({ expires_on: r.ausweis_expires_on })
+              .eq("id", doc.id)
+              .eq("organization_id", orgId)
+              .select("id")
+              .maybeSingle());
+          } else {
+            const { data: createdDoc, error } = await supabase
+              .from("employee_documents")
+              .insert({
                 organization_id: orgId,
                 employee_id: r.record_id,
                 doc_type: "ausweis",
                 expires_on: r.ausweis_expires_on,
-              });
+              })
+              .select("id")
+              .single();
+            docErr = error;
+            if (createdDoc) {
+              const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "employee_documents", createdDoc.id, archive.seq());
+              if (snapErr) out.errors.push(`${name}: ${snapErr}`);
+            }
+          }
           if (docErr) out.errors.push(`${name} (Ausweis): ${why(session, docErr)}`);
         }
       }
@@ -252,12 +272,20 @@ async function importEmployees(
     if (r.tour_number?.trim()) tourOf.set(r.tour_number.trim(), inserted.id);
     if (r.ausweis_expires_on) {
       // Ausweis — документ сотрудника; ошибка не валит импорт.
-      const { error: docErr } = await supabase.from("employee_documents").insert({
-        organization_id: orgId,
-        employee_id: inserted.id,
-        doc_type: "ausweis",
-        expires_on: r.ausweis_expires_on,
-      });
+      const { data: createdDoc, error: docErr } = await supabase
+        .from("employee_documents")
+        .insert({
+          organization_id: orgId,
+          employee_id: inserted.id,
+          doc_type: "ausweis",
+          expires_on: r.ausweis_expires_on,
+        })
+        .select("id")
+        .single();
+      if (createdDoc) {
+        const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "employee_documents", createdDoc.id, archive.seq());
+        if (snapErr) out.errors.push(`${name}: ${snapErr}`);
+      }
       if (docErr) out.errors.push(`${name} (Ausweis): ${why(session, docErr)}`);
     }
   }
@@ -270,11 +298,13 @@ async function importEmployees(
   if (tourOf.size && !canTours) {
     out.errors.push(t(resolveLocale(session.profile?.locale), "forbidden"));
   } else if (tourOf.size) {
-    const tours = await ensureTours(supabase, session, orgId, [...tourOf.keys()], out.errors);
+    const tours = await ensureTours(supabase, session, orgId, [...tourOf.keys()], out.errors, archive);
     for (const [number, employeeId] of tourOf) {
       const tourId = tours.get(norm(number));
       if (!tourId) continue;
       // Ответственный за тур — один; занятый тур не перехватываем.
+      const snapErr = await snapshotBefore(supabase, archive.runId, orgId, "tours", tourId, archive.seq());
+      if (snapErr) out.errors.push(`Tour ${number}: ${snapErr}`);
       const { error } = await supabase
         .from("tours")
         .update({ assigned_employee_id: employeeId })
@@ -299,6 +329,7 @@ async function saveInsurance(
   r: VehicleCandidate,
   errors: string[],
   label: string,
+  archive: { runId: string | null | undefined; seq: () => number },
 ): Promise<void> {
   const values = policyValues(r);
   const premium = premiumFromRow(r);
@@ -317,6 +348,8 @@ async function saveInsurance(
   let policyId = existing?.[0]?.id as string | undefined;
   if (policyId) {
     if (Object.keys(values).length) {
+      const snapErr = await snapshotBefore(supabase, archive.runId, orgId, "insurance_policies", policyId, archive.seq());
+      if (snapErr) errors.push(`${label}: ${snapErr}`);
       const { error } = await supabase
         .from("insurance_policies")
         .update(values)
@@ -342,6 +375,8 @@ async function saveInsurance(
       return void errors.push(`${label} (Versicherung): ${why(session, error)}`);
     }
     policyId = created.id;
+    const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "insurance_policies", created.id, archive.seq());
+    if (snapErr) errors.push(`${label}: ${snapErr}`);
   }
 
   if (!premium || !policyId) return;
@@ -357,19 +392,27 @@ async function saveInsurance(
     .limit(1);
   const latest = last?.[0];
   const same = latest && Number(latest.amount) === premium.amount && latest.period === premium.period;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIn(session.organization!.timezone);
   // Ступень за сегодня уже есть — переписать её нельзя (UPDATE отозван), да и
   // не нужно: история за день одна.
   if (same || latest?.valid_from === today) return;
 
-  const { error: premErr } = await supabase.from("insurance_premiums").insert({
-    organization_id: orgId,
-    policy_id: policyId,
-    valid_from: today,
-    amount: premium.amount,
-    period: premium.period,
-  });
+  const { data: createdPrem, error: premErr } = await supabase
+    .from("insurance_premiums")
+    .insert({
+      organization_id: orgId,
+      policy_id: policyId,
+      valid_from: today,
+      amount: premium.amount,
+      period: premium.period,
+    })
+    .select("id")
+    .single();
   if (premErr) errors.push(`${label} (Beitrag): ${why(session, premErr)}`);
+  if (createdPrem) {
+    const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "insurance_premiums", createdPrem.id, archive.seq());
+    if (snapErr) errors.push(`${label}: ${snapErr}`);
+  }
 }
 
 async function ensureTours(
@@ -378,6 +421,7 @@ async function ensureTours(
   orgId: string,
   tourNumbers: string[],
   errors: string[],
+  archive: { runId: string | null | undefined; seq: () => number },
 ): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   const { data } = await supabase
@@ -393,8 +437,15 @@ async function ensureTours(
       .insert({ organization_id: orgId, tour_number: number, is_active: true })
       .select("id")
       .single();
-    if (error || !ins) errors.push(`Tour ${number}: ${why(session, error)}`);
-    else map.set(norm(number), ins.id);
+    if (error || !ins) {
+      errors.push(`Tour ${number}: ${why(session, error)}`);
+      continue;
+    }
+    map.set(norm(number), ins.id);
+    // Созданный импортом тур — под откат: иначе после отката сотрудник уходил
+    // в архив, а его тур оставался активным и закреплённым за архивным.
+    const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "tours", ins.id, archive.seq());
+    if (snapErr) errors.push(`Tour ${number}: ${snapErr}`);
   }
   return map;
 }
@@ -426,6 +477,7 @@ async function importVehiclesSection(
     orgId,
     rows.map((r) => r.tour_number ?? ""),
     out.errors,
+    archive,
   );
 
   for (const r of rows) {
@@ -464,7 +516,7 @@ async function importVehiclesSection(
         out.updated = (out.updated ?? 0) + 1;
         out.created?.push({ id: r.record_id, label: fleet });
         added.push({ make: r.make, model: r.model });
-        await saveInsurance(supabase, session, orgId, r.record_id, r, out.errors, fleet);
+        await saveInsurance(supabase, session, orgId, r.record_id, r, out.errors, fleet, archive);
       }
       continue;
     }
@@ -515,15 +567,23 @@ async function importVehiclesSection(
     added.push({ make: r.make, model: r.model });
     if (r.tuv_until) {
       // TÜV/HU — срок в документах ТС; ошибка не валит импорт.
-      const { error: docErr } = await supabase.from("vehicle_documents").insert({
-        organization_id: orgId,
-        vehicle_id: inserted.id,
-        doc_type: "tuv_hu",
-        expires_on: r.tuv_until,
-      });
+      const { data: createdDoc, error: docErr } = await supabase
+        .from("vehicle_documents")
+        .insert({
+          organization_id: orgId,
+          vehicle_id: inserted.id,
+          doc_type: "tuv_hu",
+          expires_on: r.tuv_until,
+        })
+        .select("id")
+        .single();
       if (docErr) out.errors.push(`${fleet} (TÜV): ${why(session, docErr)}`);
+      if (createdDoc) {
+        const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "vehicle_documents", createdDoc.id, archive.seq());
+        if (snapErr) out.errors.push(`${fleet}: ${snapErr}`);
+      }
     }
-    await saveInsurance(supabase, session, orgId, inserted.id, r, out.errors, fleet);
+    await saveInsurance(supabase, session, orgId, inserted.id, r, out.errors, fleet, archive);
   }
 
   await recordVehicleCatalog(supabase, orgId, added);
@@ -653,10 +713,11 @@ async function importFuelSection(
   out.skipped += unmatched.length;
 
   // Существующие месяцы — в отчёт как дубли (по-человечески, не молча).
-  const { data: existingMonths } = await supabase
-    .from("fuel_entries")
+  const { data: existingMonths } = await readAll((from, to) =>
+      supabase.from("fuel_entries")
     .select("vehicle_id, period_month")
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId).order("id").range(from, to),
+    );
   const existingKeys = new Set(
     (existingMonths ?? []).map((e) => `${e.vehicle_id}:${e.period_month}`),
   );
@@ -706,10 +767,11 @@ async function importLeavesSection(
   const out = section();
   const orgId = session.organization!.id;
 
-  const { data: existing } = await supabase
-    .from("leaves")
+  const { data: existing } = await readAll((from, to) =>
+      supabase.from("leaves")
     .select("employee_id, starts_on")
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId).order("id").range(from, to),
+    );
   const dup = new Set((existing ?? []).map((l) => `${l.employee_id}:${l.starts_on}`));
 
   for (const r of rows) {
@@ -803,7 +865,22 @@ async function importDamagesSection(
       continue;
     }
     const rollback = async () => {
-      await supabase.from("vehicle_damage_inspections").delete().eq("id", inspection.id);
+      // Политика удаления пускает только черновики, а откат зовётся и после
+      // перевода в submitted: сначала возвращаем в draft, потом проверяем,
+      // что строка действительно ушла (иначе отправленный осмотр без меток
+      // остался бы жить и попадал в отчёты).
+      await supabase
+        .from("vehicle_damage_inspections")
+        .update({ status: "draft" })
+        .eq("id", inspection.id)
+        .eq("organization_id", orgId);
+      const { data: removed } = await supabase
+        .from("vehicle_damage_inspections")
+        .delete()
+        .eq("id", inspection.id)
+        .eq("organization_id", orgId)
+        .select("id");
+      if (!removed?.length) console.error("[import] откат осмотра: строка осталась", inspection.id);
     };
 
     const markRows = marks.map((m) => {
@@ -894,7 +971,7 @@ export async function importAll(
   runId?: string | null,
 ): Promise<ImportSummary> {
   const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new Error("Unauthorized");
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   const supabase = await createClient();
   const orgId = session.organization.id;
   const summary: ImportSummary = {};

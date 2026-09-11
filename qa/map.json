@@ -1,0 +1,3812 @@
+{
+  "generatedAt": "2026-09-11T17:02:21.769Z",
+  "routes": [
+    {
+      "route": "/cards",
+      "file": "src/app/(app)/cards/page.tsx",
+      "params": [],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/cards/registry",
+      "file": "src/app/(app)/cards/registry/page.tsx",
+      "params": [
+        "f"
+      ],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/cards/registry/[id]",
+      "file": "src/app/(app)/cards/registry/[id]/page.tsx",
+      "params": [],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/complaints",
+      "file": "src/app/(app)/complaints/page.tsx",
+      "params": [
+        "tab"
+      ],
+      "modules": [
+        "claims"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/complaints/[id]",
+      "file": "src/app/(app)/complaints/[id]/page.tsx",
+      "params": [],
+      "modules": [
+        "claims"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/complaints/[id]/edit",
+      "file": "src/app/(app)/complaints/[id]/edit/page.tsx",
+      "params": [],
+      "modules": [
+        "claims"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/complaints/from-photos",
+      "file": "src/app/(app)/complaints/from-photos/page.tsx",
+      "params": [],
+      "modules": [
+        "claims"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/complaints/new",
+      "file": "src/app/(app)/complaints/new/page.tsx",
+      "params": [],
+      "modules": [
+        "claims"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/employees",
+      "file": "src/app/(app)/employees/page.tsx",
+      "params": [
+        "status"
+      ],
+      "modules": [
+        "fleet",
+        "hr",
+        "scheduling"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/employees/[id]",
+      "file": "src/app/(app)/employees/[id]/page.tsx",
+      "params": [
+        "edit",
+        "add"
+      ],
+      "modules": [
+        "hr",
+        "fleet",
+        "compliance",
+        "scheduling"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/employees/new",
+      "file": "src/app/(app)/employees/new/page.tsx",
+      "params": [],
+      "modules": [
+        "fleet",
+        "hr"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fleet",
+      "file": "src/app/(app)/fleet/page.tsx",
+      "params": [],
+      "modules": [
+        "fleet",
+        "inspection"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fleet/[id]",
+      "file": "src/app/(app)/fleet/[id]/page.tsx",
+      "params": [
+        "add",
+        "edit",
+        "breakdown",
+        "tab",
+        "rtab"
+      ],
+      "modules": [
+        "fleet",
+        "maintenance",
+        "insurance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fleet/[id]/damage",
+      "file": "src/app/(app)/fleet/[id]/damage/page.tsx",
+      "params": [],
+      "modules": [
+        "inspection",
+        "fleet"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fleet/[id]/history",
+      "file": "src/app/(app)/fleet/[id]/history/page.tsx",
+      "params": [],
+      "modules": [
+        "fleet"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fleet/[id]/odometer",
+      "file": "src/app/(app)/fleet/[id]/odometer/page.tsx",
+      "params": [],
+      "modules": [
+        "fleet"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fleet/handover",
+      "file": "src/app/(app)/fleet/handover/page.tsx",
+      "params": [
+        "mode"
+      ],
+      "modules": [
+        "fleet"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fleet/new",
+      "file": "src/app/(app)/fleet/new/page.tsx",
+      "params": [],
+      "modules": [
+        "fleet"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fleet/replace",
+      "file": "src/app/(app)/fleet/replace/page.tsx",
+      "params": [],
+      "modules": [
+        "fleet"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fuel",
+      "file": "src/app/(app)/fuel/page.tsx",
+      "params": [],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fuel/[vehicleId]",
+      "file": "src/app/(app)/fuel/[vehicleId]/page.tsx",
+      "params": [
+        "tab"
+      ],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/import",
+      "file": "src/app/(app)/import/page.tsx",
+      "params": [],
+      "modules": [
+        "fleet",
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/import/runs",
+      "file": "src/app/(app)/import/runs/page.tsx",
+      "params": [],
+      "modules": [
+        "fleet",
+        "fuel",
+        "hr"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/inspection",
+      "file": "src/app/(app)/inspection/page.tsx",
+      "params": [],
+      "modules": [
+        "inspection",
+        "fleet"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/inspection/[id]",
+      "file": "src/app/(app)/inspection/[id]/page.tsx",
+      "params": [],
+      "modules": [
+        "inspection",
+        "fleet"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/insurance",
+      "file": "src/app/(app)/insurance/page.tsx",
+      "params": [],
+      "modules": [
+        "insurance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/insurance/[id]",
+      "file": "src/app/(app)/insurance/[id]/page.tsx",
+      "params": [],
+      "modules": [
+        "insurance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/maintenance",
+      "file": "src/app/(app)/maintenance/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/maintenance/[id]",
+      "file": "src/app/(app)/maintenance/[id]/page.tsx",
+      "params": [
+        "delete"
+      ],
+      "modules": [
+        "maintenance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/maintenance/[id]/edit",
+      "file": "src/app/(app)/maintenance/[id]/edit/page.tsx",
+      "params": [],
+      "modules": [
+        "maintenance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/maintenance/new",
+      "file": "src/app/(app)/maintenance/new/page.tsx",
+      "params": [],
+      "modules": [
+        "maintenance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/marktzugang",
+      "file": "src/app/(app)/marktzugang/page.tsx",
+      "params": [],
+      "modules": [
+        "compliance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/marktzugang/documents",
+      "file": "src/app/(app)/marktzugang/documents/page.tsx",
+      "params": [],
+      "modules": [
+        "compliance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/marktzugang/profile",
+      "file": "src/app/(app)/marktzugang/profile/page.tsx",
+      "params": [],
+      "modules": [
+        "compliance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/marktzugang/subcontractors",
+      "file": "src/app/(app)/marktzugang/subcontractors/page.tsx",
+      "params": [],
+      "modules": [
+        "compliance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/platform",
+      "file": "src/app/(app)/platform/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/reminders",
+      "file": "src/app/(app)/reminders/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/scheduling",
+      "file": "src/app/(app)/scheduling/page.tsx",
+      "params": [
+        "add"
+      ],
+      "modules": [
+        "scheduling",
+        "hr"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/settings",
+      "file": "src/app/(app)/settings/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/settings/onboarding",
+      "file": "src/app/(app)/settings/onboarding/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/settings/responsibilities",
+      "file": "src/app/(app)/settings/responsibilities/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/settings/team",
+      "file": "src/app/(app)/settings/team/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/settings/telematics",
+      "file": "src/app/(app)/settings/telematics/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/tools",
+      "file": "src/app/(app)/tools/page.tsx",
+      "params": [],
+      "modules": [
+        "scheduling",
+        "fuel",
+        "claims",
+        "compliance",
+        "insurance",
+        "inspection",
+        "fleet"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/workshop",
+      "file": "src/app/(app)/workshop/page.tsx",
+      "params": [],
+      "modules": [
+        "maintenance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/workshop/equipment",
+      "file": "src/app/(app)/workshop/equipment/page.tsx",
+      "params": [],
+      "modules": [
+        "maintenance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/workshop/stock",
+      "file": "src/app/(app)/workshop/stock/page.tsx",
+      "params": [
+        "archived"
+      ],
+      "modules": [
+        "maintenance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/workshop/stock/[id]",
+      "file": "src/app/(app)/workshop/stock/[id]/page.tsx",
+      "params": [],
+      "modules": [
+        "maintenance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/workshop/warranty",
+      "file": "src/app/(app)/workshop/warranty/page.tsx",
+      "params": [],
+      "modules": [
+        "maintenance"
+      ],
+      "redirects": true
+    }
+  ],
+  "actions": [
+    {
+      "name": "acceptAvv",
+      "file": "organization.ts",
+      "tables": [
+        "organizations"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "addCard",
+      "file": "cards.ts",
+      "tables": [
+        "fuel_cards"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "addCardHandover",
+      "file": "cards.ts",
+      "tables": [
+        "signatures",
+        "fuel_card_handovers",
+        "fuel_cards"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "addComplaint",
+      "file": "complaints.ts",
+      "tables": [
+        "complaints"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
+      "name": "addEmployeeDocument",
+      "file": "personnel.ts",
+      "tables": [
+        "employee_documents"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePersonnelAccess",
+      "helper": false
+    },
+    {
+      "name": "addEmployeeFormAction",
+      "file": "employees.ts",
+      "tables": [
+        "employees",
+        "employment_periods"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireEmployeeAccess",
+      "helper": false
+    },
+    {
+      "name": "addEmploymentPeriod",
+      "file": "employment.ts",
+      "tables": [
+        "employment_periods"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireHr",
+      "helper": false
+    },
+    {
+      "name": "addEquipment",
+      "file": "workshop.ts",
+      "tables": [
+        "workshop_equipment"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "addEquipmentCheck",
+      "file": "workshop.ts",
+      "tables": [
+        "workshop_equipment_checks"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "addFuelEntry",
+      "file": "fuel.ts",
+      "tables": [
+        "fuel_entries"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "addInspection",
+      "file": "inspection.ts",
+      "tables": [
+        "vehicle_inspections",
+        "vehicles"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireInspectionAccess",
+      "helper": false
+    },
+    {
+      "name": "addInsuranceFile",
+      "file": "insurance.ts",
+      "tables": [
+        "insurance_policies",
+        "insurance_files"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireInsuranceEdit",
+      "helper": false
+    },
+    {
+      "name": "addInsurancePremium",
+      "file": "insurance.ts",
+      "tables": [
+        "insurance_policies",
+        "insurance_premiums"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireInsuranceEdit",
+      "helper": false
+    },
+    {
+      "name": "addLeave",
+      "file": "scheduling.ts",
+      "tables": [
+        "leaves"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "addMaDocument",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_documents"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireComplianceAccess",
+      "helper": false
+    },
+    {
+      "name": "addMaSubcontractor",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_subcontractors"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireComplianceAccess",
+      "helper": false
+    },
+    {
+      "name": "addMovement",
+      "file": "workshop.ts",
+      "tables": [
+        "workshop_movements"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "addOnboardingItem",
+      "file": "onboarding.ts",
+      "tables": [
+        "onboarding_items"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "addRepair",
+      "file": "maintenance.ts",
+      "tables": [
+        "repairs"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "addRepairPart",
+      "file": "maintenance.ts",
+      "tables": [
+        "repair_parts"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "addSickLeave",
+      "file": "personnel.ts",
+      "tables": [
+        "sick_leaves"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireSickLeaveAccess",
+      "helper": false
+    },
+    {
+      "name": "addStockItem",
+      "file": "workshop.ts",
+      "tables": [
+        "workshop_items"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "addSubscriptionCharge",
+      "file": "platform.ts",
+      "tables": [
+        "subscriptions",
+        "subscription_charges",
+        "subscription_events"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "addVehicleDocument",
+      "file": "vehicle-documents.ts",
+      "tables": [
+        "vehicle_documents"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireVehicleDocAccess",
+      "helper": false
+    },
+    {
+      "name": "advanceRepairStage",
+      "file": "maintenance.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:completeRepair",
+      "helper": false
+    },
+    {
+      "name": "applyCouponToOrg",
+      "file": "platform.ts",
+      "tables": [
+        "coupons"
+      ],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "approveSupportRequest",
+      "file": "organization.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
+      "helper": false
+    },
+    {
+      "name": "archiveEmployee",
+      "file": "personnel.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requirePersonnelAccess",
+      "helper": false
+    },
+    {
+      "name": "archiveMaSubcontractor",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_subcontractors"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireComplianceAccess",
+      "helper": false
+    },
+    {
+      "name": "archiveStockItem",
+      "file": "workshop.ts",
+      "tables": [
+        "workshop_items"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "archiveVehicle",
+      "file": "fleet.ts",
+      "tables": [
+        "vehicles",
+        "vehicle_assignments",
+        "vehicle_status_events",
+        "notifications"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "assertOwned",
+      "file": "ownership.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
+      "helper": true
+    },
+    {
+      "name": "assignTourToEmployee",
+      "file": "scheduling.ts",
+      "tables": [
+        "tours"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "assignVehicleTour",
+      "file": "scheduling.ts",
+      "tables": [
+        "vehicles"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "changeMemberEmail",
+      "file": "team.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:resolveMemberUser",
+      "helper": false
+    },
+    {
+      "name": "changeOwnEmail",
+      "file": "auth.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
+      "helper": false
+    },
+    {
+      "name": "changeOwnPassword",
+      "file": "auth.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
+      "helper": false
+    },
+    {
+      "name": "clearActiveOrg",
+      "file": "platform.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "clearResponsibility",
+      "file": "responsibilities.ts",
+      "tables": [
+        "org_responsibilities"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "completeRepair",
+      "file": "maintenance.ts",
+      "tables": [
+        "repairs",
+        "vehicles",
+        "vehicle_status_events"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "completeVehicleDamageInspection",
+      "file": "vehicle-inspection-actions.ts",
+      "tables": [
+        "vehicle_damage_inspections",
+        "employees",
+        "vehicle_damage_inspection_completions",
+        "signatures",
+        "vehicle_damage_signatures"
+      ],
+      "ops": [
+        "insert",
+        "delete"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "completeVehicleTask",
+      "file": "vehicle-tasks.ts",
+      "tables": [
+        "vehicle_tasks"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "convertToContract",
+      "file": "employment.ts",
+      "tables": [
+        "employment_periods"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireHr",
+      "helper": false
+    },
+    {
+      "name": "countOnboardingItemUsage",
+      "file": "onboarding.ts",
+      "tables": [
+        "onboarding_items",
+        "employees"
+      ],
+      "ops": [],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "createBodyRepair",
+      "file": "vehicle-inspection-actions.ts",
+      "tables": [
+        "vehicles",
+        "vehicle_damage_marks",
+        "vehicle_damage_repair_items",
+        "vehicle_damage_repairs",
+        "repairs",
+        "organizations"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "createCoupon",
+      "file": "platform.ts",
+      "tables": [
+        "coupons"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "createEmployee",
+      "file": "employees.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireEmployeeAccess",
+      "helper": false
+    },
+    {
+      "name": "createInsurancePolicy",
+      "file": "insurance.ts",
+      "tables": [
+        "vehicles",
+        "insurance_policies"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireInsuranceEdit",
+      "helper": false
+    },
+    {
+      "name": "createOrganization",
+      "file": "platform.ts",
+      "tables": [
+        "organization_members",
+        "organizations",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert",
+        "delete"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "createTour",
+      "file": "scheduling.ts",
+      "tables": [
+        "tours"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "createTourForEmployee",
+      "file": "scheduling.ts",
+      "tables": [
+        "tours"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "createVehicle",
+      "file": "fleet.ts",
+      "tables": [
+        "vehicles"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "createVehicleTask",
+      "file": "vehicle-tasks.ts",
+      "tables": [
+        "vehicle_tasks"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteComplaint",
+      "file": "complaints.ts",
+      "tables": [
+        "complaints"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteEmployeeData",
+      "file": "employee-data.ts",
+      "tables": [
+        "employees",
+        "employee_documents",
+        "vehicle_handovers",
+        "vehicle_assignments"
+      ],
+      "ops": [
+        "update",
+        "delete"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "deleteEmployeeDocument",
+      "file": "personnel.ts",
+      "tables": [
+        "employee_documents"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requirePersonnelAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteEmploymentPeriod",
+      "file": "employment.ts",
+      "tables": [
+        "employment_periods"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireHr",
+      "helper": false
+    },
+    {
+      "name": "deleteFuelEntry",
+      "file": "fuel.ts",
+      "tables": [
+        "fuel_entries"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteInspection",
+      "file": "inspection.ts",
+      "tables": [
+        "vehicle_inspections"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireInspectionAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteInsuranceFile",
+      "file": "insurance.ts",
+      "tables": [
+        "insurance_files"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireInsuranceEdit",
+      "helper": false
+    },
+    {
+      "name": "deleteInsurancePolicy",
+      "file": "insurance.ts",
+      "tables": [
+        "insurance_policies"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "deleteInsurancePremium",
+      "file": "insurance.ts",
+      "tables": [
+        "insurance_premiums"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "deleteLeave",
+      "file": "scheduling.ts",
+      "tables": [
+        "leaves"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteMaDocument",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_documents"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireComplianceAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteMember",
+      "file": "team.ts",
+      "tables": [
+        "employees",
+        "organization_members"
+      ],
+      "ops": [
+        "update",
+        "delete"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "deleteOnboardingItem",
+      "file": "onboarding.ts",
+      "tables": [
+        "onboarding_items"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "deleteOrganization",
+      "file": "platform.ts",
+      "tables": [
+        "organization_members",
+        "organizations",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert",
+        "delete"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "deleteOrgSecret",
+      "file": "platform.ts",
+      "tables": [
+        "organization_secrets",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert",
+        "delete"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "deletePlatformSecret",
+      "file": "platform.ts",
+      "tables": [
+        "platform_secrets",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert",
+        "delete"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "deleteRepair",
+      "file": "maintenance.ts",
+      "tables": [
+        "repairs"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteRepairPart",
+      "file": "maintenance.ts",
+      "tables": [
+        "repair_parts"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteSubscriptionCharge",
+      "file": "platform.ts",
+      "tables": [
+        "subscription_charges"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "deleteVehicleDocument",
+      "file": "vehicle-documents.ts",
+      "tables": [
+        "vehicle_documents"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireVehicleDocAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteVehiclePermanently",
+      "file": "fleet.ts",
+      "tables": [
+        "vehicles"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteVehicleTask",
+      "file": "vehicle-tasks.ts",
+      "tables": [
+        "vehicle_tasks"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "dismissWhatsNew",
+      "file": "whats-new.ts",
+      "tables": [
+        "profiles"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "endEmploymentPeriod",
+      "file": "employment.ts",
+      "tables": [
+        "employment_periods"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireHr",
+      "helper": false
+    },
+    {
+      "name": "endSickLeave",
+      "file": "personnel.ts",
+      "tables": [
+        "sick_leaves"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireSickLeaveAccess",
+      "helper": false
+    },
+    {
+      "name": "endSupportSession",
+      "file": "platform.ts",
+      "tables": [
+        "platform_support_sessions",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "establishInviteSession",
+      "file": "auth.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
+      "helper": false
+    },
+    {
+      "name": "expireCoupon",
+      "file": "platform.ts",
+      "tables": [
+        "coupons"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "exportEmployeeData",
+      "file": "employee-data.ts",
+      "tables": [
+        "employees",
+        "employee_documents",
+        "sick_leaves",
+        "leaves"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "extendAccess",
+      "file": "platform.ts",
+      "tables": [
+        "subscriptions"
+      ],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "generatePlatformReport",
+      "file": "platform.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "getEmployeeCurrentVehicle",
+      "file": "vehicle-handover-actions.ts",
+      "tables": [
+        "vehicles"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "getVehicleReplaceInfo",
+      "file": "vehicle-handover-actions.ts",
+      "tables": [
+        "vehicles",
+        "employees"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "grantEmployeeAccess",
+      "file": "team.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "handOverVehicle",
+      "file": "vehicle-handover-actions.ts",
+      "tables": [
+        "employees",
+        "vehicles",
+        "organizations"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "importAll",
+      "file": "import.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "importFileUrl",
+      "file": "import-archive.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "loadRun",
+      "helper": false
+    },
+    {
+      "name": "inviteAccount",
+      "file": "team.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "linkEmployeeAccount",
+      "file": "team.ts",
+      "tables": [
+        "employees",
+        "organization_members"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "logAiFeedback",
+      "file": "ai-feedback.ts",
+      "tables": [
+        "ai_feedback"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "markFeedbackHandled",
+      "file": "platform.ts",
+      "tables": [
+        "feedback_messages"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "markNotificationRead",
+      "file": "fleet.ts",
+      "tables": [
+        "notifications"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "previewRollback",
+      "file": "import-archive.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "loadRun",
+      "helper": false
+    },
+    {
+      "name": "recordAusweisNotice",
+      "file": "personnel.ts",
+      "tables": [
+        "employees",
+        "ma_company_profiles",
+        "employee_ausweis_notices"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "recordOdometer",
+      "file": "fleet.ts",
+      "tables": [
+        "vehicle_odometer_entries",
+        "vehicles"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "rejectSupportRequest",
+      "file": "organization.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
+      "helper": false
+    },
+    {
+      "name": "releaseVehicleFromEmployee",
+      "file": "fleet.ts",
+      "tables": [
+        "vehicles"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "removeEmployeePhoto",
+      "file": "employee-photo.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireEmployeeAccess",
+      "helper": false
+    },
+    {
+      "name": "reopenVehicleTask",
+      "file": "vehicle-tasks.ts",
+      "tables": [
+        "vehicle_tasks"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "replaceDriverVehicle",
+      "file": "vehicle-handover-actions.ts",
+      "tables": [
+        "employees",
+        "vehicles",
+        "organizations"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "reportBreakdown",
+      "file": "fleet.ts",
+      "tables": [
+        "vehicles",
+        "vehicle_status_events",
+        "repairs"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "requestPasswordReset",
+      "file": "auth.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
+      "helper": false
+    },
+    {
+      "name": "requestSupportAccess",
+      "file": "platform.ts",
+      "tables": [
+        "organizations",
+        "platform_access_requests",
+        "platform_access_log",
+        "organization_members",
+        "profiles"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "requireInsuranceRead",
+      "file": "insurance.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "resendMemberInvite",
+      "file": "team.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:resolveMemberUser",
+      "helper": false
+    },
+    {
+      "name": "resendOwnerInvite",
+      "file": "platform.ts",
+      "tables": [
+        "organization_members"
+      ],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "resetMemberTwoFa",
+      "file": "team.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:resolveMemberUser",
+      "helper": false
+    },
+    {
+      "name": "restoreDefaultOnboardingItems",
+      "file": "onboarding.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "restoreEmployee",
+      "file": "personnel.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requirePersonnelAccess",
+      "helper": false
+    },
+    {
+      "name": "restoreStockItem",
+      "file": "workshop.ts",
+      "tables": [
+        "workshop_items"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "restoreVehicle",
+      "file": "fleet.ts",
+      "tables": [
+        "vehicles",
+        "vehicle_status_events"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "rollbackImport",
+      "file": "import-archive.ts",
+      "tables": [
+        "employees",
+        "vehicles",
+        "fuel_cards"
+      ],
+      "ops": [
+        "update",
+        "delete"
+      ],
+      "guard": "loadRun",
+      "helper": false
+    },
+    {
+      "name": "saveCardPin",
+      "file": "cards.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "saveMaProfile",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_company_profiles"
+      ],
+      "ops": [],
+      "guard": "requireComplianceAccess",
+      "helper": false
+    },
+    {
+      "name": "saveMaRegistration",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_company_profiles"
+      ],
+      "ops": [],
+      "guard": "requireComplianceAccess",
+      "helper": false
+    },
+    {
+      "name": "saveOrgSettings",
+      "file": "platform.ts",
+      "tables": [
+        "organizations"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "saveRepair",
+      "file": "maintenance.ts",
+      "tables": [
+        "repairs",
+        "repair_parts",
+        "vehicles",
+        "vehicle_status_events"
+      ],
+      "ops": [
+        "insert",
+        "update",
+        "delete"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "saveTelematicsMapping",
+      "file": "telematics.ts",
+      "tables": [
+        "vehicles",
+        "vehicle_telematics_map"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "saveTelematicsSettings",
+      "file": "telematics.ts",
+      "tables": [
+        "telematics_connections",
+        "organization_secrets"
+      ],
+      "ops": [],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "setActiveOrg",
+      "file": "platform.ts",
+      "tables": [
+        "organization_members",
+        "organizations",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setAiFeatureModel",
+      "file": "platform.ts",
+      "tables": [
+        "platform_ai_models"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setCardStatus",
+      "file": "cards.ts",
+      "tables": [
+        "fuel_cards"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "setEmployeeDetails",
+      "file": "employees.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireEmployeeAccess",
+      "helper": false
+    },
+    {
+      "name": "setEmployeePhoto",
+      "file": "employee-photo.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireEmployeeAccess",
+      "helper": false
+    },
+    {
+      "name": "setEmploymentPeriodDates",
+      "file": "employment.ts",
+      "tables": [
+        "employment_periods"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireHr",
+      "helper": false
+    },
+    {
+      "name": "setEmploymentType",
+      "file": "personnel.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requirePersonnelAccess",
+      "helper": false
+    },
+    {
+      "name": "setEquipmentStatus",
+      "file": "workshop.ts",
+      "tables": [
+        "workshop_equipment"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "setInitialPassword",
+      "file": "auth.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
+      "helper": false
+    },
+    {
+      "name": "setInspectionInterval",
+      "file": "organization.ts",
+      "tables": [
+        "organizations"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "setLeaveStatus",
+      "file": "scheduling.ts",
+      "tables": [
+        "leaves"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "setLocale",
+      "file": "locale.ts",
+      "tables": [
+        "profiles"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "setMemberActive",
+      "file": "team.ts",
+      "tables": [
+        "organization_members"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "setOnboardingItem",
+      "file": "personnel.ts",
+      "tables": [
+        "onboarding_items",
+        "employees"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requirePersonnelAccess",
+      "helper": false
+    },
+    {
+      "name": "setOrgAiLimit",
+      "file": "platform.ts",
+      "tables": [
+        "organizations",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setOrgAiTokenLimit",
+      "file": "platform.ts",
+      "tables": [
+        "organizations",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setOrgBillableVehicles",
+      "file": "platform.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setOrgBillingCycle",
+      "file": "platform.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setOrgCarrier",
+      "file": "platform.ts",
+      "tables": [
+        "organizations",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setOrgLimit",
+      "file": "platform.ts",
+      "tables": [
+        "organizations",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setOrgManualDiscount",
+      "file": "platform.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setOrgSecret",
+      "file": "platform.ts",
+      "tables": [
+        "organization_secrets",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setOrgSubscriptionStatus",
+      "file": "platform.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setOrgTimezone",
+      "file": "organization.ts",
+      "tables": [
+        "organizations"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "setOrgTrialDates",
+      "file": "platform.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setOwnerEmail",
+      "file": "platform.ts",
+      "tables": [
+        "organization_members"
+      ],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setPeriodDocument",
+      "file": "employment.ts",
+      "tables": [
+        "employment_periods"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireHr",
+      "helper": false
+    },
+    {
+      "name": "setPlatformSecret",
+      "file": "platform.ts",
+      "tables": [
+        "platform_secrets",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setResponsibility",
+      "file": "responsibilities.ts",
+      "tables": [
+        "org_responsibilities"
+      ],
+      "ops": [],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "setStyle",
+      "file": "theme.ts",
+      "tables": [
+        "profiles"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "setSupportAccess",
+      "file": "organization.ts",
+      "tables": [
+        "organizations",
+        "platform_access_requests"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "setTheme",
+      "file": "theme.ts",
+      "tables": [
+        "profiles"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "setTourActive",
+      "file": "scheduling.ts",
+      "tables": [
+        "tours"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "showCardPin",
+      "file": "cards.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "signIn",
+      "file": "auth.ts",
+      "tables": [
+        "organization_members",
+        "organizations",
+        "platform_admins"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": null,
+      "helper": false
+    },
+    {
+      "name": "signOut",
+      "file": "auth.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
+      "helper": false
+    },
+    {
+      "name": "siteOrigin",
+      "file": "team.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "startRepairWork",
+      "file": "maintenance.ts",
+      "tables": [
+        "repairs",
+        "vehicles",
+        "vehicle_status_events"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "startSupportSession",
+      "file": "platform.ts",
+      "tables": [
+        "organizations"
+      ],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "submitFeedback",
+      "file": "feedback.ts",
+      "tables": [
+        "feedback_messages",
+        "organizations"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "submitVehicleInspection",
+      "file": "vehicle-inspection-actions.ts",
+      "tables": [
+        "vehicles",
+        "employees",
+        "vehicle_damage_inspections",
+        "vehicle_damage_marks",
+        "signatures",
+        "vehicle_damage_signatures",
+        "organizations"
+      ],
+      "ops": [
+        "insert",
+        "update",
+        "delete"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "syncTelematicsNow",
+      "file": "telematics.ts",
+      "tables": [
+        "telematics_connections"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "testTelematicsConnection",
+      "file": "telematics.ts",
+      "tables": [
+        "telematics_connections"
+      ],
+      "ops": [],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "unlinkEmployeeAccess",
+      "file": "team.ts",
+      "tables": [
+        "employees",
+        "organization_members"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "updateCard",
+      "file": "cards.ts",
+      "tables": [
+        "fuel_cards"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "updateComplaint",
+      "file": "complaints.ts",
+      "tables": [
+        "complaints"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
+      "name": "updateEmployee",
+      "file": "employees.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireEmployeeAccess",
+      "helper": false
+    },
+    {
+      "name": "updateEmployeeDocument",
+      "file": "personnel.ts",
+      "tables": [
+        "employee_documents"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requirePersonnelAccess",
+      "helper": false
+    },
+    {
+      "name": "updateEquipment",
+      "file": "workshop.ts",
+      "tables": [
+        "workshop_equipment"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "updateFuelEntry",
+      "file": "fuel.ts",
+      "tables": [
+        "fuel_entries"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "updateInsurancePolicy",
+      "file": "insurance.ts",
+      "tables": [
+        "vehicles",
+        "insurance_policies"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireInsuranceEdit",
+      "helper": false
+    },
+    {
+      "name": "updateMemberAccess",
+      "file": "team.ts",
+      "tables": [
+        "organization_members",
+        "profiles"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "updateOnboardingItem",
+      "file": "onboarding.ts",
+      "tables": [
+        "onboarding_items"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "updateRepair",
+      "file": "maintenance.ts",
+      "tables": [
+        "repairs"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "updateStockItem",
+      "file": "workshop.ts",
+      "tables": [
+        "workshop_items"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "updateVehicle",
+      "file": "fleet.ts",
+      "tables": [
+        "vehicles"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "updateVehicleDocument",
+      "file": "vehicle-documents.ts",
+      "tables": [
+        "vehicle_documents"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireVehicleDocAccess",
+      "helper": false
+    },
+    {
+      "name": "validateCoupon",
+      "file": "billing.ts",
+      "tables": [
+        "coupons",
+        "coupon_redemptions"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    }
+  ],
+  "tables": [
+    {
+      "name": "ai_feedback",
+      "migration": "20260705210000_054_ai_feedback.sql",
+      "rls": true
+    },
+    {
+      "name": "ai_query_log",
+      "migration": "20260910140000_104_ai_query_layer.sql",
+      "rls": true
+    },
+    {
+      "name": "ai_usage",
+      "migration": "20260614120200_009_ai_usage.sql",
+      "rls": true
+    },
+    {
+      "name": "ai_usage_events",
+      "migration": "20260713210000_065_ai_usage_events.sql",
+      "rls": true
+    },
+    {
+      "name": "audit_log",
+      "migration": "20260614120000_007_audit_log.sql",
+      "rls": true
+    },
+    {
+      "name": "complaints",
+      "migration": "20260618150000_017_complaints.sql",
+      "rls": true
+    },
+    {
+      "name": "coupon_redemptions",
+      "migration": "20260722120000_072_subscriptions_billing.sql",
+      "rls": true
+    },
+    {
+      "name": "coupons",
+      "migration": "20260722120000_072_subscriptions_billing.sql",
+      "rls": true
+    },
+    {
+      "name": "employee_ausweis_notices",
+      "migration": "20260720120000_070_pqkep_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "employee_documents",
+      "migration": "20260614130000_010_personnel.sql",
+      "rls": true
+    },
+    {
+      "name": "employees",
+      "migration": "20250607160100_002_employees.sql",
+      "rls": true
+    },
+    {
+      "name": "employment_periods",
+      "migration": "20260910170000_107_onboarding_and_periods.sql",
+      "rls": true
+    },
+    {
+      "name": "feedback_messages",
+      "migration": "20260628190000_039_feedback.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_card_handovers",
+      "migration": "20260905120000_080_fuel_cards.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_card_pin_access",
+      "migration": "20260905120000_080_fuel_cards.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_card_pins",
+      "migration": "20260905120000_080_fuel_cards.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_cards",
+      "migration": "20260905120000_080_fuel_cards.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_entries",
+      "migration": "20260618130000_015_fuel.sql",
+      "rls": true
+    },
+    {
+      "name": "import_row_snapshots",
+      "migration": "20260910160000_106_import_archive.sql",
+      "rls": true
+    },
+    {
+      "name": "import_runs",
+      "migration": "20260910160000_106_import_archive.sql",
+      "rls": true
+    },
+    {
+      "name": "insurance_files",
+      "migration": "20260909140000_091_insurance_policies.sql",
+      "rls": true
+    },
+    {
+      "name": "insurance_policies",
+      "migration": "20260909140000_091_insurance_policies.sql",
+      "rls": true
+    },
+    {
+      "name": "insurance_premiums",
+      "migration": "20260909140000_091_insurance_policies.sql",
+      "rls": true
+    },
+    {
+      "name": "leaves",
+      "migration": "20260614140000_011_scheduling.sql",
+      "rls": true
+    },
+    {
+      "name": "notifications",
+      "migration": "20250607160300_005_notifications_and_health.sql",
+      "rls": true
+    },
+    {
+      "name": "onboarding_items",
+      "migration": "20260910170000_107_onboarding_and_periods.sql",
+      "rls": true
+    },
+    {
+      "name": "org_responsibilities",
+      "migration": "20260623120000_023_responsibilities.sql",
+      "rls": true
+    },
+    {
+      "name": "organization_members",
+      "migration": "20250607160000_001_organizations_and_auth.sql",
+      "rls": true
+    },
+    {
+      "name": "organization_secrets",
+      "migration": "20260705180000_051_org_secrets_tokens.sql",
+      "rls": true
+    },
+    {
+      "name": "organizations",
+      "migration": "20250607160000_001_organizations_and_auth.sql",
+      "rls": true
+    },
+    {
+      "name": "platform_access_log",
+      "migration": "20260628140000_034_platform_admin.sql",
+      "rls": true
+    },
+    {
+      "name": "platform_access_requests",
+      "migration": "20260713120000_062_platform_access_requests.sql",
+      "rls": true
+    },
+    {
+      "name": "platform_admins",
+      "migration": "20260628140000_034_platform_admin.sql",
+      "rls": true
+    },
+    {
+      "name": "platform_ai_models",
+      "migration": "20260706140000_057_platform_ai_models.sql",
+      "rls": true
+    },
+    {
+      "name": "platform_reports",
+      "migration": "20260716090000_068_platform_reports.sql",
+      "rls": true
+    },
+    {
+      "name": "platform_secrets",
+      "migration": "20260705170000_050_platform_secrets.sql",
+      "rls": true
+    },
+    {
+      "name": "platform_support_sessions",
+      "migration": "20260711120000_060_platform_support_sessions.sql",
+      "rls": true
+    },
+    {
+      "name": "postal_zones",
+      "migration": "20250607160200_003_vehicles_core.sql",
+      "rls": true
+    },
+    {
+      "name": "pq_company_profiles",
+      "migration": "20260720120000_070_pqkep_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "pq_documents",
+      "migration": "20260720120000_070_pqkep_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "pq_headcount_overrides",
+      "migration": "20260720120000_070_pqkep_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "pq_revenues",
+      "migration": "20260720120000_070_pqkep_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "pq_subcontractor_revenues",
+      "migration": "20260720120000_070_pqkep_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "pq_subcontractors",
+      "migration": "20260720120000_070_pqkep_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "profiles",
+      "migration": "20250607160000_001_organizations_and_auth.sql",
+      "rls": true
+    },
+    {
+      "name": "repair_parts",
+      "migration": "20260618140000_016_maintenance.sql",
+      "rls": true
+    },
+    {
+      "name": "repairs",
+      "migration": "20260618140000_016_maintenance.sql",
+      "rls": true
+    },
+    {
+      "name": "sick_leaves",
+      "migration": "20260614130000_010_personnel.sql",
+      "rls": true
+    },
+    {
+      "name": "subscription_charges",
+      "migration": "20260723120000_073_subscription_charges.sql",
+      "rls": true
+    },
+    {
+      "name": "subscription_events",
+      "migration": "20260722120000_072_subscriptions_billing.sql",
+      "rls": true
+    },
+    {
+      "name": "subscriptions",
+      "migration": "20260722120000_072_subscriptions_billing.sql",
+      "rls": true
+    },
+    {
+      "name": "telematics_connections",
+      "migration": "20260829120000_075_telematics.sql",
+      "rls": true
+    },
+    {
+      "name": "tours",
+      "migration": "20260614140000_011_scheduling.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_assignments",
+      "migration": "20250607160200_003_vehicles_core.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_catalog",
+      "migration": "20260908190000_084_vehicle_catalog.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_damage_inspection_completions",
+      "migration": "20260830130000_077_damage_inspection_completion.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_damage_inspections",
+      "migration": "20260701120000_042_vehicle_damage_inspections.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_damage_marks",
+      "migration": "20260701120000_042_vehicle_damage_inspections.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_damage_repair_items",
+      "migration": "20260704130000_044_damage_sessions.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_damage_repairs",
+      "migration": "20260704130000_044_damage_sessions.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_damage_report_hashes",
+      "migration": "20260705130000_046_report_hash_journal.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_damage_signatures",
+      "migration": "20260704130000_044_damage_sessions.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_documents",
+      "migration": "20260624120200_027_vehicle_documents.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_handover_photos",
+      "migration": "20260830140000_078_vehicle_handovers.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_handover_report_hashes",
+      "migration": "20260830140000_078_vehicle_handovers.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_handover_signatures",
+      "migration": "20260830140000_078_vehicle_handovers.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_handovers",
+      "migration": "20260830140000_078_vehicle_handovers.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_inspections",
+      "migration": "20260626120000_028_vehicle_inspections.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_odometer_entries",
+      "migration": "20250607160200_003_vehicles_core.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_status_events",
+      "migration": "20250607160200_003_vehicles_core.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_tasks",
+      "migration": "20260624120100_026_vehicle_tasks.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicle_telematics_map",
+      "migration": "20260829120000_075_telematics.sql",
+      "rls": true
+    },
+    {
+      "name": "vehicles",
+      "migration": "20250607160200_003_vehicles_core.sql",
+      "rls": true
+    },
+    {
+      "name": "workshop_equipment",
+      "migration": "20260831220000_079_workshop.sql",
+      "rls": true
+    },
+    {
+      "name": "workshop_equipment_checks",
+      "migration": "20260831220000_079_workshop.sql",
+      "rls": true
+    },
+    {
+      "name": "workshop_items",
+      "migration": "20260831220000_079_workshop.sql",
+      "rls": true
+    },
+    {
+      "name": "workshop_movements",
+      "migration": "20260831220000_079_workshop.sql",
+      "rls": true
+    }
+  ],
+  "pure": [
+    {
+      "file": "src/lib/ai/cost.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/ai/damage-vision-normalize.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/ai/damage-vision.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/ai/feature-models.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/ai/usage-log.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/ai/usage-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/ai/usage.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/assistant/aggregates.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/assistant/app-guide.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/assistant/chat-types.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/assistant/complaint-photo.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/assistant/compliance-reference.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/assistant/datasets.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/assistant/execute.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/assistant/history.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/assistant/model.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/assistant/prompt.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/assistant/sql-guard.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/assistant/suggestions.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/assistant/tools.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/audit/event.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/audit/log.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/auth/admin-users.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/auth/auth-errors.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/auth/authors.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/auth/safe-next.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/auth/session.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/billing/access.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/billing/alert-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/billing/mutate-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/billing/pricing.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/billing/provider.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/billing/sweep-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/cards/labels.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/cards/logic.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/cards/pins.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/cards/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/complaints/batch.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/complaints/calc.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/complaints/labels.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/complaints/photo.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/complaints/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/complaints/stats.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/email/send.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/export/file-name.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/export/workbook.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/feedback/paths.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/feedback/photo.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet/assignment-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet/damage-marks.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/damage-sessions.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/damage-view.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet/geozone.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet/handover-history.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet/handover-rules.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/handover.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/health.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/history.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet/last-handover.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/note-backfill.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet/occupancy.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet/photo-upload.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet/replacement.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet/sketch-zoom.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/sort.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/stage.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/vehicle-catalog.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel/calc.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel/units.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/hooks/use-delayed-close.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/hooks/use-guarded-submit.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/hooks/use-keyboard-inset.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/i18n/action-errors.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/i18n/datetime.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/i18n/deepl.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/i18n/glossary.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/i18n/local-date.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/i18n/messages.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/i18n/note-translations.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/aggregate.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/ai.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/import/archive-writer.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/import/catalog.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/clearing.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/completeness.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/duplicates.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/export-rows.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/import/extract.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/import/insert-values.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/logo.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/import/retention-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/import/rollback.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/schema.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/import/template-file.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/template-parse.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/template-schema.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/values.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inspection/calc.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inspection/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/insurance/amount.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/insurance/coverage.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/insurance/deadlines.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/insurance/kinds.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/landing/copy.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/landing/shots-version.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/maintenance/calc.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/maintenance/labels.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/maintenance/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/marktzugang/calc.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/marktzugang/exemptions.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/marktzugang/files.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/marktzugang/headcount.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/marktzugang/nachweise.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/marktzugang/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/marktzugang/readiness.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/members/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/org/carriers.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/period.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/absence-history.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/celebrations.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/documents.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/employment-periods.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/ids.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/job-roles.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/licence.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/onboarding-config.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/onboarding-items.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/personnel/onboarding-lists.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/onboarding-query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/personnel/onboarding.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/sick-leave.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/platform/provider-alert.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/platform/secrets.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/platform/support-request.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/platform/weekly-report.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/pwa/install-prompt-store.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/pwa/install.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reminders/birthday.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reminders/personal.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reminders/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/report/ausweis-notice-html.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/report/damage-report-html.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/report/handover-report-html.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/report/marktzugang-report-data.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/report/marktzugang-report-html.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/report/photo-data-urls.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/report/report-date.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/report/sketch-svg.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/responsibilities/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/responsibilities/resolve.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/scheduling/absence.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/scheduling/vacation.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/scheduling/year-plan.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/site.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/storage/client.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/storage/paths.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/team/module-access.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/driver.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/telematics/geotab.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/telematics/kepgeo.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/logic.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/readings.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/reveal.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/telematics/stub.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/telematics/sync-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/telematics/types.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/tours/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/tours/resolve.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/vehicle-tasks/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/whats-new.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/workshop/labels.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/workshop/logic.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/workshop/query.ts",
+      "tested": false
+    }
+  ],
+  "gaps": {
+    "actionsGuardUnclear": [
+      "organization.ts:approveSupportRequest",
+      "auth.ts:changeOwnEmail",
+      "auth.ts:changeOwnPassword",
+      "auth.ts:establishInviteSession",
+      "organization.ts:rejectSupportRequest",
+      "auth.ts:requestPasswordReset",
+      "auth.ts:setInitialPassword",
+      "auth.ts:signIn",
+      "auth.ts:signOut"
+    ],
+    "tablesWithoutRls": [],
+    "pureWithoutTests": [
+      "src/lib/ai/damage-vision.ts",
+      "src/lib/ai/usage-server.ts",
+      "src/lib/assistant/app-guide.ts",
+      "src/lib/assistant/chat-types.ts",
+      "src/lib/assistant/execute.ts",
+      "src/lib/assistant/model.ts",
+      "src/lib/assistant/prompt.ts",
+      "src/lib/assistant/suggestions.ts",
+      "src/lib/audit/log.ts",
+      "src/lib/auth/authors.ts",
+      "src/lib/auth/session.ts",
+      "src/lib/billing/alert-server.ts",
+      "src/lib/billing/mutate-server.ts",
+      "src/lib/billing/provider.ts",
+      "src/lib/billing/sweep-server.ts",
+      "src/lib/cards/labels.ts",
+      "src/lib/cards/pins.ts",
+      "src/lib/cards/query.ts",
+      "src/lib/complaints/labels.ts",
+      "src/lib/complaints/photo.ts",
+      "src/lib/complaints/query.ts",
+      "src/lib/email/send.ts",
+      "src/lib/export/workbook.ts",
+      "src/lib/feedback/photo.ts",
+      "src/lib/fleet/assignment-server.ts",
+      "src/lib/fleet/damage-view.ts",
+      "src/lib/fleet/geozone.ts",
+      "src/lib/fleet/handover-history.ts",
+      "src/lib/fleet/history.ts",
+      "src/lib/fleet/note-backfill.ts",
+      "src/lib/fleet/occupancy.ts",
+      "src/lib/fleet/photo-upload.ts",
+      "src/lib/fleet/replacement.ts",
+      "src/lib/fuel/query.ts",
+      "src/lib/hooks/use-delayed-close.ts",
+      "src/lib/hooks/use-guarded-submit.ts",
+      "src/lib/hooks/use-keyboard-inset.ts",
+      "src/lib/i18n/datetime.ts",
+      "src/lib/i18n/deepl.ts",
+      "src/lib/import/ai.ts",
+      "src/lib/import/archive-writer.ts",
+      "src/lib/import/export-rows.ts",
+      "src/lib/import/extract.ts",
+      "src/lib/import/logo.ts",
+      "src/lib/import/retention-server.ts",
+      "src/lib/import/schema.ts",
+      "src/lib/inspection/query.ts",
+      "src/lib/landing/copy.ts",
+      "src/lib/landing/shots-version.ts",
+      "src/lib/maintenance/labels.ts",
+      "src/lib/maintenance/query.ts",
+      "src/lib/marktzugang/query.ts",
+      "src/lib/members/query.ts",
+      "src/lib/org/carriers.ts",
+      "src/lib/personnel/onboarding-items.ts",
+      "src/lib/personnel/onboarding-query.ts",
+      "src/lib/platform/provider-alert.ts",
+      "src/lib/platform/secrets.ts",
+      "src/lib/pwa/install-prompt-store.ts",
+      "src/lib/reminders/personal.ts",
+      "src/lib/reminders/query.ts",
+      "src/lib/report/ausweis-notice-html.ts",
+      "src/lib/report/damage-report-html.ts",
+      "src/lib/report/marktzugang-report-data.ts",
+      "src/lib/report/photo-data-urls.ts",
+      "src/lib/report/report-date.ts",
+      "src/lib/report/sketch-svg.ts",
+      "src/lib/responsibilities/query.ts",
+      "src/lib/site.ts",
+      "src/lib/storage/client.ts",
+      "src/lib/telematics/driver.ts",
+      "src/lib/telematics/geotab.ts",
+      "src/lib/telematics/reveal.ts",
+      "src/lib/telematics/stub.ts",
+      "src/lib/telematics/sync-server.ts",
+      "src/lib/telematics/types.ts",
+      "src/lib/tours/query.ts",
+      "src/lib/tours/resolve.ts",
+      "src/lib/vehicle-tasks/query.ts",
+      "src/lib/workshop/labels.ts",
+      "src/lib/workshop/query.ts"
+    ],
+    "tablesWithoutUndo": [
+      "ai_feedback",
+      "coupons",
+      "employee_ausweis_notices",
+      "feedback_messages",
+      "fuel_card_handovers",
+      "ma_company_profiles",
+      "ma_subcontractors",
+      "notifications",
+      "platform_access_requests",
+      "platform_support_sessions",
+      "profiles",
+      "sick_leaves",
+      "subscription_events",
+      "subscriptions",
+      "tours",
+      "vehicle_damage_repair_items",
+      "vehicle_damage_repairs",
+      "vehicle_odometer_entries",
+      "workshop_equipment",
+      "workshop_equipment_checks",
+      "workshop_items",
+      "workshop_movements"
+    ]
+  }
+}

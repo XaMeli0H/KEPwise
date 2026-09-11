@@ -288,6 +288,7 @@ export function ImportWizard() {
           unsupported: "importUnsupported",
           too_large: "importUnsupported",
           ai_limit_reached: "aiLimitReached",
+          preview_failed: "importPreviewFailed",
         };
         setError(t(map[data?.error] ?? "importFailed"));
         return;

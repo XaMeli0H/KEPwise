@@ -104,9 +104,22 @@ export function DocumentsSection({
       <p className="mb-3 text-sm font-semibold">{t(locale, "documents")}</p>
 
       <ul className="space-y-2">
-        {documents.length === 0 && (
-          <li className="text-sm text-muted-foreground">—</li>
-        )}
+        {/* Как у машины: чего нет — так и сказано, с названием документа.
+            Прочерк не отличал «не заведено» от «не показываем». */}
+        {(["contract", "ausweis", "drivers_license"] as DocumentType[])
+          .filter((type) => !documents.some((d) => d.doc_type === type))
+          .map((type) => (
+            <li
+              key={`absent-${type}`}
+              className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-border p-3 text-sm text-muted-foreground"
+            >
+              <span className="flex items-center gap-1.5">
+                <span>✗</span>
+                {t(locale, DOC_TYPE_KEY[type])}
+              </span>
+              <span className="text-xs">{t(locale, "docAbsent")}</span>
+            </li>
+          ))}
         {documents.map((doc) => {
           const status = documentStatus(doc.expires_on, today);
           return (

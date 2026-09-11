@@ -48,12 +48,14 @@ describe("buildYearPlan", () => {
     expect(row.total).toBe(5);
   });
 
-  it("treats open-ended (null) periods as a single day", () => {
+  it("открытый период считается до конца года — человек всё ещё отсутствует", () => {
+    // Так же, как в месячном календаре: null = отсутствует и сегодня.
     const [row] = buildYearPlan(
       [{ employee_id: "a", starts_on: "2026-06-15", ends_on: null }],
       2026,
     );
-    expect(row.total).toBe(1);
-    expect(row.perMonth[5]).toBe(1);
+    expect(row.perMonth[5]).toBe(16); // 15–30 июня
+    expect(row.perMonth[11]).toBe(31);
+    expect(row.total).toBe(200);
   });
 });

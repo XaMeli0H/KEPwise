@@ -1,11 +1,13 @@
 // src/lib/complaints/query.ts
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
 import type { Complaint } from "@/types/database";
 import type { DateRange } from "@/lib/period";
 import { isResolved, isOverdue } from "./calc";
 
 export type ComplaintListItem = Complaint & {
+  /** Пусто, если водителя не указали — экран подставляет «Без водителя». */
   driverName: string;
   overdue: boolean;
   authorName: string;
@@ -31,16 +33,23 @@ export async function getComplaints(
   range?: DateRange | null,
 ): Promise<ComplaintListItem[]> {
   const supabase = await createClient();
-  let query = supabase.from("complaints").select("*").eq("organization_id", orgId);
-  if (range) query = query.gte("occurred_on", range.from).lte("occurred_on", range.to);
-  const { data } = await query.order("occurred_on", { ascending: false });
+  const { data } = await readAll((from, to) => {
+    let query = supabase
+      .from("complaints")
+      .select("*")
+      .eq("organization_id", orgId)
+      .order("occurred_on", { ascending: false })
+      .range(from, to);
+    if (range) query = query.gte("occurred_on", range.from).lte("occurred_on", range.to);
+    return query;
+  });
   const drivers = await loadDrivers(orgId);
   const authors = await authorNames(supabase, (data ?? []).map((c) => c.recorded_by));
   const now = nowIso();
   return ((data ?? []) as Complaint[]).map((c) => ({
     ...c,
     value: Number(c.value),
-    driverName: c.driver_id ? (drivers.get(c.driver_id) ?? "—") : "—",
+    driverName: c.driver_id ? (drivers.get(c.driver_id) ?? "") : "",
     overdue: isOverdue(c.updated_at, now, isResolved(c.internal_status)),
     authorName: authors.get(c.recorded_by) ?? "",
   }));
@@ -59,7 +68,7 @@ export async function getComplaint(orgId: string, id: string) {
   const c = data as Complaint;
   return {
     complaint: { ...c, value: Number(c.value) },
-    driverName: c.driver_id ? (drivers.get(c.driver_id) ?? "—") : "—",
+    driverName: c.driver_id ? (drivers.get(c.driver_id) ?? "") : "",
     overdue: isOverdue(c.updated_at, nowIso(), isResolved(c.internal_status)),
   };
 }

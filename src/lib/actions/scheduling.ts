@@ -2,6 +2,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
@@ -12,12 +13,12 @@ import type { LeaveStatus, LeaveType } from "@/types/database";
 async function requireSchedulingAccess() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) {
-    throw new Error("Unauthorized");
+    throw new ActionError("Unauthorized");
   }
   const canAccess =
     canEditModule(session, "scheduling") ||
     canEditModule(session, "hr");
-  if (!canAccess) throw new Error("Forbidden");
+  if (!canAccess) throw new ActionError("Forbidden");
   return session;
 }
 
@@ -177,7 +178,7 @@ export async function addLeave(input: {
   const session = await requireSchedulingAccess();
   // Порядок дат: БД не имеет CHECK (ends_on >= starts_on) — валидируем здесь.
   // Даты в формате YYYY-MM-DD → лексикографическое сравнение корректно.
-  if (input.ends_on < input.starts_on) throw new Error("invalid_date_range");
+  if (input.ends_on < input.starts_on) throw new ActionError("invalid_date_range");
   const supabase = await createClient();
   const orgId = session.organization!.id;
   await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
@@ -245,12 +246,14 @@ export async function deleteLeave(input: { id: string }) {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  const { error } = await supabase
+  const { data: removed, error } = await supabase
     .from("leaves")
     .delete()
     .eq("id", input.id)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("id");
   if (error) throw new Error(error.message);
+  if (!removed?.length) throw new ActionError("errNoRightsHere");
 
   await recordAuditEvent({
     organizationId: orgId,

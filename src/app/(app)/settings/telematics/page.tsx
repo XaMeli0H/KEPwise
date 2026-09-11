@@ -1,7 +1,7 @@
 // Настройки телематики (только админ организации): провайдер Reveal/Geotab/стаб,
 // проверка связи, маппинг машин, ручной синк. Ночной синк — крон 03:00.
 import { redirect } from "next/navigation";
-import { getSessionContext, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, canWrite } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { orgSecretConfigured } from "@/lib/platform/secrets";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -12,6 +12,8 @@ export default async function TelematicsSettingsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session)) redirect("/settings");
+  // Только чтение (подписка): кнопки «Сохранить» вели к отказу гарда.
+  const readOnly = !canWrite(session);
   const locale = resolveLocale(session.profile?.locale);
   const orgId = session.organization.id;
   const supabase = await createClient();
@@ -54,27 +56,34 @@ export default async function TelematicsSettingsPage() {
         <h1 className="text-xl font-semibold">{t(locale, "telemTitle")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "telemDesc")}</p>
       </div>
-      <TelematicsForm
-        connection={
-          conn
-            ? {
-                provider: conn.provider as string,
-                enabled: Boolean(conn.enabled),
-                config: (conn.config ?? {}) as Record<string, string>,
-                last_sync_at: conn.last_sync_at as string | null,
-                last_sync_status: (conn.last_sync_status as string) ?? "",
-                last_sync_message: (conn.last_sync_message as string) ?? "",
-              }
-            : null
-        }
-        credsSaved={credsSaved}
-        vehicles={(vehicles ?? []).map((v) => ({
-          id: v.id as string,
-          label: `${v.plate_number} · ${v.make} ${v.model}`.trim(),
-        }))}
-        mapping={mapping}
-        lastSyncText={lastSyncText}
-      />
+      {readOnly && (
+        <p className="rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">
+          {t(locale, "billingReadOnlyBanner")}
+        </p>
+      )}
+      <fieldset disabled={readOnly} className="contents">
+        <TelematicsForm
+          connection={
+            conn
+              ? {
+                  provider: conn.provider as string,
+                  enabled: Boolean(conn.enabled),
+                  config: (conn.config ?? {}) as Record<string, string>,
+                  last_sync_at: conn.last_sync_at as string | null,
+                  last_sync_status: (conn.last_sync_status as string) ?? "",
+                  last_sync_message: (conn.last_sync_message as string) ?? "",
+                }
+              : null
+          }
+          credsSaved={credsSaved}
+          vehicles={(vehicles ?? []).map((v) => ({
+            id: v.id as string,
+            label: `${v.plate_number} · ${v.make} ${v.model}`.trim(),
+          }))}
+          mapping={mapping}
+          lastSyncText={lastSyncText}
+        />
+      </fieldset>
     </div>
   );
 }

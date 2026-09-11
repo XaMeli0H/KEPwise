@@ -8,6 +8,7 @@
 // чтобы удаление было не страшным.
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { assertCanWrite, getSessionContext, isAdmin } from "@/lib/auth/session";
 import { explainDbError } from "./explain-error";
@@ -15,7 +16,7 @@ import { isJobRole } from "@/lib/personnel/job-roles";
 
 async function requireAdmin() {
   const session = await getSessionContext();
-  if (!session || !isAdmin(session) || !session.organization) throw new Error("Forbidden");
+  if (!session || !isAdmin(session) || !session.organization) throw new ActionError("Forbidden");
   assertCanWrite(session);
   return session;
 }
@@ -91,7 +92,7 @@ export async function addOnboardingItem(input: {
 }) {
   const session = await requireAdmin();
   const title = input.title.trim().slice(0, 120);
-  if (!title) throw new Error("onboardingItemNoTitle");
+  if (!title) throw new ActionError("onboardingItemNoTitle");
   const supabase = await createClient();
   const orgId = session.organization!.id;
 

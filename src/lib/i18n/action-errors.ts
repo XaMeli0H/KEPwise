@@ -39,6 +39,20 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   // ничего не говорит: он не понимает, он ли ошибся, и пробует то же самое ещё
   // раз. Текст должен сказать, ЧТО не так и что с этим делать.
   Unauthorized: "errSessionExpired",
+  // Подписка закрыла запись. До этого код нигде не переводился: даже там, где
+  // его ловили, человек видел общее «Ошибка» — а причина одна и понятная.
+  subscription_read_only: "billingReadOnlyBanner",
+  preview_failed: "importPreviewFailed",
+  // Коды, которые до прогона 11.09 не переводились ни одним путём.
+  vehicle_archived: "errVehicleArchived",
+  vehicle_occupied: "errVehicleOccupied",
+  driver_has_vehicle: "errDriverHasVehicle",
+  employee_not_found: "errEmployeeNotFound",
+  not_archived: "errNotArchived",
+  empty: "errTourNumberEmpty",
+  create_failed: "errTourCreateFailed",
+  telemSyncFailed: "errTelemSync",
+  invalid: "errCouponInvalid",
   unauthorized: "errSessionExpired",
   Forbidden: "errNoRightsHere",
   forbidden: "errNoRightsHere",
@@ -110,3 +124,17 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   telemRateLimit: "telemRateLimitMsg",
   failed: "error",
 };
+
+/**
+ * Код ошибки, выброшенной server action. В прод-сборке Next стирает `message`
+ * (остаётся общий текст «…omitted in production builds…»), а `digest` доносит —
+ * `ActionError` кладёт код туда. В dev `message` цел, и он точнее хеша,
+ * который Next вешает в `digest` обычным ошибкам.
+ */
+export function errorCode(e: unknown): string | null {
+  if (!(e instanceof Error)) return null;
+  const digest = (e as { digest?: unknown }).digest;
+  const stripped = e.message.includes("omitted in production");
+  if (stripped) return typeof digest === "string" && digest ? digest : null;
+  return e.message || null;
+}

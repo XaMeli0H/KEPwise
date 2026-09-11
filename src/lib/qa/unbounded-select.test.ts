@@ -1,0 +1,83 @@
+// Сторож против выборки растущей таблицы без границы.
+//
+// PostgREST отдаёт не больше тысячи строк (`max_rows = 1000`) — со статусом 200
+// и без ошибки. Код, который читает «все отпуска организации» без `range`,
+// получает первую тысячу и считает, что получил всё. Первый прогон 11.09
+// подтвердил это дважды: выгрузка отпусков теряла отпуска 290 сотрудников из
+// 322 и завышала остаток на 7 дней; остаток склада считался по обрезанному
+// журналу и давал три разных числа для одной позиции.
+//
+// Растущие таблицы — те, куда строки только прибавляются со временем. Выборка
+// по ним обязана быть ограничена: `.range()`, `.limit()`, точечный `.single()`,
+// или счётчик `head: true`. Образец постраничного чтения —
+// `src/lib/actions/import-archive.ts` (`PAGE = 500`).
+//
+// Как и сторож UTC-дат, этот не требует нуля сразу: долг зафиксирован в
+// `qa/unbounded-select-debt.txt`, расти ему нельзя.
+
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { execSync } from "node:child_process";
+
+/** Таблицы, у которых нет естественного потолка строк на организацию. */
+const GROWING = [
+  "leaves", "sick_leaves", "fuel_entries", "workshop_movements", "audit_log",
+  "vehicle_odometer_entries", "vehicle_status_events", "employee_documents",
+  "vehicle_documents", "import_row_snapshots", "ai_query_log", "complaints",
+  "repairs", "vehicle_inspections", "vehicle_handovers", "workshop_equipment_checks",
+  "notifications", "insurance_premiums", "fuel_card_handovers", "employment_periods",
+];
+
+const BOUNDED = /\.(range|limit|single|maybeSingle)\(|head:\s*true/;
+
+function unboundedSelects(): string[] {
+  const files = execSync(`grep -rl --include=*.ts --include=*.tsx -E '\\.from\\("(${GROWING.join("|")})"\\)' src || true`, {
+    encoding: "utf8",
+  })
+    .split("\n")
+    .filter((f) => f && !f.includes(".test."));
+  const hits: string[] = [];
+  const seen = new Map<string, number>();
+  for (const file of files) {
+    const src = readFileSync(file, "utf8");
+    // Цепочка до ближайшего `;` ИЛИ следующего `.from(`: внутри `Promise.all([...])`
+    // до `;` лежат все запросы блока, и по первому решалась судьба всех — 40
+    // выборок оставались невидимыми (вторая волна 11.09).
+    for (const m of src.matchAll(/\.from\(\s*"([a-z_]+)"\s*\)((?:(?!\.from\()[\s\S])*?)(?=;|\.from\()/g)) {
+      const [, table, chain] = m;
+      if (!GROWING.includes(table)) continue;
+      if (!/\.select\(/.test(chain)) continue; // без select — не выборка
+      // Запись с возвратом (`.update(...).select("id")`) — тоже не выборка:
+      // `.select` здесь возвращает затронутые строки, а не читает таблицу.
+      if (/\.(insert|update|delete|upsert)\(/.test(chain)) continue;
+      if (BOUNDED.test(chain)) continue;
+      // Без номера строки: правка выше по файлу сдвигала бы номера, и долг
+      // выглядел бы новыми находками. Файл + таблица + порядковый номер.
+      const n = (seen.get(`${file}:${table}`) ?? 0) + 1;
+      seen.set(`${file}:${table}`, n);
+      hits.push(`${file}:${table}#${n}`);
+    }
+  }
+  return hits.sort();
+}
+
+const debt = readFileSync("qa/unbounded-select-debt.txt", "utf8")
+  .split("\n").map((l) => l.trim()).filter(Boolean).sort();
+
+describe("выборка растущей таблицы ограничена", () => {
+  it("новых выборок без границы не появилось", () => {
+    const added = unboundedSelects().filter((h) => !debt.includes(h));
+    expect(
+      added,
+      `Выборка растущей таблицы без range/limit: PostgREST молча отдаст первую тысячу строк.\n` +
+        `Образец постраничного чтения — src/lib/actions/import-archive.ts (PAGE = 500).\n` +
+        `Новые места:\n${added.join("\n")}`,
+    ).toEqual([]);
+  });
+
+  it("список долга не устарел", () => {
+    const current = unboundedSelects();
+    const stale = debt.filter((d) => !current.includes(d));
+    expect(stale, `Убери из qa/unbounded-select-debt.txt:\n${stale.join("\n")}`).toEqual([]);
+  });
+});

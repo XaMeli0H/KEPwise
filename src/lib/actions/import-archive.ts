@@ -8,6 +8,7 @@
 // откат унесёт вместе с собой.
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { explainDbError } from "./explain-error";
@@ -27,7 +28,25 @@ const MODULE_BY_TABLE = {
   employees: "hr",
   vehicles: "fleet",
   fuel_cards: "fuel",
+  employee_documents: "hr",
+  vehicle_documents: "fleet",
+  tours: "hr",
+  insurance_policies: "insurance",
+  insurance_premiums: "insurance",
 } as const;
+
+/**
+ * Созданные импортом строки без своего «архива»: документы и ступени взносов
+ * не архивируются, а удаляются — за ними ничьих отметок не бывает. Удаление
+ * идёт с проверкой результата: политика может отказать молча (ступени взносов
+ * удаляет только владелец организации), и тогда человек должен это увидеть.
+ */
+const DELETE_ON_ROLLBACK = new Set<string>([
+  "employee_documents",
+  "vehicle_documents",
+  "insurance_policies",
+  "insurance_premiums",
+]);
 
 type TrackedTable = keyof typeof MODULE_BY_TABLE;
 
@@ -67,7 +86,7 @@ export interface RollbackResult {
 
 async function loadRun(runId: string) {
   const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new Error("Unauthorized");
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   const supabase = await createClient();
   const orgId = session.organization.id;
   // RLS уже отсекает чужую организацию и чужое направление, но условие по
@@ -194,7 +213,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   // Права проверяем до заявки: заявка необратима, а отказ по правам должен
   // оставлять загрузку откатываемой.
   if (missingModule(session, byTable)) throw new Error("no permission");
-  if (!snapshots.length || byTable.size === 0) throw new Error("nothing_to_rollback");
+  if (!snapshots.length || byTable.size === 0) throw new ActionError("nothing_to_rollback");
   // Быстрый ответ на понятную причину, чтобы человек увидел «уже откачено», а
   // не безымянный отказ заявки.
   const blocked = rollbackBlock(run, new Date());
@@ -208,7 +227,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     p_run: runId,
   });
   if (claimError) throw new Error(explainDbError(claimError));
-  if (!claimed) throw new Error("already_rolled_back");
+  if (!claimed) throw new ActionError("already_rolled_back");
 
   const plan = planRollback(snapshots, updatedAt, run.finished_at ?? run.created_at);
   const errors: string[] = [];
@@ -258,6 +277,28 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         .update({ status: "archived" })
         .eq("id", row.record_id)
         .eq("organization_id", orgId));
+    } else if (row.table === "tours") {
+      // Тур не удаляем, а гасим: за ним могли появиться отметки. Закрепление
+      // снимаем — сотрудник, за которым он числился, уходит в архив тем же откатом.
+      ({ error } = await supabase
+        .from("tours")
+        .update({ is_active: false, assigned_employee_id: null })
+        .eq("id", row.record_id)
+        .eq("organization_id", orgId));
+    } else if (DELETE_ON_ROLLBACK.has(row.table)) {
+      const { data: removed, error: delErr } = await supabase
+        .from(row.table)
+        .delete()
+        .eq("id", row.record_id)
+        .eq("organization_id", orgId)
+        .select("id");
+      // Ноль строк без ошибки — отказ политики. Молчать нельзя: откат
+      // отрапортует «вернули», а ступень взноса останется.
+      error = delErr ?? (removed?.length ? null : { message: "errNoRightsHere" });
+      if (error?.message === "errNoRightsHere") {
+        errors.push("errNoRightsHere");
+        continue;
+      }
     } else {
       continue;
     }
@@ -290,12 +331,12 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
 /** Подписанная ссылка на исходник. Живёт час — как остальные документы. */
 export async function importFileUrl(runId: string): Promise<string> {
   const { orgId, run } = await loadRun(runId);
-  if (!run.file_path || run.file_deleted_at) throw new Error("file_gone");
+  if (!run.file_path || run.file_deleted_at) throw new ActionError("file_gone");
   // Второй слой к политике бакета: путь обязан лежать внутри своей организации
   // и своего направления. Первый слой — политика — сегодня держит, но
   // единственный слой на кадровом файле это слишком мало.
   if (!run.file_path.startsWith(`${orgId}/${run.sheet}/${run.id}/`)) {
-    throw new Error("file_gone");
+    throw new ActionError("file_gone");
   }
   return getSignedUrl("imports", run.file_path);
 }

@@ -1,0 +1,37 @@
+// Сторож: коды ошибок server actions кидаются через ActionError.
+//
+// `throw new Error("errDatesConflict")` работает в dev и молчит на проде: Next
+// стирает message, клиент видит «Ошибка». Причина доезжает только в `digest`,
+// который ставит ActionError. Ловится это лишь прод-сборкой под живым
+// пользователем — поэтому сторож.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { ActionError } from "@/lib/actions/action-error";
+import { errorCode } from "@/lib/i18n/action-errors";
+
+describe("коды ошибок доезжают до прод-клиента", () => {
+  it("в src/lib/actions нет throw new Error(\"код\")", () => {
+    const dir = "src/lib/actions";
+    const bad: string[] = [];
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".ts") || name.endsWith(".test.ts")) continue;
+      const src = readFileSync(join(dir, name), "utf8");
+      for (const m of src.matchAll(/throw new Error\("([A-Za-z0-9_]+)"\)/g)) bad.push(`${name}: ${m[1]}`);
+    }
+    expect(bad, 'Код ошибки через new Error теряется в прод-сборке. Кидай new ActionError("код").').toEqual([]);
+  });
+
+  it("ActionError несёт код в digest, errorCode читает его и после стирания message", () => {
+    const e = new ActionError("errDatesConflict");
+    expect(e.digest).toBe("errDatesConflict");
+    expect(errorCode(e)).toBe("errDatesConflict");
+    // так ошибка выглядит на клиенте прод-сборки
+    const prod = Object.assign(
+      new Error("The specific message is omitted in production builds to avoid leaking sensitive details."),
+      { digest: "errDatesConflict" },
+    );
+    expect(errorCode(prod)).toBe("errDatesConflict");
+    expect(errorCode(new Error("duplicate key"))).toBe("duplicate key");
+  });
+});

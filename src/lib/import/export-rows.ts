@@ -8,6 +8,7 @@
 // закрывает, но выгрузка уходит человеку файлом, и полагаться на один слой тут
 // нельзя.
 import type { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import { formatLicenceCategories } from "@/lib/personnel/licence";
 import type { TemplateRows } from "./template-file";
 import type { TemplateSheetKey } from "./template-schema";
@@ -76,12 +77,16 @@ export async function exportRows(
     // иначе выгрузка выглядела бы беднее карточки.
     const docs =
       (
-        await supabase
-          .from("employee_documents")
-          .select("employee_id, expires_on")
-          .eq("organization_id", orgId)
-          .eq("doc_type", "ausweis")
-      ).data ?? [];
+        await readAll((from, to) =>
+          supabase
+            .from("employee_documents")
+            .select("employee_id, expires_on")
+            .eq("organization_id", orgId)
+            .eq("doc_type", "ausweis")
+            .order("id")
+            .range(from, to),
+        )
+      ).data;
     const ausweisByEmployee = new Map(
       docs.filter((d) => d.expires_on).map((d) => [d.employee_id, d.expires_on!]),
     );
@@ -131,12 +136,16 @@ export async function exportRows(
   if (wants("vehicles")) {
     const tuv =
       (
-        await supabase
-          .from("vehicle_documents")
-          .select("vehicle_id, expires_on")
-          .eq("organization_id", orgId)
-          .eq("doc_type", "tuv_hu")
-      ).data ?? [];
+        await readAll((from, to) =>
+          supabase
+            .from("vehicle_documents")
+            .select("vehicle_id, expires_on")
+            .eq("organization_id", orgId)
+            .eq("doc_type", "tuv_hu")
+            .order("id")
+            .range(from, to),
+        )
+      ).data;
     const tuvByVehicle = new Map(tuv.filter((d) => d.expires_on).map((d) => [d.vehicle_id, d.expires_on!]));
 
     // Полис живёт в реестре страховок, но в файле стоит рядом с машиной. Берём

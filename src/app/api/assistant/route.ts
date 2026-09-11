@@ -109,7 +109,11 @@ export async function POST(req: Request) {
   const adminBypass = canAdmin(session);
   // run_query добавляется ПОСЛЕ фильтра: его права — это каталог витрин, а не
   // строка в module_access (см. RUN_QUERY_TOOL).
-  const tools = [...filterTools(TOOLS, access, adminBypass), RUN_QUERY_TOOL];
+  // Провайдеру больничные закрыты самой базой (038): инструмент, который их
+  // пишет, ему не предлагаем — иначе карточка «вот что запишу» кончалась отказом.
+  const tools = [...filterTools(TOOLS, access, adminBypass), RUN_QUERY_TOOL].filter(
+    (tool) => !(session.isPlatformAdmin && /sick_leave/.test(tool.name)),
+  );
   const apiKey = await getOrgSecret(orgId, "ANTHROPIC_API_KEY");
   const anthropic = new Anthropic({ apiKey: apiKey! });
   // Кэшируем стабильную часть (инструменты + промпт, ~30K токенов): метка на

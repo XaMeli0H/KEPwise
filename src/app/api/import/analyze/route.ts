@@ -1,6 +1,7 @@
 // Импорт-анализ файла: guard → лимит ИИ → Claude → учёт вызова и токенов.
 // Любой вызов ИИ (Vision, импорт) проходит через квоту организации.
 import { canEditModule, getSessionContext, hasOrgContext, hasAiAccess } from "@/lib/auth/session";
+import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { detectKind, extract } from "@/lib/import/extract";
 import { parseTemplateWorkbook, type TemplateParse } from "@/lib/import/template-parse";
@@ -26,8 +27,22 @@ async function loadExisting(
   const [vehicles, employees, fuel, leaves, marks, cards] = await Promise.all([
     supabase.from("vehicles").select("id, plate_number, fleet_number").eq("organization_id", orgId),
     supabase.from("employees").select("id, full_name, employee_code").eq("organization_id", orgId),
-    supabase.from("fuel_entries").select("vehicle_id, period_month").eq("organization_id", orgId),
-    supabase.from("leaves").select("employee_id, starts_on").eq("organization_id", orgId),
+    readAll((from, to) =>
+      supabase
+        .from("fuel_entries")
+        .select("vehicle_id, period_month")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to),
+    ),
+    readAll((from, to) =>
+      supabase
+        .from("leaves")
+        .select("employee_id, starts_on")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to),
+    ),
     supabase.from("vehicle_damage_marks").select("comment, inspection_id, organization_id").eq("organization_id", orgId),
     supabase.from("fuel_cards").select("id, card_number").eq("organization_id", orgId),
   ]);
@@ -99,6 +114,9 @@ async function loadExisting(
  * Нужны, чтобы «будет стёрто» в предпросмотре считалось по тому, что реально
  * заполнено, а не по каждой пустой ячейке файла.
  */
+/** Идентификаторов в одном `in(...)`: та же граница, что в откате импорта. */
+const ID_CHUNK = 100;
+
 async function loadClearable(
   supabase: Awaited<ReturnType<typeof createClient>>,
   orgId: string,
@@ -118,16 +136,24 @@ async function loadClearable(
     const columns = clearableColumns(sheet);
     // В базе гарантия ТО зовётся иначе, чем колонка файла.
     const dbColumns = columns.map((c) => (c === "warranty_until" ? "warranty_expires_at" : c));
-    const { data } = await supabase
-      .from(TABLES[sheet])
-      .select(["id", ...dbColumns].join(", "))
-      .eq("organization_id", orgId)
-      .in("id", ids);
+    // Пачками по 100: длинный список в `in(...)` не влезает в строку запроса,
+    // и с 202 идентификаторов шлюз отвечал 414. Ошибка при этом глоталась,
+    // `current` оставался пустым, и `pruneCleared` снимал пометку «стереть» со
+    // ВСЕХ строк — очистка полей через пустую ячейку молча не срабатывала на
+    // любом файле от двухсот строк. Теперь ошибка поднимается наверх: сломанный
+    // предпросмотр лучше предпросмотра, который врёт.
+    const rowsById: Record<string, unknown>[] = [];
+    for (let i = 0; i < ids.length; i += ID_CHUNK) {
+      const { data, error } = await supabase
+        .from(TABLES[sheet])
+        .select(["id", ...dbColumns].join(", "))
+        .eq("organization_id", orgId)
+        .in("id", ids.slice(i, i + ID_CHUNK));
+      if (error) throw new Error(`preview_failed: ${error.message}`);
+      rowsById.push(...((data ?? []) as unknown as Record<string, unknown>[]));
+    }
     const current = new Map<string, Record<string, unknown>>(
-      ((data ?? []) as unknown as Record<string, unknown>[]).map((row) => [
-        String(row.id),
-        { ...row, warranty_until: row.warranty_expires_at },
-      ]),
+      rowsById.map((row) => [String(row.id), { ...row, warranty_until: row.warranty_expires_at }]),
     );
     pruneCleared(rows, current);
   }
@@ -268,7 +294,12 @@ export async function POST(req: Request) {
     const existing = await loadExisting(supabase, orgId);
     const result = markMissing(markDuplicates(template.result, existing));
     // Только после разметки дублей известно, какой record_id признан своим.
-    await loadClearable(supabase, orgId, result);
+    try {
+      await loadClearable(supabase, orgId, result);
+    } catch (e) {
+      console.error("[import analyze] clearable load failed:", e);
+      return Response.json({ error: "preview_failed" }, { status: 502 });
+    }
     const sheets = [
       result.employees.length ? "employees" : null,
       result.vehicles.length ? "vehicles" : null,

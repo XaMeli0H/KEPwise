@@ -242,6 +242,7 @@ export function VehicleReplaceWizard({
       {!resolvedFixedEmployeeId && (
         <div className={sectionCls}>
           <label className="mb-1 block text-sm font-semibold">{t('replaceStepDriver')}</label>
+          {employees.length === 0 && <p className="mb-1 text-sm text-muted-foreground">{t('emptyNoEmployeesHint')}</p>}
           <select value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} className={inputCls}>
             <option value="">—</option>
             {employees.map((e) => (
@@ -285,6 +286,7 @@ export function VehicleReplaceWizard({
       {!resolvedFixedVehicleId && (
         <div className={sectionCls}>
           <label className="mb-1 block text-sm font-semibold">{t('replaceStepVehicle')}</label>
+          {vehicleOptions.length === 0 && <p className="mb-1 text-sm text-muted-foreground">{t('emptyNoVehiclesHint')}</p>}
           <Combobox
             options={vehicleOptions}
             value={vehicleId}

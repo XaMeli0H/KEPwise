@@ -1,27 +1,38 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { setInspectionInterval } from "@/lib/actions/organization";
 import { useI18n } from "@/lib/i18n/context";
 
 export function InspectionIntervalForm({ value }: { value: number }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [months, setMonths] = useState(String(value));
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          await setInspectionInterval(Number(months) || 1);
-          setSaved(true);
-          setTimeout(() => setSaved(false), 1500);
+          // Отказ подписки (read-only) раньше выбрасывался наверх и заменял всю
+          // страницу английским экраном ошибки. Причина одна и понятная —
+          // показываем её словами.
+          try {
+            await setInspectionInterval(Number(months) || 1);
+            setError(null);
+            setSaved(true);
+            setTimeout(() => setSaved(false), 1500);
+          } catch (e) {
+            setError(tError(errorCode(e)));
+          }
         });
       }}
-      className="flex items-center gap-2"
+      className="flex flex-wrap items-center gap-2"
     >
+      {error && <p className="w-full text-sm text-danger">{error}</p>}
       <input
         type="number"
         min={1}

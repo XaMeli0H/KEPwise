@@ -13,7 +13,7 @@ export function complaintStatsByDriver(
 ): DriverComplaintStat[] {
   const map = new Map<string, DriverComplaintStat>();
   for (const c of items) {
-    const key = c.driver_id ?? "—";
+    const key = c.driver_id ?? "none";
     const cur =
       map.get(key) ?? { driverId: c.driver_id, driverName: c.driverName, count: 0, totalValue: 0 };
     cur.count += 1;

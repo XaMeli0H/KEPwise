@@ -1,8 +1,9 @@
 import { AppIcon } from "@/components/ui/app-icon";
+import { homePath } from "@/lib/auth/home";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess, canEditModule, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, canEditModule, isAdmin , canWrite } from "@/lib/auth/session";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
 import { VehiclePickerDialog, type PickerVehicle } from "@/components/fleet/vehicle-picker-dialog";
@@ -33,9 +34,8 @@ export default async function FleetPage({
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!hasModuleAccess(session, "fleet")) {
-    redirect("/login");
-  }
+  // Не на /login: вошедшего /login шлёт обратно сюда — петля (прогон 11.09).
+  if (!hasModuleAccess(session, "fleet")) redirect(homePath(session));
 
   const params = await searchParams;
   const locale = resolveLocale(session.profile?.locale);
@@ -298,7 +298,7 @@ export default async function FleetPage({
                 <ArchivedVehicleActions
                   vehicleId={a.id}
                   plate={a.plate_number}
-                  canDelete={isAdmin(session)}
+                  canDelete={isAdmin(session) && canWrite(session)}
                 />
               </div>
             ))}

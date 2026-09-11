@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getMaintenanceVehicles } from "@/lib/maintenance/query";
@@ -11,7 +12,7 @@ export default async function NewRepairPage({
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!canEditModule(session, "maintenance")) redirect("/fleet");
+  if (!canEditModule(session, "maintenance")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const vehicles = await getMaintenanceVehicles(session.organization.id);
   const defaultVehicleId = (await searchParams).vehicle;

@@ -1,5 +1,7 @@
 "use server";
 
+import { todayIn } from "@/lib/i18n/datetime";
+import { ActionError } from "@/lib/actions/action-error";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule, isAdmin } from "@/lib/auth/session";
@@ -18,10 +20,10 @@ async function requireFleetAccess() {
   const session = await getSessionContext();
   // Платформенный админ работает в активной орг без собственного членства — требуем только орг.
   if (!session?.organization) {
-    throw new Error("Unauthorized");
+    throw new ActionError("Unauthorized");
   }
   if (!canEditModule(session, "fleet")) {
-    throw new Error("Forbidden");
+    throw new ActionError("Forbidden");
   }
   return session;
 }
@@ -346,11 +348,16 @@ export async function deleteVehiclePermanently(
   if (!vehicle) return { ok: false, error: "vehicle_not_found" };
   if (!vehicle.is_archived) return { ok: false, error: "not_archived" };
 
-  const { error } = await supabase
+  const { data: removed, error } = await supabase
     .from("vehicles")
     .delete()
     .eq("id", vehicleId)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("id");
+  // Гард смотрит `isAdmin`, политика — `current_user_is_org_admin`. Пока это
+  // одно множество, но если разойдутся — без проверки действие вернёт «ok»,
+  // а машина останется в архиве.
+  if (!error && !removed?.length) return { ok: false, error: "forbidden" };
   if (error) {
     // База не даёт удалить машину с подписанными актами и протоколами (097):
     // это доказательная база на десять лет. Переводим сырую ошибку внешнего
@@ -479,7 +486,7 @@ export async function reportBreakdown(input: {
   const { error: repairError } = await supabase.from("repairs").insert({
     organization_id: orgId,
     vehicle_id: input.vehicleId,
-    occurred_on: new Date().toISOString().slice(0, 10),
+    occurred_on: todayIn(session.organization!.timezone),
     severity: "major",
     description:
       input.comment?.trim() ||
@@ -508,7 +515,7 @@ export async function reportBreakdown(input: {
 
 export async function markNotificationRead(notificationId: string) {
   const session = await getSessionContext();
-  if (!session?.organization) throw new Error("Unauthorized");
+  if (!session?.organization) throw new ActionError("Unauthorized");
 
   const supabase = await createClient();
   await supabase

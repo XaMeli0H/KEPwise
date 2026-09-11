@@ -177,10 +177,40 @@ export async function generateWeeklyReport(period?: {
   start: string;
   end: string;
 }): Promise<{ id: string }> {
-  const { start, end } = period ?? lastCompletedWeek(new Date());
   const apiKey = await getSecret("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("platform ANTHROPIC_API_KEY is not configured");
   const admin = createAdminClient();
+
+  const hasReport = async (periodStart: string) => {
+    const { data } = await admin.from("platform_reports").select("id").eq("period_start", periodStart).maybeSingle();
+    return (data?.id as string | undefined) ?? null;
+  };
+
+  let start: string;
+  let end: string;
+  if (period) {
+    ({ start, end } = period);
+    // Идемпотентность до вызова модели: Vercel повторяет неуспешные запуски
+    // крона, и второй прогон платил за модель второй раз, а upsert ниже это
+    // скрывал. Отчёт за неделю уже есть — отдаём его.
+    const existing = await hasReport(start);
+    if (existing) return { id: existing };
+  } else {
+    // Без периода — самая свежая завершённая неделя БЕЗ отчёта, до четырёх
+    // назад. Пропущенный понедельник (крон не отработал) раньше оставался дырой
+    // навсегда: во вторник это была «та же неделя», через неделю — следующая.
+    const now = Date.now();
+    let picked: { start: string; end: string } | null = null;
+    for (let back = 0; back < 4 && !picked; back += 1) {
+      const wk = lastCompletedWeek(new Date(now - back * 7 * 86_400_000));
+      if (!(await hasReport(wk.start))) picked = wk;
+    }
+    if (!picked) {
+      const latest = lastCompletedWeek(new Date(now));
+      return { id: (await hasReport(latest.start)) as string };
+    }
+    ({ start, end } = picked);
+  }
 
   const { data: orgs, error } = await admin.from("organizations").select("id, name").order("name");
   if (error) throw new Error(`organizations read failed: ${error.message}`);

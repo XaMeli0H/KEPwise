@@ -1,5 +1,6 @@
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import { buildWorkbook, xlsxResponse, type Cell } from "@/lib/export/workbook";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { companyFileName } from "@/lib/export/file-name";
@@ -23,21 +24,36 @@ export async function GET() {
   const supabase = await createClient();
   const orgId = session.organization.id;
 
+  // Отпуска и больничные — растущие таблицы: читаем страницами, иначе PostgREST
+  // молча отдаст первую тысячу, и файл для расчёта зарплаты уйдёт неполным,
+  // выглядя целым (прогон 11.09: потеряны отпуска 290 сотрудников из 322).
   const [{ data: employees }, { data: leaves }, { data: sick }] = await Promise.all([
     supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
-    supabase
-      .from("leaves")
-      .select("employee_id, leave_type, starts_on, ends_on, status")
-      .eq("organization_id", orgId),
-    supabase
-      .from("sick_leaves")
-      .select("employee_id, starts_on, ends_on")
-      .eq("organization_id", orgId),
+    readAll((from, to) =>
+      supabase
+        .from("leaves")
+        .select("employee_id, leave_type, starts_on, ends_on, status")
+        .eq("organization_id", orgId)
+        .order("starts_on")
+        .order("id")
+        .range(from, to),
+    ),
+    readAll((from, to) =>
+      supabase
+        .from("sick_leaves")
+        .select("employee_id, starts_on, ends_on")
+        .eq("organization_id", orgId)
+        .order("starts_on")
+        .order("id")
+        .range(from, to),
+    ),
   ]);
 
   const nameById = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
 
   const rows: Cell[][] = [];
+  // Провайдеру больничные не отдаются — файл без пометки выглядел бы полным.
+  if (session.isPlatformAdmin) rows.push([t(locale, "sickProviderBlocked"), "", "", "", ""]);
   for (const l of leaves ?? []) {
     rows.push([
       nameById.get(l.employee_id) ?? "—",

@@ -8,6 +8,7 @@
 // спиннер на полсекунды.
 
 import { useState, useTransition } from "react";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -72,7 +73,7 @@ export function ImportRunsList({ runs }: { runs: RunView[] }) {
       else window.location.assign(url);
     } catch (e) {
       tab?.close();
-      setMessage(tError(e instanceof Error ? e.message : null));
+      setMessage(tError(errorCode(e)));
     } finally {
       setBusy(null);
     }
@@ -84,7 +85,7 @@ export function ImportRunsList({ runs }: { runs: RunView[] }) {
     try {
       setAsking({ run, preview: await previewRollback(run.id) });
     } catch (e) {
-      setMessage(tError(e instanceof Error ? e.message : null));
+      setMessage(tError(errorCode(e)));
     } finally {
       setBusy(null);
     }
@@ -102,7 +103,7 @@ export function ImportRunsList({ runs }: { runs: RunView[] }) {
             : `${t("importRollbackDone")} — ${result.restored + result.archived}`,
         );
       } catch (e) {
-        setMessage(tError(e instanceof Error ? e.message : null));
+        setMessage(tError(errorCode(e)));
       }
     });
   };

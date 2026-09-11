@@ -11,6 +11,7 @@
 // исключений. Стажировка в стаж не идёт.
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { explainDbError } from "./explain-error";
@@ -24,8 +25,8 @@ import {
 
 async function requireHr() {
   const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new Error("Unauthorized");
-  if (!canEditModule(session, "hr")) throw new Error("Forbidden");
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  if (!canEditModule(session, "hr")) throw new ActionError("Forbidden");
   return session;
 }
 
@@ -99,14 +100,14 @@ export async function addEmploymentPeriod(input: {
   const orgId = session.organization!.id;
   await assertEmployee(supabase, orgId, input.employee_id);
   await assertDocument(supabase, orgId, input.document_id);
-  if (!input.starts_on) throw new Error("employmentNoStart");
+  if (!input.starts_on) throw new ActionError("employmentNoStart");
 
   // Второго незакрытого периода быть не должно: человек не может одновременно
   // быть стажёром и контрактником. Иначе метка в списке берётся от одного
   // периода, а отпуск считается от другого — и они спорят друг с другом.
   if (!input.ends_on) {
     const open = openPeriodBlocking(await periodsOf(supabase, orgId, input.employee_id));
-    if (open) throw new Error("errPeriodAlreadyOpen");
+    if (open) throw new ActionError("errPeriodAlreadyOpen");
   }
 
   const { error } = await supabase.from("employment_periods").insert({
@@ -160,7 +161,7 @@ async function logEmployment(
 export async function endEmploymentPeriod(input: { id: string; ends_on: string }) {
   const session = await requireHr();
   const supabase = await createClient();
-  if (!input.ends_on) throw new Error("employmentNoEnd");
+  if (!input.ends_on) throw new ActionError("employmentNoEnd");
 
   // Период, который ещё не начался, закончить нельзя — и сказать об этом надо
   // именно так. «Конец раньше начала» здесь формально верно, но человек не
@@ -172,7 +173,7 @@ export async function endEmploymentPeriod(input: { id: string; ends_on: string }
     .eq("organization_id", session.organization!.id)
     .maybeSingle();
   if (current && input.ends_on < (current.starts_on as string)) {
-    throw new Error("errPeriodNotStarted");
+    throw new ActionError("errPeriodNotStarted");
   }
 
   const { data, error } = await supabase
@@ -207,11 +208,11 @@ export async function setEmploymentPeriodDates(input: {
 }) {
   const session = await requireHr();
   const supabase = await createClient();
-  if (!input.starts_on) throw new Error("employmentNoStart");
+  if (!input.starts_on) throw new ActionError("employmentNoStart");
   // Проверяем здесь, а не только в базе: сообщение о причине человеку нужнее
   // технического отказа ограничения.
   if (input.ends_on && input.ends_on < input.starts_on) {
-    throw new Error("errDatesConflict");
+    throw new ActionError("errDatesConflict");
   }
 
   const { data: owner } = await supabase
@@ -227,7 +228,7 @@ export async function setEmploymentPeriodDates(input: {
       await periodsOf(supabase, session.organization!.id, owner.employee_id as string),
       input.id,
     );
-    if (open) throw new Error("errPeriodAlreadyOpen");
+    if (open) throw new ActionError("errPeriodAlreadyOpen");
   }
 
   const { data, error } = await supabase
@@ -263,7 +264,7 @@ export async function convertToContract(input: {
   const supabase = await createClient();
   const orgId = session.organization!.id;
   await assertEmployee(supabase, orgId, input.employee_id);
-  if (!input.contract_starts_on) throw new Error("employmentNoStart");
+  if (!input.contract_starts_on) throw new ActionError("employmentNoStart");
 
   if (input.internship_id) {
     // Начало стажировки нужно, чтобы не закрыть её раньше, чем она началась:
@@ -283,7 +284,7 @@ export async function convertToContract(input: {
     // Контракт раньше стажировки — не ошибка ввода, которую можно молча
     // подвинуть: человек должен увидеть, что даты противоречат друг другу.
     if (contractBeforeInternship(input.contract_starts_on, internship.starts_on as string)) {
-      throw new Error("errContractBeforeInternship");
+      throw new ActionError("errContractBeforeInternship");
     }
 
     const ends =
@@ -310,6 +311,53 @@ export async function convertToContract(input: {
     contract_starts_on: input.contract_starts_on,
   });
   revalidatePath(`/employees/${input.employee_id}`);
+}
+
+/**
+ * Удалить период.
+ *
+ * История у нас append-only, и удаление выглядит нарушением правила — но
+ * правило защищает ФАКТЫ, а строка, заведённая по ошибке, фактом не является.
+ * Без удаления карточка застревала: галочка «начать со стажировки» заводит
+ * период сама, человек добавляет рядом правильный — и лишний остаётся навсегда,
+ * показывая две стажировки подряд.
+ *
+ * Сам факт удаления не теряется: строка целиком уходит в общий журнал, включая
+ * даты и приложенный договор. То есть исчезает запись, а не след.
+ */
+export async function deleteEmploymentPeriod(input: { id: string }) {
+  const session = await requireHr();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { data: row } = await supabase
+    .from("employment_periods")
+    .select("employee_id, kind, starts_on, ends_on, document_id")
+    .eq("id", input.id)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!row) throw new Error("Not found");
+
+  // `.select()` здесь обязателен: без него отказ политики выглядит как успех —
+  // ошибки нет, просто ноль строк. Тогда в журнал ушло бы «период удалён» по
+  // строке, которая осталась на месте, а человек увидел бы, что ничего не
+  // произошло, и без объяснения.
+  const { data: removed, error } = await supabase
+    .from("employment_periods")
+    .delete()
+    .eq("id", input.id)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new Error(explainDbError(error));
+  if (!removed?.length) throw new ActionError("errNoRightsHere");
+
+  await logEmployment(session, row.employee_id as string, "period_deleted", {
+    kind: row.kind,
+    starts_on: row.starts_on,
+    ends_on: row.ends_on,
+    document_id: row.document_id,
+  });
+  revalidatePath(`/employees/${row.employee_id as string}`);
 }
 
 /** Приложить договор к периоду — из уже загруженных документов сотрудника. */

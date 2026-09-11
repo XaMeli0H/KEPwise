@@ -1,5 +1,6 @@
 // I/O-слой мастерской: чтение склада и оборудования одним заходом на страницу.
 // Объёмы пилота малы (20–30 позиций) — остатки считаем в памяти из журнала.
+import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
@@ -117,13 +118,16 @@ export async function getStockItem(
       .eq("organization_id", orgId)
       .eq("id", itemId)
       .maybeSingle(),
-    supabase
-      .from("workshop_movements")
-      .select("*")
-      .eq("organization_id", orgId)
-      .eq("item_id", itemId)
-      .order("occurred_on", { ascending: false })
-      .order("created_at", { ascending: false }),
+    readAll((from, to) =>
+      supabase
+        .from("workshop_movements")
+        .select("*")
+        .eq("organization_id", orgId)
+        .eq("item_id", itemId)
+        .order("occurred_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .range(from, to),
+    ),
     supabase
       .from("vehicles")
       .select("id, fleet_number, plate_number, make, model")
@@ -207,12 +211,15 @@ export async function getWarrantyOverview(orgId: string): Promise<{
 }> {
   const supabase = await createClient();
   const [{ data: repairs }, { data: equipment }] = await Promise.all([
-    supabase
-      .from("repairs")
-      .select("id, description, work_warranty_until, vehicle_id, vehicles(plate_number, make, model)")
-      .eq("organization_id", orgId)
-      .not("work_warranty_until", "is", null)
-      .order("work_warranty_until"),
+    readAll((from, to) =>
+      supabase
+        .from("repairs")
+        .select("id, description, work_warranty_until, vehicle_id, vehicles(plate_number, make, model)")
+        .eq("organization_id", orgId)
+        .not("work_warranty_until", "is", null)
+        .order("work_warranty_until")
+        .range(from, to),
+    ),
     supabase
       .from("workshop_equipment")
       .select("id, name, warranty_until, status")

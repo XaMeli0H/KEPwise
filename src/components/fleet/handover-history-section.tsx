@@ -27,6 +27,8 @@ export function HandoverHistorySection({
             <li key={r.id}>
               <Link
                 href={r.reportUrl}
+                // Отчёт — route handler, не страница: без этого Link префетчит его как RSC и получает 404.
+                prefetch={false}
                 target="_blank"
                 rel="noopener"
                 className="flex items-center justify-between gap-2 rounded-xl border border-border p-2.5 text-sm active:opacity-80"

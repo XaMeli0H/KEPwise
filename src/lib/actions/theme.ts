@@ -2,6 +2,7 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { ActionError } from "@/lib/actions/action-error";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext } from "@/lib/auth/session";
@@ -14,7 +15,7 @@ export async function setTheme(theme: Theme) {
     throw new Error("Unsupported theme");
   }
   const session = await getSessionContext();
-  if (!session) throw new Error("Unauthorized");
+  if (!session) throw new ActionError("Unauthorized");
 
   const supabase = await createClient();
   const { error } = await supabase
@@ -43,7 +44,7 @@ export async function setStyle(style: UiStyle) {
     throw new Error("Unsupported style");
   }
   const session = await getSessionContext();
-  if (!session) throw new Error("Unauthorized");
+  if (!session) throw new ActionError("Unauthorized");
 
   const supabase = await createClient();
   const { error } = await supabase

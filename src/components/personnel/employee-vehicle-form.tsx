@@ -26,6 +26,7 @@ export function EmployeeVehicleForm({
   currentVehicleId: string | null
 }) {
   const { tError } = useI18n()
+  const { t } = useI18n()
   const router = useRouter()
   const [value, setValue] = useState(currentVehicleId ?? '')
   const [pending, start] = useTransition()
@@ -52,7 +53,10 @@ export function EmployeeVehicleForm({
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
+      {vehicles.length === 0 && (
+        <p className="w-full text-sm text-muted-foreground">{t("emptyNoVehiclesHint")}</p>
+      )}
       <select
         value={value}
         disabled={pending}

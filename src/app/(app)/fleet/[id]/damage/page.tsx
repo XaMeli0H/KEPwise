@@ -1,4 +1,5 @@
 import { redirect, notFound } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { damageAiConfigured } from "@/lib/ai/damage-vision";
@@ -37,7 +38,7 @@ export default async function VehicleDamagePage({
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
-    redirect("/fleet");
+    redirect(homePath(session));
   }
   const orgId = session.organization.id;
   const supabase = await createClient();

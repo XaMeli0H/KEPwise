@@ -2,6 +2,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext, isAdmin } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
@@ -12,9 +13,9 @@ import type { MaDocumentType, MaRegistrationStatus } from "@/types/database";
 async function requireComplianceAccess() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) {
-    throw new Error("Unauthorized");
+    throw new ActionError("Unauthorized");
   }
-  if (!canEditModule(session, "compliance")) throw new Error("Forbidden");
+  if (!canEditModule(session, "compliance")) throw new ActionError("Forbidden");
   return session;
 }
 
@@ -47,7 +48,7 @@ export async function saveMaProfile(input: {
     .upsert({ ...input, organization_id: orgId }, { onConflict: "organization_id" })
     .select("id");
   if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("profile_save_denied");
+  if (!data?.length) throw new ActionError("profile_save_denied");
 
   await recordAuditEvent({
     organizationId: orgId,
@@ -76,7 +77,7 @@ export async function saveMaRegistration(input: {
   // данных нет. Форма дублирует это через required на bnetza_provisional_until
   // (RegistrationStatusFields), но экшен — последняя линия защиты.
   if (input.bnetza_status === "provisional" && !input.bnetza_provisional_until) {
-    throw new Error("provisional_until_required");
+    throw new ActionError("provisional_until_required");
   }
 
   const supabase = await createClient();
@@ -92,7 +93,7 @@ export async function saveMaRegistration(input: {
     .upsert({ ...input, organization_id: orgId }, { onConflict: "organization_id" })
     .select("id");
   if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("registration_save_denied");
+  if (!data?.length) throw new ActionError("registration_save_denied");
 
   await recordAuditEvent({
     organizationId: orgId,
@@ -111,7 +112,7 @@ export async function addMaSubcontractor(input: { name: string; address: string 
   const session = await requireComplianceAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
-  if (!input.name.trim()) throw new Error("name_required");
+  if (!input.name.trim()) throw new ActionError("name_required");
 
   const { data, error } = await supabase
     .from("ma_subcontractors")
@@ -149,7 +150,7 @@ export async function archiveMaSubcontractor(input: { id: string }) {
     .eq("organization_id", orgId)
     .select("id");
   if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("subcontractor_archive_denied");
+  if (!data?.length) throw new ActionError("subcontractor_archive_denied");
 
   await recordAuditEvent({
     organizationId: orgId,
@@ -173,9 +174,9 @@ export async function addMaDocument(formData: FormData) {
   const orgId = session.organization!.id;
 
   const docType = String(formData.get("doc_type") ?? "") as MaDocumentType;
-  if (!MA_DOCUMENT_TYPES.includes(docType)) throw new Error("invalid_doc_type");
+  if (!MA_DOCUMENT_TYPES.includes(docType)) throw new ActionError("invalid_doc_type");
   const issuedOn = String(formData.get("issued_on") ?? "").trim();
-  if (!issuedOn) throw new Error("issued_on_required");
+  if (!issuedOn) throw new ActionError("issued_on_required");
   const validUntil = String(formData.get("valid_until") ?? "").trim() || null;
   const note = String(formData.get("note") ?? "").trim();
 
@@ -185,13 +186,13 @@ export async function addMaDocument(formData: FormData) {
   // этой проверки отвечали бы на один вопрос противоположно на двух поверхностях.
   // Форма дублирует это через required на клиенте (NachweisCard); экшен — последняя
   // линия защиты, как у provisional_until в saveMaRegistration.
-  if (docType === "gueterkraft_lizenz" && !validUntil) throw new Error("valid_until_required");
+  if (docType === "gueterkraft_lizenz" && !validUntil) throw new ActionError("valid_until_required");
 
   // Файл валидируем ДО insert: отказ по размеру не должен оставлять
   // осиротевшую запись без file_path (ретрай наплодил бы дубли в реестре).
   const file = formData.get("file");
   const hasFile = file instanceof File && file.size > 0;
-  if (hasFile && file.size > MA_DOC_MAX_BYTES) throw new Error("file_too_large");
+  if (hasFile && file.size > MA_DOC_MAX_BYTES) throw new ActionError("file_too_large");
 
   const { data: row, error } = await supabase
     .from("ma_documents")
@@ -230,7 +231,7 @@ export async function addMaDocument(formData: FormData) {
       .eq("organization_id", orgId)
       .select("id");
     if (linkError) throw new Error(linkError.message);
-    if (!linked?.length) throw new Error("document_link_denied");
+    if (!linked?.length) throw new ActionError("document_link_denied");
   }
 
   await recordAuditEvent({
@@ -249,7 +250,7 @@ export async function addMaDocument(formData: FormData) {
 // Удаление — только admin (ошибочная запись); история по умолчанию не удаляется.
 export async function deleteMaDocument(input: { id: string }) {
   const session = await requireComplianceAccess();
-  if (!isAdmin(session)) throw new Error("Forbidden");
+  if (!isAdmin(session)) throw new ActionError("Forbidden");
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
@@ -268,7 +269,7 @@ export async function deleteMaDocument(input: { id: string }) {
       .from(STORAGE_BUCKETS.documents)
       .remove([row.file_path]);
     if (removeError) throw new Error(removeError.message);
-    if (!removed?.length) throw new Error("file_delete_denied");
+    if (!removed?.length) throw new ActionError("file_delete_denied");
   }
   // .select("id") подтверждает, что строка действительно удалена (RLS-промах
   // даёт 0 строк без ошибки) — иначе audit-событие лгало бы.
@@ -279,7 +280,7 @@ export async function deleteMaDocument(input: { id: string }) {
     .eq("organization_id", orgId)
     .select("id");
   if (error) throw new Error(error.message);
-  if (!deleted?.length) throw new Error("delete_denied");
+  if (!deleted?.length) throw new ActionError("delete_denied");
 
   await recordAuditEvent({
     organizationId: orgId,

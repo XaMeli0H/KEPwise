@@ -152,6 +152,7 @@ export function StockItemForm({
           {t("wsCompatibleModels")}{" "}
           <span className="text-muted-foreground/70">({selected.size === 0 ? t("wsAllModels") : selected.size})</span>
         </legend>
+        {models.length === 0 && <p className="text-sm text-muted-foreground">{t("wsNoModelsHint")}</p>}
         <div className="flex flex-wrap gap-1.5">
           {models.map((m) => {
             const active = selected.has(modelKey(m));

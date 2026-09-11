@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -20,16 +21,18 @@ export async function siteOrigin(): Promise<string> {
 async function requireAdmin() {
   const session = await getSessionContext();
   if (!session || !isAdmin(session) || !session.organization) {
-    throw new Error("Forbidden");
+    throw new ActionError("Forbidden");
   }
   // 2FA обязательна для управления командой: если аутентификатор зарегистрирован,
   // но код в этой сессии не введён (aal1) — действие отклоняем (защита от прямого
-  // вызова в обход UI-гейта страницы). Платформенный админ проходит свой гейт.
-  if (!session.isPlatformAdmin) {
+  // вызова в обход UI-гейта страницы). Платформенному админу исключения нет:
+  // «свой гейт» у него только на /platform, а сюда он входит той же сессией —
+  // без фактора аккаунт заводился из карточки мимо 2FA (прогон 11.09).
+  {
     const supabase = await createClient();
     const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
     if (aal?.currentLevel !== "aal2") {
-      throw new Error("Forbidden");
+      throw new ActionError("Forbidden");
     }
   }
   // Гейт биллинга: в read-only орг управление аккаунтами/правами закрыто (запись).

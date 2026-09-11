@@ -1,0 +1,16 @@
+src/lib/actions/complaints.ts:complaints#1
+src/lib/actions/fuel.ts:fuel_entries#1
+src/lib/actions/inspection.ts:vehicle_inspections#1
+src/lib/actions/maintenance.ts:repair_parts#1
+src/lib/actions/maintenance.ts:repairs#1
+src/lib/actions/onboarding.ts:onboarding_items#1
+src/lib/actions/platform.ts:organization_secrets#1
+src/lib/actions/platform.ts:organizations#1
+src/lib/actions/platform.ts:organizations#2
+src/lib/actions/platform.ts:platform_ai_models#1
+src/lib/actions/platform.ts:platform_secrets#1
+src/lib/actions/platform.ts:subscription_charges#1
+src/lib/actions/responsibilities.ts:org_responsibilities#1
+src/lib/actions/team.ts:organization_members#1
+src/lib/actions/telematics.ts:vehicle_telematics_map#1
+src/lib/actions/vehicle-tasks.ts:vehicle_tasks#1

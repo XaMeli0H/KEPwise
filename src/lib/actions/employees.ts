@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { parsePersonalIds, pickPersonalIds, type PersonalIds } from "@/lib/personnel/ids";
 import { normalizeLicenceCountry, parseLicenceCategories } from "@/lib/personnel/licence";
@@ -16,12 +17,12 @@ const roundOrNull = (n: number | null) => (n == null ? null : Math.round(n));
 async function requireEmployeeAccess() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) {
-    throw new Error("Unauthorized");
+    throw new ActionError("Unauthorized");
   }
   const canAccess =
     canEditModule(session, "fleet") ||
     canEditModule(session, "hr");
-  if (!canAccess) throw new Error("Forbidden");
+  if (!canAccess) throw new ActionError("Forbidden");
   return session;
 }
 
@@ -100,7 +101,9 @@ export async function addEmployeeFormAction(
             parseNumber(balanceRaw)!,
             vacationRaw ? roundOrNull(parseNumber(vacationRaw)) : null,
             [],
-            new Date().getFullYear(),
+            // Год — по поясу фирмы: в новогоднюю ночь UTC ещё в прошлом году, и
+            // поправка считалась против него.
+            Number(todayIn(session.organization!.timezone).slice(0, 4)),
             { employedSince: employedSince || null, prorated },
           ),
         )

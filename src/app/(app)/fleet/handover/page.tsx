@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { t, resolveLocale } from "@/lib/i18n/messages";
@@ -23,7 +24,7 @@ export default async function HandoverPage({
   const sp = await searchParams;
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!canEditModule(session, "fleet")) redirect("/fleet");
+  if (!canEditModule(session, "fleet")) redirect(homePath(session));
 
   const mode: HandoverMode = sp.mode === "return" ? "return" : "issue";
   const orgId = session.organization.id;
@@ -84,6 +85,7 @@ export default async function HandoverPage({
           orgId={orgId}
           locale={locale}
           performerName={session.profile?.full_name || ""}
+          totalEmployees={(employees ?? []).length}
           employees={listedEmployees.map((e) => ({
             id: e.id,
             full_name: e.full_name,

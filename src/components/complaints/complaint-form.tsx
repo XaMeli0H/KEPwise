@@ -2,6 +2,7 @@
 "use client";
 
 import { useState } from "react";
+import { localToday } from "@/lib/i18n/local-date";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
@@ -16,7 +17,7 @@ import type {
 import type { DriverOption } from "@/lib/complaints/query";
 
 function todayISO() {
-  return new Date().toISOString().slice(0, 10);
+  return localToday();
 }
 
 export function ComplaintForm({
@@ -112,6 +113,7 @@ export function ComplaintForm({
       <div className="grid grid-cols-2 gap-3">
         <label className={label}>
           {t("complaintDriver")}
+          {drivers.length === 0 && <span className="block text-sm">{t("emptyNoDriversHint")}</span>}
           <select value={driverId} onChange={(e) => setDriverId(e.target.value)} className={field}>
             <option value="">—</option>
             {drivers.map((d) => (

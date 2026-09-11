@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getComplaint, getComplaintDrivers } from "@/lib/complaints/query";
@@ -13,7 +14,7 @@ export default async function EditComplaintPage({
   const { id } = await params;
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!canEditModule(session, "claims")) redirect("/fleet");
+  if (!canEditModule(session, "claims")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const [data, drivers, tours] = await Promise.all([
     getComplaint(session.organization.id, id),

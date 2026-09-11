@@ -2,6 +2,7 @@
 // запись — только сборка предложения: пишет пользователь кнопкой на карточке
 // через существующий server action. Здесь insert/update НЕТ.
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import { getInspectionOverview } from "@/lib/inspection/query";
 import { computeRows, getFuelOverview } from "@/lib/fuel/query";
 import { complaintsBreakdown, fuelTrend } from "./aggregates";
@@ -134,10 +135,11 @@ async function resolveComplaint(orgId: string, parcelRef: string) {
   const supabase = await createClient();
   const needle = parcelRef.trim().toLowerCase().replace(/\s/g, "");
   if (!needle) return null;
-  const { data } = await supabase
-    .from("complaints")
+  const { data } = await readAll((from, to) =>
+      supabase.from("complaints")
     .select("id, parcel_number, occurred_on, gls_status, internal_status")
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId).order("id").range(from, to),
+    );
   return (
     (data ?? []).find((c) => (c.parcel_number ?? "").toLowerCase().replace(/\s/g, "") === needle) ??
     null
@@ -514,7 +516,14 @@ export async function executeReadTool(
           supabase.from("repairs").select("id, vehicle_id, labor_cost").eq("organization_id", orgId),
           supabase.from("repair_parts").select("repair_id, cost").eq("organization_id", orgId),
           supabase.from("fuel_entries").select("vehicle_id, liters, odometer").eq("organization_id", orgId),
-          supabase.from("vehicle_odometer_entries").select("vehicle_id, odometer").eq("organization_id", orgId),
+          readAll((from, to) =>
+            supabase
+              .from("vehicle_odometer_entries")
+              .select("vehicle_id, odometer")
+              .eq("organization_id", orgId)
+              .order("id")
+              .range(from, to),
+          ),
         ]);
         const partsByRepair = new Map<string, number>();
         for (const p of parts ?? []) {

@@ -128,7 +128,12 @@ export function LeaveManager({
         </div>
         <div>
           <Label htmlFor="employee_id">{t(locale, "name")}</Label>
-          <Select id="employee_id" name="employee_id" required>
+          {/* Пустой обязательный список читается как поломка интерфейса, а
+              «Сохранить» браузер молча блокирует. Говорим, чего не хватает. */}
+          {employees.length === 0 && (
+            <p className="text-sm text-muted-foreground">{t(locale, "emptyNoEmployeesHint")}</p>
+          )}
+          <Select id="employee_id" name="employee_id" required disabled={employees.length === 0}>
             {employees.map((e) => (
               <option key={e.id} value={e.id}>
                 {/* Остаток прямо в списке: решение «дать отпуск» принимают

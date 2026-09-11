@@ -45,7 +45,10 @@ function TabPending() {
 
 export function AppShell({
   children,
+  canEmployees = true,
+  canFleet = true,
   canFuel = false,
+  canWorkshop = false,
   isPlatformAdmin = false,
   activeOrgName = null,
   observerMode = false,
@@ -58,7 +61,10 @@ export function AppShell({
   reminderCount = 0,
 }: {
   children: React.ReactNode;
+  canEmployees?: boolean;
+  canFleet?: boolean;
   canFuel?: boolean;
+  canWorkshop?: boolean;
   isPlatformAdmin?: boolean;
   activeOrgName?: string | null;
   observerMode?: boolean;
@@ -135,10 +141,10 @@ export function AppShell({
     show: boolean;
     match: string[];
   }[] = [
-    { href: "/employees", label: t("employees"), icon: "users", show: true, match: ["/employees"] },
-    { href: "/fleet", label: t("fleet"), icon: "truck", show: true, match: ["/fleet"] },
+    { href: "/employees", label: t("employees"), icon: "users", show: canEmployees, match: ["/employees"] },
+    { href: "/fleet", label: t("fleet"), icon: "truck", show: canFleet, match: ["/fleet"] },
     { href: "/cards", label: t("cardsNav"), icon: "card", show: canFuel, match: ["/cards", "/fuel"] },
-    { href: "/workshop", label: t("workshopNav"), icon: "wrench", show: true, match: ["/workshop", "/maintenance"] },
+    { href: "/workshop", label: t("workshopNav"), icon: "wrench", show: canWorkshop, match: ["/workshop", "/maintenance"] },
   ];
   const modules = allModules.filter((m) => m.show);
 
