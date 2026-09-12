@@ -51,6 +51,9 @@ export function VehicleForm({
   const [make, setMake] = useState(catalogVehicle ? vehicle!.make : "");
   const [model, setModel] = useState(catalogVehicle ? vehicle!.model : "");
   const [year, setYear] = useState(vehicle?.year ? String(vehicle.year) : "");
+  // Исполнение («рестайлинг»): выбор поколения из каталога заполняет подпись,
+  // руками можно поправить или вписать своё (L2H2, Facelift).
+  const [trim, setTrim] = useState(vehicle?.trim ?? "");
   const [fuel, setFuel] = useState<VehicleFuelType>(vehicle?.fuel_type ?? "diesel");
 
   const models = manual ? [] : modelsForMake(make);
@@ -81,7 +84,10 @@ export function VehicleForm({
 
   function onGenChange(idx: string) {
     const gen = gens[Number(idx)];
-    if (gen) setYear(String(gen.to ?? gen.from));
+    if (gen) {
+      setYear(String(gen.to ?? gen.from));
+      setTrim(generationLabel(gen));
+    }
   }
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -95,6 +101,7 @@ export function VehicleForm({
       make: String(formData.get("make") ?? ""),
       model: String(formData.get("model") ?? ""),
       year: formData.get("year") ? Number(formData.get("year")) : null,
+      trim: String(formData.get("trim") ?? "").trim() || null,
       vin: String(formData.get("vin") ?? "") || null,
       current_odometer: Number(formData.get("current_odometer") ?? 0),
       last_service_odometer: Number(formData.get("last_service_odometer") ?? 0),
@@ -105,9 +112,6 @@ export function VehicleForm({
         ? Number(formData.get("avg_fuel_consumption"))
         : null,
       assigned_employee_id: String(formData.get("assigned_employee_id") || "") || null,
-      warranty_expires_at: String(formData.get("warranty_expires_at") ?? "") || null,
-      warranty_dealer_name: String(formData.get("warranty_dealer_name") ?? "") || null,
-      has_scanner: formData.get("has_scanner") === "on",
       has_fire_extinguisher: formData.get("has_fire_extinguisher") === "on",
       has_cargo_net: formData.get("has_cargo_net") === "on",
       has_blaue_mappe: formData.get("has_blaue_mappe") === "on",
@@ -236,6 +240,10 @@ export function VehicleForm({
                 />
               </div>
             </div>
+            <div>
+              <Label htmlFor="trim">{t("trim")}</Label>
+              <Input id="trim" name="trim" value={trim} onChange={(e) => setTrim(e.target.value)} placeholder="Facelift 2021 · L2H2" />
+            </div>
           </>
         )}
 
@@ -342,23 +350,9 @@ export function VehicleForm({
         <div className="rounded-2xl border border-border p-4">
           <p className="mb-3 text-sm font-semibold">{t("equipment")}</p>
           <div className="space-y-2">
-            <Checkbox name="has_scanner" label={t("scanner")} defaultChecked={vehicle?.has_scanner} />
             <Checkbox name="has_fire_extinguisher" label={t("fireExtinguisher")} defaultChecked={vehicle?.has_fire_extinguisher} />
             <Checkbox name="has_cargo_net" label={t("cargoNet")} defaultChecked={vehicle?.has_cargo_net} />
             <Checkbox name="has_blaue_mappe" label={t("blaueMappe")} defaultChecked={vehicle?.has_blaue_mappe} />
-          </div>
-        </div>
-        <div className="rounded-2xl border border-border p-4">
-          <p className="mb-3 text-sm font-semibold">{t("warranty")}</p>
-          <div className="space-y-3">
-            <div>
-              <Label htmlFor="warranty_expires_at">{t("warrantyExpires")}</Label>
-              <Input id="warranty_expires_at" name="warranty_expires_at" type="date" defaultValue={vehicle?.warranty_expires_at ?? ""} />
-            </div>
-            <div>
-              <Label htmlFor="warranty_dealer_name">{t("warrantyDealer")}</Label>
-              <Input id="warranty_dealer_name" name="warranty_dealer_name" defaultValue={vehicle?.warranty_dealer_name ?? ""} />
-            </div>
           </div>
         </div>
       </div>

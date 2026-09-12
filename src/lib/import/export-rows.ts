@@ -57,7 +57,7 @@ export async function exportRows(
         await supabase
           .from("vehicles")
           .select(
-            "id, plate_number, make, model, year, vin, tank_liters, vehicle_class, fuel_type, current_odometer, last_service_odometer, service_interval_km, avg_fuel_consumption, status, assigned_employee_id, warranty_expires_at, postal_code, has_scanner, has_fire_extinguisher, has_cargo_net, has_blaue_mappe",
+            "id, plate_number, make, model, trim, year, vin, tank_liters, vehicle_class, fuel_type, current_odometer, last_service_odometer, service_interval_km, avg_fuel_consumption, status, assigned_employee_id, postal_code, has_fire_extinguisher, has_cargo_net, has_blaue_mappe",
           )
           .eq("organization_id", orgId)
           .eq("is_archived", false)
@@ -135,19 +135,25 @@ export async function exportRows(
   }
 
   if (wants("vehicles")) {
-    const tuv =
+    // TÜV и гарантия дилера — документы машины (123): в файле по колонке.
+    const dated =
       (
         await readAll((from, to) =>
           supabase
             .from("vehicle_documents")
-            .select("vehicle_id, expires_on")
+            .select("vehicle_id, doc_type, expires_on")
             .eq("organization_id", orgId)
-            .eq("doc_type", "tuv_hu")
+            .in("doc_type", ["tuv_hu", "warranty"])
             .order("id")
             .range(from, to),
         )
       ).data;
-    const tuvByVehicle = new Map(tuv.filter((d) => d.expires_on).map((d) => [d.vehicle_id, d.expires_on!]));
+    const tuvByVehicle = new Map(
+      dated.filter((d) => d.doc_type === "tuv_hu" && d.expires_on).map((d) => [d.vehicle_id, d.expires_on!]),
+    );
+    const warrantyByVehicle = new Map(
+      dated.filter((d) => d.doc_type === "warranty" && d.expires_on).map((d) => [d.vehicle_id, d.expires_on!]),
+    );
 
     // Полис живёт в реестре страховок, но в файле стоит рядом с машиной. Берём
     // самый поздний по сроку: у машины бывает старый и продлённый. Без права на
@@ -194,6 +200,7 @@ export async function exportRows(
         plate_number: v.plate_number,
         make: v.make,
         model: v.model,
+        trim: v.trim,
         year: v.year,
         vin: v.vin,
         tank_liters: v.tank_liters,
@@ -216,9 +223,8 @@ export async function exportRows(
         deductible: policyByVehicle.get(v.id)?.deductible,
         premium: premiumByPolicy.get(policyByVehicle.get(v.id)?.id ?? "")?.amount,
         premium_period: premiumByPolicy.get(policyByVehicle.get(v.id)?.id ?? "")?.period,
-        warranty_until: v.warranty_expires_at,
+        warranty_until: warrantyByVehicle.get(v.id),
         postal_code: v.postal_code,
-        has_scanner: v.has_scanner ? "true" : null,
         has_fire_extinguisher: v.has_fire_extinguisher ? "true" : null,
         has_cargo_net: v.has_cargo_net ? "true" : null,
         has_blaue_mappe: v.has_blaue_mappe ? "true" : null,

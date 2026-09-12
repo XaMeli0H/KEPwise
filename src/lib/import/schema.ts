@@ -63,7 +63,8 @@ export type VehicleCandidate = Dup & {
   year?: number;
   current_odometer?: number;
   avg_fuel_consumption?: number;
-  warranty_until?: string; // YYYY-MM-DD
+  warranty_until?: string; // YYYY-MM-DD → vehicle_documents (warranty)
+  trim?: string; // исполнение
   tuv_until?: string; // YYYY-MM-DD → vehicle_documents (tuv_hu)
   driver_ref?: string; // имя/код водителя → vehicles.assigned_employee_id
   tour_number?: string; // → tours (создаётся при отсутствии) + vehicles.tour_id
@@ -75,7 +76,6 @@ export type VehicleCandidate = Dup & {
   service_interval_km?: number;
   warranty_dealer_name?: string;
   postal_code?: string;
-  has_scanner?: boolean;
   has_fire_extinguisher?: boolean;
   has_cargo_net?: boolean;
   has_blaue_mappe?: boolean;

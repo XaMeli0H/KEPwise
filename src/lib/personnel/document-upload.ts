@@ -6,8 +6,9 @@
 // Почему мимо: у server actions лимит тела 2 МБ (next.config, bodySizeLimit),
 // а скан договора на шесть страниц — 3–8 МБ. Фото сжимаем той же
 // `compressImage`, что у повреждений (≤ 500 КБ, 1600 px); PDF уходит как есть,
-// до 15 МБ. Путь начинается с organization_id — изоляция бакетом (008), а
-// префикс employees/ читает только кадровик (121).
+// до 15 МБ. Путь начинается с organization_id — изоляция бакетом (008); префикс
+// employee-docs/ (не employees/ — там фото) читают роли с правом на
+// документы сотрудника (121).
 //
 // Сирота в бакете при упавшей записи строки — тот же компромисс, что у фото
 // повреждений: файл без строки никому не виден и не мешает.
@@ -41,7 +42,7 @@ export async function uploadEmployeeDocumentFile(
   } else {
     contentType = "application/pdf";
   }
-  const path = `${orgId}/employees/${employeeId}/${Date.now()}-${name}`;
+  const path = `${orgId}/employee-docs/${employeeId}/${Date.now()}-${name}`;
   const { error } = await supabase.storage
     .from("documents")
     .upload(path, blob, { contentType, upsert: false });

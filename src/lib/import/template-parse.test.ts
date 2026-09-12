@@ -129,7 +129,6 @@ describe("parseTemplateWorkbook", () => {
             fuel_type: t("de", "fuelDiesel"),
             vehicle_class: "N1",
             status: t("de", "atBase"),
-            has_scanner: "Ja",
             tuv_until: "15.03.2027",
           },
         ],
@@ -144,7 +143,6 @@ describe("parseTemplateWorkbook", () => {
       fuel_type: "diesel",
       vehicle_class: "N1",
       status: "at_base",
-      has_scanner: true,
       tuv_until: "2027-03-15",
     });
   });

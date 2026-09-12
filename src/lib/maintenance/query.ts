@@ -90,11 +90,13 @@ export async function getRepair(orgId: string, id: string) {
     .select("*")
     .eq("repair_id", id)
     .order("created_at", { ascending: true });
-  const { data: vehicle } = await supabase
+  const { data: vehicleRow } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, warranty_expires_at, warranty_dealer_name")
+    .select("id, fleet_number, plate_number")
     .eq("id", repair.vehicle_id)
     .maybeSingle();
+  // Гарантия дилера — документ типа warranty (123), не поле машины.
+  const vehicle = vehicleRow ? { ...vehicleRow, ...(await warrantyByVehicle(supabase, [vehicleRow.id])).get(vehicleRow.id) } : null;
   const partList = (parts ?? []) as RepairPart[];
   const authors = await authorNames(supabase, [repair.recorded_by]);
   return {
@@ -112,18 +114,48 @@ export async function getRepair(orgId: string, id: string) {
   };
 }
 
+/**
+ * Гарантия дилера по машинам из документов типа `warranty` (123): самая
+ * поздняя дата и её дилер. Пустая карта — гарантии нет.
+ */
+async function warrantyByVehicle(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  vehicleIds: string[],
+): Promise<Map<string, { warranty_expires_at: string | null; warranty_dealer_name: string | null }>> {
+  const map = new Map<string, { warranty_expires_at: string | null; warranty_dealer_name: string | null }>();
+  if (!vehicleIds.length) return map;
+  const { data } = await supabase
+    .from("vehicle_documents")
+    .select("vehicle_id, provider, expires_on")
+    .eq("doc_type", "warranty")
+    .in("vehicle_id", vehicleIds)
+    .order("expires_on", { ascending: false, nullsFirst: false })
+    .limit(1000);
+  for (const d of data ?? []) {
+    const id = d.vehicle_id as string;
+    if (map.has(id)) continue;
+    map.set(id, {
+      warranty_expires_at: (d.expires_on as string | null) ?? null,
+      warranty_dealer_name: (d.provider as string | null) ?? null,
+    });
+  }
+  return map;
+}
+
 export async function getMaintenanceVehicles(orgId: string): Promise<VehicleOption[]> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, make, model, warranty_expires_at, warranty_dealer_name")
+    .select("id, fleet_number, plate_number, make, model")
     .eq("organization_id", orgId)
     .eq("is_archived", false)
     .order("fleet_number");
+  const rows = (data ?? []) as Omit<VehicleOption, "warranty_expires_at" | "warranty_dealer_name">[];
+  const warranty = await warrantyByVehicle(supabase, rows.map((v) => v.id));
   // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
-  return ((data ?? []) as VehicleOption[]).sort((a, b) =>
-    compareFleetNumbers(a.fleet_number, b.fleet_number),
-  );
+  return rows
+    .map((v) => ({ ...v, ...(warranty.get(v.id) ?? { warranty_expires_at: null, warranty_dealer_name: null }) }))
+    .sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number));
 }
 
 export async function getMaintenanceReport(orgId: string) {

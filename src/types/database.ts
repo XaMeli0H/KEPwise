@@ -449,7 +449,9 @@ export type VehicleDocumentType =
   | "insurance"
   | "tuv_hu"
   | "leasing"
-  | "other";
+  | "other"
+  | "warranty"
+  | "maintenance_package";
 
 export const VEHICLE_DOCUMENT_TYPES: VehicleDocumentType[] = [
   "registration",
@@ -458,6 +460,8 @@ export const VEHICLE_DOCUMENT_TYPES: VehicleDocumentType[] = [
   "tuv_hu",
   "leasing",
   "other",
+  "warranty",
+  "maintenance_package",
 ];
 
 /**
@@ -654,6 +658,8 @@ export interface Vehicle {
   make: string;
   model: string;
   year: number | null;
+  /** Исполнение: поколение, рестайлинг, кузов (123). */
+  trim: string | null;
   vin: string | null;
   /** Объём бака в литрах: нужен, чтобы перевести проценты с датчика в литры. */
   tank_liters: number | null;

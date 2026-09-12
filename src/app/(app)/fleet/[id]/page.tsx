@@ -62,7 +62,9 @@ export default async function VehicleDetailPage({
   const period = isPeriod(sp.period) ? sp.period : DEFAULT_PERIOD;
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!hasModuleAccess(session, "fleet")) {
+  // Мастер цеха с правом только «Мастерская» тоже открывает карточку: пакет
+  // обслуживания и гарантия правятся здесь, а не на отдельном экране (12.09).
+  if (!hasModuleAccess(session, "fleet") && !hasModuleAccess(session, "maintenance")) {
     redirect(homePath(session));
   }
   // Права на редактирование (иначе — только просмотр, кнопки скрыты).
@@ -165,6 +167,12 @@ export default async function VehicleDetailPage({
     : null;
 
   // Аккуратная сводка ключевых фактов (без «100500 пунктов»).
+  // Первая регистрация — самая ранняя Zulassung (перерегистрация не сдвигает).
+  const firstRegistration =
+    ((vehicleDocs as { doc_type: string; issued_on: string | null }[] | null) ?? [])
+      .filter((d) => d.doc_type === "registration" && d.issued_on)
+      .map((d) => d.issued_on as string)
+      .sort()[0] ?? null;
   const facts: { label: string; value: string; accent?: string; photoUrl?: string | null }[] = [
     { label: t(locale, "driver"), value: driverName || t(locale, "noDriver"), photoUrl: driverPhotoUrl },
     {
@@ -189,6 +197,15 @@ export default async function VehicleDetailPage({
         }]
       : []),
     ...(driverTourLabel ? [{ label: t(locale, "tour"), value: driverTourLabel }] : []),
+    // Больше о машине в чтении (12.09): VIN, класс, топливо, бак, первая
+    // регистрация из Zulassung, сервисный интервал.
+    ...(v.vin ? [{ label: "VIN", value: v.vin }] : []),
+    ...(v.vehicle_class ? [{ label: t(locale, "vehicleClass"), value: v.vehicle_class }] : []),
+    ...(v.tank_liters ? [{ label: t(locale, "tankLiters"), value: `${v.tank_liters} l` }] : []),
+    ...(firstRegistration ? [{ label: t(locale, "firstRegistration"), value: firstRegistration }] : []),
+    ...(v.service_interval_km
+      ? [{ label: t(locale, "serviceInterval"), value: `${v.service_interval_km.toLocaleString(locale)} km` }]
+      : []),
   ];
 
   // Данные для вкладки «Ремонты». «Всё» — браузер по годам (12 столбцов/год).
@@ -404,7 +421,12 @@ export default async function VehicleDetailPage({
               <p className="truncate text-lg font-extrabold leading-tight tracking-tight">
                 {v.make?.toUpperCase() || v.fleet_number}
               </p>
-              {v.model && <p className="truncate text-sm font-medium text-foreground/80">{v.model}{v.year ? ` · ${v.year}` : ""}</p>}
+              {/* Модель · год · исполнение — год виден и без модели. */}
+              {(v.model || v.year || v.trim) && (
+                <p className="truncate text-sm font-medium text-foreground/80">
+                  {[v.model, v.year, v.trim].filter(Boolean).join(" · ")}
+                </p>
+              )}
               <p className="mt-1 text-lg font-extrabold tracking-wide">{v.plate_number}</p>
               <p className="text-[11px] text-muted-foreground">№ {v.fleet_number}</p>
             </div>

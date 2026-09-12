@@ -86,3 +86,5 @@ Marktzugang открывает форму с `?type=ausweis`, и только т
 5. **Удаление уносит файл** (как `deleteVehicleDocument`, сервисным клиентом), и в `recordAuditEvent` пишется путь удалённого файла; замена файла — старый удаляется, путь в аудите.
 6. **Глоссарий**: строка «Krankenkasse — не переводится» заменяется на «Krankenversicherung — медицинская страховка сотрудника (поле карточки); Krankenkasse — только про кассу в Marktzugang».
 7. В миграции с `add value 'insurance'` — ничего кроме `add value`.
+
+8. **Ревью 121:** фото сотрудников лежат в `<org>/employees/<id>/photo-*.webp` и видны по `fleet` — закрывать префикс `employees/` нельзя. Файлы документов идут в `<org>/employee-docs/<id>/…`, читают их те же модули, что видят строки документов (hr, fleet, scheduling, compliance), а не только hr.

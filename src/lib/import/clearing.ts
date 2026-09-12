@@ -68,7 +68,6 @@ const CLEARS: Record<TemplateSheetKey, Record<string, ClearValue>> = {
     year: null,
     vin: null,
     avg_fuel_consumption: null,
-    warranty_until: null,
     postal_code: null,
   },
   cards: {

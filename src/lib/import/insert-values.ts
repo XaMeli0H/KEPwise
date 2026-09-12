@@ -77,10 +77,8 @@ export function vehicleValues(orgId: string, r: VehicleCandidate, fleet: string)
   // здесь неверно: машины заводят файлом, чтобы они сразу поехали.
   out.status = r.status ?? "active";
   put(out, "avg_fuel_consumption", r.avg_fuel_consumption);
-  put(out, "warranty_expires_at", r.warranty_until);
-  put(out, "warranty_dealer_name", r.warranty_dealer_name);
   put(out, "postal_code", r.postal_code);
-  put(out, "has_scanner", r.has_scanner);
+  put(out, "trim", r.trim);
   put(out, "has_fire_extinguisher", r.has_fire_extinguisher);
   put(out, "has_cargo_net", r.has_cargo_net);
   put(out, "has_blaue_mappe", r.has_blaue_mappe);

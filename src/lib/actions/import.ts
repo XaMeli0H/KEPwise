@@ -503,9 +503,8 @@ async function importVehiclesSection(
         service_interval_km: r.service_interval_km,
         avg_fuel_consumption: r.avg_fuel_consumption,
         status: r.status,
-        warranty_expires_at: r.warranty_until,
         postal_code: r.postal_code,
-        has_scanner: r.has_scanner,
+        trim: r.trim,
         has_fire_extinguisher: r.has_fire_extinguisher,
         has_cargo_net: r.has_cargo_net,
         has_blaue_mappe: r.has_blaue_mappe,
@@ -566,6 +565,25 @@ async function importVehiclesSection(
       if (snapErr) out.errors.push(`${fleet}: ${snapErr}`);
     }
     added.push({ make: r.make, model: r.model });
+    if (r.warranty_until) {
+      // Гарантия дилера — документ типа warranty (123), не поле машины.
+      const { data: wDoc, error: wErr } = await supabase
+        .from("vehicle_documents")
+        .insert({
+          organization_id: orgId,
+          vehicle_id: inserted.id,
+          doc_type: "warranty",
+          provider: r.warranty_dealer_name ?? null,
+          expires_on: r.warranty_until,
+        })
+        .select("id")
+        .single();
+      if (wErr) out.errors.push(`${fleet} (Garantie): ${why(session, wErr)}`);
+      if (wDoc) {
+        const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "vehicle_documents", wDoc.id, archive.seq());
+        if (snapErr) out.errors.push(`${fleet}: ${snapErr}`);
+      }
+    }
     if (r.tuv_until) {
       // TÜV/HU — срок в документах ТС; ошибка не валит импорт.
       const { data: createdDoc, error: docErr } = await supabase

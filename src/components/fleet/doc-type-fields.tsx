@@ -12,20 +12,32 @@ import { useI18n } from "@/lib/i18n/context";
 import { Input, Label, Select } from "@/components/ui/input";
 import type { VehicleDocumentType } from "@/types/database";
 
+// Для новых документов (12.09): Zulassung, HU/TÜV, гарантия дилера, пакет
+// обслуживания, другие. Лизинг, «контроль бухгалтерии» и страховка — только
+// у заведённых раньше: правка не должна молча переписывать их тип.
 const DOC_TYPES: VehicleDocumentType[] = [
   "registration",
-  "accounting_control",
   "tuv_hu",
-  "leasing",
+  "warranty",
+  "maintenance_package",
   "other",
 ];
 
 const DOC_TYPE_KEY: Record<string, string> = {
   registration: "vdocRegistration",
   accounting_control: "vdocAccounting",
+  insurance: "vdocInsurance",
   tuv_hu: "vdocTuvHu",
   leasing: "vdocLeasing",
+  warranty: "vdocWarranty",
+  maintenance_package: "vdocMaintenancePackage",
   other: "otherDoc",
+};
+
+/** Подпись первого поля по типу: у гарантии это дилер, у пакета — какой. */
+const PROVIDER_KEY: Partial<Record<VehicleDocumentType, string>> = {
+  warranty: "warrantyDealer",
+  maintenance_package: "vdocPackageName",
 };
 
 export function VehicleDocTypeFields({
@@ -55,9 +67,9 @@ export function VehicleDocTypeFields({
           value={type}
           onChange={(ev) => setType(ev.target.value as VehicleDocumentType)}
         >
-          {DOC_TYPES.map((dt) => (
+          {(DOC_TYPES.includes(defaultType) ? DOC_TYPES : [defaultType, ...DOC_TYPES]).map((dt) => (
             <option key={dt} value={dt}>
-              {t(DOC_TYPE_KEY[dt])}
+              {t(DOC_TYPE_KEY[dt] ?? "otherDoc")}
             </option>
           ))}
         </Select>
@@ -65,7 +77,7 @@ export function VehicleDocTypeFields({
 
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <Label htmlFor={id("provider")}>{t("provider")}</Label>
+          <Label htmlFor={id("provider")}>{t(PROVIDER_KEY[type] ?? "provider")}</Label>
           <Input id={id("provider")} name="provider" defaultValue={defaults?.provider ?? ""} />
         </div>
         <div>

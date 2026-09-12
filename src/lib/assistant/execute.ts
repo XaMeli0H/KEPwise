@@ -924,7 +924,6 @@ export async function buildProposal(
             service_interval_km: 15000,
             status: "active",
             fuel_type: fuelType,
-            has_scanner: false,
             has_fire_extinguisher: false,
             has_cargo_net: false,
             has_blaue_mappe: false,

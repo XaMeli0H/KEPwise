@@ -53,9 +53,11 @@ export type VehicleFormInput = {
   gls_tour_number?: string | null;
   postal_code?: string | null;
   geo_zone?: string | null;
+  /** Исполнение: поколение, рестайлинг, кузов. */
+  trim?: string | null;
   warranty_expires_at?: string | null;
   warranty_dealer_name?: string | null;
-  has_scanner: boolean;
+  has_scanner?: boolean;
   has_fire_extinguisher: boolean;
   has_cargo_net: boolean;
   has_blaue_mappe: boolean;

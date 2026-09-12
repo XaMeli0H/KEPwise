@@ -155,8 +155,8 @@ const NOT_IN_TEMPLATE: Record<string, string[]> = {
     "assigned_employee_id", // водитель указывается именем (driver_ref)
     "gls_tour_number", "tour_id", // тур — свойство водителя, не машины
     "geo_zone", "equipment_custom", "replacement_suggested_vehicle_id", // не для Excel
-    "warranty_expires_at", // в файле зовётся warranty_until
-    "warranty_dealer_name", // заменено на «гарантия да/нет»
+    "warranty_expires_at", "warranty_dealer_name", // гарантия — документ типа warranty (123); в файле warranty_until пишет документ
+    "has_scanner", // сканер — у водителя (онбординг), из формы и файла убран (12.09)
     "is_archived", "archived_at", "archived_by", "archive_reason", // архив — из карточки
     "photo_path", "image_key", // файлы
   ],

@@ -319,8 +319,15 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     insurance: "vdocInsurance",
     tuv_hu: "vdocTuvHu",
     leasing: "vdocLeasing",
+    warranty: "vdocWarranty",
+    maintenance_package: "vdocMaintenancePackage",
     other: "otherDoc",
   };
+  // Гарантия и пакет: за месяц, чтобы успеть загнать на ремонт; истёкшие — не
+  // в ленте (как гарантии работ), иначе после переноса 123 сотня машин 2019
+  // года засыпала бы колокольчик красным без действия.
+  const SERVICE_DOC_TYPES = new Set(["warranty", "maintenance_package"]);
+  const serviceSoonCutoff = addDays(today, 30);
 
   const [{ data: vDocs }, { data: activeVehicles }] = await Promise.all([
     readAll((from, to) =>
@@ -345,6 +352,19 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   for (const d of vDocs ?? []) {
     if (d.doc_type === "registration") hasRegistration.add(d.vehicle_id);
     if (!fleetById.has(d.vehicle_id)) continue; // только активные авто
+    if (SERVICE_DOC_TYPES.has(d.doc_type)) {
+      if (!d.expires_on || d.expires_on < today || d.expires_on > serviceSoonCutoff) continue;
+      out.push({
+        key: `vdoc-${d.id}`,
+        category: "document",
+        title: fleetById.get(d.vehicle_id) ?? "",
+        detail: `${t("de", VDOC_NAME_KEY[d.doc_type])} · ${d.expires_on}`,
+        href: `/fleet/${d.vehicle_id}`,
+        severity: "yellow",
+        actionRequired: true,
+      });
+      continue;
+    }
     if (d.expires_on && d.expires_on <= docSoonCutoff) {
       const expired = d.expires_on < today;
       out.push({

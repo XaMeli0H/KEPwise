@@ -38,7 +38,7 @@ export default async function RepairDetailPage({
 
   const { repair, parts, vehicle, total } = data;
   const today = todayIn(session.organization.timezone);
-  const warranty = vehicle ? isUnderWarranty(vehicle.warranty_expires_at, today) : false;
+  const warranty = vehicle ? isUnderWarranty(vehicle.warranty_expires_at ?? null, today) : false;
   const canEdit = canEditModule(session, "maintenance");
   const showDelete = canEdit && sp.delete === "1";
 

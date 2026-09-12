@@ -208,9 +208,11 @@ export type WarrantyEntry = {
 export async function getWarrantyOverview(orgId: string): Promise<{
   works: WarrantyEntry[];
   equipment: WarrantyEntry[];
+  /** Гарантия дилера и пакеты обслуживания — документы машин (123). */
+  vehicles: WarrantyEntry[];
 }> {
   const supabase = await createClient();
-  const [{ data: repairs }, { data: equipment }] = await Promise.all([
+  const [{ data: repairs }, { data: equipment }, { data: vehicleDocs }] = await Promise.all([
     readAll((from, to) =>
       supabase
         .from("repairs")
@@ -227,7 +229,25 @@ export async function getWarrantyOverview(orgId: string): Promise<{
       .eq("status", "active")
       .not("warranty_until", "is", null)
       .order("warranty_until"),
+    readAll((from, to) =>
+      supabase
+        .from("vehicle_documents")
+        .select("id, doc_type, provider, expires_on, vehicle_id, vehicles(plate_number, make, model, is_archived)")
+        .eq("organization_id", orgId)
+        .in("doc_type", ["warranty", "maintenance_package"])
+        .not("expires_on", "is", null)
+        .order("expires_on")
+        .range(from, to),
+    ),
   ]);
+  type VehicleDocRow = {
+    id: string;
+    doc_type: "warranty" | "maintenance_package";
+    provider: string | null;
+    expires_on: string;
+    vehicle_id: string;
+    vehicles: { plate_number: string; make: string; model: string; is_archived: boolean } | null;
+  };
   type RepairRow = {
     id: string;
     description: string;
@@ -243,6 +263,15 @@ export async function getWarrantyOverview(orgId: string): Promise<{
       until: r.work_warranty_until,
       href: `/fleet/${r.vehicle_id}?tab=repairs`,
     })),
+    vehicles: ((vehicleDocs ?? []) as unknown as VehicleDocRow[])
+      .filter((d) => !d.vehicles?.is_archived)
+      .map((d) => ({
+        key: `vdoc-${d.id}`,
+        title: d.vehicles ? `${d.vehicles.plate_number} · ${d.vehicles.make} ${d.vehicles.model}` : "",
+        detail: [d.doc_type === "warranty" ? "Werksgarantie" : "Wartungspaket", d.provider].filter(Boolean).join(" · "),
+        until: d.expires_on,
+        href: `/fleet/${d.vehicle_id}`,
+      })),
     equipment: ((equipment ?? []) as { id: string; name: string; warranty_until: string }[]).map(
       (e) => ({
         key: `equipment-${e.id}`,

@@ -17,16 +17,16 @@ const DOC_TYPE_KEY: Record<string, string> = {
   insurance: "vdocInsurance",
   tuv_hu: "vdocTuvHu",
   leasing: "vdocLeasing",
+  warranty: "vdocWarranty",
+  maintenance_package: "vdocMaintenancePackage",
   other: "otherDoc",
 };
 
-// Типы, по которым показываем «есть / нет» (other — только если есть).
-const CHECKLIST: VehicleDocumentType[] = [
-  "registration",
-  "accounting_control",
-  "tuv_hu",
-  "leasing",
-];
+// Типы, по которым показываем «есть / нет». Гарантия и пакет есть не у всех —
+// пунктиром их не просим; всё остальное, что заведено (в т.ч. старые лизинг,
+// «контроль бухгалтерии», страховка), рисуется по факту — иначе документ
+// пропадал с экрана, как страховка после 091.
+const CHECKLIST: VehicleDocumentType[] = ["registration", "tuv_hu"];
 
 const STATUS_KEY: Record<DocumentStatus, string> = {
   ok: "docValid",
@@ -90,7 +90,9 @@ export function VehicleDocumentsSection({
     list.push(d);
     byType.set(d.doc_type, list);
   }
-  const otherDocs = byType.get("other") ?? [];
+  const restDocs = [...byType.entries()]
+    .filter(([type]) => !CHECKLIST.includes(type))
+    .flatMap(([, docs]) => docs);
 
   const presentRow = (doc: VehicleDocument) => {
     const status = documentStatus(doc.expires_on, today);
@@ -218,7 +220,7 @@ export function VehicleDocumentsSection({
                 </li>
               );
             })}
-            {otherDocs.map(presentRow)}
+            {restDocs.map(presentRow)}
           </ul>
         </>
       )}

@@ -117,11 +117,10 @@ describe("очистка считается только по тому, что �
 });
 
 describe("имена колонок патча — из базы, а не из файла", () => {
-  it("гарантия очищается по имени колонки базы", () => {
-    // В файле колонка зовётся warranty_until, в таблице vehicles —
-    // warranty_expires_at. Патч с именем из файла PostgREST не примет и
-    // уронит обновление всей строки.
-    expect(clearPatch("vehicles", ["warranty_until"])).toEqual({ warranty_expires_at: null });
+  it("гарантия через файл не стирается: с 123 это документ, а не поле машины", () => {
+    // Пустая ячейка «Гарантия» не должна ронять обновление строки патчем с
+    // именем из файла — и не должна молча удалять документ гарантии.
+    expect(clearPatch("vehicles", ["warranty_until"])).toEqual({});
   });
 
   it("все колонки патча существуют в своей таблице", async () => {
@@ -135,7 +134,7 @@ describe("имена колонок патча — из базы, а не из �
       ],
       vehicles: [
         "make", "model", "year", "vin", "avg_fuel_consumption",
-        "warranty_expires_at", "postal_code",
+        "postal_code",
       ],
       cards: ["valid_until", "consumption_norm", "monthly_limit_liters", "note"],
     };
