@@ -8,9 +8,11 @@ import { HubLink } from "@/components/ui/hub-link";
 import { ComingSoonItem } from "@/components/ui/coming-soon-item";
 import { ToolsInstallItem } from "@/components/tools/install-item";
 
-// Пятая колонка схемы Миши — «All tools»: инвентаризация, Tagesgeschäft,
-// инструктажи, комплаенс. Сюда же переехали пункты бывшего шита «Ещё»
-// (настройки, команда, платформа, установка, выход) — секция «Система».
+// Пятая вкладка — «Инструменты». Плоский список без секций (решение 12.09):
+// инвентаризация, отпуска, Auto Check-up, Tagesgeschäft (Claims + UHB одним
+// входом), инструктажи, страховки, Marktzugang, «Arbeitszeit & Lohn» (учёт
+// времени + Mindestlohn одним входом). Внизу — «Система»: настройки, команда,
+// ответственные, импорт, платформа, установка, выход.
 export default async function ToolsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -18,14 +20,11 @@ export default async function ToolsPage() {
   const admin = isAdmin(session);
   const canSchedule = admin || hasModuleAccess(session, "scheduling");
   const canFuel = admin || hasModuleAccess(session, "fuel");
-  const canClaims = admin || hasModuleAccess(session, "claims");
   const canCompliance = admin || hasModuleAccess(session, "compliance");
   const canInsurance = admin || hasModuleAccess(session, "insurance");
   const canInspection =
     admin || hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet");
   const soon = { badge: t(locale, "comingSoon"), note: t(locale, "comingSoonNote") };
-
-  const sectionLabel = "px-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground";
 
   return (
     <div className="space-y-3">
@@ -34,34 +33,15 @@ export default async function ToolsPage() {
         <p className="text-sm text-muted-foreground">{t(locale, "toolsSubtitle")}</p>
       </div>
 
-      {/* Инвентаризация одной строкой (12.09): склад, общая, офисная — пока
-          заглушки, разрабатываем позже. Проверка оснастки ушла внутрь неё. */}
-      <p className={sectionLabel}>{t(locale, "toolsSectionInventory")}</p>
       <ComingSoonItem
         icon="list"
         title={t(locale, "toolsInventur")}
         desc={`${t(locale, "toolsInventurSub")} — ${t(locale, "toolsInventurDesc")}`}
         {...soon}
       />
-
-      <p className={sectionLabel}>{t(locale, "toolsSectionOps")}</p>
       {canSchedule && <HubLink href="/scheduling" icon="calendar" title={t(locale, "scheduling")} />}
       {canInspection && <HubLink href="/inspection" icon="inspection" title={t(locale, "walkaround")} />}
-      {(admin || canFuel) && <HubLink href="/import" icon="import" title={t(locale, "importNav")} />}
-
-      {/* Tagesgeschäft — секция, не хаб (прогулка 12.09): Claims и UHB.
-          Уведомлений здесь нет намеренно: колокольчик в шапке виден на любом
-          экране, а второй вход в тот же раздел только удлиняет список. */}
-      <p className={sectionLabel}>{t(locale, "toolsSectionDaily")}</p>
-      {canClaims && <HubLink href="/complaints" icon="package" title={t(locale, "claims")} />}
-      <ComingSoonItem
-        icon="file"
-        title={t(locale, "toolsUhb")}
-        desc={t(locale, "toolsUhbDesc")}
-        {...soon}
-      />
-
-      <p className={sectionLabel}>{t(locale, "toolsSectionTraining")}</p>
+      <HubLink href="/daily" icon="package" title={t(locale, "toolsDaily")} desc={t(locale, "toolsDailyDesc")} />
       <ComingSoonItem
         icon="lock"
         title={t(locale, "toolsDatenschutz")}
@@ -74,36 +54,25 @@ export default async function ToolsPage() {
         desc={t(locale, "toolsAnnualTrainingDesc")}
         {...soon}
       />
-
-      {canInsurance && (
-        <>
-          <p className={sectionLabel}>{t(locale, "toolsSectionInsurance")}</p>
-          <HubLink href="/insurance" icon="shield" title={t(locale, "insTitle")} />
-        </>
-      )}
-
-      <p className={sectionLabel}>{t(locale, "toolsSectionCompliance")}</p>
+      {canInsurance && <HubLink href="/insurance" icon="shield" title={t(locale, "insTitle")} />}
       {canCompliance && <HubLink href="/marktzugang" icon="list" title={t(locale, "marktzugang")} />}
-      <ComingSoonItem
+      <HubLink
+        href="/worktime"
         icon="clock"
-        title={t(locale, "toolsArbeitszeiten")}
-        desc={t(locale, "toolsArbeitszeitenDesc")}
-        {...soon}
-      />
-      <ComingSoonItem
-        icon="euro"
-        title={t(locale, "toolsMindestlohn")}
-        desc={t(locale, "toolsMindestlohnDesc")}
-        {...soon}
+        title={t(locale, "toolsWorktime")}
+        desc={t(locale, "toolsWorktimeDesc")}
       />
 
-      <p className={sectionLabel}>{t(locale, "toolsSectionSystem")}</p>
+      <p className="px-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {t(locale, "toolsSectionSystem")}
+      </p>
       <div className="rounded-2xl bg-card p-1.5 shadow-sm">
         <HubRow href="/settings" icon="settings" label={t(locale, "settings")} />
         {admin && <HubRow href="/settings/team" icon="shield" label={t(locale, "team")} />}
         {admin && (
           <HubRow href="/settings/responsibilities" icon="target" label={t(locale, "responsibilities")} />
         )}
+        {(admin || canFuel) && <HubRow href="/import" icon="import" label={t(locale, "importNav")} />}
         {session.isPlatformAdmin && <HubRow href="/platform" icon="globe" label={t(locale, "platform")} />}
         <ToolsInstallItem />
         <form action={signOut}>

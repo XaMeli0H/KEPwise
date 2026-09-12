@@ -1,30 +1,38 @@
 // src/lib/personnel/onboarding-items.ts — подписи пунктов приёма.
 //
-// У пунктов две природы. Наши восемь переведены на все шесть языков и подпись
-// берут из словаря по ключу. Пункты, заведённые компанией, хранят свой текст —
-// переводить его нам нечем, и подменять на ключ нельзя: человек не найдёт в
-// списке строку, которую сам же написал.
+// У пунктов две природы. Пункты шаблона переведены на все шесть языков и
+// подпись берут из словаря по ключу. Пункты, заведённые компанией, хранят свой
+// текст — переводить его нам нечем, и подменять на ключ нельзя: человек не
+// найдёт в списке строку, которую сам же написал.
 import type { OnboardingItemDef } from "./onboarding-config";
 
-/** Ключ пункта из набора по умолчанию → ключ словаря. */
+/**
+ * Ключ пункта шаблона → ключ словаря. Шаблон 125 — бумажный лист компании;
+ * ключи прежней восьмёрки (в том числе `training`) сохранены, чтобы отметки у
+ * заведённых людей не пропали, подписи у них новые.
+ */
 export const DEFAULT_ITEM_LABEL_KEY: Record<string, string> = {
-  contract: "obContract",
   id: "obId",
-  clothing: "obClothing",
   scanner: "obScanner",
-  training: "obTraining",
+  tour: "obTour",
+  docs: "obDocs",
+  internship_contract: "obInternshipContract",
+  training: "obTrainingInstructions",
+  contract: "obContract",
+  sublease: "obSublease",
   vehicle: "obVehicle",
   card: "obCard",
-  tour: "obTour",
+  equipment_instructions: "obEquipmentInstructions",
+  clothing: "obClothing",
+  timesheet: "obTimesheet",
 };
 
-/** Пункт с его настройками и подписью, как он лежит в базе. */
+/** Пункт с его подписью и местом, как он лежит в базе. */
 export interface OnboardingItemRow extends OnboardingItemDef {
   id: string;
-  /** Текст компании; пусто у наших — подпись берётся из словаря. */
+  /** Текст компании; пусто у пунктов шаблона — подпись берётся из словаря. */
   title: string;
   sortOrder: number;
-  dueDays: number | null;
   isDefault: boolean;
   /** Колонка чек-листа: `field` — оперативная, `office` — операционная (12.09). */
   group: OnboardingGroup;
@@ -36,6 +44,10 @@ export const ONBOARDING_GROUP_KEY: Record<OnboardingGroup, string> = {
   field: "obGroupField",
   office: "obGroupOffice",
 };
+
+export function otherGroup(group: OnboardingGroup): OnboardingGroup {
+  return group === "field" ? "office" : "field";
+}
 
 /**
  * Подпись пункта. `translate` — это `t` активной локали.

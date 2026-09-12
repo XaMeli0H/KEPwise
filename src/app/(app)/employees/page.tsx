@@ -157,7 +157,7 @@ export default async function EmployeesPage({
   // иначе список пугал «онбординг не завершён» у бухгалтера, которому положены
   // два пункта, и у фирмы, выключившей чек-лист вовсе. Ноль пунктов — не долг.
   const onboardingOf = (e: Employee) =>
-    progressFor(e.onboarding, applicableItems(onboardingItems, e.job_role));
+    progressFor(e.onboarding, applicableItems(onboardingItems));
   const obList = active.filter((e) => {
     const p = onboardingOf(e);
     return p.total > 0 && p.percent < 100;

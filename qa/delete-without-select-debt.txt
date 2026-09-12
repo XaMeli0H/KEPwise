@@ -3,7 +3,6 @@ src/lib/actions/fuel.ts:fuel_entries#1
 src/lib/actions/inspection.ts:vehicle_inspections#1
 src/lib/actions/maintenance.ts:repair_parts#1
 src/lib/actions/maintenance.ts:repairs#1
-src/lib/actions/onboarding.ts:onboarding_items#1
 src/lib/actions/platform.ts:organization_secrets#1
 src/lib/actions/platform.ts:organizations#1
 src/lib/actions/platform.ts:organizations#2

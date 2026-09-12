@@ -9,6 +9,8 @@ import { documentStatus, type DocumentStatus } from "@/lib/personnel/documents";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
 import { t, type Locale } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
+import { DocFacts } from "@/components/ui/doc-facts";
 import type { DocumentType, EmployeeDocument } from "@/types/database";
 
 const STATUS_KEY: Record<DocumentStatus, string> = {
@@ -160,30 +162,40 @@ export function DocumentsSection({
                       {doc.number ? <span className="text-muted-foreground"> · {doc.number}</span> : null}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {doc.expires_on ?? t(locale, "noExpiry")}
+                      {doc.expires_on ? formatDate(doc.expires_on, null, locale) : t(locale, "noExpiry")}
+                      {fileUrl ? " · 📎" : ""}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    {fileUrl && (
-                      <a
-                        href={fileUrl}
-                        target="_blank"
-                        rel="noopener"
-                        className="rounded-lg border border-border px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground"
-                      >
-                        📎 {t(locale, "docOpenFile")}
-                      </a>
-                    )}
                     <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE[status]}`}>
                       {t(locale, STATUS_KEY[status])}
                     </span>
-                    {canEdit && (
-                      <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
-                    )}
+                    <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
                   </div>
                 </summary>
-                {canEdit && (
-                <div className="space-y-3 border-t border-border p-3">
+                {/* Раскрытие — факты и файл; правка отдельно, за карандашом. */}
+                <DocFacts
+                  rows={[
+                    { label: t(locale, "documentType"), value: t(locale, DOC_TYPE_KEY[doc.doc_type] ?? "otherDoc") },
+                    { label: t(locale, "docNumber"), value: doc.number },
+                    { label: t(locale, "issuedOn"), value: doc.issued_on ? formatDate(doc.issued_on, null, locale) : null },
+                    {
+                      label: t(locale, "expiresOn"),
+                      value: doc.expires_on ? formatDate(doc.expires_on, null, locale) : t(locale, "noExpiry"),
+                    },
+                    ...(doc.doc_type === "drivers_license"
+                      ? [
+                          { label: t(locale, "licenceCategories"), value: licenceCategories.join(", ") },
+                          { label: t(locale, "licenceCountry"), value: licenceCountry },
+                        ]
+                      : []),
+                  ]}
+                  fileUrl={fileUrl}
+                  openLabel={t(locale, "docOpenDocument")}
+                  noFileLabel={t(locale, "docNoFile")}
+                  editLabel={t(locale, "edit")}
+                  edit={canEdit ? (
+                <div className="space-y-3">
                   <form
                     action={async (formData: FormData) => {
                       "use server";
@@ -236,7 +248,8 @@ export function DocumentsSection({
                     </button>
                   </form>
                 </div>
-                )}
+                  ) : undefined}
+                />
               </details>
             </li>
           );

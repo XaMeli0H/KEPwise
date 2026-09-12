@@ -6,6 +6,8 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
 import { VehicleDocTypeFields } from "./doc-type-fields";
 import { t, type Locale } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
+import { DocFacts } from "@/components/ui/doc-facts";
 import type { VehicleDocument, VehicleDocumentType } from "@/types/database";
 
 // Страховка в списке остаётся: старые документы могли её застать, пока их не
@@ -108,30 +110,35 @@ export function VehicleDocumentsSection({
                 {doc.number ? <span className="text-muted-foreground">· {doc.number}</span> : null}
               </p>
               <p className="pl-5 text-xs text-muted-foreground">
-                {doc.expires_on ?? t(locale, "docIndefinite")}
+                {doc.expires_on ? formatDate(doc.expires_on, null, locale) : t(locale, "docIndefinite")}
+                {scanUrl ? " · 📎" : ""}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              {scanUrl && (
-                <a
-                  href={scanUrl}
-                  target="_blank"
-                  rel="noopener"
-                  className="rounded-lg border border-border px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  📎 {t(locale, "docScanView")}
-                </a>
-              )}
               <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE[status]}`}>
                 {t(locale, STATUS_KEY[status])}
               </span>
-              {canEdit && (
-                <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
-              )}
+              <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
             </div>
           </summary>
-          {canEdit && (
-          <div className="space-y-3 border-t border-border p-3">
+          {/* Раскрытие — факты и скан; правка отдельно, за карандашом. */}
+          <DocFacts
+            rows={[
+              { label: t(locale, "documentType"), value: t(locale, DOC_TYPE_KEY[doc.doc_type] ?? "otherDoc") },
+              { label: t(locale, "provider"), value: doc.provider },
+              { label: t(locale, "docNumber"), value: doc.number },
+              { label: t(locale, "issuedOn"), value: doc.issued_on ? formatDate(doc.issued_on, null, locale) : null },
+              {
+                label: t(locale, "expiresOn"),
+                value: doc.expires_on ? formatDate(doc.expires_on, null, locale) : t(locale, "docIndefinite"),
+              },
+            ]}
+            fileUrl={scanUrl}
+            openLabel={t(locale, "docOpenDocument")}
+            noFileLabel={t(locale, "docNoFile")}
+            editLabel={t(locale, "edit")}
+            edit={canEdit ? (
+          <div className="space-y-3">
             <form
               action={async (formData: FormData) => {
                 "use server";
@@ -191,7 +198,8 @@ export function VehicleDocumentsSection({
               </button>
             </form>
           </div>
-          )}
+            ) : undefined}
+          />
         </details>
       </li>
     );

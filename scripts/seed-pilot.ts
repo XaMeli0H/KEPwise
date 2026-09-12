@@ -495,7 +495,7 @@ async function main() {
         .insert(docs);
       if (docError) throw docError;
 
-      // First three drivers: partial onboarding (5 of 8 items done).
+      // First three drivers: partial onboarding (5 of 13 items done).
       // employment_type для всех сотрудников уже задан блоком Marktzugang выше —
       // здесь его не трогаем, чтобы не затирать разнообразие категорий.
       for (const e of allEmployees.slice(0, 3)) {

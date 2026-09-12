@@ -3,11 +3,12 @@
 
 import { revalidatePath } from "next/cache";
 import { isOwnedObjectPath } from "@/lib/storage/owned-path";
+import { newMark } from "@/lib/personnel/onboarding-marks";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import { canEditModule, getSessionContext, hasOrgContext, isAdmin } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { todayIn } from "@/lib/i18n/datetime";
 import { assertOwned } from "./ownership";
@@ -221,55 +222,36 @@ export async function setOnboardingItem(input: {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  // Пункт должен существовать, быть включённым и быть положенным должности.
-  // Интерфейс это уже показывает, но действие вызывается и напрямую: без
-  // проверки сюда пролезал выключенный пункт, пункт чужой должности и вовсе
-  // произвольный ключ, который просто раздувал бы jsonb в карточке.
-  //
-  // Пункт и сотрудник независимы — раньше их читали ДВУМЯ последовательными
-  // запросами, а сотрудника вдобавок читали ещё раз ниже (job_role, потом
-  // отдельно onboarding). Три похода подряд на клик по галочке и давали
-  // заметную задержку (11.09: 3-4 секунды до визуального отклика; полечено
-  // ещё и с другой стороны — сам чек-лист теперь оптимистичный, см.
-  // onboarding-checklist.tsx). Один запрос к сотруднику и параллельно к
-  // пункту — 2 похода вместо 3.
+  // Пункт должен существовать и быть включённым. Интерфейс это уже
+  // показывает, но действие вызывается и напрямую: без проверки сюда пролезал
+  // произвольный ключ, который просто раздувал бы jsonb в карточке. Должностей
+  // и ответственных с 12.09 нет: пункт положен каждому, отмечает любой кадровик.
   const [{ data: item }, { data: employee, error: readError }] = await Promise.all([
     supabase
       .from("onboarding_items")
-      .select("responsible_member_id, roles, is_active")
+      .select("is_active")
       .eq("organization_id", orgId)
       .eq("key", input.item)
       .maybeSingle(),
     supabase
       .from("employees")
-      .select("job_role, onboarding")
+      .select("onboarding")
       .eq("id", input.employee_id)
       .eq("organization_id", orgId)
-      .single<{ job_role: string; onboarding: Record<string, unknown> }>(),
+      .single<{ onboarding: Record<string, unknown> }>(),
   ]);
   if (!item || !item.is_active) throw new ActionError("onboardingUnknownItem");
   if (readError) throw new Error(readError.message);
 
-  const roles = (item.roles as string[]) ?? [];
-  if (roles.length && !roles.includes(employee.job_role)) {
-    throw new ActionError("onboardingUnknownItem");
-  }
-
-  // Пункт с назначенным ответственным отмечает он сам или админ. Пункт без
-  // ответственного отмечает любой, кто ведёт кадры, — так было до настраиваемого
-  // списка, и у пилота ответственных ещё нет: запрети мы всем, чек-лист бы
-  // встал целиком.
-  const owner = (item.responsible_member_id as string | null) ?? null;
-  if (!isAdmin(session) && owner && owner !== session.membership?.id) {
-    throw new ActionError("onboardingOtherOwner");
-  }
-
   // Read-modify-write on the onboarding jsonb. Two concurrent toggles on the
   // same employee can lose one update — acceptable for a few office users; if it
   // ever matters, move to a jsonb_set RPC.
+  //
+  // Значение — кто и когда (12.09): в карточке под галочкой видно автора и
+  // дату; старые значения (дата строкой, true) читаются как раньше.
   const onboarding: Record<string, unknown> = { ...(employee.onboarding ?? {}) };
   if (input.done) {
-    onboarding[input.item] = new Date().toISOString();
+    onboarding[input.item] = newMark(session.userId);
   } else {
     delete onboarding[input.item];
   }

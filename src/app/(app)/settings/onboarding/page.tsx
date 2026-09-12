@@ -1,12 +1,10 @@
 // src/app/(app)/settings/onboarding/page.tsx — правила приёма на работу.
 //
-// Экран отвечает на одну жалобу: онбординг был одинаков для всех, и бухгалтеру
-// висели сканер, машина и тур. Здесь компания решает, какие пункты кому
-// положены и кто их отмечает.
+// Два чек-листа компании — оперативный и операционный. Решение 12.09: просто
+// конфигуратор пунктов, без должностей, ответственных и сроков.
 import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
 import { getSessionContext, isAdmin, canWrite } from "@/lib/auth/session";
-import { getMembers } from "@/lib/members/query";
 import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { OnboardingItemsForm } from "@/components/personnel/onboarding-items-form";
@@ -21,10 +19,7 @@ export default async function OnboardingSettingsPage() {
   const readOnly = !canWrite(session);
 
   const locale = resolveLocale(session.profile?.locale);
-  const [items, members] = await Promise.all([
-    getOnboardingItems(session.organization.id),
-    getMembers(session.organization.id),
-  ]);
+  const items = await getOnboardingItems(session.organization.id);
 
   return (
     <div>
@@ -36,7 +31,7 @@ export default async function OnboardingSettingsPage() {
         </p>
       )}
       <fieldset disabled={readOnly} className="contents">
-        <OnboardingItemsForm items={items} members={members} />
+        <OnboardingItemsForm items={items} />
       </fieldset>
     </div>
   );

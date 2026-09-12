@@ -36,7 +36,9 @@ import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
 import { formatLicenceCategories } from "@/lib/personnel/licence";
-import { todayIn } from "@/lib/i18n/datetime";
+import { formatDate, todayIn } from "@/lib/i18n/datetime";
+import { authorNames } from "@/lib/auth/authors";
+import { parseMark } from "@/lib/personnel/onboarding-marks";
 import { formatIban, formatSvNumber, formatTaxId, parsePersonalIds } from "@/lib/personnel/ids";
 import { adjustmentForBalance, remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
 import { parseNumber } from "@/lib/import/values";
@@ -176,7 +178,7 @@ export default async function EmployeeDetailPage({
   const docFilePaths = ((documents as EmployeeDocument[] | null) ?? [])
     .map((d) => d.file_path)
     .filter((p): p is string => Boolean(p));
-  const [photoUrl, docFileUrls, membersRes, linkedRes, authUsers] = await Promise.all([
+  const [photoUrl, docFileUrls, membersRes, linkedRes, authUsers, markAuthors] = await Promise.all([
     e.photo_path ? getSignedUrl(STORAGE_BUCKETS.documents, e.photo_path).catch(() => null) : null,
     // Ссылки «Открыть» у документов с файлом; политика 121: только кадровик.
     docFilePaths.length
@@ -205,6 +207,11 @@ export default async function EmployeeDetailPage({
         return []; // нет service-role ключа — fail-soft
       }
     })(),
+    // Кто ставил галочки приёма — имена по auth id (профили коллег читаемы).
+    authorNames(
+      supabase,
+      Object.values((e.onboarding as Record<string, unknown>) ?? {}).map((v) => parseMark(v)?.by),
+    ),
   ]);
   const memberRows = (membersRes.data as MemberRow[] | null) ?? [];
   const linkedEmps = (linkedRes.data as { user_id: string }[] | null) ?? [];
@@ -598,6 +605,19 @@ export default async function EmployeeDetailPage({
     );
   }
 
+  // Подпись под галочкой: «Имя · дата». Старые отметки без автора — только дата.
+  const markLabels: Record<string, string> = {};
+  for (const [key, value] of Object.entries((e.onboarding as Record<string, unknown>) ?? {})) {
+    const mark = parseMark(value);
+    if (!mark) continue;
+    const parts = [
+      mark.by ? markAuthors.get(mark.by) : null,
+      mark.at ? formatDate(mark.at, session.organization.timezone, locale) : null,
+    ];
+    const label = parts.filter(Boolean).join(" · ");
+    if (label) markLabels[key] = label;
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-end gap-2">
@@ -665,10 +685,8 @@ export default async function EmployeeDetailPage({
         employeeId={id}
         onboarding={e.onboarding}
         items={onboardingItems}
-        jobRole={e.job_role}
         canEdit={canEdit}
-        memberId={session.membership?.id ?? null}
-        isAdmin={isAdmin(session)}
+        markLabels={markLabels}
       />
 
       {canManageAccess && !accessAal2 && (

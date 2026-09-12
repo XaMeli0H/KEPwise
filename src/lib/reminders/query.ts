@@ -5,7 +5,6 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
-import { DEFAULT_ITEM_LABEL_KEY } from "@/lib/personnel/onboarding-items";
 import { getComplaints } from "@/lib/complaints/query";
 import { getFuelOverview } from "@/lib/fuel/query";
 import { FUEL_OVERVIEW_MONTHS, fuelWindowStart } from "@/lib/fuel/window";
@@ -799,19 +798,14 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // «оформить человека» и «поменять масло» — разговоры к разным людям и с
   // разной ценой промедления.
   const newcomers = staff;
+  // Пункты положены каждому, ответственных и сроков нет (12.09): напоминание —
+  // одно на новичка, «не закрыто N», уходит владельцу компании.
   const { data: obItems } = await supabase
     .from("onboarding_items")
-    .select("key, title, roles, responsible_member_id, due_days, is_active")
+    .select("key")
     .eq("organization_id", orgId)
     .eq("is_active", true);
-
-  const items = (obItems ?? []).map((i) => ({
-    key: i.key as string,
-    title: (i.title as string) ?? "",
-    roles: (i.roles as string[]) ?? [],
-    responsible: (i.responsible_member_id as string | null) ?? null,
-    dueDays: (i.due_days as number | null) ?? null,
-  }));
+  const itemKeys = (obItems ?? []).map((i) => i.key as string);
 
   for (const e of newcomers ?? []) {
     const id = e.id as string;
@@ -825,51 +819,19 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     // для пунктов приёма (машина, карта, тур), а не человек «с апреля».
     const startedAt = newcomerSince(e);
     if (!startedAt || startedAt < ONBOARDING_WINDOW) continue;
-    const dueBase = (e.employed_since as string | null) ?? (e.internship_started_on as string | null);
 
     const state = (e.onboarding as Record<string, unknown>) ?? {};
-    const role = e.job_role as string;
-    const mine = items.filter(
-      (i) => (i.roles.length === 0 || i.roles.includes(role)) && !state[i.key],
-    );
-    if (!mine.length) continue;
-
-    const overdue = dueBase
-      ? mine.filter((i) => i.dueDays != null && addDays(dueBase, i.dueDays) < today)
-      : [];
-    for (const i of overdue) {
-      out.push({
-        key: `onboarding-overdue-${id}-${i.key}`,
-        category: "onboarding",
-        title: name,
-        detail: tFormat("de", "remOnboardingOverdue", {
-          name,
-          item: i.title || t("de", DEFAULT_ITEM_LABEL_KEY[i.key] ?? "onboarding"),
-        }),
-        href: `/employees/${id}`,
-        severity: "red",
-        actionRequired: true,
-        memberId: i.responsible,
-      });
-    }
-
-    const byOwner = new Map<string | null, number>();
-    for (const i of mine) {
-      if (overdue.includes(i)) continue;
-      byOwner.set(i.responsible, (byOwner.get(i.responsible) ?? 0) + 1);
-    }
-    for (const [owner, count] of byOwner) {
-      out.push({
-        key: `onboarding-open-${id}-${owner ?? "any"}`,
-        category: "onboarding",
-        title: name,
-        detail: tFormat("de", "remOnboardingOpen", { name, count: String(count) }),
-        href: `/employees/${id}`,
-        severity: "yellow",
-        actionRequired: true,
-        memberId: owner,
-      });
-    }
+    const open = itemKeys.filter((key) => !state[key]).length;
+    if (!open) continue;
+    out.push({
+      key: `onboarding-open-${id}`,
+      category: "onboarding",
+      title: name,
+      detail: tFormat("de", "remOnboardingOpen", { name, count: String(open) }),
+      href: `/employees/${id}`,
+      severity: "yellow",
+      actionRequired: true,
+    });
   }
 
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "red" ? -1 : 1));
