@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-11T17:02:21.769Z",
+  "generatedAt": "2026-09-12T16:41:38.583Z",
   "routes": [
     {
       "route": "/cards",
@@ -1131,6 +1131,7 @@
       "tables": [
         "employees",
         "employee_documents",
+        "employee_ausweis_notices",
         "vehicle_handovers",
         "vehicle_assignments"
       ],
@@ -1340,6 +1341,18 @@
         "delete"
       ],
       "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteSickLeave",
+      "file": "personnel.ts",
+      "tables": [
+        "sick_leaves"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireSickLeaveAccess",
       "helper": false
     },
     {
@@ -1828,7 +1841,8 @@
       "tables": [
         "employees",
         "vehicles",
-        "fuel_cards"
+        "fuel_cards",
+        "tours"
       ],
       "ops": [
         "update",
@@ -2249,6 +2263,18 @@
       ],
       "ops": [],
       "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "setSickLeaveDates",
+      "file": "personnel.ts",
+      "tables": [
+        "sick_leaves"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireSickLeaveAccess",
       "helper": false
     },
     {
@@ -3092,6 +3118,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/auth/home.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/auth/safe-next.ts",
       "tested": true
     },
@@ -3269,6 +3299,10 @@
     },
     {
       "file": "src/lib/fuel/units.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel/window.ts",
       "tested": true
     },
     {
@@ -3787,7 +3821,6 @@
     "tablesWithoutUndo": [
       "ai_feedback",
       "coupons",
-      "employee_ausweis_notices",
       "feedback_messages",
       "fuel_card_handovers",
       "ma_company_profiles",
@@ -3796,10 +3829,8 @@
       "platform_access_requests",
       "platform_support_sessions",
       "profiles",
-      "sick_leaves",
       "subscription_events",
       "subscriptions",
-      "tours",
       "vehicle_damage_repair_items",
       "vehicle_damage_repairs",
       "vehicle_odometer_entries",

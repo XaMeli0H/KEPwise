@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { resolveRequestLocale } from "@/lib/i18n/messages";
@@ -16,21 +17,41 @@ export const getSessionContext = cache(
     const supabase = await createClient();
     const {
       data: { user },
+      error: userError,
     } = await supabase.auth.getUser();
 
-    if (!user) return null;
+    // Обычный путь — сетевой getUser(): сервер авторизации знает об отзыве
+    // доступа мгновенно (уволенный, отключённый провайдер), JWT — нет.
+    // Запасной путь — только когда сервер авторизации НЕ ОТВЕТИЛ (500 под
+    // нагрузкой, сеть), а кука с сессией есть: подпись проверяется локально
+    // (getClaims; с ES256 без сети), и человек продолжает работать — PostgREST
+    // проверяет JWT сам. Окно отзыва при этом ограничено сроком токена (час)
+    // и длится ровно столько, сколько лежит сервер авторизации. Ответ «сессии
+    // нет» (AuthSessionMissingError, невалидный refresh token) запасной путь
+    // не открывает — это честный выход на /login.
+    let userId = user?.id ?? null;
+    let userEmail = user?.email ?? "";
+    if (!userId && userError && !isAuthSessionMissingError(userError)) {
+      const { data: verified } = await supabase.auth.getClaims();
+      const sub = verified?.claims?.sub;
+      if (typeof sub === "string" && sub) {
+        userId = sub;
+        userEmail = typeof verified?.claims?.email === "string" ? verified.claims.email : "";
+      }
+    }
+    if (!userId) return null;
 
-    // profile / membership / platform-admin — все зависят только от user.id.
+    // profile / membership / platform-admin — все зависят только от userId.
     const [{ data: profile }, { data: membership }, { data: platformRow }] = await Promise.all([
-      supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+      supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
       supabase
         .from("organization_members")
         .select("*")
-        .eq("user_id", user.id)
+        .eq("user_id", userId)
         .eq("is_active", true)
         .limit(1)
         .maybeSingle(),
-      supabase.from("platform_admins").select("user_id").eq("user_id", user.id).maybeSingle(),
+      supabase.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle(),
     ]);
     const isPlatformAdmin = Boolean(platformRow);
 
@@ -72,7 +93,7 @@ export const getSessionContext = cache(
       const { data: s } = await supabase
         .from("platform_support_sessions")
         .select("expires_at")
-        .eq("admin_user_id", user.id)
+        .eq("admin_user_id", userId)
         .eq("organization_id", activeOrgId)
         .is("ended_at", null)
         .gt("expires_at", new Date().toISOString())
@@ -113,8 +134,8 @@ export const getSessionContext = cache(
     }
 
     return {
-      userId: user.id,
-      email: user.email ?? "",
+      userId,
+      email: userEmail,
       profile: profile ? { ...profile, locale } : null,
       membership: effectiveMembership,
       organization,

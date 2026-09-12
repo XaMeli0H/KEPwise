@@ -24,6 +24,15 @@
 // Ответ SQL Editor принимается в любом виде (Export → Copy as Markdown / JSON,
 // или скопированная ячейка `report`): из текста вынимаются пары
 // `<версия>:<true|false|null>`.
+//
+// Второй вопрос к базе — «нет ли в облаке ЛИШНЕГО». Сверка по объектам видит
+// «применено», но не видит политику, которой нет ни в одной миграции: 12.09
+// после 116 в облаке нашлись восемь политик с июня (026/027 попали туда
+// черновиком с другими именами, `drop policy if exists` в 032 их пропустил), и
+// они два с половиной месяца давали запись уровню «просмотр». Поэтому запрос
+// несёт список политик локальной базы (docker) и возвращает те, что есть в
+// облаке и отсутствуют локально — маркером `extra_policies=[…]` в `report`.
+// Лишние политики = расхождение, CLOUD.md не переписывается.
 
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
@@ -293,17 +302,38 @@ function plan(migrations) {
   });
 }
 
-function buildQuery(planned) {
+// Политики локальной базы (docker) — эталон «что должно быть». Нет докера —
+// нет проверки лишнего, и об этом говорится прямо.
+function localPolicies() {
+  try {
+    const out = execSync(
+      `docker exec supabase_db_kepwise psql -U postgres -tAc "select tablename || '|' || policyname from pg_policies where schemaname = 'public' order by 1"`,
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    );
+    const rows = out.trim().split("\n").filter(Boolean);
+    return rows.length ? rows : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildQuery(planned, policies) {
   const rows = planned.map((m) => `  (${q(m.version)}, ${q(m.name)}, ${m.pick ? m.pick.probe : "null::boolean"})`);
+  const lp = policies ? policies.map((r) => { const [t, n] = r.split("|"); return `  (${q(t)}, ${q(n)})`; }) : null;
+  const extra = lp
+    ? ` || ' extra_policies=[' || coalesce((select string_agg(p.tablename || '.' || p.policyname, '; ' order by 1) from pg_policies p where p.schemaname = 'public' and not exists (select 1 from lp where lp.t = p.tablename and lp.n = p.policyname)), '') || ']'`
+    : "";
   return (
     `-- qa:cloud — сверка облака по объектам, собрано из supabase/migrations (${planned.length} файлов).\n` +
+    (lp ? `-- Плюс поиск политик, которых нет в локальной базе (${lp.length} локальных).\n` : `-- Локальная база недоступна: лишние политики облака НЕ проверяются.\n`) +
     `-- После Run: Export → Copy as Markdown, затем в терминале: pbpaste | npm run qa:cloud\n` +
-    `with r(version, name, ok) as (values\n${rows.join(",\n")}\n)\n` +
+    `with r(version, name, ok) as (values\n${rows.join(",\n")}\n)` +
+    (lp ? `,\nlp(t, n) as (values\n${lp.join(",\n")}\n)\n` : `\n`) +
     `select\n` +
     `  count(*) filter (where ok) as applied,\n` +
     `  count(*) filter (where ok = false) as missing,\n` +
     `  coalesce(string_agg(name, ', ' order by version) filter (where ok = false), '—') as missing_names,\n` +
-    `  string_agg(version || ':' || coalesce(ok::text, 'null'), ' ' order by version) as report\n` +
+    `  string_agg(version || ':' || coalesce(ok::text, 'null'), ' ' order by version)${extra} as report\n` +
     `from r;\n`
   );
 }
@@ -315,7 +345,8 @@ const local = readdirSync(dir)
   .sort()
   .map((f) => ({ file: f, version: f.slice(0, 14), name: f.slice(15, -4), sql: readFileSync(join(dir, f), "utf8") }));
 const planned = plan(local);
-const query = buildQuery(planned);
+const policies = localPolicies();
+const query = buildQuery(planned, policies);
 const unverifiable = planned.filter((m) => !m.pick);
 
 if (process.argv.includes("--sql")) {
@@ -355,6 +386,9 @@ if (!reported.size) {
   process.exit(2);
 }
 
+const extraMatch = /extra_policies=\[(.*?)\]/s.exec(input);
+const extraPolicies = extraMatch ? extraMatch[1].split(";").map((x) => x.trim()).filter(Boolean) : null;
+
 const stale = local.filter((m) => !reported.has(m.version));
 const missing = local.filter((m) => reported.get(m.version) === "false");
 const byWord = local.filter((m) => reported.get(m.version) === "null");
@@ -369,7 +403,16 @@ if (missing.length) {
   console.log(`\nНЕ В ОБЛАКЕ (${missing.length}) — отдать пользователю текстом до пуша зависимого кода:`);
   for (const m of missing) console.log(`  ${m.file}`);
 }
-if (!stale.length && !missing.length) {
+if (extraPolicies === null) {
+  console.log(`\nЛишние политики облака не проверялись: запрос собран без локальной базы (подними docker и собери заново).`);
+} else if (extraPolicies.length) {
+  console.log(`\nЛИШНИЕ ПОЛИТИКИ В ОБЛАКЕ (${extraPolicies.length}) — их нет ни в одной миграции, снять отдельной миграцией (образец 118):`);
+  for (const p of extraPolicies) console.log(`  ${p}`);
+} else {
+  console.log(`Лишних политик в облаке нет.`);
+}
+const drift = extraPolicies ? extraPolicies.length : 0;
+if (!stale.length && !missing.length && !drift) {
   const last = local[local.length - 1];
   const lastConfirmed = confirmed[confirmed.length - 1];
   const today = new Date().toISOString().slice(0, 10);
@@ -393,4 +436,4 @@ if (!stale.length && !missing.length) {
   );
   console.log(`\nВсе миграции в облаке. Записано в supabase/CLOUD.md.`);
 }
-process.exit(stale.length || missing.length ? 1 : 0);
+process.exit(stale.length || missing.length || drift ? 1 : 0);

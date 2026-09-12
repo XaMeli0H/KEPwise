@@ -102,7 +102,7 @@ export function computeRows(
   return rows;
 }
 
-async function loadOrg(orgId: string) {
+async function loadOrg(orgId: string, sinceIso?: string) {
   const supabase = await createClient();
   const [{ data: vehicles }, { data: entries }] = await Promise.all([
     supabase
@@ -111,11 +111,17 @@ async function loadOrg(orgId: string) {
       .eq("organization_id", orgId)
       .eq("is_archived", false)
       .order("fleet_number"),
+    // Окно (см. src/lib/fuel/window.ts): только движку напоминаний, который
+    // считается на каждой загрузке страницы. Без границы запрос рос с историей
+    // (облако 12.09: 35 мс и первое место среди запросов приложения).
+    // `sinceIso ?? "0001-01-01"` — одна цепочка до `.range`, чтобы сторож
+    // unbounded-select видел границу.
     readAll((from, to) =>
       supabase
         .from("fuel_entries")
         .select("id, vehicle_id, period_month, odometer, liters, comment, recorded_by")
         .eq("organization_id", orgId)
+        .gte("period_month", sinceIso ?? "0001-01-01")
         .order("period_month", { ascending: true })
         .range(from, to),
     ),
@@ -140,8 +146,15 @@ function groupByVehicle(entries: EntryRow[]): Map<string, EntryRow[]> {
 }
 
 /** One row per active vehicle with its latest month's metrics — for the list page. */
-export async function getFuelOverview(orgId: string): Promise<VehicleFuel[]> {
-  const { vehicles, entries } = await loadOrg(orgId);
+/**
+ * Одна строка на активную машину с метриками последнего месяца.
+ * `sinceIso` — окно истории (движок напоминаний); без него — вся история
+ * (страница топлива, карты, ассистент), чтобы «есть ли данные по машине»
+ * везде отвечалось одинаково. Первый месяц окна — baseline без метрик, как и
+ * первый месяц истории.
+ */
+export async function getFuelOverview(orgId: string, opts?: { sinceIso?: string }): Promise<VehicleFuel[]> {
+  const { vehicles, entries } = await loadOrg(orgId, opts?.sinceIso);
   const byVehicle = groupByVehicle(entries);
   return vehicles.map((v) => {
     const rows = computeRows(v, byVehicle.get(v.id) ?? []);

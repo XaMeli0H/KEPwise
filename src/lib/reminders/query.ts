@@ -2,11 +2,13 @@
 // Unified "what needs attention" feed, aggregated live over fleet/personnel/
 // complaints/fuel. Each underlying query is RLS-scoped, so users only see
 // signals from modules they can access.
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { DEFAULT_ITEM_LABEL_KEY } from "@/lib/personnel/onboarding-items";
 import { getComplaints } from "@/lib/complaints/query";
 import { getFuelOverview } from "@/lib/fuel/query";
+import { FUEL_OVERVIEW_MONTHS, fuelWindowStart } from "@/lib/fuel/window";
 import { ausweisValid } from "@/lib/marktzugang/calc";
 import {
   NACHWEIS_RULES,
@@ -174,12 +176,24 @@ export function visibleReminders(
   });
 }
 
-export async function getReminders(orgId: string): Promise<Reminder[]> {
+// React cache(): страница /reminders и колокольчик в оболочке — один рендер,
+// один прогон движка, а не два.
+export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => {
   const supabase = await createClient();
   const today = new Date().toISOString().slice(0, 10);
   const soonCutoff = addDays(today, AUSWEIS_SOON_DAYS);
   const ONBOARDING_WINDOW = addDays(today, -ONBOARDING_WINDOW_DAYS);
   const out: Reminder[] = [];
+
+  // Сотрудники организации — ОДИН запрос на весь движок. До 12.09 их было три
+  // с разными колонками (удостоверения, дни рождения, приём на работу), и
+  // вместе с оболочкой employees читались четыре раза на каждую страницу.
+  const { data: staffRows } = await supabase
+    .from("employees")
+    .select("id, full_name, is_driver, archived_at, birth_date, job_role, onboarding, employed_since")
+    .eq("organization_id", orgId)
+    .is("archived_at", null);
+  const staff = staffRows ?? [];
 
   // 1. Service due (km until service <= threshold).
   const { data: vehicles } = await supabase
@@ -205,18 +219,12 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
   }
 
   // 2. Ausweis missing / expired / expiring within 60 days (active drivers).
-  const [{ data: drivers }, { data: docs }] = await Promise.all([
-    supabase
-      .from("employees")
-      .select("id, full_name, is_driver, archived_at")
-      .eq("organization_id", orgId)
-      .is("archived_at", null),
-    supabase
-      .from("employee_documents")
-      .select("employee_id, expires_on")
-      .eq("organization_id", orgId)
-      .eq("doc_type", "ausweis"),
-  ]);
+  const drivers = staff;
+  const { data: docs } = await supabase
+    .from("employee_documents")
+    .select("employee_id, expires_on")
+    .eq("organization_id", orgId)
+    .eq("doc_type", "ausweis");
   const ausweisByEmp = new Map<string, (string | null)[]>();
   for (const d of docs ?? []) {
     const list = ausweisByEmp.get(d.employee_id) ?? [];
@@ -270,7 +278,9 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
   }
 
   // 4. Fuel over-consumption (latest month flagged).
-  const fuel = await getFuelOverview(orgId);
+  // Окно 13 месяцев: колокольчик считается на каждой странице, вся история
+  // ему не нужна (последний месяц и предыдущий для тренда).
+  const fuel = await getFuelOverview(orgId, { sinceIso: fuelWindowStart(today, FUEL_OVERVIEW_MONTHS) });
   for (const f of fuel) {
     if (f.latest?.anomaly) {
       out.push({
@@ -400,12 +410,7 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
   }
 
   // 7. Дни рождения сотрудников (информационное).
-  const { data: birthdayEmps } = await supabase
-    .from("employees")
-    .select("id, full_name, birth_date")
-    .eq("organization_id", orgId)
-    .is("archived_at", null)
-    .not("birth_date", "is", null);
+  const birthdayEmps = staff.filter((e) => e.birth_date != null);
   for (const e of birthdayEmps ?? []) {
     if (isBirthdaySoon(e.birth_date, today, BIRTHDAY_WINDOW_DAYS)) {
       out.push({
@@ -771,7 +776,8 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
   // пункты чек-листа. Отдельной группой, а не вперемешку со сроками ТО:
   // «оформить человека» и «поменять масло» — разговоры к разным людям и с
   // разной ценой промедления.
-  const [{ data: periodRows }, { data: obItems }, { data: newcomers }] = await Promise.all([
+  const newcomers = staff;
+  const [{ data: periodRows }, { data: obItems }] = await Promise.all([
     readAll((from, to) =>
       supabase
         .from("employment_periods")
@@ -785,11 +791,6 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
       .select("key, title, roles, responsible_member_id, due_days, is_active")
       .eq("organization_id", orgId)
       .eq("is_active", true),
-    supabase
-      .from("employees")
-      .select("id, full_name, job_role, onboarding, employed_since")
-      .eq("organization_id", orgId)
-      .is("archived_at", null),
   ]);
 
   const byEmployee = new Map<string, { kind: string; starts_on: string; ends_on: string | null }[]>();
@@ -906,4 +907,4 @@ export async function getReminders(orgId: string): Promise<Reminder[]> {
   }
 
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "red" ? -1 : 1));
-}
+});

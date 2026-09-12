@@ -37,7 +37,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const response = await updateSession(request);
+  const { response, userId, authError } = await updateSession(request);
 
   // Строгое совпадение по границе сегмента: `/login` и `/login/2fa` — публичны,
   // но `/loginXXX` (случайный/вредоносный префикс) — НЕТ. Иначе будущий защищённый
@@ -46,28 +46,12 @@ export async function middleware(request: NextRequest) {
     return response;
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-
-  if (!supabaseUrl || !supabaseKey) {
-    return response;
-  }
-
-  const { createServerClient } = await import("@supabase/ssr");
-  const supabase = createServerClient(supabaseUrl, supabaseKey, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll() {},
-    },
-  });
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
+  // Сессию уже проверил updateSession — второго похода в Auth нет (12.09: два
+  // вызова на каждый из ~12 запросов страницы = 24 вызова GoTrue, и при 5+
+  // людях онлайн он отвечал по секунде). Ошибка Auth — не «нет сессии»:
+  // пропускаем, страница перепроверит через getSessionContext и сама уведёт
+  // на /login; иначе пик нагрузки выбрасывал бы всех на форму входа.
+  if (!userId && !authError) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.searchParams.set("next", pathname);

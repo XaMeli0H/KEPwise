@@ -1155,6 +1155,36 @@ async function main() {
           comment: "",
         });
       });
+      // Две машины со СТАРОЙ историей — чтобы окно движка напоминаний (13 мес,
+      // src/lib/fuel/window.ts) исполнялось сторожами, а не только у клиента через
+      // год. Первая: заправки только за −14 и −13 месяцев (в окно не попадает ни
+      // одна — на /fuel история видна, у колокольчика аномалии нет). Вторая:
+      // −14 и текущий месяц (разрыв: в окне одна запись — baseline, без метрик;
+      // без окна старый код считал л/100 по километрам за 14 месяцев).
+      const used = new Set(entries.map((e) => e.vehicle_id as string));
+      const { data: spareVehicles } = await supabase
+        .from("vehicles")
+        .select("id, current_odometer")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .order("fleet_number")
+        .limit(60);
+      const [oldOnly, gap] = (spareVehicles ?? []).filter((v) => !used.has(v.id as string));
+      // Одометр запасных машин бывает 0 — база не ниже 60 000, иначе check < 0.
+      if (oldOnly) {
+        const odo = Math.max(oldOnly.current_odometer as number, 60000);
+        entries.push(
+          { organization_id: orgId, vehicle_id: oldOnly.id, period_month: monthStart(14), odometer: odo - 31500, liters: 118.4, recorded_by: by, comment: "" },
+          { organization_id: orgId, vehicle_id: oldOnly.id, period_month: monthStart(13), odometer: odo - 30000, liters: 131.9, recorded_by: by, comment: "" },
+        );
+      }
+      if (gap) {
+        const odo = Math.max(gap.current_odometer as number, 60000);
+        entries.push(
+          { organization_id: orgId, vehicle_id: gap.id, period_month: monthStart(14), odometer: odo - 28000, liters: 122.0, recorded_by: by, comment: "" },
+          { organization_id: orgId, vehicle_id: gap.id, period_month: monthStart(0), odometer: odo, liters: 140.5, recorded_by: by, comment: "" },
+        );
+      }
       if (entries.length) {
         const { error: fErr } = await supabase.from("fuel_entries").insert(entries);
         if (fErr) throw fErr;
