@@ -1,0 +1,11 @@
+#!/bin/sh
+# Шлагбаум перед push: lint + тесты (~30 с). Push в main = деплой на прод,
+# поэтому красное сюда не должно доезжать. Сборка (4 мин) идёт в GitHub Actions.
+#
+# Обойти сознательно: git push --no-verify (и знать, зачем).
+set -e
+cd "$(git rev-parse --show-toplevel)"
+echo "pre-push: lint"
+npm run lint --silent
+echo "pre-push: test:run"
+npm run test:run --silent

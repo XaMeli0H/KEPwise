@@ -22,7 +22,9 @@
     "test:health": "tsx scripts/smoke-health.ts",
     "qa:rls": "node scripts/qa-rls.mjs",
     "seed:heavy": "tsx scripts/seed-heavy.ts",
-    "qa:timing": "node scripts/qa-timing.mjs"
+    "qa:timing": "node scripts/qa-timing.mjs",
+    "prepare": "git config core.hooksPath .githooks",
+    "qa:cloud": "node scripts/qa-cloud.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.105.0",

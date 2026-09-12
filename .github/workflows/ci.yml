@@ -1,0 +1,43 @@
+# Машина, которая не забывает: lint, тесты, сборка, карта — на каждый push в main
+# и на каждый PR. Push в main деплоит Vercel независимо от этого прогона, поэтому
+# красный статус здесь — сигнал откатить или чинить сразу, а не блокировка.
+# Локальный шлагбаум до push — .githooks/pre-push (lint + тесты).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Сборке нужны только имена переменных, не живые ключи: клиенты Supabase
+      # создаются по запросу, а не при импорте. Прод-секреты в CI не кладём.
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder
+      NEXT_PUBLIC_SITE_URL: https://kepwise.de
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test:run
+      - run: npm run build
+      - run: npm run qa:map
+      - name: Карта приложения в артефактах
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-map
+          path: qa/map.json
+          retention-days: 14
