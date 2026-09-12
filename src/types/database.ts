@@ -49,7 +49,7 @@ export const JOB_ROLES: JobRole[] = [
   "other",
 ];
 
-export type DocumentType = "contract" | "ausweis" | "drivers_license" | "other";
+export type DocumentType = "contract" | "ausweis" | "drivers_license" | "insurance" | "other";
 
 export type LeaveType = "vacation" | "unpaid" | "other";
 

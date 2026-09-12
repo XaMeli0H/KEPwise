@@ -4,6 +4,8 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { canEditModule, getSessionContext, hasOrgContext, isAdmin } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -94,6 +96,8 @@ export async function updateEmployeeDocument(input: {
   number?: string | null;
   issued_on?: string | null;
   expires_on?: string | null;
+  /** Новый файл (уже в Storage): старый удаляется, путь уходит в аудит. */
+  file_path?: string | null;
 }) {
   const session = await requirePersonnelAccess();
   const supabase = await createClient();
@@ -104,13 +108,49 @@ export async function updateEmployeeDocument(input: {
   if (input.number !== undefined) patch.number = input.number;
   if (input.issued_on !== undefined) patch.issued_on = input.issued_on;
   if (input.expires_on !== undefined) patch.expires_on = input.expires_on;
-  const { error } = await supabase
+  let previousPath: string | null = null;
+  if (input.file_path) {
+    const { data: existing } = await supabase
+      .from("employee_documents")
+      .select("file_path")
+      .eq("id", input.id)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    previousPath = (existing?.file_path as string | null) ?? null;
+    patch.file_path = input.file_path;
+  }
+  const { data: updated, error } = await supabase
     .from("employee_documents")
     .update(patch)
     .eq("id", input.id)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("id");
   if (error) throw new Error(error.message);
+  if (!updated?.length) throw new ActionError("errNoRightsHere");
+  if (previousPath && previousPath !== input.file_path) {
+    await removeEmployeeFile(previousPath);
+    await recordAuditEvent({
+      organizationId: orgId,
+      actorId: session.userId,
+      entityType: "employee_document",
+      entityId: input.id,
+      action: "file_replaced",
+      payload: { employee_id: input.employee_id, removed_file: previousPath, file_path: input.file_path },
+    });
+  }
   revalidatePath(`/employees/${input.employee_id}`);
+}
+
+/**
+ * Файл уходит вместе со строкой (как у документов машины): без строки его не
+ * найдёт ни карточка, ни выгрузка, ни удаление по ст. 17 DSGVO — это не
+ * история, а сирота. Удаление объекта в бакете разрешено политикой только
+ * org-админу, а сюда допускается любой кадровик — поэтому сервисный клиент.
+ */
+async function removeEmployeeFile(path: string) {
+  const admin = createAdminClient();
+  const { error } = await admin.storage.from(STORAGE_BUCKETS.documents).remove([path]);
+  if (error) throw new Error(error.message);
 }
 
 export async function deleteEmployeeDocument(input: {
@@ -121,6 +161,12 @@ export async function deleteEmployeeDocument(input: {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
+  const { data: existing } = await supabase
+    .from("employee_documents")
+    .select("file_path")
+    .eq("id", input.id)
+    .eq("organization_id", orgId)
+    .maybeSingle();
   const { data: removed, error } = await supabase
     .from("employee_documents")
     .delete()
@@ -131,6 +177,8 @@ export async function deleteEmployeeDocument(input: {
   // Ноль строк — отказ политики. Без проверки в журнал на десять лет уходило
   // «удалено» о строке, которая осталась.
   if (!removed?.length) throw new ActionError("errNoRightsHere");
+  const filePath = (existing?.file_path as string | null) ?? null;
+  if (filePath) await removeEmployeeFile(filePath);
 
   await recordAuditEvent({
     organizationId: orgId,
@@ -138,7 +186,7 @@ export async function deleteEmployeeDocument(input: {
     entityType: "employee_document",
     entityId: input.id,
     action: "deleted",
-    payload: { employee_id: input.employee_id },
+    payload: { employee_id: input.employee_id, removed_file: filePath },
   });
   revalidatePath(`/employees/${input.employee_id}`);
 }

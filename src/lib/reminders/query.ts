@@ -241,7 +241,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         category: "ausweis",
         title: e.full_name,
         detail: "",
-        href: "/marktzugang",
+        href: `/employees/${e.id}?add=doc&type=ausweis`,
         severity: "red",
         actionRequired: true,
       });
@@ -256,7 +256,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
           category: "ausweis",
           title: e.full_name,
           detail: "",
-          href: "/marktzugang",
+          href: `/employees/${e.id}?add=doc&type=ausweis`,
           severity: "yellow",
           actionRequired: true,
         });

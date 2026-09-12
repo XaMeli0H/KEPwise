@@ -1,8 +1,10 @@
 // src/components/personnel/documents-section.tsx
 import { addEmployeeDocument, updateEmployeeDocument, deleteEmployeeDocument } from "@/lib/actions/personnel";
 import { redirect } from "next/navigation";
+import { ActionError } from "@/lib/actions/action-error";
 import { setEmployeeDetails } from "@/lib/actions/employees";
 import { LicenceDocFields } from "@/components/personnel/licence-doc-fields";
+import { DocumentFileField } from "@/components/personnel/document-file-field";
 import { documentStatus, type DocumentStatus } from "@/lib/personnel/documents";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
@@ -20,6 +22,7 @@ const DOC_TYPE_KEY: Record<DocumentType, string> = {
   contract: "contractDoc",
   ausweis: "ausweisDoc",
   drivers_license: "licenseDoc",
+  insurance: "insuranceDoc",
   other: "otherDoc",
 };
 
@@ -29,6 +32,9 @@ const STATUS_BADGE: Record<DocumentStatus, string> = {
   expired: "bg-red-100 text-red-700",
   no_expiry: "bg-muted text-muted-foreground",
 };
+
+/** Чего у человека «нет» — пунктиром. Только то, что положено каждому. */
+const EXPECTED: DocumentType[] = ["contract", "drivers_license"];
 
 /**
  * Категории из формы — только когда документ действительно удостоверение.
@@ -51,34 +57,45 @@ async function saveLicence(employeeId: string, formData: FormData, docType: Docu
   });
 }
 
+/** Файл ещё летит в Storage — форму не отпускаем, иначе скан потеряется. */
+function assertFileSettled(formData: FormData) {
+  if (String(formData.get("file_uploading") ?? "") === "1") {
+    throw new ActionError("docFileUploadingBlock");
+  }
+}
+
 export function DocumentsSection({
   employeeId,
+  orgId,
   documents,
+  fileUrls = {},
   today,
   locale,
   licenceCategories = [],
   licenceCountry = null,
-  carrier = null,
+  defaultType = "contract",
   returnTo,
   showList = true,
   showAdd = true,
   canEdit = true,
 }: {
   employeeId: string;
+  /** Для пути файла в бакете: <org>/employees/<id>/… */
+  orgId: string;
   documents: EmployeeDocument[];
+  /** Подписанные ссылки по file_path — «Открыть» у документа с файлом. */
+  fileUrls?: Record<string, string>;
   today: string;
   locale: Locale;
   /** Категории и страна — данные человека, форма документа их только спрашивает. */
   licenceCategories?: string[];
   licenceCountry?: string | null;
   /**
-   * Перевозчик компании (`organizations.carrier`) — почти всегда тот же, что
-   * стоит на KEP-Ausweis: спрашивать его заново на каждый документ было
-   * лишним полем ради значения, которое и так известно. Подставляем как
-   * значение по умолчанию, а не убираем совсем: субподрядчик под двумя сетями
-   * иногда встречается, и поле остаётся редактируемым.
+   * Тип, с которого открывается форма добавления. `ausweis` приходит только
+   * по ссылке из Marktzugang/напоминаний (`?add=doc&type=ausweis`) — в общем
+   * списке этого пункта нет, а готовность по PostG считается именно по нему.
    */
-  carrier?: string | null;
+  defaultType?: DocumentType;
   /**
    * Куда уйти после записи. Задан, когда форма открыта отдельным экраном:
    * человек нажал «Сохранить» — значит, он закончил, и место документа теперь
@@ -91,16 +108,17 @@ export function DocumentsSection({
 }) {
   async function addDoc(formData: FormData) {
     "use server";
+    assertFileSettled(formData);
     // Trimmed-or-null: blank/whitespace optional fields become null.
     const field = (key: string) => String(formData.get(key) ?? "").trim() || null;
     const docType = String(formData.get("doc_type")) as DocumentType;
     await addEmployeeDocument({
       employee_id: employeeId,
       doc_type: docType,
-      provider: field("provider"),
       number: field("number"),
       issued_on: field("issued_on"),
       expires_on: field("expires_on"),
+      file_path: field("file_path"),
     });
     await saveLicence(employeeId, formData, docType);
     if (returnTo) redirect(returnTo);
@@ -115,7 +133,7 @@ export function DocumentsSection({
       <ul className="space-y-2">
         {/* Как у машины: чего нет — так и сказано, с названием документа.
             Прочерк не отличал «не заведено» от «не показываем». */}
-        {(["contract", "ausweis", "drivers_license"] as DocumentType[])
+        {EXPECTED
           .filter((type) => !documents.some((d) => d.doc_type === type))
           .map((type) => (
             <li
@@ -131,6 +149,7 @@ export function DocumentsSection({
           ))}
         {documents.map((doc) => {
           const status = documentStatus(doc.expires_on, today);
+          const fileUrl = doc.file_path ? fileUrls[doc.file_path] : undefined;
           return (
             <li key={doc.id} className="rounded-xl border border-border text-sm">
               <details className="group">
@@ -138,13 +157,23 @@ export function DocumentsSection({
                   <div className="min-w-0">
                     <p className="font-medium">
                       {t(locale, DOC_TYPE_KEY[doc.doc_type] ?? "otherDoc")}
-                      {doc.provider ? ` · ${doc.provider}` : ""}
+                      {doc.number ? <span className="text-muted-foreground"> · {doc.number}</span> : null}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {doc.expires_on ?? t(locale, "noExpiry")}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
+                    {fileUrl && (
+                      <a
+                        href={fileUrl}
+                        target="_blank"
+                        rel="noopener"
+                        className="rounded-lg border border-border px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        📎 {t(locale, "docOpenFile")}
+                      </a>
+                    )}
                     <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE[status]}`}>
                       {t(locale, STATUS_KEY[status])}
                     </span>
@@ -158,31 +187,32 @@ export function DocumentsSection({
                   <form
                     action={async (formData: FormData) => {
                       "use server";
+                      assertFileSettled(formData);
                       const field = (k: string) => String(formData.get(k) ?? "").trim() || null;
                       const docType = String(formData.get("doc_type")) as DocumentType;
                       await updateEmployeeDocument({
                         id: doc.id,
                         employee_id: employeeId,
                         doc_type: docType,
-                        provider: field("provider"),
                         number: field("number"),
                         issued_on: field("issued_on"),
                         expires_on: field("expires_on"),
+                        // Пустой путь при правке — «файл не менял», не «убрать файл».
+                        file_path: field("file_path") ?? undefined,
                       });
                       await saveLicence(employeeId, formData, docType);
                     }}
                     className="space-y-2"
                   >
+                    {/* Правка не меняет тип молча: текущий тип (в т.ч. KEP-Ausweis)
+                        всегда в селекте, даже если для новых его нет. */}
                     <LicenceDocFields
                       locale={locale}
                       defaultType={doc.doc_type}
                       categories={licenceCategories}
                       country={licenceCountry}
                     />
-                    <div className="grid grid-cols-2 gap-2">
-                      <Input name="provider" defaultValue={doc.provider ?? ""} placeholder={t(locale, "provider")} />
-                      <Input name="number" defaultValue={doc.number ?? ""} placeholder={t(locale, "docNumber")} />
-                    </div>
+                    <Input name="number" defaultValue={doc.number ?? ""} placeholder={t(locale, "docNumber")} />
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <Input name="issued_on" type="date" defaultValue={doc.issued_on ?? ""} />
@@ -192,6 +222,7 @@ export function DocumentsSection({
                         <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docExpiryHint")}</p>
                       </div>
                     </div>
+                    <DocumentFileField orgId={orgId} employeeId={employeeId} id={`doc_file_${doc.id}`} />
                     <SubmitButton variant="secondary" className="w-full">{t(locale, "save")}</SubmitButton>
                   </form>
                   <form
@@ -224,20 +255,14 @@ export function DocumentsSection({
         )}
         <LicenceDocFields
           locale={locale}
-          defaultType="ausweis"
+          defaultType={defaultType}
           categories={licenceCategories}
           country={licenceCountry}
           id="doc_type"
         />
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <Label htmlFor="provider">{t(locale, "provider")}</Label>
-            <Input id="provider" name="provider" defaultValue={carrier ?? ""} placeholder="GLS / DPD / Hermes" />
-          </div>
-          <div>
-            <Label htmlFor="number">{t(locale, "docNumber")}</Label>
-            <Input id="number" name="number" />
-          </div>
+        <div>
+          <Label htmlFor="number">{t(locale, "docNumber")}</Label>
+          <Input id="number" name="number" />
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div>
@@ -250,6 +275,7 @@ export function DocumentsSection({
             <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docExpiryHint")}</p>
           </div>
         </div>
+        <DocumentFileField orgId={orgId} employeeId={employeeId} />
         <SubmitButton className="w-full">
           {t(locale, "save")}
         </SubmitButton>

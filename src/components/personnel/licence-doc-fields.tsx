@@ -49,9 +49,13 @@ export function LicenceDocFields({
           onChange={(event) => setType(event.target.value as DocumentType)}
         >
           <option value="contract">{t(locale, "contractDoc")}</option>
-          <option value="ausweis">{t(locale, "ausweisDoc")}</option>
+          <option value="insurance">{t(locale, "insuranceDoc")}</option>
           <option value="drivers_license">{t(locale, "licenseDoc")}</option>
           <option value="other">{t(locale, "otherDoc")}</option>
+          {/* KEP-Ausweis не в общем списке (12.09), но: правка существующего
+              Ausweis не должна молча превращать его в договор, а ссылка из
+              Marktzugang (?type=ausweis) должна его предлагать. */}
+          {defaultType === "ausweis" && <option value="ausweis">{t(locale, "ausweisDoc")}</option>}
         </Select>
       </div>
 

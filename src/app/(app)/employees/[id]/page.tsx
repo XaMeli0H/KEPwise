@@ -9,7 +9,7 @@ import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/li
 import { archiveEmployee, restoreEmployee } from "@/lib/actions/personnel";
 import { setEmployeeDetails } from "@/lib/actions/employees";
 import { EmployeePhotoForm } from "@/components/personnel/employee-photo-form";
-import { getSignedUrl } from "@/lib/storage/client";
+import { getSignedUrl, getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OnboardingChecklist } from "@/components/personnel/onboarding-checklist";
 import { ageYears, tenure, vacationBase } from "@/lib/personnel/internship";
@@ -19,6 +19,7 @@ import { ageYears, tenure, vacationBase } from "@/lib/personnel/internship";
 // компонента в серверный.
 import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { DocumentsSection } from "@/components/personnel/documents-section";
+import { CopyValue } from "@/components/ui/copy-value";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
@@ -45,6 +46,7 @@ import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import type {
   Employee,
   EmployeeDocument,
+  DocumentType,
   EmploymentType,
   JobRole,
   SickLeave,
@@ -66,7 +68,7 @@ export default async function EmployeeDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ edit?: string; add?: string }>;
+  searchParams: Promise<{ edit?: string; add?: string; type?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -90,6 +92,8 @@ export default async function EmployeeDetailPage({
     canSeeSickLeave && (canEditModule(session, "hr") || canEditModule(session, "scheduling"));
   const showEdit = canEdit && sp.edit === "1";
   const showAddDoc = canEdit && sp.add === "doc";
+  // KEP-Ausweis только по ссылке из Marktzugang/напоминаний — в общем списке его нет.
+  const addDocType: DocumentType = sp.type === "ausweis" ? "ausweis" : "contract";
   const showAddSick = canEditSickLeave && sp.add === "sick";
 
   const supabase = await createClient();
@@ -169,8 +173,15 @@ export default async function EmployeeDetailPage({
     is_owner: boolean;
   };
   // --- волна B: зависит от строки сотрудника ---
-  const [photoUrl, membersRes, linkedRes, authUsers] = await Promise.all([
+  const docFilePaths = ((documents as EmployeeDocument[] | null) ?? [])
+    .map((d) => d.file_path)
+    .filter((p): p is string => Boolean(p));
+  const [photoUrl, docFileUrls, membersRes, linkedRes, authUsers] = await Promise.all([
     e.photo_path ? getSignedUrl(STORAGE_BUCKETS.documents, e.photo_path).catch(() => null) : null,
+    // Ссылки «Открыть» у документов с файлом; политика 121: только кадровик.
+    docFilePaths.length
+      ? getSignedUrls(STORAGE_BUCKETS.documents, docFilePaths).then((m) => Object.fromEntries(m)).catch(() => ({} as Record<string, string>))
+      : Promise.resolve({} as Record<string, string>),
     // Доступ в приложение. Не-админу без привязки секция показывает только
     // «Без доступа» — данные не нужны.
     canManageAccess || e.user_id
@@ -298,7 +309,7 @@ export default async function EmployeeDetailPage({
   const firstNameValue = e.first_name || nameParts[0] || "";
   const lastNameValue = e.last_name || nameParts.slice(1).join(" ") || "";
 
-  const employeeFacts: { label: string; value: string }[] = [
+  const employeeFacts: { label: string; value: string; copy?: string }[] = [
     { label: t(locale, "employmentType"), value: t(locale, EMPLOYMENT_KEY[e.employment_type]) },
     {
       label: t(locale, "jobRole"),
@@ -315,7 +326,7 @@ export default async function EmployeeDetailPage({
             : formatLicenceCategories(e.licence_categories),
         }]
       : []),
-    ...(e.phone ? [{ label: t(locale, "phone"), value: e.phone }] : []),
+    ...(e.phone ? [{ label: t(locale, "phone"), value: e.phone, copy: e.phone }] : []),
     // Возраст и стаж — в скобках, как просили («как в телеграме»): сокращения
     // по локали, без склонений. Стаж только от рабочего контракта.
     ...(e.birth_date
@@ -342,18 +353,20 @@ export default async function EmployeeDetailPage({
             value: tFormat(locale, "vacationRemaining", { remaining, total: e.vacation_days_per_year ?? 0 }),
           }]
         : []),
-    ...(e.address ? [{ label: t(locale, "address"), value: e.address }] : []),
-    ...(e.tax_id ? [{ label: t(locale, "taxId"), value: formatTaxId(e.tax_id) }] : []),
+    ...(e.address ? [{ label: t(locale, "address"), value: e.address, copy: e.address }] : []),
+    // В буфер — без пробелов: так ждут формы банков и Lohnbüro.
+    ...(e.tax_id ? [{ label: t(locale, "taxId"), value: formatTaxId(e.tax_id), copy: e.tax_id }] : []),
     ...(e.social_security_number
       ? [{
           label: t(locale, "socialSecurityNumber"),
           value: formatSvNumber(e.social_security_number),
+          copy: e.social_security_number,
         }]
       : []),
     ...(e.health_insurance
-      ? [{ label: t(locale, "healthInsurance"), value: e.health_insurance }]
+      ? [{ label: t(locale, "healthInsurance"), value: e.health_insurance, copy: e.health_insurance }]
       : []),
-    ...(e.iban ? [{ label: t(locale, "ibanLabel"), value: formatIban(e.iban) }] : []),
+    ...(e.iban ? [{ label: t(locale, "ibanLabel"), value: formatIban(e.iban), copy: e.iban }] : []),
     ...(e.children_count != null
       ? [{ label: t(locale, "childrenCount"), value: String(e.children_count) }]
       : []),
@@ -424,12 +437,13 @@ export default async function EmployeeDetailPage({
         {showAddDoc && (
           <DocumentsSection
             employeeId={id}
+            orgId={orgId}
             documents={(documents as EmployeeDocument[]) ?? []}
             today={today}
             locale={locale}
             licenceCategories={e.licence_categories ?? []}
             licenceCountry={e.licence_country ?? null}
-            carrier={session.organization.carrier}
+            defaultType={addDocType}
             showList={false}
             showAdd
             returnTo={back}
@@ -619,7 +633,9 @@ export default async function EmployeeDetailPage({
           {employeeFacts.map((f) => (
             <div key={f.label} className="min-w-0">
               <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</dt>
-              <dd className="truncate text-sm font-semibold">{f.value}</dd>
+              <dd className="truncate text-sm font-semibold">
+                {f.copy ? <CopyValue value={f.value} copy={f.copy} /> : f.value}
+              </dd>
             </div>
           ))}
         </dl>
@@ -676,12 +692,13 @@ export default async function EmployeeDetailPage({
 
       <DocumentsSection
         employeeId={id}
+        orgId={orgId}
         documents={(documents as EmployeeDocument[]) ?? []}
+        fileUrls={docFileUrls}
         today={today}
         locale={locale}
         licenceCategories={e.licence_categories ?? []}
         licenceCountry={e.licence_country ?? null}
-        carrier={session.organization.carrier}
         showAdd={false}
         canEdit={canEdit}
       />

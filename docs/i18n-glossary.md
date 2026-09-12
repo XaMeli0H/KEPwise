@@ -45,7 +45,7 @@ Fuhrparkleiter, Disponent, Kraftfahrer, Werkstattmeister — узнаёт про
 | Техосмотр | **HU** (Hauptuntersuchung) | TÜV — организация, а не вид осмотра; в обиходе оба, поэтому пишем «HU/TÜV». |
 | Проверка оборудования | **UVV-Prüfung** | Из немецких правил охраны труда. |
 | Топливная карта | **Tankkarte** | |
-| Больничная касса | **Krankenkasse** | Не переводится ни на один из шести. |
+| Медицинская страховка сотрудника (поле карточки) | **Krankenversicherung** | Переводится: ru «Медицинская страховка», en «Health insurance». Про кассу как учреждение (Marktzugang, Nachweis) — по-прежнему **Krankenkasse**, без перевода. |
 | Проверка машины | **Fahrzeugkontrolle** | Периодическая, раз в несколько месяцев. НЕ `Abfahrtkontrolle`: та ежедневная, водитель делает её перед сменой. И не `Rundgang` — это обход здания. |
 | Фиксация повреждений | **Schadensaufnahme** | `Begehung` — обход стройплощадки, к машине не относится. |
 | Номер кузова | **FIN** | В Fahrzeugschein поле E называется Fahrzeug-Identifizierungsnummer. `VIN` немец в своих документах не увидит. |

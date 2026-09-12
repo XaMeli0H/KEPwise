@@ -149,7 +149,7 @@ export default async function MarktzugangPage() {
                   <ul className="ml-5 space-y-1 pb-2">
                     {summary.drivers.missing.map((d) => (
                       <li key={d.id}>
-                        <Link href={`/employees/${d.id}`} className="text-xs text-muted-foreground hover:underline">
+                        <Link href={`/employees/${d.id}?add=doc&type=ausweis`} className="text-xs text-muted-foreground hover:underline">
                           {d.name}{" "}
                           <span className="text-danger">
                             ({t(locale, d.reason === "expired" ? "maExpired" : "maMissing")})
