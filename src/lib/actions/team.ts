@@ -2,13 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
+import { explainDbError } from "./explain-error";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, isAdmin, isOwner, assertCanWrite } from "@/lib/auth/session";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { probeEmailRegistered } from "@/lib/auth/admin-users";
-import { type ModuleAccess } from "@/types/database";
+import type { ModuleAccess, SessionContext } from "@/types/database";
 
 // Базовый URL приложения (для ссылок в письмах-приглашениях).
 export async function siteOrigin(): Promise<string> {
@@ -40,17 +41,22 @@ async function requireAdmin() {
   return session;
 }
 
-export async function updateMemberAccess(memberId: string, moduleAccess: ModuleAccess) {
+/**
+ * Права и депо человека (127): права одни на компанию, пишутся во все его
+ * строки членства функцией базы; `depotIds` — в каких депо у него доступ
+ * (не передан — как сейчас). Прямой записи в organization_members нет.
+ */
+export async function updateMemberAccess(memberId: string, moduleAccess: ModuleAccess, depotIds?: string[]) {
   const session = await requireAdmin();
   const supabase = await createClient();
-  const orgId = session.organization!.id;
+  const companyIds = session.depots.map((d) => d.id);
 
   // Доступ владельца менять нельзя.
   const { data: target } = await supabase
     .from("organization_members")
-    .select("is_owner, module_access")
+    .select("user_id, is_owner, module_access")
     .eq("id", memberId)
-    .eq("organization_id", orgId)
+    .in("organization_id", companyIds)
     .maybeSingle();
   if (!target) throw new Error("Not found");
   if (target.is_owner) throw new Error("Cannot change owner access");
@@ -63,20 +69,53 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
     else delete next.admin;
   }
 
-  const { error } = await supabase
-    .from("organization_members")
-    .update({ module_access: next })
-    .eq("id", memberId)
-    .eq("organization_id", orgId);
-
-  if (error) throw new Error(error.message);
+  let depots = depotIds;
+  if (!depots) {
+    const { data: rows } = await supabase
+      .from("organization_members")
+      .select("organization_id")
+      .eq("user_id", target.user_id as string)
+      .in("organization_id", companyIds);
+    depots = (rows ?? []).map((r) => r.organization_id as string);
+  }
+  const { error } = await supabase.rpc("company_set_member_access", {
+    p_company: session.company!.id,
+    p_user: target.user_id as string,
+    p_access: next,
+    p_depots: depots,
+  });
+  if (error) throw new ActionError(error.message.includes("at_least_one_depot") ? "depotAtLeastOne" : explainDbError(error));
   revalidatePath("/settings/team");
+  revalidatePath("/", "layout");
 }
 
 // Пригласить в организацию: GoTrue сам создаёт пользователя БЕЗ пароля и шлёт
 // письмо со ссылкой на /auth/callback, где человек задаёт пароль сам. Пароля не
 // видит никто, включая админа. inviteUserByEmail — admin-эндпоинт, капча к нему
 // не применяется (в отличие от публичного /recover).
+/** Компания и её депо из сессии — параметр функций членства (127). */
+function companyOf(session: SessionContext): { id: string; depotIds: string[] } {
+  return { id: session.company!.id, depotIds: session.depots.map((d) => d.id) };
+}
+
+/** Есть ли у пользователя с таким адресом членство в депо этой компании. */
+async function isEmailInCompany(
+  admin: ReturnType<typeof createAdminClient>,
+  email: string,
+  depotIds: string[],
+): Promise<boolean> {
+  const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
+  const user = (list?.users ?? []).find((u) => (u.email ?? "").toLowerCase() === email.toLowerCase());
+  if (!user) return false;
+  const { data } = await admin
+    .from("organization_members")
+    .select("id")
+    .eq("user_id", user.id)
+    .in("organization_id", depotIds)
+    .limit(1);
+  return Boolean(data?.length);
+}
+
 // Право «Администрирование» в наборе доступа может выдать только владелец.
 // `invited` отвечает ровно на «письмо ушло?» и не зависит от `ok`/`userId`: после
 // успешного inviteUserByEmail упасть может ещё вставка членства, и тогда молчать
@@ -84,8 +123,8 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
 //
 // Внутреннее ядро: отдаёт userId, наружу его не показываем (см. inviteAccount).
 async function inviteToOrg(
-  orgId: string,
-  input: { fullName: string; email: string; moduleAccess: ModuleAccess },
+  company: { id: string; depotIds: string[] },
+  input: { fullName: string; email: string; moduleAccess: ModuleAccess; depotIds?: string[] },
   allowAdminGrant: boolean,
 ): Promise<{ ok: boolean; error?: string; invited?: boolean; userId?: string }> {
   let admin;
@@ -108,7 +147,12 @@ async function inviteToOrg(
   // "unknown" трактуем как отказ: без подтверждения «адрес свободен» писать
   // сервисным клиентом нельзя (проверка ходит в тот же Supabase, что и invite).
   const probe = await probeEmailRegistered(email);
-  if (probe === "exists") return { ok: false, error: "emailExists" };
+  if (probe === "exists") {
+    // Адрес уже в команде этой компании (в другом депо) — не второй аккаунт, а
+    // галочка депо в «Команде и правах».
+    const inCompany = await isEmailInCompany(admin, email, company.depotIds);
+    return { ok: false, error: inCompany ? "errAlreadyInCompany" : "emailExists" };
+  }
   if (probe === "unknown") return { ok: false, error: "error" };
 
   const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
@@ -139,12 +183,13 @@ async function inviteToOrg(
   if (existing?.length) return { ok: false, invited: true, error: "emailExists" };
 
   await admin.from("profiles").upsert({ id: data.user.id, full_name: fullName });
-  const { error: mErr } = await admin.from("organization_members").insert({
-    organization_id: orgId,
-    user_id: data.user.id,
-    is_owner: false,
-    module_access: access,
-    is_active: true,
+  // Членство — только функцией компании (127): права одни, депо — выбранные.
+  const supabase = await createClient();
+  const { error: mErr } = await supabase.rpc("company_set_member_access", {
+    p_company: company.id,
+    p_user: data.user.id,
+    p_access: access,
+    p_depots: input.depotIds?.length ? input.depotIds : company.depotIds.slice(0, 1),
   });
   // Сырой текст Postgres пользователю не показываем — generic-ключ + лог.
   if (mErr) {
@@ -159,12 +204,14 @@ export async function inviteAccount(input: {
   fullName: string;
   email: string;
   moduleAccess: ModuleAccess;
+  /** Депо с доступом (127); не передано — текущее депо. */
+  depotIds?: string[];
 }): Promise<{ ok: boolean; error?: string; invited?: boolean }> {
   const session = await requireAdmin();
   // userId — внутренняя деталь, клиенту его не сериализуем.
   const { ok, error, invited } = await inviteToOrg(
-    session.organization!.id,
-    input,
+    companyOf(session),
+    { ...input, depotIds: input.depotIds?.length ? input.depotIds : [session.organization!.id] },
     isOwner(session) || Boolean(session.isPlatformAdmin),
   );
   return { ok, error, invited };
@@ -191,8 +238,8 @@ export async function grantEmployeeAccess(input: {
   if (emp.user_id) return { ok: false, error: "alreadyLinked" };
 
   const res = await inviteToOrg(
-    orgId,
-    { fullName: input.fullName, email: input.email, moduleAccess: input.moduleAccess },
+    companyOf(session),
+    { fullName: input.fullName, email: input.email, moduleAccess: input.moduleAccess, depotIds: [orgId] },
     isOwner(session) || Boolean(session.isPlatformAdmin),
   );
   // Признак отправки письма прокидываем как есть: он живёт отдельно от ok/userId
@@ -294,13 +341,13 @@ async function resolveMemberUser(
   memberId: string,
 ): Promise<{ userId?: string; error?: string }> {
   const session = await requireAdmin();
-  const orgId = session.organization!.id;
   const supabase = await createClient();
+  // Строка членства может лежать в любом депо компании (127).
   const { data: target } = await supabase
     .from("organization_members")
     .select("user_id, is_owner")
     .eq("id", memberId)
-    .eq("organization_id", orgId)
+    .in("organization_id", session.depots.map((d) => d.id))
     .maybeSingle();
   if (!target) return { error: "notFound" };
   if (target.is_owner && !isOwner(session) && !session.isPlatformAdmin) return { error: "forbidden" };
@@ -384,7 +431,6 @@ export async function changeMemberEmail(
 // и себя удалить нельзя.
 export async function deleteMember(memberId: string): Promise<{ ok: boolean; error?: string }> {
   const session = await requireAdmin();
-  const orgId = session.organization!.id;
   const { userId, error } = await resolveMemberUser(memberId);
   if (!userId) return { ok: false, error };
   if (userId === session.userId) return { ok: false, error: "error" };
@@ -395,13 +441,19 @@ export async function deleteMember(memberId: string): Promise<{ ok: boolean; err
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
-  // Рвём связь с кадровой записью этой организации (auth-юзер может жить в другой орг).
+  // Из компании — целиком, во всех депо (127); функция чистит и ответственных.
+  const supabase = await createClient();
+  const { error: rpcErr } = await supabase.rpc("company_delete_member", {
+    p_company: session.company!.id,
+    p_user: userId,
+  });
+  if (rpcErr) return { ok: false, error: rpcErr.message.includes("owner_protected") ? "forbidden" : "error" };
+  // Рвём связь с кадровыми записями компании (auth-юзер может жить в другой компании).
   await admin
     .from("employees")
     .update({ user_id: null })
-    .eq("organization_id", orgId)
+    .in("organization_id", session.depots.map((d) => d.id))
     .eq("user_id", userId);
-  await admin.from("organization_members").delete().eq("id", memberId).eq("organization_id", orgId);
   const { data: others } = await admin
     .from("organization_members")
     .select("id")
@@ -418,22 +470,22 @@ export async function deleteMember(memberId: string): Promise<{ ok: boolean; err
 export async function setMemberActive(memberId: string, active: boolean) {
   const session = await requireAdmin();
   const supabase = await createClient();
-  const orgId = session.organization!.id;
 
   const { data: target } = await supabase
     .from("organization_members")
-    .select("is_owner")
+    .select("user_id, is_owner")
     .eq("id", memberId)
-    .eq("organization_id", orgId)
+    .in("organization_id", session.depots.map((d) => d.id))
     .maybeSingle();
   if (!target) throw new Error("Not found");
   if (target.is_owner) throw new Error("Cannot deactivate owner");
 
-  const { error } = await supabase
-    .from("organization_members")
-    .update({ is_active: active })
-    .eq("id", memberId)
-    .eq("organization_id", orgId);
-  if (error) throw new Error(error.message);
+  // Аккаунт отключается во всей компании, не в одном депо (127).
+  const { error } = await supabase.rpc("company_set_member_active", {
+    p_company: session.company!.id,
+    p_user: target.user_id as string,
+    p_active: active,
+  });
+  if (error) throw new Error(explainDbError(error));
   revalidatePath("/settings/team");
 }

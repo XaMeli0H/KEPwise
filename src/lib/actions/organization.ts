@@ -23,7 +23,8 @@ export async function setSupportAccess(enabled: boolean) {
       // Фиксируем момент согласия при включении.
       ...(enabled ? { support_consent_at: new Date().toISOString() } : {}),
     })
-    .eq("id", session.organization.id);
+    // Доступ провайдера — свойство компании: у депо пишем в головную (127).
+    .eq("id", session.company?.id ?? session.organization.id);
   if (error) throw new Error(error.message);
   revalidatePath("/settings");
 }

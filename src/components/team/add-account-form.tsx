@@ -8,10 +8,21 @@ import { type ModuleAccess, type ModuleLevel } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 import { reportActionError } from "@/lib/i18n/action-errors";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
+import type { DepotInfo } from "@/lib/auth/active-org";
 
-export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
+export function AddAccountForm({
+  viewerIsOwner,
+  depots = [],
+  currentDepotId,
+}: {
+  viewerIsOwner: boolean;
+  /** Депо компании (127): выбор показываем, когда их больше одного. */
+  depots?: DepotInfo[];
+  currentDepotId?: string;
+}) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const [depotIds, setDepotIds] = useState<string[]>(currentDepotId ? [currentDepotId] : []);
   const [pending, start] = useGuardedSubmit();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -31,7 +42,7 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
     if (!name.trim() || !email.trim()) return;
     setError("");
     start(async () => {
-      const res = await inviteAccount({ fullName: name, email, moduleAccess: access });
+      const res = await inviteAccount({ fullName: name, email, moduleAccess: access, depotIds });
       const invitedEmail = email.trim();
       // Письмо могло уйти и при последующем сбое (например, вставки членства) —
       // не врём, что ничего не произошло, иначе админ заведёт второй аккаунт.
@@ -76,6 +87,31 @@ export function AddAccountForm({ viewerIsOwner }: { viewerIsOwner: boolean }) {
       <input className={field} placeholder={t("accountName")} value={name} onChange={(e) => setName(e.target.value)} required />
       <input className={field} type="email" placeholder={t("accountEmail")} value={email} onChange={(e) => setEmail(e.target.value)} required />
       <p className="text-xs text-muted-foreground">{t("inviteHintEmail")}</p>
+
+      {depots.length > 1 && (
+        <div className="border-t border-border pt-3">
+          <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t("depotAccess")}</p>
+          {access.admin === "edit" ? (
+            <p className="text-xs text-muted-foreground">{t("depotAccessAll")}</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {depots.map((d) => (
+                <label key={d.id} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs">
+                  <input
+                    type="checkbox"
+                    className="size-4"
+                    checked={depotIds.includes(d.id)}
+                    onChange={(e) =>
+                      setDepotIds((prev) => (e.target.checked ? [...new Set([...prev, d.id])] : prev.filter((x) => x !== d.id)))
+                    }
+                  />
+                  {d.name}
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="space-y-2 border-t border-border pt-3">
         <ModuleAccessPicker value={access} onChange={setAccess} />

@@ -13,6 +13,8 @@ const base: SessionContext = {
   supportMode: false,
   supportExpiresAt: null,
   billing: null,
+  company: null,
+  depots: [],
 };
 
 const member = (module_access: Record<string, string>, is_owner = false) =>

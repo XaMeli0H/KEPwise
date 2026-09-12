@@ -196,8 +196,10 @@ async function main() {
     );
   }
 
+  const userIdByEmail = new Map<string, string>();
   for (const user of USERS) {
     const userId = await ensureUser(user.email, user.password, user.name);
+    userIdByEmail.set(user.email, userId);
     await supabase.from("profiles").upsert({
       id: userId,
       full_name: user.name,
@@ -291,6 +293,72 @@ async function main() {
       if (empErr) throw new Error(`employees insert failed (${what}): ${empErr.message}`);
     }
     console.log("Inserted", employees.length + office.length, "employees");
+  }
+
+  // ——— Депо (127): «Depot Süd» — вторая площадка GLS Pilot.
+  //
+  // Владелец и админы компании попадают туда сами (как делает create_depot),
+  // eval — в обоих депо (переключатель), petru — только в головной: на нём
+  // проверяется «про второе депо не знает». Пара машин и людей — чтобы счётчики
+  // в списке депо и переключение показывали разные данные.
+  {
+    const { data: existingDepot } = await supabase
+      .from("organizations")
+      .select("id")
+      .eq("parent_id", orgId)
+      .eq("name", "Depot Süd")
+      .maybeSingle();
+    let depotId = existingDepot?.id as string | undefined;
+    if (!depotId) {
+      const { data: dep, error: depErr } = await supabase
+        .from("organizations")
+        .insert({ name: "Depot Süd", parent_id: orgId, timezone: "Europe/Berlin", vehicle_limit: 60, carrier: "GLS" })
+        .select("id")
+        .single();
+      if (depErr) throw depErr;
+      depotId = dep.id as string;
+      const { data: heads } = await supabase
+        .from("organization_members")
+        .select("user_id, module_access, is_owner, is_active, ai_model")
+        .eq("organization_id", orgId);
+      const evalId = userIdByEmail.get("eval@kepwise.local");
+      const rows = (heads ?? [])
+        .filter((m) => m.is_owner || (m.module_access as { admin?: string })?.admin === "edit" || m.user_id === evalId)
+        .map((m) => ({ ...m, organization_id: depotId }));
+      const { error: memErr } = await supabase
+        .from("organization_members")
+        .upsert(rows, { onConflict: "organization_id,user_id" });
+      if (memErr) throw memErr;
+      const { error: vErr } = await supabase.from("vehicles").insert(
+        [1, 2, 3].map((n) => ({
+          organization_id: depotId,
+          fleet_number: `S-${String(n).padStart(2, "0")}`,
+          plate_number: `M-KEP ${2000 + n}`,
+          vehicle_type: "van",
+          make: "Ford",
+          model: "Transit",
+          year: 2021 + n,
+          fuel_type: "diesel",
+          current_odometer: 40000 + n * 3000,
+          last_service_odometer: 30000 + n * 3000,
+          service_interval_km: 15000,
+          status: "at_base",
+        })),
+      );
+      if (vErr) throw vErr;
+      const { error: eErr } = await supabase.from("employees").insert(
+        ["Sami Öztürk", "Luca Bianchi", "Ana Petrescu", "Jonas Weber"].map((name, i) => ({
+          organization_id: depotId,
+          full_name: name,
+          employee_code: `S-D${String(i + 1).padStart(2, "0")}`,
+          job_role: "driver",
+          vacation_days_per_year: 24,
+          vacation_prorated: true,
+        })),
+      );
+      if (eErr) throw eErr;
+      console.log("Created depot «Depot Süd» with 3 vehicles and 4 employees");
+    }
   }
 
   // ——— Marktzugang (Postgesetz §§ 4–6): категории занятости, профиль,

@@ -5,7 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { resolveRequestLocale } from "@/lib/i18n/messages";
 import { deriveBillingContext, grandfatheredContext } from "@/lib/billing/access";
 import { notifyBillingReadError } from "@/lib/billing/alert-server";
-import type { BillingContext, SessionContext, Subscription } from "@/types/database";
+import type { BillingContext, CompanyInfo, Organization, OrganizationMember, SessionContext, Subscription } from "@/types/database";
+import { companyIdOf, depotsFor, resolveActiveOrg, type DepotInfo } from "./active-org";
 
 // Wrapped in React cache(): deduped per request, so the (app) layout and the
 // page it renders share ONE session lookup instead of querying Supabase twice.
@@ -42,47 +43,84 @@ export const getSessionContext = cache(
     if (!userId) return null;
 
     // profile / membership / platform-admin — все зависят только от userId.
-    const [{ data: profile }, { data: membership }, { data: platformRow }] = await Promise.all([
+    // Членств может быть несколько (депо, 127): читаем все активные в
+    // детерминированном порядке.
+    const [{ data: profile }, { data: membershipRows }, { data: platformRow }] = await Promise.all([
       supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
       supabase
         .from("organization_members")
         .select("*")
         .eq("user_id", userId)
         .eq("is_active", true)
-        .limit(1)
-        .maybeSingle(),
+        .order("created_at", { ascending: true }),
       supabase.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle(),
     ]);
+    const memberships = (membershipRows ?? []) as OrganizationMember[];
     const isPlatformAdmin = Boolean(platformRow);
 
     const cookieStore = await cookies();
+    const cookieOrg = cookieStore.get("kepwise-active-org")?.value ?? null;
 
-    // Активная организация. Обычный юзер — своя. Платформенный админ выбирает
-    // ТОЛЬКО через куку kepwise-active-org (вкл. свою фирму); без куки — кабинет.
+    // Активная организация. Обычный юзер — cookie среди своих членств, иначе
+    // первое членство (active-org.ts). Платформенный админ выбирает ТОЛЬКО
+    // через куку (вкл. свою фирму); без куки — кабинет.
     // Один запрос на путь: кука валидируется сразу загрузкой полной строки организации.
-    let activeOrgId = isPlatformAdmin ? null : (membership?.organization_id ?? null);
-    let organization = null;
+    let activeOrgId = isPlatformAdmin ? null : resolveActiveOrg(memberships, cookieOrg);
+    let organization: (Organization & { subscriptions?: Subscription[] | null }) | null = null;
+    // Головная организация активного депо: подписка, AVV и доступ провайдера
+    // живут на ней. Для головной — она сама.
+    let head: (Organization & { subscriptions?: Subscription[] | null }) | null = null;
     if (isPlatformAdmin) {
-      const cookieOrg = cookieStore.get("kepwise-active-org")?.value;
       if (cookieOrg) {
         const { data } = await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", cookieOrg).maybeSingle();
-        // Клиент вправе отозвать доступ в любой момент, а кука активной орг живёт
-        // 30 дней. Без этой проверки оператор, вошедший ДО отключения, продолжал
-        // бы открывать страницы клиента — обещание «выключил и всё» не работало.
-        // Своя организация под тумблер не попадает: там членство, а не поддержка.
-        const ownOrg = membership?.organization_id === data?.id;
-        if (data && (ownOrg || data.support_access_enabled)) {
-          organization = data;
-          activeOrgId = data.id as string;
+        if (data) {
+          head = data.parent_id
+            ? (await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", data.parent_id).maybeSingle()).data
+            : data;
+          // Клиент вправе отозвать доступ в любой момент, а кука активной орг живёт
+          // 30 дней. Без этой проверки оператор, вошедший ДО отключения, продолжал
+          // бы открывать страницы клиента — обещание «выключил и всё» не работало.
+          // Своя организация под тумблер не попадает: там членство, а не поддержка.
+          // Тумблер — свойство компании: у депо читаем головную.
+          const ownOrg = memberships.some((m) => m.organization_id === data.id);
+          if (ownOrg || head?.support_access_enabled) {
+            organization = data;
+            activeOrgId = data.id as string;
+          }
         }
       }
     } else if (activeOrgId) {
       const { data } = await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", activeOrgId).maybeSingle();
       organization = data;
+      head = data?.parent_id
+        ? (await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", data.parent_id).maybeSingle()).data
+        : data;
     }
     // Членство релевантно только для своей орг; в чужой (для платформенного админа) — null.
-    const effectiveMembership =
-      membership && membership.organization_id === activeOrgId ? membership : null;
+    const effectiveMembership = memberships.find((m) => m.organization_id === activeOrgId) ?? null;
+
+    // Компания и депо человека. Депо — только с членством: о депо без доступа
+    // человек не узнаёт нигде. Платформенный админ в чужой компании видит все
+    // её депо (они ему доступны и без членства).
+    let company: CompanyInfo | null = null;
+    let depots: DepotInfo[] = [];
+    if (organization && head) {
+      company = {
+        id: head.id,
+        name: head.name,
+        avv_accepted_at: head.avv_accepted_at ?? null,
+        support_access_enabled: Boolean(head.support_access_enabled),
+      };
+      const companyId = companyIdOf(organization);
+      const { data: orgRows } = await supabase
+        .from("organizations")
+        .select("id, name, parent_id")
+        .or(`id.eq.${companyId},parent_id.eq.${companyId}`);
+      const rows = (orgRows ?? []) as { id: string; name: string; parent_id: string | null }[];
+      depots = effectiveMembership
+        ? depotsFor(rows, memberships, companyId)
+        : depotsFor(rows, rows.map((r) => ({ organization_id: r.id, created_at: "" })), companyId);
+    }
 
     // Наблюдатель: платформенный админ в чужой орг (без членства) — только чтение.
     // Запись открывает активная сессия поддержки (platform_support_sessions).
@@ -121,10 +159,12 @@ export const getSessionContext = cache(
     // каждой странице и каждом действии это минус один поход в базу. Ошибку
     // чтения здесь не отличить от «строки нет» — PostgREST отдаёт пустой
     // список; в обоих случаях полный доступ, как и раньше при отсутствии строки.
+    // Подписка — на компании: у депо берём строку головной (127).
     let billing: BillingContext | null = null;
     if (organization) {
-      const subRows = (organization as { subscriptions?: Subscription[] | null }).subscriptions;
-      delete (organization as { subscriptions?: unknown }).subscriptions;
+      const subRows = (head ?? organization).subscriptions;
+      delete organization.subscriptions;
+      if (head) delete head.subscriptions;
       try {
         billing = deriveBillingContext(subRows?.[0] ?? null, new Date());
       } catch (e) {
@@ -144,6 +184,8 @@ export const getSessionContext = cache(
       supportMode,
       supportExpiresAt,
       billing,
+      company,
+      depots,
     };
   },
 );

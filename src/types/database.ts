@@ -1,3 +1,4 @@
+import type { DepotInfo } from "@/lib/auth/active-org";
 export type VehicleStatus =
   | "active"
   | "at_base"
@@ -214,7 +215,17 @@ export interface Organization {
   avv_accepted_at: string | null;
   avv_accepted_by: string | null;
   avv_accepted_ip: string | null;
+  /** Головная организация (компания) для депо; null — сама компания (127). */
+  parent_id: string | null;
   created_at: string;
+}
+
+/** Компания активной организации — то, что общее у всех её депо. */
+export interface CompanyInfo {
+  id: string;
+  name: string;
+  avv_accepted_at: string | null;
+  support_access_enabled: boolean;
 }
 
 export interface Profile {
@@ -891,6 +902,10 @@ export interface SessionContext {
   supportExpiresAt: string | null;
   // Биллинг-контекст активной орг (гейт доступа). null для платформенного кабинета без активной орг.
   billing: BillingContext | null;
+  /** Компания активной организации (головная); null без активной орг. */
+  company: CompanyInfo | null;
+  /** Депо человека внутри компании (только с членством), головная первой. */
+  depots: DepotInfo[];
 }
 
 // ===== Marktzugang (Postgesetz §§ 4–6, Anbieterverzeichnis Bundesnetzagentur) =====

@@ -141,7 +141,7 @@ export default async function AppLayout({
   // Блокирующий экран при входе: владелец/админ должен принять Договор обработки данных (AVV)
   // до начала работы. Платформенного админа и обычных сотрудников не блокируем.
   const needsAvv =
-    isAdmin(session) && !session.isPlatformAdmin && !session.organization?.avv_accepted_at;
+    isAdmin(session) && !session.isPlatformAdmin && !(session.company?.avv_accepted_at ?? session.organization?.avv_accepted_at);
 
   // Ассистент (`assistantOn` считан выше): fail-soft — без ключа ИИ или без
   // права «ИИ-ассистент» (module_access.ai = 'none') виджет не рендерится.
@@ -169,6 +169,7 @@ export default async function AppLayout({
         activeOrgId={session.organization?.id ?? null}
         supportAccessEnabled={session.organization?.support_access_enabled ?? false}
         supportReasonPrefill={lastEnterReason}
+        depots={session.depots}
         feedbackCount={feedbackCount}
         bell={
           // Ожидающий запрос доступа — это уведомление: +1 к бейджу, чтобы

@@ -16,30 +16,58 @@ import { reportActionError } from "@/lib/i18n/action-errors";
 import { CredentialField } from "@/components/settings/credential-field";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import type { DepotInfo } from "@/lib/auth/active-org";
 
 export function MemberAccessForm({
   member,
   viewerIsOwner,
   email,
   inviteAccepted,
+  depots = [],
+  depotIds = [],
 }: {
   member: OrganizationMember;
   viewerIsOwner: boolean;
   email?: string;
   inviteAccepted: boolean;
+  /** Депо компании (127); галочки показываем, когда их больше одного. */
+  depots?: DepotInfo[];
+  /** Депо с доступом у этого человека. */
+  depotIds?: string[];
 }) {
   const { t } = useI18n();
   const [pending, start] = useTransition();
   const [access, setAccess] = useState<ModuleAccess>(member.module_access ?? {});
+  const [mine, setMine] = useState<string[]>(depotIds);
+  const [depotError, setDepotError] = useState("");
   const [twoFaReset, setTwoFaReset] = useState(false);
   const [inviteResent, setInviteResent] = useState(false);
   const [inviteError, setInviteError] = useState("");
   const { confirm, dialog } = useConfirm();
 
-  // Каждое изменение сразу сохраняется на сервере (как и раньше).
-  function apply(next: ModuleAccess) {
+  // Каждое изменение сразу сохраняется на сервере (как и раньше). Депо
+  // уходят тем же вызовом: права и доступ к депо — одна функция базы.
+  function apply(next: ModuleAccess, nextDepots: string[] = mine) {
     setAccess(next);
-    start(() => updateMemberAccess(member.id, next));
+    start(async () => {
+      try {
+        await updateMemberAccess(member.id, next, nextDepots);
+      } catch (e) {
+        setDepotError(t(reportActionError(e instanceof Error ? e.message : "error")));
+      }
+    });
+  }
+
+  function toggleDepot(id: string, on: boolean) {
+    setDepotError("");
+    const next = on ? [...new Set([...mine, id])] : mine.filter((d) => d !== id);
+    // Последнее депо снять нельзя: без единого депо человек не входит никуда.
+    if (next.length === 0) {
+      setDepotError(t("depotAtLeastOne"));
+      return;
+    }
+    setMine(next);
+    apply(access, next);
   }
 
   function setLevel(key: string, value: "" | ModuleLevel) {
@@ -63,7 +91,32 @@ export function MemberAccessForm({
 
   return (
     <div className="space-y-2">
-      <ModuleAccessPicker value={access} onChange={apply} disabled={pending} />
+      <ModuleAccessPicker value={access} onChange={(next) => apply(next)} disabled={pending} />
+
+      {depots.length > 1 && (
+        <div className="border-t border-border pt-3">
+          <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t("depotAccess")}</p>
+          {access.admin === "edit" ? (
+            <p className="text-xs text-muted-foreground">{t("depotAccessAll")}</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {depots.map((d) => (
+                <label key={d.id} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs">
+                  <input
+                    type="checkbox"
+                    className="size-4"
+                    disabled={pending}
+                    checked={mine.includes(d.id)}
+                    onChange={(e) => toggleDepot(d.id, e.target.checked)}
+                  />
+                  {d.name}
+                </label>
+              ))}
+            </div>
+          )}
+          {depotError && <p className="mt-1 text-xs text-danger">{depotError}</p>}
+        </div>
+      )}
 
       {viewerIsOwner && (
         <label className="flex items-center justify-between gap-3 border-t border-border pt-3 text-sm font-medium">

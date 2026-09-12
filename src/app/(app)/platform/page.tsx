@@ -121,6 +121,12 @@ export default async function PlatformPage() {
     .order("period_start", { ascending: false })
     .limit(12);
   const ownOrgIds = new Set((ownMemberships ?? []).map((m) => m.organization_id as string));
+  // Порядок карточек: компания, под ней её депо (127).
+  const allOrgs = (orgs as Organization[] | null) ?? [];
+  const orgById = new Map(allOrgs.map((o) => [o.id, o]));
+  const orderedOrgs = allOrgs
+    .filter((o) => !o.parent_id)
+    .flatMap((head) => [head, ...allOrgs.filter((o) => o.parent_id === head.id)]);
   const pendingReqOrgIds = new Set((pendingReqs ?? []).map((r) => r.organization_id as string));
   const feedbackRows = (feedback as FeedbackMessage[] | null) ?? [];
   const photoUrls = await getSignedUrls(
@@ -135,6 +141,11 @@ export default async function PlatformPage() {
   };
   const vCount = count(vrows);
   const mCount = count(mrows);
+  const companyVehicles = new Map<string, number>();
+  for (const o of allOrgs) {
+    const headId = o.parent_id ?? o.id;
+    companyVehicles.set(headId, (companyVehicles.get(headId) ?? 0) + (vCount.get(o.id) ?? 0));
+  }
   const aiUsageByOrg = new Map(
     (aiRows ?? []).map((r) => [
       r.organization_id as string,
@@ -206,12 +217,14 @@ export default async function PlatformPage() {
       <div>
         <p className="mb-2 text-sm font-medium">{t(locale, "allOrganizations")}</p>
         <div className="space-y-2">
-          {((orgs as Organization[] | null) ?? []).map((o) => (
+          {/* Депо (127) — под своей компанией; машины компании — сумма по депо. */}
+          {orderedOrgs.map((o) => (
             <OrgRow
               key={o.id}
               org={o}
+              depotOf={o.parent_id ? (orgById.get(o.parent_id)?.name ?? null) : null}
               requestPending={pendingReqOrgIds.has(o.id)}
-              vehicles={vCount.get(o.id) ?? 0}
+              vehicles={o.parent_id ? (vCount.get(o.id) ?? 0) : (companyVehicles.get(o.id) ?? 0)}
               members={mCount.get(o.id) ?? 0}
               aiUsed={aiUsageByOrg.get(o.id)?.count ?? 0}
               aiTokens={{

@@ -9,6 +9,7 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "notFound",
   "alreadyLinked",
   "emailExists",
+  "errAlreadyInCompany",
   "emailInvalid",
   "serviceKeyMissing",
   "inviteRateLimited",

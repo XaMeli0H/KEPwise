@@ -38,6 +38,7 @@ export default async function SettingsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
+  const inDepot = Boolean(session.organization.parent_id);
 
   // Read the active theme/style from cookies — the same source the root layout
   // renders from — so the highlighted button always matches what's on screen.
@@ -171,6 +172,15 @@ export default async function SettingsPage() {
           desc={t(locale, "telemDesc")}
         />
       )}
+      {/* Депо (127): список площадок компании, создание, переименование. */}
+      {isAdmin(session) && session.company && (
+        <HubLink
+          href="/settings/depots"
+          icon="grid"
+          title={t(locale, "depots")}
+          desc={t(locale, "depotsDesc")}
+        />
+      )}
       {aiUsage && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium"><AppIcon name="sparkles" className="inline size-4 -translate-y-px" /> {t(locale, "aiUsageTitle")}</p>
@@ -235,6 +245,14 @@ export default async function SettingsPage() {
           )}
         </section>
       )}
+      {/* Договор, доступ провайдера и его журнал — свойства компании (127):
+          в депо их нет, только подсказка, где искать. */}
+      {inDepot && (
+        <p className="rounded-2xl border border-dashed border-border p-4 text-xs text-muted-foreground">
+          {t(locale, "depotNoticeSettingsHead")}
+        </p>
+      )}
+      {!inDepot && (
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-3 text-sm font-medium"><AppIcon name="support" className="inline size-4 -translate-y-px" /> {t(locale, "supportSectionTitle")}</p>
         <SupportSection
@@ -243,13 +261,14 @@ export default async function SettingsPage() {
           isAdmin={isAdmin(session)}
         />
       </section>
-      {isAdmin(session) && (
+      )}
+      {!inDepot && isAdmin(session) && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium"><AppIcon name="file" className="inline size-4 -translate-y-px" /> {t(locale, "dpaTitle")}</p>
           <AvvAcceptForm acceptedAt={session.organization.avv_accepted_at} />
         </section>
       )}
-      {isAdmin(session) && (
+      {!inDepot && isAdmin(session) && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-1 text-sm font-medium"><AppIcon name="shield" className="inline size-4 -translate-y-px" /> {t(locale, "providerAccessTitle")}</p>
           <p className="mb-3 text-xs text-muted-foreground">{t(locale, "providerAccessHint")}</p>

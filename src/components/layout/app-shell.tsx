@@ -1,5 +1,7 @@
 "use client";
 
+import { DepotSwitcher } from "@/components/layout/depot-switcher";
+import type { DepotInfo } from "@/lib/auth/active-org";
 import Link, { useLinkStatus } from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -59,6 +61,7 @@ export function AppShell({
   supportReasonPrefill = "",
   feedbackCount = 0,
   bell = null,
+  depots = [],
 }: {
   children: React.ReactNode;
   canEmployees?: boolean;
@@ -76,6 +79,8 @@ export function AppShell({
   feedbackCount?: number;
   /** Колокольчик с бейджем — серверный элемент из layout (см. reminder-bell.tsx). */
   bell?: React.ReactNode;
+  /** Депо человека внутри компании (127); переключатель — только если их больше одного. */
+  depots?: DepotInfo[];
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -185,6 +190,8 @@ export function AppShell({
           {bell}
         </div>
       </header>
+
+      {activeOrgId && depots.length > 1 && <DepotSwitcher depots={depots} activeId={activeOrgId} />}
 
       {isPlatformAdmin && activeOrgName && (
         <div

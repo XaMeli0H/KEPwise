@@ -52,14 +52,33 @@ export default async function TeamSettingsPage() {
     );
   }
 
-  const { data: members } = await supabase
-    .from("organization_members")
-    .select("*")
-    .eq("organization_id", session.organization.id)
-    .eq("is_active", true);
+  // Команда — на уровне компании (127): человек → его депо. Строка членства
+  // для действий берётся из активного депо, если он там есть, иначе первая.
+  const depotIds = session.depots.map((d) => d.id);
+  const { data: companyRows } = await supabase.rpc("company_members", { p_company: session.company!.id });
+  type CompanyMemberRow = {
+    user_id: string; is_owner: boolean; is_active: boolean; module_access: OrganizationMember["module_access"];
+    ai_model: string | null; depot_ids: string[]; member_ids: string[]; created_at: string;
+  };
+  const members: (OrganizationMember & { depotIds: string[] })[] = ((companyRows ?? []) as CompanyMemberRow[])
+    .filter((r) => r.is_active)
+    .map((r) => {
+      const at = r.depot_ids.indexOf(session.organization!.id);
+      return {
+        id: at >= 0 ? r.member_ids[at] : r.member_ids[0],
+        organization_id: at >= 0 ? session.organization!.id : r.depot_ids[0],
+        user_id: r.user_id,
+        is_owner: r.is_owner,
+        module_access: r.module_access ?? {},
+        ai_model: r.ai_model,
+        is_active: r.is_active,
+        created_at: r.created_at,
+        depotIds: r.depot_ids,
+      };
+    });
 
   const profiles = await Promise.all(
-    ((members as OrganizationMember[]) ?? []).map(async (m) => {
+    members.map(async (m) => {
       const { data } = await supabase
         .from("profiles")
         .select("*")
@@ -69,11 +88,12 @@ export default async function TeamSettingsPage() {
     }),
   );
 
-  // Привязки к сотрудникам: user_id → сотрудник (для метки «Сотрудник: {name}»).
+  // Привязки к сотрудникам: user_id → сотрудник (для метки «Сотрудник: {name}»),
+  // по всем депо компании.
   const { data: linkedEmployees } = await supabase
     .from("employees")
     .select("id, user_id, full_name")
-    .eq("organization_id", session.organization.id)
+    .in("organization_id", depotIds)
     .not("user_id", "is", null);
   const employeeByUserId = new Map(
     (linkedEmployees ?? []).map((e) => [e.user_id as string, e]),
@@ -101,7 +121,7 @@ export default async function TeamSettingsPage() {
     <div>
       <h1 className="mb-4 text-xl font-semibold">{t(locale, "team")}</h1>
       <div className="mb-4">
-        <AddAccountForm viewerIsOwner={viewerIsOwner} />
+        <AddAccountForm viewerIsOwner={viewerIsOwner} depots={session.depots} currentDepotId={session.organization.id} />
       </div>
 
       {/* Правила приёма живут здесь, а не в общем списке настроек: это устройство
@@ -151,6 +171,11 @@ export default async function TeamSettingsPage() {
                     {t(locale, "inviteNotAccepted")}
                   </span>
                 )}
+                {session.depots.length > 1 && (
+                  <span className="text-xs text-muted-foreground">
+                    · {tFormat(locale, "depotInCount", { count: String(member.depotIds.length) })}
+                  </span>
+                )}
                 {linkedEmployee && (
                   <Link
                     href={`/employees/${linkedEmployee.id}`}
@@ -170,6 +195,8 @@ export default async function TeamSettingsPage() {
                   viewerIsOwner={viewerIsOwner}
                   email={email}
                   inviteAccepted={accepted}
+                  depots={session.depots}
+                  depotIds={member.depotIds}
                 />
               </div>
             </details>

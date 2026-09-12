@@ -421,6 +421,11 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
     return { ok: false, error: "serviceKeyMissing" };
   }
 
+  // Компания с депо не удаляется целиком (parent_id on delete restrict, 127):
+  // сначала депо по одному — так случайный клик не сносит несколько площадок.
+  const { data: children } = await admin.from("organizations").select("id").eq("parent_id", orgId).limit(1);
+  if (children?.length) return { ok: false, error: "error" };
+
   // Соберём участников до удаления, чтобы потом подчистить их auth-аккаунты.
   const { data: members } = await admin
     .from("organization_members")
@@ -452,6 +457,12 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
 }
 
 // Хост: сменить email (логин) владельца компании.
+/** Головная организация для депо (127): владелец и подписка живут на ней. */
+async function headOrgId(admin: ReturnType<typeof createAdminClient>, orgId: string): Promise<string> {
+  const { data } = await admin.from("organizations").select("parent_id").eq("id", orgId).maybeSingle();
+  return (data?.parent_id as string | null) ?? orgId;
+}
+
 export async function setOwnerEmail(
   orgId: string,
   email: string,
@@ -467,7 +478,7 @@ export async function setOwnerEmail(
   const { data: owner } = await admin
     .from("organization_members")
     .select("user_id")
-    .eq("organization_id", orgId)
+    .eq("organization_id", await headOrgId(admin, orgId))
     .eq("is_owner", true)
     .maybeSingle();
   if (!owner) return { ok: false, error: "notFound" };
@@ -498,7 +509,7 @@ export async function resendOwnerInvite(
   const { data: owner } = await admin
     .from("organization_members")
     .select("user_id")
-    .eq("organization_id", orgId)
+    .eq("organization_id", await headOrgId(admin, orgId))
     .eq("is_owner", true)
     .maybeSingle();
   if (!owner) return { ok: false, error: "notFound" };

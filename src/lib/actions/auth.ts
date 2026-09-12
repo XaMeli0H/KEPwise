@@ -52,21 +52,26 @@ export async function signIn(formData: FormData) {
       data: { user },
     } = await supabase.auth.getUser();
     if (user) {
-      const { data: m } = await supabase
+      const { data: owned } = await supabase
         .from("organization_members")
         .select("organization_id")
         .eq("user_id", user.id)
         .eq("is_active", true)
-        .eq("is_owner", true)
-        .limit(1)
-        .maybeSingle();
-      if (m?.organization_id) {
-        const { data: org } = await supabase
-          .from("organizations")
-          .select("avv_accepted_at")
-          .eq("id", m.organization_id)
-          .maybeSingle();
-        if (org && !org.avv_accepted_at) {
+        .eq("is_owner", true);
+      const ownedIds = (owned ?? []).map((r) => r.organization_id as string);
+      // AVV принимает компания, а не депо (127): владелец есть и в дочерних
+      // строках, но юридическая запись ложится на головную.
+      const { data: org } = ownedIds.length
+        ? await supabase
+            .from("organizations")
+            .select("id, avv_accepted_at")
+            .in("id", ownedIds)
+            .is("parent_id", null)
+            .limit(1)
+            .maybeSingle()
+        : { data: null };
+      if (org) {
+        if (!org.avv_accepted_at) {
           const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
           await supabase
             .from("organizations")
@@ -75,7 +80,7 @@ export async function signIn(formData: FormData) {
               avv_accepted_by: user.id,
               avv_accepted_ip: ip,
             })
-            .eq("id", m.organization_id);
+            .eq("id", org.id);
         }
       }
     }

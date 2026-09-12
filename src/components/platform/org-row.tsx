@@ -55,6 +55,7 @@ const SUB_STATUS_TONE: Record<SubscriptionStatus, string> = {
 
 export function OrgRow({
   org,
+  depotOf = null,
   requestPending,
   vehicles,
   members,
@@ -79,6 +80,8 @@ export function OrgRow({
     support_access_enabled: boolean;
     created_at: string;
   };
+  /** Депо (127): имя компании, под которой оно висит; null — сама компания. */
+  depotOf?: string | null;
   /** Висит pending-запрос на наблюдение для этой организации. */
   requestPending: boolean;
   vehicles: number;
@@ -252,7 +255,12 @@ export function OrgRow({
         <div className="min-w-0 flex-1 space-y-1.5">
           <p className="flex flex-wrap items-center gap-1.5 font-semibold">
             {isActive && <span className="text-amber-500">●</span>}
-            <span className="truncate">{org.name}</span>
+            <span className="truncate">{depotOf ? `↳ ${org.name}` : org.name}</span>
+            {depotOf && (
+              <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
+                {t("depots")} · {depotOf}
+              </span>
+            )}
             {org.carrier && (
               <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
                 {org.carrier}
