@@ -28,7 +28,7 @@ export default async function CardsPage() {
         <HubLink
           href="/fuel"
           icon="fuel"
-          title={t(locale, "fuel")}
+          title={t(locale, "cardsFuelLog")}
           desc={t(locale, "cardsFuelDesc")}
         />
       )}

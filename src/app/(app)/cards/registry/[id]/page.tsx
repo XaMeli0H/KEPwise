@@ -8,7 +8,8 @@ import { getCard } from "@/lib/cards/query";
 import { daysUntilExpiry, limitProgress, limitTone } from "@/lib/cards/logic";
 import { FC_HEALTH_KEY, FC_HEALTH_TONE, TONE_PILL, TONE_RAIL } from "@/lib/cards/labels";
 import { CardForm } from "@/components/cards/card-form";
-import { CardHandoverForm } from "@/components/cards/card-handover-form";
+import Link from "next/link";
+import { CARD_FUEL_KEY, cardBadgeVisible } from "@/lib/cards/units";
 import { CardPinBox } from "@/components/cards/card-pin-box";
 import { CardStatusButtons } from "@/components/cards/card-status-buttons";
 
@@ -24,16 +25,21 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const data = await getCard(session.organization.id, id, today);
   if (!data) notFound();
-  const { card, handovers, pinAccess, hasPin, drivers, months, years } = data;
+  const { card, handovers, pinAccess, hasPin, months, years } = data;
   const tone = FC_HEALTH_TONE[card.health];
   const days = daysUntilExpiry(card.valid_until, today);
-  const limitPct = limitProgress(card.spentInMonth, card.monthly_limit_liters);
+  const limitPct = card.metricsApply ? limitProgress(card.spentInMonth, card.monthly_limit_liters) : null;
+  const unit = card.unit;
+  const canHandOver = canEdit && card.status === "active";
 
   return (
     <div className="space-y-3">
       <div>
         <h1 className="text-xl font-semibold">{card.card_number}</h1>
-        <p className="text-sm text-muted-foreground">{card.provider}</p>
+        <p className="text-sm text-muted-foreground">
+          {card.provider}
+          {cardBadgeVisible(card.fuel_type) && ` · ${t(locale, CARD_FUEL_KEY[card.fuel_type])}`}
+        </p>
       </div>
 
       <div className="rounded-2xl bg-card p-4 shadow-sm">
@@ -65,6 +71,7 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
               {tFormat(locale, "fcLimitRow", {
                 spent: formatNumber(card.spentInMonth, locale, 0),
                 limit: formatNumber(card.monthly_limit_liters ?? 0, locale, 0),
+                unit: t(locale, unit.unit),
               })}
             </p>
           </>
@@ -83,10 +90,10 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
                 <li key={m.month} className="flex items-center justify-between gap-3 py-2 text-sm">
                   <span className="text-xs text-muted-foreground">{m.month}</span>
                   <span className="tabular-nums">
-                    {formatNumber(m.liters, locale, 0)} {t(locale, "fuelLitersUnit")}
+                    {formatNumber(m.liters, locale, 0)} {t(locale, unit.unit)}
                     {m.lPer100 != null && (
                       <span className="ml-2 text-xs text-muted-foreground">
-                        {formatNumber(m.lPer100, locale, 1)} {t(locale, "fuelPer100")}
+                        {formatNumber(m.lPer100, locale, 1)} {t(locale, unit.per100)}
                       </span>
                     )}
                   </span>
@@ -101,7 +108,7 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
                     <li key={y.year} className="flex items-center justify-between text-sm">
                       <span className="text-muted-foreground">{y.year}</span>
                       <span className="font-medium tabular-nums">
-                        {formatNumber(y.liters, locale, 0)} {t(locale, "fuelLitersUnit")}
+                        {formatNumber(y.liters, locale, 0)} {t(locale, unit.unit)}
                       </span>
                     </li>
                   ))}
@@ -113,11 +120,15 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
         <p className="mt-2 text-xs text-muted-foreground">{t(locale, "fcHistoryHint")}</p>
       </div>
 
-      {canEdit && (
-        <div className="rounded-2xl bg-card p-4 shadow-sm">
-          <p className="mb-2 text-sm font-medium">{t(locale, "fcHandovers")}</p>
-          <CardHandoverForm cardId={card.id} drivers={drivers} holderId={card.current_holder_id} />
-        </div>
+      {/* Передачи делаются с реестра (меню «Передача карт»); отсюда — только
+          ссылка на тот же экран с этой картой. Заблокированной/утерянной нет. */}
+      {canHandOver && (
+        <Link
+          href={`/cards/handover?mode=${card.current_holder_id ? "return" : "issue"}&card=${card.id}`}
+          className="flex items-center justify-center rounded-2xl bg-card p-4 text-sm font-medium shadow-sm hover:bg-muted"
+        >
+          {t(locale, "fcTransferThis")}
+        </Link>
       )}
 
       <div className="rounded-2xl bg-card p-4 shadow-sm">

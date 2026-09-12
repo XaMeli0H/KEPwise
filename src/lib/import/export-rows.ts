@@ -238,7 +238,7 @@ export async function exportRows(
         await supabase
           .from("fuel_cards")
           .select(
-            "id, card_number, provider, valid_until, status, consumption_norm, monthly_limit_liters, current_holder_id, note",
+            "id, card_number, provider, fuel_type, valid_until, status, consumption_norm, monthly_limit_liters, current_holder_id, note",
           )
           .eq("organization_id", orgId)
           .order("card_number")
@@ -248,6 +248,7 @@ export async function exportRows(
         record_id: c.id,
         card_number: c.card_number,
         provider: c.provider,
+        fuel_type: c.fuel_type,
         valid_until: c.valid_until,
         status: c.status,
         consumption_norm: c.consumption_norm,

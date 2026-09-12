@@ -9,6 +9,7 @@ import { DEFAULT_ITEM_LABEL_KEY } from "@/lib/personnel/onboarding-items";
 import { getComplaints } from "@/lib/complaints/query";
 import { getFuelOverview } from "@/lib/fuel/query";
 import { FUEL_OVERVIEW_MONTHS, fuelWindowStart } from "@/lib/fuel/window";
+import { fuelUnitKeys } from "@/lib/fuel/units";
 import { ausweisValid } from "@/lib/marktzugang/calc";
 import {
   NACHWEIS_RULES,
@@ -288,7 +289,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         key: `fuel-${f.vehicleId}`,
         category: "fuel",
         title: vehicleTitle(f.plateNumber, f.make, f.model),
-        detail: f.latest.lPer100 != null ? `${f.latest.lPer100.toFixed(1)} L/100km` : "",
+        detail: f.latest.lPer100 != null ? `${f.latest.lPer100.toFixed(1)} ${t("de", fuelUnitKeys(f.fuelType).per100)}` : "",
         href: `/fuel/${f.vehicleId}`,
         severity: "yellow",
         actionRequired: false,

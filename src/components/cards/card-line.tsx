@@ -10,6 +10,8 @@ import { formatDate, formatNumber } from "@/lib/i18n/datetime";
 import { daysUntilExpiry, limitProgress, limitTone, overspendPct } from "@/lib/cards/logic";
 import { FC_HEALTH_KEY, FC_HEALTH_TONE, TONE_PILL, TONE_RAIL } from "@/lib/cards/labels";
 import type { CardRow } from "@/lib/cards/query";
+import { CARD_FUEL_KEY, cardBadgeVisible } from "@/lib/cards/units";
+import { AppIcon } from "@/components/ui/app-icon";
 
 /** Последние 4 знака номера отдельно — маска рисуется точками, как в макете. */
 function tail(cardNumber: string): string {
@@ -30,7 +32,8 @@ export function CardLine({
   const pct = overspendPct(card.actualConsumption, card.consumption_norm);
   const over = pct != null && pct > 0;
   const days = daysUntilExpiry(card.valid_until, today);
-  const limitPct = limitProgress(card.spentInMonth, card.monthly_limit_liters);
+  // AdBlue и карта не того рода топлива, что машина: цифр нет, полосу не рисуем.
+  const limitPct = card.metricsApply ? limitProgress(card.spentInMonth, card.monthly_limit_liters) : null;
   const overLimit = limitPct != null && limitPct > 100;
 
   // Карта у водителя, а расход считается по машине. Если машина не закреплена,
@@ -57,6 +60,19 @@ export function CardLine({
           </p>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</p>
         </div>
+
+        {/* Пометка топлива — только электро и AdBlue: дизель на 60 из 60 карт
+            был бы шумом и топил бы настоящие пилюли. */}
+        {cardBadgeVisible(card.fuel_type) && (
+          <span
+            className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+              card.fuel_type === "electric" ? "bg-success/15 text-success" : "bg-sky-100 text-sky-700"
+            }`}
+          >
+            {card.fuel_type === "electric" && <AppIcon name="zap" className="mr-0.5 inline size-3 -translate-y-px" />}
+            {t(locale, CARD_FUEL_KEY[card.fuel_type])}
+          </span>
+        )}
 
         {/* Пилюля — только когда с картой что-то не так: «Активна» на каждой
             строке была бы шумом и топила бы настоящие проблемы. */}
@@ -85,6 +101,7 @@ export function CardLine({
             {tFormat(locale, "fcLimitRow", {
               spent: formatNumber(card.spentInMonth, locale, 0),
               limit: formatNumber(card.monthly_limit_liters ?? 0, locale, 0),
+              unit: t(locale, card.unit.unit),
             })}
             {overLimit && ` · ${t(locale, "fcLimitOver")}`}
           </p>
@@ -93,12 +110,13 @@ export function CardLine({
 
       {/* Норма против факта — отношение, а не прогресс: число с бейджем.
           Месяц не дублируем: он один на весь список, в переключателе сверху. */}
-      {!dim && (
+      {!dim && card.metricsApply && (
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <span className="truncate text-xs text-muted-foreground">
             {card.consumption_norm != null && card.actualConsumption != null
               ? tFormat(locale, "fcNormOnly", {
                   norm: formatNumber(card.consumption_norm, locale, 1),
+                  unit: t(locale, card.unit.per100),
                 })
               : t(locale, "fcNoNormData")}
           </span>

@@ -366,11 +366,15 @@ export type FuelCardStatus = "active" | "blocked" | "lost" | "archived";
 export const FUEL_CARD_STATUSES: FuelCardStatus[] = ["active", "blocked", "lost", "archived"];
 export type FuelCardHandoverAction = "issued" | "returned";
 
+/** Топливо карты (124): для electric лимит и норма — в кВт·ч. */
+export type FuelCardFuelType = "diesel" | "petrol" | "electric" | "adblue";
+
 export interface FuelCard {
   id: string;
   organization_id: string;
   provider: string;
   card_number: string;
+  fuel_type: FuelCardFuelType;
   valid_until: string | null;
   status: FuelCardStatus;
   /** Норма расхода по карте, л/100 км. */
@@ -395,6 +399,8 @@ export interface FuelCardHandover {
   note: string;
   recorded_by: string;
   created_at: string;
+  /** Замена карты: две строки одной операции (124). */
+  operation_id: string | null;
 }
 
 export interface FuelCardPinAccess {

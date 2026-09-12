@@ -9,6 +9,7 @@ import { needsAttention, overspendPct } from "@/lib/cards/logic";
 import { CardForm } from "@/components/cards/card-form";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { CardLine } from "@/components/cards/card-line";
+import { CardHandoverMenu } from "@/components/cards/card-handover-menu";
 import { FleetSearchList } from "@/components/fleet/fleet-search-list";
 import { MonthSwitcher } from "@/components/cards/month-switcher";
 import { formatNumber, todayIn } from "@/lib/i18n/datetime";
@@ -55,7 +56,10 @@ export default async function CardsRegistryPage({
   // Месяц переживает смену фильтра — иначе выбор сбрасывался бы на каждый чип.
   const href = (f: Filter) =>
     `/cards/registry?${new URLSearchParams(f === "all" ? { m: month } : { f, m: month })}`;
-  const monthLiters = visible.reduce((sum, c) => sum + c.spentInMonth, 0);
+  // Литры и кВт·ч не складываем: сумма по реестру — только жидкое топливо,
+  // электро отдельной строкой.
+  const monthLiters = visible.filter((c) => c.fuel_type !== "electric").reduce((sum, c) => sum + c.spentInMonth, 0);
+  const monthKwh = visible.filter((c) => c.fuel_type === "electric").reduce((sum, c) => sum + c.spentInMonth, 0);
 
   // Новая карта — отдельным экраном: реестр остаётся на своей странице, а после
   // сохранения форма возвращает к нему, где карта уже в списке.
@@ -79,6 +83,20 @@ export default async function CardsRegistryPage({
         </p>
       </div>
 
+      {/* Действия сверху, в ряд: передача карт (меню как у машин) и синяя
+          «Добавить карту». Внизу списка кнопки больше нет — неудобно. */}
+      {canEdit && (
+        <div className="grid grid-cols-2 gap-2">
+          <CardHandoverMenu />
+          <Link
+            href="/cards/registry?add=1"
+            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-3 text-center text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98]"
+          >
+            ＋ {t(locale, "fcAdd")}
+          </Link>
+        </div>
+      )}
+
       <MonthSwitcher months={months} current={month} filter={filter} locale={locale} />
 
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -96,9 +114,11 @@ export default async function CardsRegistryPage({
         </Link>
       </div>
 
-      {monthLiters > 0 && (
+      {(monthLiters > 0 || monthKwh > 0) && (
         <p className="text-xs text-muted-foreground">
-          {tFormat(locale, "fcMonthTotal", { liters: formatNumber(monthLiters, locale, 0) })}
+          {monthLiters > 0 && tFormat(locale, "fcMonthTotal", { liters: formatNumber(monthLiters, locale, 0) })}
+          {monthLiters > 0 && monthKwh > 0 && " · "}
+          {monthKwh > 0 && tFormat(locale, "fcMonthTotalKwh", { kwh: formatNumber(monthKwh, locale, 0) })}
         </p>
       )}
 
@@ -121,15 +141,6 @@ export default async function CardsRegistryPage({
         empty={t(locale, "fcNoCards")}
         noResults={t(locale, "nothingFound")}
       />
-
-      {canEdit && (
-        <Link
-          href="/cards/registry?add=1"
-          className="flex items-center gap-2 rounded-2xl bg-card p-4 text-sm font-medium shadow-sm hover:bg-muted"
-        >
-          ＋ {t(locale, "fcAdd")}
-        </Link>
-      )}
 
       <p className="rounded-2xl border border-dashed border-border p-4 text-xs text-muted-foreground">
         {t(locale, "fcPinHint")}

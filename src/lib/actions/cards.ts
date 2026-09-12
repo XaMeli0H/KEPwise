@@ -9,7 +9,8 @@ import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/sess
 import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
 import { clearCardPin, revealCardPin, setCardPin } from "@/lib/cards/pins";
 import { assertOwned } from "./ownership";
-import type { FuelCardStatus } from "@/types/database";
+import type { FuelCardFuelType, FuelCardStatus } from "@/types/database";
+import { CARD_FUEL_TYPES } from "@/lib/cards/units";
 
 async function requireFuelAccess() {
   const session = await getSessionContext();
@@ -23,6 +24,8 @@ async function requireFuelAccess() {
 export type CardInput = {
   provider: string;
   cardNumber: string;
+  /** Топливо карты (124): для electric лимит и норма — в кВт·ч. */
+  fuelType?: FuelCardFuelType;
   validUntil?: string | null;
   /** Норма расхода по карте, л/100 км. */
   consumptionNorm?: number | null;
@@ -30,6 +33,10 @@ export type CardInput = {
   monthlyLimitLiters?: number | null;
   note?: string;
 };
+
+function cleanFuelType(value: FuelCardFuelType | undefined): FuelCardFuelType {
+  return value && CARD_FUEL_TYPES.includes(value) ? value : "diesel";
+}
 
 export async function addCard(
   input: CardInput,
@@ -44,6 +51,7 @@ export async function addCard(
       organization_id: session.organization!.id,
       provider: input.provider.trim() || "Hoyer",
       card_number: number,
+      fuel_type: cleanFuelType(input.fuelType),
       valid_until: input.validUntil || null,
       consumption_norm: input.consumptionNorm ?? null,
       monthly_limit_liters: input.monthlyLimitLiters ?? null,
@@ -69,6 +77,7 @@ export async function updateCard(
     .update({
       provider: input.provider.trim() || "Hoyer",
       card_number: number,
+      fuel_type: cleanFuelType(input.fuelType),
       valid_until: input.validUntil || null,
       consumption_norm: input.consumptionNorm ?? null,
       monthly_limit_liters: input.monthlyLimitLiters ?? null,
@@ -123,6 +132,21 @@ export async function addCardHandover(
   await assertOwned(supabase, "fuel_cards", input.cardId, orgId, "notFound");
   await assertOwned(supabase, "employees", input.employeeId, orgId, "notFound");
   if (input.action === "issued" && !input.employeeId) return { ok: false, error: "error" };
+  // Состояние карты проверяем здесь, а не только в списках экрана: выдать
+  // заблокированную или чужую карту — журнал с дырой, а он append-only.
+  const { data: state } = await supabase
+    .from("fuel_cards")
+    .select("status, current_holder_id")
+    .eq("id", input.cardId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!state) return { ok: false, error: "notFound" };
+  if (input.action === "issued" && (state.status !== "active" || state.current_holder_id)) {
+    return { ok: false, error: "errCardNotAvailable" };
+  }
+  if (input.action === "returned" && (!state.current_holder_id || state.current_holder_id !== input.employeeId)) {
+    return { ok: false, error: "errCardNotHeld" };
+  }
 
   let signaturePath: string | null = null;
   if (input.signatureDataUrl) {
@@ -157,6 +181,60 @@ export async function addCardHandover(
     .eq("organization_id", orgId);
   if (cardErr) return { ok: false, error: cardErr.message };
 
+  revalidatePath("/cards", "layout");
+  return { ok: true };
+}
+
+/**
+ * Замена карты: сдаваемая уходит на базу, новая — водителю, одной транзакцией
+ * (функция replace_fuel_card, 124). Две записи журнала связаны operation_id;
+ * подпись одна на операцию, путь общий для обеих строк.
+ */
+export async function replaceFuelCard(input: {
+  oldCardId: string;
+  newCardId: string;
+  employeeId: string;
+  occurredOn: string;
+  signatureDataUrl?: string | null;
+  note?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const session = await requireFuelAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  await assertOwned(supabase, "fuel_cards", input.oldCardId, orgId, "notFound");
+  await assertOwned(supabase, "fuel_cards", input.newCardId, orgId, "notFound");
+  await assertOwned(supabase, "employees", input.employeeId, orgId, "notFound");
+  if (input.oldCardId === input.newCardId) return { ok: false, error: "errCardNotAvailable" };
+
+  let signaturePath: string | null = null;
+  if (input.signatureDataUrl) {
+    const png = parseSignatureDataUrl(input.signatureDataUrl);
+    if (!png) return { ok: false, error: "errSignatureInvalid" };
+    const path = `${orgId}/cards/${input.newCardId}/${Date.now()}-replace.png`;
+    const { error: upErr } = await supabase.storage
+      .from("signatures")
+      .upload(path, png, { contentType: "image/png", upsert: false });
+    if (upErr) return { ok: false, error: upErr.message };
+    signaturePath = path;
+  }
+
+  const { error } = await supabase.rpc("replace_fuel_card", {
+    p_org: orgId,
+    p_old_card: input.oldCardId,
+    p_new_card: input.newCardId,
+    p_employee: input.employeeId,
+    p_occurred_on: input.occurredOn,
+    p_signature_path: signaturePath,
+    p_note: input.note?.trim() ?? "",
+  });
+  if (error) {
+    const code = /card_not_held/.test(error.message)
+      ? "errCardNotHeld"
+      : /card_not_available|card_not_found/.test(error.message)
+        ? "errCardNotAvailable"
+        : error.message;
+    return { ok: false, error: code };
+  }
   revalidatePath("/cards", "layout");
   return { ok: true };
 }

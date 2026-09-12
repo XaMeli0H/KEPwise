@@ -4,7 +4,9 @@ import { authorNames } from "@/lib/auth/authors";
 import { getFuelMonthsByVehicle, getFuelOverview } from "@/lib/fuel/query";
 import { litersPer100 } from "@/lib/fuel/calc";
 import { cardHealth, type CardHealth } from "./logic";
-import type { FuelCard, FuelCardHandover, FuelCardPinAccess } from "@/types/database";
+import type { FuelCard, FuelCardHandover, FuelCardPinAccess, VehicleFuelType } from "@/types/database";
+import { cardMetricsApply, cardUnitKeys } from "./units";
+import type { FuelUnitKeys } from "@/lib/fuel/units";
 
 export type DriverOption = { id: string; full_name: string };
 
@@ -17,6 +19,10 @@ export type CardRow = FuelCard & {
   actualConsumption: number | null;
   /** Литры за ВЫБРАННЫЙ месяц — счётчик месячного лимита. */
   spentInMonth: number;
+  /** Единицы карты: электро — кВт·ч, остальное — литры. */
+  unit: FuelUnitKeys;
+  /** Есть ли смысл в лимите и норме: AdBlue — нет; электро — только у электромобиля. */
+  metricsApply: boolean;
 };
 
 export async function getCards(
@@ -42,7 +48,7 @@ export async function getCards(
       .order("full_name"),
     supabase
       .from("vehicles")
-      .select("id, plate_number, assigned_employee_id")
+      .select("id, plate_number, fuel_type, assigned_employee_id")
       .eq("organization_id", orgId)
       .eq("is_archived", false),
     getFuelMonthsByVehicle(orgId),
@@ -52,7 +58,7 @@ export async function getCards(
   const vehicleByDriver = new Map(
     (vehicles ?? [])
       .filter((v) => v.assigned_employee_id)
-      .map((v) => [v.assigned_employee_id as string, v as { id: string; plate_number: string }]),
+      .map((v) => [v.assigned_employee_id as string, v as { id: string; plate_number: string; fuel_type: VehicleFuelType }]),
   );
   // Текущий месяц всегда в списке, даже если заправок ещё нет: именно с него
   // начинается новый лимит, и его пустая полоса — валидное состояние.
@@ -60,7 +66,8 @@ export async function getCards(
   return {
     cards: ((cards ?? []) as FuelCard[]).map((c) => {
       const vehicle = c.current_holder_id ? vehicleByDriver.get(c.current_holder_id) : undefined;
-      const row = vehicle ? (fuel.byVehicle.get(vehicle.id)?.get(selected) ?? null) : null;
+      const metricsApply = cardMetricsApply(c.fuel_type, vehicle?.fuel_type ?? null);
+      const row = vehicle && metricsApply ? (fuel.byVehicle.get(vehicle.id)?.get(selected) ?? null) : null;
       return {
         ...c,
         consumption_norm: c.consumption_norm == null ? null : Number(c.consumption_norm),
@@ -71,6 +78,8 @@ export async function getCards(
         plateNumber: vehicle?.plate_number ?? null,
         actualConsumption: row?.lPer100 ?? null,
         spentInMonth: row?.liters ?? 0,
+        unit: cardUnitKeys(c.fuel_type),
+        metricsApply,
       };
     }),
     drivers: ((employees ?? []) as { id: string; full_name: string; is_driver: boolean }[])
@@ -135,7 +144,7 @@ export async function getCard(
         .order("full_name"),
       supabase
         .from("vehicles")
-        .select("id, plate_number, assigned_employee_id")
+        .select("id, plate_number, fuel_type, assigned_employee_id")
         .eq("organization_id", orgId)
         .eq("is_archived", false),
       getFuelOverview(orgId),
@@ -158,13 +167,14 @@ export async function getCard(
   const vehicle = c.current_holder_id
     ? ((vehicles ?? []).find((v) => v.assigned_employee_id === c.current_holder_id) ?? null)
     : null;
-  const latest = vehicle ? (fuel.find((f) => f.vehicleId === vehicle.id)?.latest ?? null) : null;
+  const metricsApply = cardMetricsApply(c.fuel_type, (vehicle?.fuel_type as VehicleFuelType | undefined) ?? null);
+  const latest = vehicle && metricsApply ? (fuel.find((f) => f.vehicleId === vehicle.id)?.latest ?? null) : null;
 
   // История: пока выписки Hoyer нет, берём записи топлива по машине держателя.
   // Когда появится импорт — сюда же ляжет фактический расход именно по карте.
   let months: CardMonth[] = [];
   let years: CardYear[] = [];
-  if (vehicle) {
+  if (vehicle && metricsApply) {
     const { data: entries } = await supabase
       .from("fuel_entries")
       .select("period_month, odometer, liters")
@@ -204,6 +214,8 @@ export async function getCard(
       plateNumber: vehicle?.plate_number ?? null,
       actualConsumption: latest?.lPer100 ?? null,
       spentInMonth: months.find((m) => m.month === today.slice(0, 7))?.liters ?? 0,
+      unit: cardUnitKeys(c.fuel_type),
+      metricsApply,
     },
     handovers: hs.map((h) => ({
       ...h,

@@ -97,7 +97,7 @@ export const DATASETS: Dataset[] = [
     purpose: "Топливные карты: держатель, лимит, срок. PIN здесь нет и не будет.",
     columns:
       "provider text, card_number text, status text (active|blocked|lost|archived), valid_until date, " +
-      "days_left int, monthly_limit_liters numeric, norm_l_per_100km numeric, holder text, holder_vehicle text",
+      "days_left int, monthly_limit_liters numeric, norm_l_per_100km numeric, holder text, holder_vehicle text, fuel_type text (diesel|petrol|electric|adblue), unit text (l|kWh — единица лимита и нормы)",
   },
   // ── Осмотры и повреждения ─────────────────────────────────────────────
   {

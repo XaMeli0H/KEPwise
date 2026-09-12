@@ -7,7 +7,8 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { addCard, updateCard } from "@/lib/actions/cards";
 import { Spinner } from "@/components/ui/spinner";
-import type { FuelCard } from "@/types/database";
+import type { FuelCard, FuelCardFuelType } from "@/types/database";
+import { CARD_FUEL_KEY, CARD_FUEL_TYPES, cardUnitKeys } from "@/lib/cards/units";
 
 export function CardForm({
   card,
@@ -21,6 +22,8 @@ export function CardForm({
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
   const [provider, setProvider] = useState(card?.provider ?? "Hoyer");
+  const [fuelType, setFuelType] = useState<FuelCardFuelType>(card?.fuel_type ?? "diesel");
+  const unit = cardUnitKeys(fuelType);
   const [cardNumber, setCardNumber] = useState(card?.card_number ?? "");
   const [validUntil, setValidUntil] = useState(card?.valid_until ?? "");
   const [norm, setNorm] = useState(card?.consumption_norm != null ? String(card.consumption_norm) : "");
@@ -38,6 +41,7 @@ export function CardForm({
     setError(null);
     const input = {
       provider,
+      fuelType,
       cardNumber,
       validUntil: validUntil || null,
       consumptionNorm: norm === "" ? null : Number(norm),
@@ -83,6 +87,16 @@ export function CardForm({
           <input value={provider} onChange={(e) => setProvider(e.target.value)} className={field} />
         </label>
       </div>
+      <label className="block space-y-1 text-xs text-muted-foreground">
+        {t("fuelType")}
+        <select value={fuelType} onChange={(e) => setFuelType(e.target.value as FuelCardFuelType)} className={field}>
+          {CARD_FUEL_TYPES.map((ft) => (
+            <option key={ft} value={ft}>
+              {t(CARD_FUEL_KEY[ft])}
+            </option>
+          ))}
+        </select>
+      </label>
       <div className="grid grid-cols-2 gap-2">
         <label className="space-y-1 text-xs text-muted-foreground">
           {t("fcValidUntil")}
@@ -94,7 +108,7 @@ export function CardForm({
           />
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">
-          {t("fcNorm")} (l/100km)
+          {t("fcNorm")} ({t(unit.per100)})
           <input
             type="number"
             min="0"
@@ -107,7 +121,7 @@ export function CardForm({
         </label>
       </div>
       <label className="block space-y-1 text-xs text-muted-foreground">
-        {t("fcLimit")} (l)
+        {t("fcLimit")} ({t(unit.unit)})
         <input
           type="number"
           min="0"

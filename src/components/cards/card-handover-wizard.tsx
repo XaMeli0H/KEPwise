@@ -1,0 +1,178 @@
+"use client";
+
+// Передача топливной карты отдельным экраном, как передача авто: выдать,
+// забрать, заменить. Раньше форма жила внутри карточки карты — пять карт в
+// понедельник утром означали пять заходов в карточки. Теперь один экран с
+// реестра: карта → водитель → дата → подпись.
+//
+// Списки уже отфильтрованы сервером по режиму (fleet/handover/page.tsx —
+// тот же принцип): выдать можно только свободную активную карту, забрать —
+// только ту, что на руках, заменить — сдаваемую у водителя на свободную.
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { localToday } from "@/lib/i18n/local-date";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
+import { useI18n } from "@/lib/i18n/context";
+import { addCardHandover, replaceFuelCard } from "@/lib/actions/cards";
+import { SignaturePad } from "@/components/fleet/signature-pad";
+import { Spinner } from "@/components/ui/spinner";
+import type { DriverOption } from "@/lib/cards/query";
+
+export type HandoverCardOption = {
+  id: string;
+  label: string;
+  /** Текущий держатель — для возврата и замены. */
+  holderId: string | null;
+};
+
+export type CardHandoverMode = "issue" | "return" | "replace";
+
+export function CardHandoverWizard({
+  mode,
+  cards,
+  freeCards,
+  drivers,
+  preselectedCardId = null,
+}: {
+  mode: CardHandoverMode;
+  /** Выдача: свободные; возврат и замена: на руках. */
+  cards: HandoverCardOption[];
+  /** Замена: свободные активные карты, которые получает водитель. */
+  freeCards: HandoverCardOption[];
+  drivers: DriverOption[];
+  preselectedCardId?: string | null;
+}) {
+  const { t, tError } = useI18n();
+  const router = useRouter();
+  const [pending, start] = useGuardedSubmit();
+  const [cardId, setCardId] = useState(preselectedCardId ?? "");
+  const [newCardId, setNewCardId] = useState("");
+  const [employeeId, setEmployeeId] = useState("");
+  const [occurredOn, setOccurredOn] = useState(localToday());
+  const [signature, setSignature] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
+  const selected = useMemo(() => cards.find((c) => c.id === cardId) ?? null, [cards, cardId]);
+  // Возврат и замена: водитель — это держатель карты, спрашивать незачем.
+  const driverId = mode === "issue" ? employeeId : (selected?.holderId ?? "");
+  const driverName = drivers.find((d) => d.id === driverId)?.full_name ?? "";
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!cardId) return setError(t("fcCardFrom"));
+    if (!driverId) return setError(t("fcIssueTo"));
+    if (mode === "replace" && !newCardId) return setError(t("fcReplaceNew"));
+    start(async () => {
+      const r =
+        mode === "replace"
+          ? await replaceFuelCard({
+              oldCardId: cardId,
+              newCardId,
+              employeeId: driverId,
+              occurredOn,
+              signatureDataUrl: signature,
+              note,
+            })
+          : await addCardHandover({
+              cardId,
+              action: mode === "issue" ? "issued" : "returned",
+              employeeId: driverId,
+              occurredOn,
+              signatureDataUrl: signature,
+              note,
+            });
+      if (!r.ok) {
+        setError(tError(r.error));
+        return;
+      }
+      router.push("/cards/registry");
+      router.refresh();
+    });
+  };
+
+  const title =
+    mode === "issue" ? t("fcIssueCard") : mode === "return" ? t("fcReturnCard") : t("fcReplaceCard");
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <label className="block space-y-1 text-xs text-muted-foreground">
+        {mode === "replace" ? t("fcReplaceOld") : t("fcCardFrom")}
+        {cards.length === 0 && <span className="block text-sm">{t("fcNoCardsForMode")}</span>}
+        <select value={cardId} onChange={(e) => setCardId(e.target.value)} className={field} required disabled={cards.length === 0}>
+          <option value="">—</option>
+          {cards.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {mode === "issue" ? (
+        <label className="block space-y-1 text-xs text-muted-foreground">
+          {t("fcIssueTo")}
+          {drivers.length === 0 && <span className="block text-sm">{t("emptyNoDriversHint")}</span>}
+          <select value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} className={field} required disabled={drivers.length === 0}>
+            <option value="">{t("fcIssueTo")}</option>
+            {drivers.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.full_name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        selected && (
+          <p className="text-sm">
+            <span className="text-xs text-muted-foreground">{t("driver")}: </span>
+            {driverName || "—"}
+          </p>
+        )
+      )}
+
+      {mode === "replace" && (
+        <label className="block space-y-1 text-xs text-muted-foreground">
+          {t("fcReplaceNew")}
+          {freeCards.length === 0 && <span className="block text-sm">{t("fcNoCardsForMode")}</span>}
+          <select value={newCardId} onChange={(e) => setNewCardId(e.target.value)} className={field} required disabled={freeCards.length === 0}>
+            <option value="">—</option>
+            {freeCards.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      <label className="block space-y-1 text-xs text-muted-foreground">
+        {t("repairDate")}
+        <input type="date" value={occurredOn} onChange={(e) => setOccurredOn(e.target.value)} className={field} required />
+      </label>
+
+      <div className="space-y-1">
+        <p className="text-xs text-muted-foreground">{t("dmgStepSignatures")}</p>
+        <SignaturePad value={signature} onChange={setSignature} />
+      </div>
+
+      <label className="block space-y-1 text-xs text-muted-foreground">
+        {t("note")}
+        <input value={note} onChange={(e) => setNote(e.target.value)} className={field} />
+      </label>
+
+      {error && <p className="text-sm text-danger">{error}</p>}
+      <button
+        type="submit"
+        disabled={pending || cards.length === 0}
+        aria-busy={pending || undefined}
+        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50"
+      >
+        {pending && <Spinner />}
+        {title}
+      </button>
+    </form>
+  );
+}

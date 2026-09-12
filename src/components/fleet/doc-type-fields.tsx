@@ -75,6 +75,15 @@ export function VehicleDocTypeFields({
         </Select>
       </div>
 
+      {/* Суть типа простыми словами, с немецким термином впереди: пользователь
+          спрашивал, что такое «пакет обслуживания». */}
+      {type === "maintenance_package" && (
+        <p className="text-[11px] text-muted-foreground">{t("vdocMaintenancePackageHint")}</p>
+      )}
+      {type === "warranty" && (
+        <p className="text-[11px] text-muted-foreground">{t("vdocWarrantyHint")}</p>
+      )}
+
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor={id("provider")}>{t(PROVIDER_KEY[type] ?? "provider")}</Label>

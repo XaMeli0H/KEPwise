@@ -115,6 +115,11 @@ const FUEL_OPTIONS: TemplateOption[] = [
   { value: "electric", labelKey: "fuelElectric" },
 ];
 
+const CARD_FUEL_OPTIONS: TemplateOption[] = [
+  ...FUEL_OPTIONS,
+  { value: "adblue", labelKey: "fuelAdblue" },
+];
+
 const VEHICLE_STATUS_OPTIONS: TemplateOption[] = [
   { value: "active", labelKey: "active" },
   { value: "at_base", labelKey: "atBase" },
@@ -290,6 +295,7 @@ const CARD_COLUMNS: TemplateColumn[] = [
   RECORD_ID,
   { key: "card_number", labelKey: "fcNumber", type: "text", required: true, width: 22 },
   { key: "provider", labelKey: "fcProvider", type: "text", width: 14 },
+  { key: "fuel_type", labelKey: "fuelType", type: "enum", width: 12, options: CARD_FUEL_OPTIONS },
   { key: "valid_until", labelKey: "fcValidUntil", type: "date", width: 14 },
   { key: "status", labelKey: "status", type: "enum", width: 14, options: CARD_STATUS_OPTIONS },
   { key: "consumption_norm", labelKey: "fcNorm", type: "number", width: 14 },

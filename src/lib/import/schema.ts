@@ -126,6 +126,7 @@ export type EmployeeCandidate = Dup & {
 export type FuelCardCandidate = Dup & {
   card_number?: string;
   provider?: string;
+  fuel_type?: "diesel" | "petrol" | "electric" | "adblue";
   valid_until?: string; // YYYY-MM-DD
   status?: FuelCardStatus;
   consumption_norm?: number;
