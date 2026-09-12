@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 
@@ -176,6 +177,18 @@ export async function deleteEmployeeData(
   // Удаляем файлы из Storage — best-effort, ошибка не валит операцию.
   if (paths.length > 0) {
     await supabase.storage.from(STORAGE_BUCKETS.documents).remove(paths);
+  }
+  // Папка документов сотрудника целиком: файл, выбранный в форме и не
+  // сохранённый, лежит там без строки (сирота) и иначе пережил бы удаление по
+  // ст. 17 — сервисным ключом, как removeEmployeeFile.
+  try {
+    const admin = createAdminClient();
+    const folder = `${orgId}/employee-docs/${employeeId}`;
+    const { data: files } = await admin.storage.from(STORAGE_BUCKETS.documents).list(folder, { limit: 1000 });
+    const names = (files ?? []).map((f) => `${folder}/${f.name}`);
+    if (names.length) await admin.storage.from(STORAGE_BUCKETS.documents).remove(names);
+  } catch {
+    // нет сервисного ключа — строки уже стёрты, файлы по путям выше сняты
   }
 
   revalidatePath("/employees");

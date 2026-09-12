@@ -771,6 +771,11 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     // для пунктов приёма (машина, карта, тур), а не человек «с апреля».
     const startedAt = newcomerSince(e);
     if (!startedAt || startedAt < ONBOARDING_WINDOW) continue;
+    // Ушедший (employed_until в прошлом, не архивирован) и ещё не начавший —
+    // не новички: как isIntern и headcount, не как раньше здесь.
+    if (startedAt > today) continue;
+    const until = e.employed_until as string | null;
+    if (until && until < today) continue;
 
     const state = (e.onboarding as Record<string, unknown>) ?? {};
     const open = itemKeys.filter((key) => !state[key]).length;

@@ -247,7 +247,7 @@ export default async function SettingsPage() {
       )}
       {/* Договор, доступ провайдера и его журнал — свойства компании (127):
           в депо их нет, только подсказка, где искать. */}
-      {inDepot && (
+      {inDepot && session.depots.some((d) => d.isHead) && (
         <p className="rounded-2xl border border-dashed border-border p-4 text-xs text-muted-foreground">
           {t(locale, "depotNoticeSettingsHead")}
         </p>

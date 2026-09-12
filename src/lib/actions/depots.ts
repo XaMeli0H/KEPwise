@@ -26,7 +26,8 @@ export async function switchDepot(orgId: string) {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    maxAge: 60 * 60 * 24 * 30,
+    // Год с лишним: через 30 дней тихий возврат в первое депо путал людей.
+    maxAge: 60 * 60 * 24 * 400,
   });
   revalidatePath("/", "layout");
   // Права одни на компанию, поэтому домашний раздел тот же, что и в текущем депо.
@@ -47,7 +48,7 @@ export async function createDepot(input: { name: string }): Promise<{ id: string
   if (!name) throw new ActionError("depotNameRequired");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("create_depot", { p_company: session.company!.id, p_name: name });
-  if (error) throw new Error(explainDbError(error));
+  if (error) throw new ActionError(explainDbError(error));
   revalidatePath("/", "layout");
   return { id: data as string };
 }
@@ -67,7 +68,7 @@ export async function renameDepot(input: { id: string; name: string }) {
     .eq("id", input.id)
     .eq("parent_id", session.company!.id)
     .select("id");
-  if (error) throw new Error(explainDbError(error));
+  if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("errNoRightsHere");
   revalidatePath("/", "layout");
 }

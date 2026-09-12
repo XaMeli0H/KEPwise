@@ -1,5 +1,5 @@
 // src/lib/ai/usage-server.ts
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   AI_MONTHLY_LIMIT_DEFAULT,
   AI_TOKEN_LIMIT_DEFAULT,
@@ -26,18 +26,28 @@ export interface OrgAiUsage {
 export async function getUsageStatus(
   organizationId: string,
 ): Promise<OrgAiUsage> {
-  const supabase = await createClient();
+  // Квота одна на компанию (128): у депо читаем головную и её счётчик.
+  // Сервисный клиент: это серверный гейт, а участник только депо строку
+  // расхода головной по RLS не видит.
+  const supabase = createAdminClient();
+  const { data: org, error: parentErr } = await supabase
+    .from("organizations")
+    .select("parent_id")
+    .eq("id", organizationId)
+    .maybeSingle();
+  if (parentErr) throw new Error(`organizations read failed: ${parentErr.message}`);
+  const headId = (org?.parent_id as string | null) ?? organizationId;
   const [usageRes, orgRes] = await Promise.all([
     supabase
       .from("ai_usage")
       .select("conversation_count, input_tokens, output_tokens")
-      .eq("organization_id", organizationId)
+      .eq("organization_id", headId)
       .eq("period_month", currentPeriodMonth())
       .maybeSingle(),
     supabase
       .from("organizations")
       .select("ai_monthly_limit, ai_token_limit")
-      .eq("id", organizationId)
+      .eq("id", headId)
       .maybeSingle(),
   ]);
 

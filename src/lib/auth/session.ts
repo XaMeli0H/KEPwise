@@ -52,7 +52,8 @@ export const getSessionContext = cache(
         .select("*")
         .eq("user_id", userId)
         .eq("is_active", true)
-        .order("created_at", { ascending: true }),
+        .order("created_at", { ascending: true })
+        .order("organization_id", { ascending: true }),
       supabase.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle(),
     ]);
     const memberships = (membershipRows ?? []) as OrganizationMember[];

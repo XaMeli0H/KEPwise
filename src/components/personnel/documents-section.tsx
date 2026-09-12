@@ -227,7 +227,7 @@ export function DocumentsSection({
                         <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docExpiryHint")}</p>
                       </div>
                     </div>
-                    <DocumentFileField orgId={orgId} employeeId={employeeId} id={`doc_file_${doc.id}`} />
+                    <DocumentFileField orgId={orgId} employeeId={employeeId} currentPath={doc.file_path} id={`doc_file_${doc.id}`} />
                     <SubmitButton variant="secondary" className="w-full">{t(locale, "save")}</SubmitButton>
                   </form>
                   <form

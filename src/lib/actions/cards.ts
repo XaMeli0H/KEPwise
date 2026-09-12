@@ -3,13 +3,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { todayIn } from "@/lib/i18n/datetime";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
 import { clearCardPin, revealCardPin, setCardPin } from "@/lib/cards/pins";
 import { assertOwned } from "./ownership";
-import type { FuelCardFuelType, FuelCardStatus } from "@/types/database";
+import type { FuelCardFuelType, FuelCardStatus, SessionContext } from "@/types/database";
 import { CARD_FUEL_TYPES } from "@/lib/cards/units";
 
 async function requireFuelAccess() {
@@ -123,12 +124,23 @@ export type HandoverInput = {
   note?: string;
 };
 
+/**
+ * Дата передачи не из будущего: журнал append-only читается по occurred_on, и
+ * опечатка «2062» навсегда встала бы первой строкой истории карты.
+ */
+function assertNotFuture(occurredOn: string, session: SessionContext) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(occurredOn) || occurredOn > todayIn(session.organization!.timezone)) {
+    throw new ActionError("errDateInFuture");
+  }
+}
+
 export async function addCardHandover(
   input: HandoverInput,
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireFuelAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
+  assertNotFuture(input.occurredOn, session);
   await assertOwned(supabase, "fuel_cards", input.cardId, orgId, "notFound");
   await assertOwned(supabase, "employees", input.employeeId, orgId, "notFound");
   if (input.action === "issued" && !input.employeeId) return { ok: false, error: "error" };
@@ -201,6 +213,7 @@ export async function replaceFuelCard(input: {
   const session = await requireFuelAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
+  assertNotFuture(input.occurredOn, session);
   await assertOwned(supabase, "fuel_cards", input.oldCardId, orgId, "notFound");
   await assertOwned(supabase, "fuel_cards", input.newCardId, orgId, "notFound");
   await assertOwned(supabase, "employees", input.employeeId, orgId, "notFound");

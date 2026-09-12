@@ -122,7 +122,7 @@ async function loadSnapshots(supabase: Db, orgId: string, runId: string) {
       .eq("run_id", runId)
       .order("seq", { ascending: true })
       .range(from, from + PAGE - 1);
-    if (error) throw new Error(explainDbError(error));
+    if (error) throw new ActionError(explainDbError(error));
     const page = data ?? [];
     for (const s of page) {
       snapshots.push({
@@ -226,7 +226,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   const { data: claimed, error: claimError } = await supabase.rpc("claim_import_rollback", {
     p_run: runId,
   });
-  if (claimError) throw new Error(explainDbError(claimError));
+  if (claimError) throw new ActionError(explainDbError(claimError));
   if (!claimed) throw new ActionError("already_rolled_back");
 
   const plan = planRollback(snapshots, updatedAt, run.finished_at ?? run.created_at);

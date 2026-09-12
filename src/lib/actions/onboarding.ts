@@ -72,7 +72,7 @@ export async function addOnboardingItem(input: { title: string; group: Onboardin
     is_default: false,
     item_group: cleanGroup(input.group),
   });
-  if (error) throw new Error(explainDbError(error));
+  if (error) throw new ActionError(explainDbError(error));
   revalidatePath("/settings/onboarding");
 }
 
@@ -102,7 +102,7 @@ export async function renameOnboardingItem(input: { id: string; title: string })
     .eq("id", input.id)
     .eq("organization_id", orgId)
     .select("id");
-  if (error) throw new Error(explainDbError(error));
+  if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("errNoRightsHere");
   revalidatePath("/settings/onboarding");
 }
@@ -117,7 +117,7 @@ export async function moveOnboardingItem(input: { id: string; group: OnboardingG
     .eq("id", input.id)
     .eq("organization_id", session.organization!.id)
     .select("id");
-  if (error) throw new Error(explainDbError(error));
+  if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("errNoRightsHere");
   revalidatePath("/settings/onboarding");
 }
@@ -136,7 +136,7 @@ export async function reorderOnboardingItem(input: { id: string; direction: "up"
     .select("id, item_group, sort_order")
     .eq("organization_id", orgId)
     .order("sort_order", { ascending: true });
-  if (error) throw new Error(explainDbError(error));
+  if (error) throw new ActionError(explainDbError(error));
   const me = (rows ?? []).find((r) => r.id === input.id);
   if (!me) throw new ActionError("errNoRightsHere");
   const column = (rows ?? []).filter((r) => r.item_group === me.item_group).map((r) => r.id as string);
@@ -158,7 +158,7 @@ export async function reorderOnboardingItem(input: { id: string; direction: "up"
     ),
   );
   const failed = results.find((r) => r.error);
-  if (failed?.error) throw new Error(explainDbError(failed.error));
+  if (failed?.error) throw new ActionError(explainDbError(failed.error));
   revalidatePath("/settings/onboarding");
 }
 
@@ -199,7 +199,7 @@ export async function deleteOnboardingItem(itemId: string) {
     .eq("id", itemId)
     .eq("organization_id", session.organization!.id)
     .select("id");
-  if (error) throw new Error(explainDbError(error));
+  if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("errNoRightsHere");
   revalidatePath("/settings/onboarding");
 }
@@ -215,6 +215,6 @@ export async function restoreDefaultOnboardingItems() {
   const { error } = await supabase.rpc("restore_default_onboarding_items", {
     p_org: session.organization!.id,
   });
-  if (error) throw new Error(explainDbError(error));
+  if (error) throw new ActionError(explainDbError(error));
   revalidatePath("/settings/onboarding");
 }

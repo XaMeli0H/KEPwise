@@ -41,6 +41,11 @@ export function AddAccountForm({
     e.preventDefault();
     if (!name.trim() || !email.trim()) return;
     setError("");
+    // Как в правке члена: хотя бы одно депо. Иначе action молча брал текущее.
+    if (depots.length > 1 && depotIds.length === 0 && access.admin !== "edit") {
+      setError(t("depotAtLeastOne"));
+      return;
+    }
     start(async () => {
       const res = await inviteAccount({ fullName: name, email, moduleAccess: access, depotIds });
       const invitedEmail = email.trim();

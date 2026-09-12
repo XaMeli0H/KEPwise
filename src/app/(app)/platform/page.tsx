@@ -78,7 +78,7 @@ export default async function PlatformPage() {
   const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: maProfiles }] = await Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     supabase.from("vehicles").select("organization_id").eq("is_archived", false),
-    supabase.from("organization_members").select("organization_id").eq("is_active", true),
+    supabase.from("organization_members").select("organization_id, user_id").eq("is_active", true),
     supabase.from("platform_access_log").select("*").order("created_at", { ascending: false }).limit(15),
     supabase.from("feedback_messages").select("*").order("created_at", { ascending: false }).limit(30),
     supabase
@@ -145,6 +145,16 @@ export default async function PlatformPage() {
   for (const o of allOrgs) {
     const headId = o.parent_id ?? o.id;
     companyVehicles.set(headId, (companyVehicles.get(headId) ?? 0) + (vCount.get(o.id) ?? 0));
+  }
+  // Люди по компании — уникальные аккаунты по всем депо (владелец и админы
+  // скопированы в каждое, считать их k раз нельзя).
+  const headOf = new Map(allOrgs.map((o) => [o.id, o.parent_id ?? o.id]));
+  const companyUsers = new Map<string, Set<string>>();
+  for (const m of (mrows ?? []) as { organization_id: string; user_id?: string }[]) {
+    const headId = headOf.get(m.organization_id) ?? m.organization_id;
+    const set = companyUsers.get(headId) ?? new Set<string>();
+    if (m.user_id) set.add(m.user_id);
+    companyUsers.set(headId, set);
   }
   const aiUsageByOrg = new Map(
     (aiRows ?? []).map((r) => [
@@ -225,7 +235,7 @@ export default async function PlatformPage() {
               depotOf={o.parent_id ? (orgById.get(o.parent_id)?.name ?? null) : null}
               requestPending={pendingReqOrgIds.has(o.id)}
               vehicles={o.parent_id ? (vCount.get(o.id) ?? 0) : (companyVehicles.get(o.id) ?? 0)}
-              members={mCount.get(o.id) ?? 0}
+              members={o.parent_id ? (mCount.get(o.id) ?? 0) : (companyUsers.get(o.id)?.size ?? 0)}
               aiUsed={aiUsageByOrg.get(o.id)?.count ?? 0}
               aiTokens={{
                 input: aiUsageByOrg.get(o.id)?.inputTokens ?? 0,

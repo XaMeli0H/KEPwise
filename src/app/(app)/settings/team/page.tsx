@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getSessionContext, isAdmin, isOwner } from "@/lib/auth/session";
+import { canWrite, getSessionContext, isAdmin, isOwner } from "@/lib/auth/session";
+import { ReactivateMemberButton } from "@/components/team/reactivate-member-button";
 import { MemberAccessForm } from "@/components/team/member-access-form";
 import { AddAccountForm } from "@/components/team/add-account-form";
 import { TwoFactorEnroll, TwoFactorChallenge } from "@/components/auth/two-factor";
@@ -55,14 +56,15 @@ export default async function TeamSettingsPage() {
   // Команда — на уровне компании (127): человек → его депо. Строка членства
   // для действий берётся из активного депо, если он там есть, иначе первая.
   const depotIds = session.depots.map((d) => d.id);
-  const { data: companyRows } = await supabase.rpc("company_members", { p_company: session.company!.id });
+  const { data: companyRows, error: companyErr } = await supabase.rpc("company_members", { p_company: session.company!.id });
+  // Отказ функции (нет прав на компанию) — не «в компании никого», а ошибка.
+  if (companyErr) throw new Error(companyErr.message);
+  const readOnly = !canWrite(session);
   type CompanyMemberRow = {
     user_id: string; is_owner: boolean; is_active: boolean; module_access: OrganizationMember["module_access"];
     ai_model: string | null; depot_ids: string[]; member_ids: string[]; created_at: string;
   };
-  const members: (OrganizationMember & { depotIds: string[] })[] = ((companyRows ?? []) as CompanyMemberRow[])
-    .filter((r) => r.is_active)
-    .map((r) => {
+  const toMember = (r: CompanyMemberRow): OrganizationMember & { depotIds: string[] } => {
       const at = r.depot_ids.indexOf(session.organization!.id);
       return {
         id: at >= 0 ? r.member_ids[at] : r.member_ids[0],
@@ -75,7 +77,11 @@ export default async function TeamSettingsPage() {
         created_at: r.created_at,
         depotIds: r.depot_ids,
       };
-    });
+  };
+  const allRows = (companyRows ?? []) as CompanyMemberRow[];
+  const members = allRows.filter((r) => r.is_active).map(toMember);
+  // Отключённые — отдельным списком с кнопкой «Включить снова» (128).
+  const inactive = allRows.filter((r) => !r.is_active).map(toMember);
 
   const profiles = await Promise.all(
     members.map(async (m) => {
@@ -120,6 +126,12 @@ export default async function TeamSettingsPage() {
   return (
     <div>
       <h1 className="mb-4 text-xl font-semibold">{t(locale, "team")}</h1>
+      {readOnly && (
+        <p className="mb-4 rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">
+          {t(locale, "billingReadOnlyBanner")}
+        </p>
+      )}
+      <fieldset disabled={readOnly} className="contents">
       <div className="mb-4">
         <AddAccountForm viewerIsOwner={viewerIsOwner} depots={session.depots} currentDepotId={session.organization.id} />
       </div>
@@ -203,6 +215,22 @@ export default async function TeamSettingsPage() {
           );
         })}
       </div>
+      {inactive.length > 0 && (
+        <section className="mt-6">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {t(locale, "inactiveMembers")} · {inactive.length}
+          </p>
+          <ul className="space-y-2">
+            {inactive.map((m) => (
+              <li key={m.id} className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-border bg-card p-3 text-sm">
+                <span className="min-w-0 truncate text-muted-foreground">{emailById.get(m.user_id) || m.user_id}</span>
+                <ReactivateMemberButton memberId={m.id} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      </fieldset>
     </div>
   );
 }

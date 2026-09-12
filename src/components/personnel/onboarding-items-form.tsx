@@ -168,6 +168,10 @@ export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
                       </button>
                     </div>
 
+                    {renameId === item.id && item.isDefault && (
+                      <p className="px-1 pb-1 text-[11px] text-muted-foreground">{t("onboardingRenameHint")}</p>
+                    )}
+
                     {/* Меню раскрывается ВНУТРИ строки, а не всплывает над ней:
                         стеклянный фон карточек (backdrop-filter) в Chromium режет
                         всё, что вылезает за их границы. */}

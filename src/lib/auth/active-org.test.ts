@@ -21,6 +21,12 @@ describe("resolveActiveOrg", () => {
     expect(resolveActiveOrg([m("sued", "2026-02-01"), m("head", "2026-01-01")], null)).toBe("head");
   });
 
+  it("при равных датах порядок задаёт id, а не ответ базы", () => {
+    // Строки одного insert получают одинаковый created_at.
+    expect(resolveActiveOrg([m("sued", "2026-02-01"), m("nord", "2026-02-01")], null)).toBe("nord");
+    expect(resolveActiveOrg([m("nord", "2026-02-01"), m("sued", "2026-02-01")], null)).toBe("nord");
+  });
+
   it("нет членств — нет организации", () => {
     expect(resolveActiveOrg([], "head")).toBeNull();
   });

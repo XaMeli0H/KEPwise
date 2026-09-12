@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-12T18:48:52.115Z",
+  "generatedAt": "2026-09-12T21:12:38.746Z",
   "routes": [
     {
       "route": "/cards",
@@ -89,6 +89,15 @@
       "redirects": true
     },
     {
+      "route": "/daily",
+      "file": "src/app/(app)/daily/page.tsx",
+      "params": [],
+      "modules": [
+        "claims"
+      ],
+      "redirects": true
+    },
+    {
       "route": "/employees",
       "file": "src/app/(app)/employees/page.tsx",
       "params": [
@@ -106,8 +115,7 @@
       "file": "src/app/(app)/employees/[id]/page.tsx",
       "params": [
         "edit",
-        "add",
-        "type"
+        "add"
       ],
       "modules": [
         "hr",
@@ -395,6 +403,13 @@
       "redirects": true
     },
     {
+      "route": "/settings/depots",
+      "file": "src/app/(app)/settings/depots/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
       "route": "/settings/onboarding",
       "file": "src/app/(app)/settings/onboarding/page.tsx",
       "params": [],
@@ -429,7 +444,6 @@
       "modules": [
         "scheduling",
         "fuel",
-        "claims",
         "compliance",
         "insurance",
         "inspection",
@@ -482,6 +496,13 @@
       "modules": [
         "maintenance"
       ],
+      "redirects": true
+    },
+    {
+      "route": "/worktime",
+      "file": "src/app/(app)/worktime/page.tsx",
+      "params": [],
+      "modules": [],
       "redirects": true
     }
   ],
@@ -1011,6 +1032,14 @@
       "helper": false
     },
     {
+      "name": "createDepot",
+      "file": "depots.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireCompanyAdmin",
+      "helper": false
+    },
+    {
       "name": "createEmployee",
       "file": "employees.ts",
       "tables": [
@@ -1231,8 +1260,7 @@
         "organization_members"
       ],
       "ops": [
-        "update",
-        "delete"
+        "update"
       ],
       "guard": "requireAdmin",
       "helper": false
@@ -1253,8 +1281,8 @@
       "name": "deleteOrganization",
       "file": "platform.ts",
       "tables": [
-        "organization_members",
         "organizations",
+        "organization_members",
         "platform_access_log"
       ],
       "ops": [
@@ -1584,6 +1612,18 @@
       "helper": false
     },
     {
+      "name": "moveOnboardingItem",
+      "file": "onboarding.ts",
+      "tables": [
+        "onboarding_items"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
       "name": "previewRollback",
       "file": "import-archive.ts",
       "tables": [],
@@ -1638,6 +1678,30 @@
       "helper": false
     },
     {
+      "name": "renameDepot",
+      "file": "depots.ts",
+      "tables": [
+        "organizations"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireCompanyAdmin",
+      "helper": false
+    },
+    {
+      "name": "renameOnboardingItem",
+      "file": "onboarding.ts",
+      "tables": [
+        "onboarding_items"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
       "name": "reopenVehicleTask",
       "file": "vehicle-tasks.ts",
       "tables": [
@@ -1647,6 +1711,18 @@
         "update"
       ],
       "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "reorderOnboardingItem",
+      "file": "onboarding.ts",
+      "tables": [
+        "onboarding_items"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireAdmin",
       "helper": false
     },
     {
@@ -2025,9 +2101,7 @@
       "tables": [
         "organization_members"
       ],
-      "ops": [
-        "update"
-      ],
+      "ops": [],
       "guard": "requireAdmin",
       "helper": false
     },
@@ -2357,6 +2431,14 @@
       "helper": false
     },
     {
+      "name": "switchDepot",
+      "file": "depots.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "syncTelematicsNow",
       "file": "telematics.ts",
       "tables": [
@@ -2483,22 +2565,7 @@
         "organization_members",
         "profiles"
       ],
-      "ops": [
-        "insert",
-        "update"
-      ],
-      "guard": "requireAdmin",
-      "helper": false
-    },
-    {
-      "name": "updateOnboardingItem",
-      "file": "onboarding.ts",
-      "tables": [
-        "onboarding_items"
-      ],
-      "ops": [
-        "update"
-      ],
+      "ops": [],
       "guard": "requireAdmin",
       "helper": false
     },
@@ -3039,6 +3106,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/auth/active-org.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/auth/admin-users.ts",
       "tested": true
     },
@@ -3479,7 +3550,7 @@
       "tested": false
     },
     {
-      "file": "src/lib/personnel/onboarding-lists.ts",
+      "file": "src/lib/personnel/onboarding-marks.ts",
       "tested": true
     },
     {
@@ -3585,6 +3656,10 @@
     {
       "file": "src/lib/storage/client.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/storage/owned-path.ts",
+      "tested": true
     },
     {
       "file": "src/lib/storage/paths.ts",

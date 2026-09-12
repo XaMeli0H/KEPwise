@@ -66,7 +66,8 @@ async function decideSupportRequest(
     const { error: orgErr } = await supabase
       .from("organizations")
       .update({ support_access_enabled: true, support_consent_at: new Date().toISOString() })
-      .eq("id", session.organization.id);
+      // Доступ провайдера — свойство компании (127/128).
+      .eq("id", session.company?.id ?? session.organization.id);
     if (orgErr) return { ok: false, error: orgErr.message };
   }
   revalidatePath("/", "layout");
@@ -101,7 +102,8 @@ export async function acceptAvv() {
       avv_accepted_by: session.userId,
       avv_accepted_ip: ip,
     })
-    .eq("id", session.organization.id);
+    // Договор принимает компания, не депо (128).
+    .eq("id", session.company?.id ?? session.organization.id);
   if (error) throw new Error(error.message);
   revalidatePath("/settings");
 }

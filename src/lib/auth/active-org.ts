@@ -5,7 +5,7 @@
 // cookie `kepwise-active-org`, но только среди СВОИХ членств: cookie от депо, из
 // которого человека убрали, молча заменяется первым членством — «застрять»
 // в чужом депо нельзя. Порядок членств детерминирован (created_at), поэтому
-// «первое» не меняется от запроса к запросу.
+// «первое» не меняется от запроса к запросу; при равных датах — по id.
 //
 // Без I/O: те же правила нужны сессии и тестам.
 
@@ -32,7 +32,11 @@ export function resolveActiveOrg(
   memberships: MembershipLite[],
   cookieOrg: string | null | undefined,
 ): string | null {
-  const sorted = [...memberships].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  // Тайбрейкер по id: строки одного insert получают одинаковый created_at, и
+  // без него «первое» зависело от плана запроса.
+  const sorted = [...memberships].sort(
+    (a, b) => a.created_at.localeCompare(b.created_at) || a.organization_id.localeCompare(b.organization_id),
+  );
   if (cookieOrg && sorted.some((m) => m.organization_id === cookieOrg)) return cookieOrg;
   return sorted[0]?.organization_id ?? null;
 }

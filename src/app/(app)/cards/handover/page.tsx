@@ -76,6 +76,7 @@ export default async function CardHandoverPage({
           freeCards={free}
           drivers={(employees ?? []).map((e) => ({ id: e.id as string, full_name: e.full_name as string }))}
           preselectedCardId={preselected}
+          noCardsAtAll={all.length === 0}
         />
       </div>
     </FocusScreen>

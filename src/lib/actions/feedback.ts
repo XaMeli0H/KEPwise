@@ -47,7 +47,8 @@ export async function submitFeedback(
     await supabase
       .from("organizations")
       .update({ support_access_enabled: true, support_consent_at: new Date().toISOString() })
-      .eq("id", orgId);
+      // Согласие — на компанию, не на депо (128).
+      .eq("id", session.company?.id ?? orgId);
   }
 
   revalidatePath("/settings");

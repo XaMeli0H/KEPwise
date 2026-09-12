@@ -12,7 +12,7 @@ import {
 } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel, type OrganizationMember } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
-import { reportActionError } from "@/lib/i18n/action-errors";
+import { errorCode, reportActionError } from "@/lib/i18n/action-errors";
 import { CredentialField } from "@/components/settings/credential-field";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -35,7 +35,7 @@ export function MemberAccessForm({
   /** Депо с доступом у этого человека. */
   depotIds?: string[];
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [pending, start] = useTransition();
   const [access, setAccess] = useState<ModuleAccess>(member.module_access ?? {});
   const [mine, setMine] = useState<string[]>(depotIds);
@@ -53,7 +53,8 @@ export function MemberAccessForm({
       try {
         await updateMemberAccess(member.id, next, nextDepots);
       } catch (e) {
-        setDepotError(t(reportActionError(e instanceof Error ? e.message : "error")));
+        // errorCode читает digest: в проде message стёрт (ActionError, 11.09).
+        setDepotError(tError(errorCode(e)));
       }
     });
   }

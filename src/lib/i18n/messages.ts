@@ -49,6 +49,11 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    errUserBelongsElsewhere: "Dieses Konto gehört zu einer anderen Firma — nur per Einladung an eine neue E-Mail-Adresse.",
+    onboardingRenameHint: "Leer lassen und Enter — die Bezeichnung aus dem Wörterbuch in sechs Sprachen kommt zurück.",
+    errDateInFuture: "Das Datum liegt in der Zukunft — trag den tatsächlichen Tag ein.",
+    inactiveMembers: "Deaktivierte Konten",
+    activate: "Wieder aktivieren",
     depotNoticeSettingsHead: "Vertrag, Zugang des Anbieters und Zugriffsjournal gehören zur Firma — du findest sie in der Zentrale.",
     errAlreadyInCompany: "Diese Person ist schon im Team der Firma — setze ihr das Depot per Häkchen in «Team und Rechte».",
     depotInCount: "in {count} Depots",
@@ -1610,6 +1615,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    errUserBelongsElsewhere: "Этот аккаунт принадлежит другой компании — только приглашением на новый адрес.",
+    onboardingRenameHint: "Оставь пусто и нажми Enter — вернётся подпись из словаря на шести языках.",
+    errDateInFuture: "Дата в будущем — укажи фактический день.",
+    inactiveMembers: "Отключённые аккаунты",
+    activate: "Включить снова",
     depotNoticeSettingsHead: "Договор, доступ провайдера и журнал доступа относятся к компании — они в головной.",
     errAlreadyInCompany: "Этот человек уже в команде компании — отметь ему депо галочкой в «Команде и правах».",
     depotInCount: "в {count} депо",
@@ -3171,6 +3181,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    errUserBelongsElsewhere: "Acest cont aparține altei firme — doar prin invitație la o adresă nouă.",
+    onboardingRenameHint: "Lasă gol și apasă Enter — revine denumirea din dicționar în șase limbi.",
+    errDateInFuture: "Data este în viitor — introdu ziua reală.",
+    inactiveMembers: "Conturi dezactivate",
+    activate: "Reactivează",
     depotNoticeSettingsHead: "Contractul, accesul furnizorului și jurnalul de acces aparțin firmei — le găsești la sediu.",
     errAlreadyInCompany: "Această persoană este deja în echipa firmei — bifează-i depoul în «Echipă și drepturi».",
     depotInCount: "în {count} depouri",
@@ -4732,6 +4747,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    errUserBelongsElsewhere: "This account belongs to another company — only by invitation to a new address.",
+    onboardingRenameHint: "Leave it empty and press Enter — the six-language dictionary label comes back.",
+    errDateInFuture: "The date is in the future — enter the actual day.",
+    inactiveMembers: "Deactivated accounts",
+    activate: "Reactivate",
     depotNoticeSettingsHead: "The contract, provider access and access log belong to the company — find them in the head office.",
     errAlreadyInCompany: "This person is already on the company team — tick the depot for them in “Team and rights”.",
     depotInCount: "in {count} depots",
@@ -6293,6 +6313,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    errUserBelongsElsewhere: "Bu hesap başka bir şirkete ait — yalnızca yeni bir adrese davetle.",
+    onboardingRenameHint: "Boş bırak ve Enter’a bas — altı dilli sözlük adı geri gelir.",
+    errDateInFuture: "Tarih gelecekte — gerçek günü gir.",
+    inactiveMembers: "Devre dışı hesaplar",
+    activate: "Yeniden etkinleştir",
     depotNoticeSettingsHead: "Sözleşme, sağlayıcı erişimi ve erişim günlüğü şirkete aittir — merkezde bulunur.",
     errAlreadyInCompany: "Bu kişi zaten şirket ekibinde — «Ekip ve haklar» içinde depoyu işaretle.",
     depotInCount: "{count} depoda",
@@ -7854,6 +7879,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    errUserBelongsElsewhere: "To konto należy do innej firmy — tylko przez zaproszenie na nowy adres.",
+    onboardingRenameHint: "Zostaw puste i naciśnij Enter — wróci nazwa ze słownika w sześciu językach.",
+    errDateInFuture: "Data jest w przyszłości — wpisz faktyczny dzień.",
+    inactiveMembers: "Wyłączone konta",
+    activate: "Włącz ponownie",
     depotNoticeSettingsHead: "Umowa, dostęp dostawcy i dziennik dostępu należą do firmy — znajdziesz je w centrali.",
     errAlreadyInCompany: "Ta osoba jest już w zespole firmy — zaznacz jej zajezdnię w «Zespół i uprawnienia».",
     depotInCount: "w {count} zajezdniach",

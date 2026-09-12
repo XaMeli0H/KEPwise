@@ -69,7 +69,9 @@ export function DocumentFileField({
             ? t("docFileReady")
             : error
               ? <span className="text-danger">{error}</span>
-              : t("docFileHint")}
+              : currentPath
+                ? `${t("docFileHint")} · ${t("docScanReplaceHint")}`
+                : t("docFileHint")}
       </p>
     </div>
   );

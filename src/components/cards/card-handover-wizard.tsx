@@ -11,6 +11,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { localToday } from "@/lib/i18n/local-date";
+import Link from "next/link";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { addCardHandover, replaceFuelCard } from "@/lib/actions/cards";
@@ -33,6 +34,7 @@ export function CardHandoverWizard({
   freeCards,
   drivers,
   preselectedCardId = null,
+  noCardsAtAll = false,
 }: {
   mode: CardHandoverMode;
   /** Выдача: свободные; возврат и замена: на руках. */
@@ -41,6 +43,8 @@ export function CardHandoverWizard({
   freeCards: HandoverCardOption[];
   drivers: DriverOption[];
   preselectedCardId?: string | null;
+  /** В реестре нет ни одной карты: не «подходящих нет», а «заведи первую». */
+  noCardsAtAll?: boolean;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -100,7 +104,17 @@ export function CardHandoverWizard({
     <form onSubmit={submit} className="space-y-3">
       <label className="block space-y-1 text-xs text-muted-foreground">
         {mode === "replace" ? t("fcReplaceOld") : t("fcCardFrom")}
-        {cards.length === 0 && <span className="block text-sm">{t("fcNoCardsForMode")}</span>}
+        {cards.length === 0 && (
+          <span className="block text-sm">
+            {noCardsAtAll ? (
+              <Link href="/cards/registry?add=1" className="underline">
+                {t("fcNoCards")} · {t("fcAdd")}
+              </Link>
+            ) : (
+              t("fcNoCardsForMode")
+            )}
+          </span>
+        )}
         <select value={cardId} onChange={(e) => setCardId(e.target.value)} className={field} required disabled={cards.length === 0}>
           <option value="">—</option>
           {cards.map((c) => (
@@ -150,7 +164,7 @@ export function CardHandoverWizard({
 
       <label className="block space-y-1 text-xs text-muted-foreground">
         {t("repairDate")}
-        <input type="date" value={occurredOn} onChange={(e) => setOccurredOn(e.target.value)} className={field} required />
+        <input type="date" value={occurredOn} max={localToday()} onChange={(e) => setOccurredOn(e.target.value)} className={field} required />
       </label>
 
       <div className="space-y-1">

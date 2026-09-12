@@ -167,7 +167,7 @@ export default async function AppLayout({
         supportMode={session.supportMode}
         supportExpiresAt={session.supportExpiresAt}
         activeOrgId={session.organization?.id ?? null}
-        supportAccessEnabled={session.organization?.support_access_enabled ?? false}
+        supportAccessEnabled={session.company?.support_access_enabled ?? session.organization?.support_access_enabled ?? false}
         supportReasonPrefill={lastEnterReason}
         depots={session.depots}
         feedbackCount={feedbackCount}

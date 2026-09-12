@@ -219,7 +219,7 @@ export function OrgRow({
         carrier,
         aiMonthlyLimit: Number(aiLimit) || 0,
         aiTokenLimit: Number(aiTokenLimit) || 0,
-        subscription: subDirty
+        subscription: subDirty && !depotOf
           ? {
               status: subForm.status,
               billingCycle: subForm.cycle,
@@ -334,15 +334,17 @@ export function OrgRow({
           )}
         </div>
 
-        {/* Подписка */}
-        <SubscriptionRow
-          orgId={org.id}
-          subscription={subscription}
-          charges={charges}
-          locale={locale}
-          form={subForm}
-          onChange={updateSub}
-        />
+        {/* Подписка — на компании: у депо её нет (127/128). */}
+        {!depotOf && (
+          <SubscriptionRow
+            orgId={org.id}
+            subscription={subscription}
+            charges={charges}
+            locale={locale}
+            form={subForm}
+            onChange={updateSub}
+          />
+        )}
 
         {/* Лимиты и ИИ */}
         <Category
@@ -355,6 +357,8 @@ export function OrgRow({
           }
         >
           <div className="space-y-3">
+            {/* Лимит машин — на компании; у депо его никто не читает. */}
+            {!depotOf && (
             <div className="flex items-center gap-2">
               <label className="text-xs text-muted-foreground">{t("vehicleLimit")}</label>
               <input
@@ -365,6 +369,7 @@ export function OrgRow({
                 className={`${inputCls} w-20`}
               />
             </div>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <label className="text-xs text-muted-foreground"><AppIcon name="sparkles" className="inline size-3.5 -translate-y-px" /> {t("aiMonthlyLimit")}</label>
               <span className="text-xs tabular-nums text-muted-foreground">{aiUsed}/{org.ai_monthly_limit}</span>

@@ -71,7 +71,8 @@ export function OnboardingChecklist({
       <div className="mb-3 h-2 rounded-full bg-muted">
         <div
           className="h-2 rounded-full bg-emerald-500 transition-all"
-          style={{ width: `${progress.percent}%` }}
+          // Ноль пунктов — пустая полоса, а не полная: «оформлять нечего» ≠ «оформлен».
+          style={{ width: `${progress.total === 0 ? 0 : progress.percent}%` }}
         />
       </div>
       {/* Две колонки по группам (12.09): оперативная и операционная. На узком

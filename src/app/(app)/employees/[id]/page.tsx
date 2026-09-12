@@ -258,6 +258,10 @@ export default async function EmployeeDetailPage({
     "use server";
     const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
     const balanceRaw = String(formData.get("vacation_balance") ?? "").trim();
+    // Что показывали в поле на момент открытия формы. Не менял — поправку не
+    // считаем: иначе предзаполненный «0» стажёра при появлении контракта
+    // превращался в отрицательную поправку, и человек с 10 днями видел ноль.
+    const shownRaw = String(formData.get("vacation_balance_shown") ?? "").trim();
     const childrenRaw = String(formData.get("children_count") ?? "").trim();
     const prorated = formData.get("vacation_prorated") !== null;
     // Через parseNumber, а не Number(): «12,5» и «двадцать» иначе дают NaN,
@@ -267,7 +271,7 @@ export default async function EmployeeDetailPage({
     // от лимита и уже заведённых отпусков этого года.
     // Колонка поправки — целая: половинных дней система не знает (см. отчёт
     // ночного прогона). Округляем на границе, чтобы не ронять запись.
-    const balance = balanceRaw ? parseNumber(balanceRaw) : null;
+    const balance = balanceRaw && balanceRaw !== shownRaw ? parseNumber(balanceRaw) : null;
     const adjustment = balance != null
       ? adjustmentForBalance(balance, entitlement, leavesThisYear, year, {
           employedSince: String(formData.get("employed_since") ?? "").trim() || null,
@@ -560,6 +564,7 @@ export default async function EmployeeDetailPage({
                 inputMode="numeric"
                 defaultValue={remaining ?? ""}
               />
+              <input type="hidden" name="vacation_balance_shown" value={remaining ?? ""} />
               <p className="mt-1 text-[11px] text-muted-foreground">
                 {t(locale, "vacationBalanceHint")}
               </p>

@@ -93,6 +93,24 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
 // письмо со ссылкой на /auth/callback, где человек задаёт пароль сам. Пароля не
 // видит никто, включая админа. inviteUserByEmail — admin-эндпоинт, капча к нему
 // не применяется (в отличие от публичного /recover).
+/**
+ * Аккаунт «наш» — только если все его членства внутри этой компании и он не
+ * платформенный. Иначе смена почты, сброс 2FA и удаление auth-аккаунта
+ * (admin-API GoTrue) были бы доступны админу компании над чужим человеком
+ * (128: захват аккаунта через членство).
+ */
+async function userConfinedToCompany(
+  admin: ReturnType<typeof createAdminClient>,
+  userId: string,
+  depotIds: string[],
+): Promise<boolean> {
+  const [{ data: platform }, { data: outside }] = await Promise.all([
+    admin.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle(),
+    admin.from("organization_members").select("id").eq("user_id", userId).not("organization_id", "in", `(${depotIds.join(",")})`).limit(1),
+  ]);
+  return !platform && !(outside?.length);
+}
+
 /** Компания и её депо из сессии — параметр функций членства (127). */
 function companyOf(session: SessionContext): { id: string; depotIds: string[] } {
   return { id: session.company!.id, depotIds: session.depots.map((d) => d.id) };
@@ -189,12 +207,17 @@ async function inviteToOrg(
     p_company: company.id,
     p_user: data.user.id,
     p_access: access,
-    p_depots: input.depotIds?.length ? input.depotIds : company.depotIds.slice(0, 1),
+    p_depots: input.depotIds ?? company.depotIds.slice(0, 1),
   });
   // Сырой текст Postgres пользователю не показываем — generic-ключ + лог.
   if (mErr) {
     console.error("[team/inviteToOrg] membership insert failed:", mErr.message);
-    return { ok: false, invited: true, error: "error" };
+    const code = mErr.message.includes("at_least_one_depot")
+      ? "depotAtLeastOne"
+      : mErr.message.includes("user_belongs_elsewhere")
+        ? "errUserBelongsElsewhere"
+        : "error";
+    return { ok: false, invited: true, error: code };
   }
   revalidatePath("/settings/team");
   return { ok: true, invited: true, userId: data.user.id };
@@ -211,7 +234,7 @@ export async function inviteAccount(input: {
   // userId — внутренняя деталь, клиенту его не сериализуем.
   const { ok, error, invited } = await inviteToOrg(
     companyOf(session),
-    { ...input, depotIds: input.depotIds?.length ? input.depotIds : [session.organization!.id] },
+    { ...input, depotIds: input.depotIds ?? [session.organization!.id] },
     isOwner(session) || Boolean(session.isPlatformAdmin),
   );
   return { ok, error, invited };
@@ -392,6 +415,10 @@ export async function resetMemberTwoFa(memberId: string): Promise<{ ok: boolean;
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
+  const session = await requireAdmin();
+  if (!(await userConfinedToCompany(admin, userId, session.depots.map((d) => d.id)))) {
+    return { ok: false, error: "forbidden" };
+  }
   const { data, error: lErr } = await admin.auth.admin.mfa.listFactors({ userId });
   if (lErr) return { ok: false, error: lErr.message };
   for (const f of data?.factors ?? []) {
@@ -414,6 +441,10 @@ export async function changeMemberEmail(
     admin = createAdminClient();
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
+  }
+  const session = await requireAdmin();
+  if (!(await userConfinedToCompany(admin, userId, session.depots.map((d) => d.id)))) {
+    return { ok: false, error: "forbidden" };
   }
   const { error: uErr } = await admin.auth.admin.updateUserById(userId, {
     email: email.trim(),
@@ -459,7 +490,10 @@ export async function deleteMember(memberId: string): Promise<{ ok: boolean; err
     .select("id")
     .eq("user_id", userId)
     .limit(1);
-  if (!others || others.length === 0) {
+  // Auth-аккаунт сносим только за «нашим» человеком: платформенный или
+  // состоящий в другой компании остаётся (128).
+  const { data: platform } = await admin.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle();
+  if ((!others || others.length === 0) && !platform) {
     await admin.auth.admin.deleteUser(userId);
   }
   revalidatePath("/settings/team");
@@ -486,6 +520,6 @@ export async function setMemberActive(memberId: string, active: boolean) {
     p_user: target.user_id as string,
     p_active: active,
   });
-  if (error) throw new Error(explainDbError(error));
+  if (error) throw new ActionError(explainDbError(error));
   revalidatePath("/settings/team");
 }

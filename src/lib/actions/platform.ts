@@ -53,6 +53,20 @@ async function setActiveOrgCookie(orgId: string): Promise<void> {
   });
 }
 
+/** Доступ провайдера включён? У депо решает головная (128). */
+async function supportEnabledFor(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  org: { support_access_enabled: boolean | null; parent_id: string | null },
+): Promise<boolean> {
+  if (!org.parent_id) return Boolean(org.support_access_enabled);
+  const { data: head } = await supabase
+    .from("organizations")
+    .select("support_access_enabled")
+    .eq("id", org.parent_id)
+    .maybeSingle();
+  return Boolean(head?.support_access_enabled);
+}
+
 // Войти как организация (платформенный админ). Ставит куку + пишет аудит.
 // Служебная причина для журнала, когда клиент держит доступ открытым и мы не
 // спрашиваем её у оператора. Пустую строку БД не примет (check в миграции 060).
@@ -121,12 +135,13 @@ export async function setActiveOrg(
   }
   const { data: org } = await supabase
     .from("organizations")
-    .select("id, name, support_access_enabled")
+    .select("id, name, support_access_enabled, parent_id")
     .eq("id", orgId)
     .maybeSingle();
   if (!org) return { ok: false, error: "notFound" };
-  // Доступ по согласию: клиент может отключить поддержку провайдера.
-  if (!org.support_access_enabled) return { ok: false, error: "supportDisabledMsg" };
+  // Доступ по согласию: клиент может отключить поддержку провайдера. Тумблер —
+  // свойство компании: у депо читаем головную (128).
+  if (!(await supportEnabledFor(supabase, org))) return { ok: false, error: "supportDisabledMsg" };
 
   // Клиент держит доступ открытым — значит уже разрешил, и причину на каждый
   // заход не спрашиваем (см. entryNeedsReason). В журнал всё равно пишем: он
@@ -235,11 +250,11 @@ export async function startSupportSession(
   const supabase = await createClient();
   const { data: org } = await supabase
     .from("organizations")
-    .select("id, support_access_enabled")
+    .select("id, support_access_enabled, parent_id")
     .eq("id", orgId)
     .maybeSingle();
   if (!org) return { ok: false, error: "notFound" };
-  if (!org.support_access_enabled) return { ok: false, error: "supportDisabledMsg" };
+  if (!(await supportEnabledFor(supabase, org))) return { ok: false, error: "supportDisabledMsg" };
 
   // Причина обязательна, только когда её осмысленно спрашивать. При открытом
   // доступе оболочка продлевает сессию сама и причины не имеет — ставим ту же
