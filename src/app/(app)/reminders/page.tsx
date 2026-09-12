@@ -11,8 +11,6 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
   switch (c) {
     case "service":
       return t(l, "remService");
-    case "ausweis":
-      return "Ausweis";
     case "complaint":
       return t(l, "claims");
     case "fuel":

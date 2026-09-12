@@ -202,49 +202,6 @@ async function importEmployees(
       } else {
         out.updated = (out.updated ?? 0) + 1;
         out.created?.push({ id: r.record_id, label: name });
-        // Срок Ausweis лежит в соседней таблице, и обновлять его надо именно
-        // здесь: продление документа — главный повод вернуть файл. С номером
-        // это было неважно (он не менялся), со сроком — наоборот.
-        if (r.ausweis_expires_on) {
-          const { data: doc } = await supabase
-            .from("employee_documents")
-            .select("id")
-            .eq("organization_id", orgId)
-            .eq("employee_id", r.record_id)
-            .eq("doc_type", "ausweis")
-            .maybeSingle();
-          let docErr: { message: string } | null = null;
-          if (doc) {
-            // Снимок ДО записи: срок Ausweis перезаписывается, и без снимка
-            // прежнего значения не было нигде — откат его не возвращал.
-            const snapErr = await snapshotBefore(supabase, archive.runId, orgId, "employee_documents", doc.id, archive.seq());
-            if (snapErr) out.errors.push(`${name}: ${snapErr}`);
-            ({ error: docErr } = await supabase
-              .from("employee_documents")
-              .update({ expires_on: r.ausweis_expires_on })
-              .eq("id", doc.id)
-              .eq("organization_id", orgId)
-              .select("id")
-              .maybeSingle());
-          } else {
-            const { data: createdDoc, error } = await supabase
-              .from("employee_documents")
-              .insert({
-                organization_id: orgId,
-                employee_id: r.record_id,
-                doc_type: "ausweis",
-                expires_on: r.ausweis_expires_on,
-              })
-              .select("id")
-              .single();
-            docErr = error;
-            if (createdDoc) {
-              const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "employee_documents", createdDoc.id, archive.seq());
-              if (snapErr) out.errors.push(`${name}: ${snapErr}`);
-            }
-          }
-          if (docErr) out.errors.push(`${name} (Ausweis): ${why(session, docErr)}`);
-        }
       }
       continue;
     }
@@ -271,24 +228,6 @@ async function importEmployees(
     const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "employees", inserted.id, archive.seq());
     if (snapErr) out.errors.push(`${name}: ${snapErr}`);
     if (r.tour_number?.trim()) tourOf.set(r.tour_number.trim(), inserted.id);
-    if (r.ausweis_expires_on) {
-      // Ausweis — документ сотрудника; ошибка не валит импорт.
-      const { data: createdDoc, error: docErr } = await supabase
-        .from("employee_documents")
-        .insert({
-          organization_id: orgId,
-          employee_id: inserted.id,
-          doc_type: "ausweis",
-          expires_on: r.ausweis_expires_on,
-        })
-        .select("id")
-        .single();
-      if (createdDoc) {
-        const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "employee_documents", createdDoc.id, archive.seq());
-        if (snapErr) out.errors.push(`${name}: ${snapErr}`);
-      }
-      if (docErr) out.errors.push(`${name} (Ausweis): ${why(session, docErr)}`);
-    }
   }
 
   // Туры — не кадровый модуль: RLS требует fleet или scheduling, а секция

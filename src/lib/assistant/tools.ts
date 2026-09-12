@@ -547,9 +547,8 @@ export const TOOLS: AssistantTool[] = [
         employee: { type: "string", description: "Имя сотрудника" },
         docType: {
           type: "string",
-          enum: ["contract", "insurance", "drivers_license", "ausweis", "other"],
-          description:
-            "Тип: contract (договор), insurance (страховка), drivers_license (права), ausweis (KEP-Ausweis), other",
+          enum: ["contract", "insurance", "drivers_license", "other"],
+          description: "Тип: contract (договор), insurance (страховка), drivers_license (права), other",
         },
         provider: { type: "string", description: "Кем выдан (необязательно)" },
         number: { type: "string", description: "Номер документа (необязательно)" },

@@ -22,7 +22,6 @@ const STATUS_KEY: Record<DocumentStatus, string> = {
 
 const DOC_TYPE_KEY: Record<DocumentType, string> = {
   contract: "contractDoc",
-  ausweis: "ausweisDoc",
   drivers_license: "licenseDoc",
   insurance: "insuranceDoc",
   other: "otherDoc",
@@ -92,11 +91,7 @@ export function DocumentsSection({
   /** Категории и страна — данные человека, форма документа их только спрашивает. */
   licenceCategories?: string[];
   licenceCountry?: string | null;
-  /**
-   * Тип, с которого открывается форма добавления. `ausweis` приходит только
-   * по ссылке из Marktzugang/напоминаний (`?add=doc&type=ausweis`) — в общем
-   * списке этого пункта нет, а готовность по PostG считается именно по нему.
-   */
+  /** Тип, с которого открывается форма добавления. */
   defaultType?: DocumentType;
   /**
    * Куда уйти после записи. Задан, когда форма открыта отдельным экраном:
@@ -216,8 +211,6 @@ export function DocumentsSection({
                     }}
                     className="space-y-2"
                   >
-                    {/* Правка не меняет тип молча: текущий тип (в т.ч. KEP-Ausweis)
-                        всегда в селекте, даже если для новых его нет. */}
                     <LicenceDocFields
                       locale={locale}
                       defaultType={doc.doc_type}

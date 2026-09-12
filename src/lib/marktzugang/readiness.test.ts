@@ -15,7 +15,6 @@ function input(patch: Partial<ReadinessInput> = {}): ReadinessInput {
     nachweise: allDocs("ok"),
     route: "none",
     registration: { status: "registered", provisionalUntil: null },
-    driversMissingAusweis: 0,
     unknownEmployees: 0,
     profileComplete: true,
     today: TODAY,
@@ -112,19 +111,12 @@ describe("computeReadiness", () => {
     expect(r.tasks[0].severity).toBe("red");
   });
 
-  it("водители без Ausweis — красное (§ 2a SchwarzArbG)", () => {
-    const r = computeReadiness(input({ driversMissingAusweis: 2 }));
-    const task = r.tasks.find((t) => t.key === "ausweis");
-    expect(task?.severity).toBe("red");
-    expect(task?.count).toBe(2);
-  });
 });
 
 describe("buildReadinessInput", () => {
   it("маршрут освобождения гасит шесть справок Abs. 2-3", () => {
     const result = buildReadinessInput(
       {
-        summary: { drivers: { missing: [] } },
         unknownCount: 0,
         nachweiseData: {
           documents: [
@@ -154,7 +146,6 @@ describe("buildReadinessInput", () => {
   it("без профиля считает его незаполненным и заявление неподанным", () => {
     const result = buildReadinessInput(
       {
-        summary: { drivers: { missing: [] } },
         unknownCount: 0,
         nachweiseData: { documents: [], gueterkraftRequired: false },
         profile: null,

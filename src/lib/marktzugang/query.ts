@@ -1,9 +1,7 @@
 // src/lib/marktzugang/query.ts — Marktzugang (§§ 4–6 PostG) evidence aggregation
 // over fleet (M1) + personnel (M6). Единственный I/O-файл модуля.
 import { createClient } from "@/lib/supabase/server";
-import { readAll } from "@/lib/supabase/paged";
 import type { VehicleClass, EmploymentType } from "@/types/database";
-import { ausweisValid } from "./calc";
 import { headcountOn } from "./headcount";
 import type { HeadcountEmployee, Headcounts } from "./headcount";
 import { isGueterkraftRequired } from "./nachweise";
@@ -25,11 +23,7 @@ export type MarktzugangSummary = {
     byType: Record<EmploymentType, number>;
     list: { id: string; name: string; type: EmploymentType; isDriver: boolean; notes: string }[];
   };
-  drivers: {
-    total: number;
-    withAusweis: number;
-    missing: { id: string; name: string; reason: "missing" | "expired" }[];
-  };
+  drivers: { total: number };
 };
 
 const EMPTY_CLASSES: Record<VehicleClass, number> = { N1: 0, N2: 0, N3: 0, M1: 0, other: 0 };
@@ -46,7 +40,6 @@ const EMPTY_TYPES: Record<EmploymentType, number> = {
 
 export async function getMarktzugangSummary(orgId: string): Promise<MarktzugangSummary> {
   const supabase = await createClient();
-  const today = new Date().toISOString().slice(0, 10);
 
   const summaryResults = await Promise.all([
     supabase
@@ -60,20 +53,11 @@ export async function getMarktzugangSummary(orgId: string): Promise<MarktzugangS
       .eq("organization_id", orgId)
       .is("archived_at", null)
       .order("full_name"),
-    readAll((from, to) =>
-      supabase
-        .from("employee_documents")
-        .select("employee_id, expires_on")
-        .eq("organization_id", orgId)
-        .eq("doc_type", "ausweis")
-        .order("id")
-        .range(from, to),
-    ),
   ]);
   for (const r of summaryResults) {
     if (r.error) throw new Error(r.error.message);
   }
-  const [{ data: vehicles }, { data: employees }, { data: docs }] = summaryResults;
+  const [{ data: vehicles }, { data: employees }] = summaryResults;
 
   // Vehicles by class.
   const byClass = { ...EMPTY_CLASSES };
@@ -92,32 +76,13 @@ export async function getMarktzugangSummary(orgId: string): Promise<MarktzugangS
     notes: (e.notes as string) ?? "",
   }));
 
-  // Ausweis status per driver: a driver is OK if they hold at least one valid Ausweis.
-  const validByEmployee = new Set<string>();
-  const hasAnyByEmployee = new Set<string>();
-  for (const d of docs ?? []) {
-    hasAnyByEmployee.add(d.employee_id);
-    if (ausweisValid(d.expires_on, today)) validByEmployee.add(d.employee_id);
-  }
+  // KEP-Ausweis у водителей больше не считаем (126): пропуск заказчика не ведём.
   const drivers = (employees ?? []).filter((e) => e.is_driver);
-  const missing: MarktzugangSummary["drivers"]["missing"] = [];
-  let withAusweis = 0;
-  for (const d of drivers) {
-    if (validByEmployee.has(d.id)) {
-      withAusweis++;
-    } else {
-      missing.push({
-        id: d.id,
-        name: d.full_name,
-        reason: hasAnyByEmployee.has(d.id) ? "expired" : "missing",
-      });
-    }
-  }
 
   return {
     vehicles: { total: vehicles?.length ?? 0, underThreshold, over, byClass },
     employees: { total: employees?.length ?? 0, byType, list: employeeList },
-    drivers: { total: drivers.length, withAusweis, missing },
+    drivers: { total: drivers.length },
   };
 }
 

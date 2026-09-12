@@ -99,10 +99,6 @@ export type EmployeeCandidate = Dup & {
   // молча ронял бы «Geschäftsführer» при возврате выгруженного файла.
   employment_type?: EmploymentType;
   job_role?: JobRole;
-  // Срок действия KEP-Ausweis → employee_documents (doc_type 'ausweis').
-  // Номер убран 10.09.2026 по отзыву кадровой службы: он не понадобился ни разу,
-  // а срок питает напоминания — просроченный Ausweis снимает водителя с тура.
-  ausweis_expires_on?: string; // YYYY-MM-DD
   vehicle_ref?: string; // закреплённая машина (номер/бортовой)
   // Поля шаблонного импорта (см. комментарий у VehicleCandidate).
   first_name?: string;

@@ -12,5 +12,4 @@ src/components/assistant/assistant-widget.tsx
 src/lib/assistant/execute.ts
 src/lib/inspection/query.ts
 src/lib/insurance/coverage.ts
-src/lib/marktzugang/query.ts
 src/lib/reminders/query.ts

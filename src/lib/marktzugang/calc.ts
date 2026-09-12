@@ -6,8 +6,3 @@ export function isUnderThreshold(vehicleClass: VehicleClass): boolean {
   return vehicleClass === "N1" || vehicleClass === "M1";
 }
 
-/** An Ausweis is valid if it has no expiry (e.g. GLS) or expires today or later. */
-export function ausweisValid(expiresOn: string | null, today: string): boolean {
-  if (expiresOn === null) return true;
-  return expiresOn >= today;
-}

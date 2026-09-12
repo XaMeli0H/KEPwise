@@ -396,9 +396,8 @@ async function main() {
     console.log("Inserted TÜV + registration documents");
   }
 
-  // --- Ausweis водителям: без валидного Ausweis каждый водитель даёт красное
-  // напоминание. Все — GLS (бессрочный), один (F-04) — DPD с истечением через
-  // ~45 дней: мягкая жёлтая строка «скоро продлить».
+  // --- Договор каждому водителю; у F-04 срочный, истекает через ~45 дней:
+  // мягкая жёлтая строка «скоро продлить».
   const { count: empDocCount } = await supabase
     .from("employee_documents")
     .select("*", { count: "exact", head: true })
@@ -409,13 +408,12 @@ async function main() {
       employees.map((e) => ({
         organization_id: orgId,
         employee_id: e.id,
-        doc_type: "ausweis",
-        provider: e.employee_code === "F-04" ? "DPD" : "GLS",
+        doc_type: "contract",
         expires_on: e.employee_code === "F-04" ? plusDays(45) : null,
       })),
     );
     if (error) throw error;
-    console.log("Inserted Ausweis documents for all drivers");
+    console.log("Inserted contract documents for all drivers");
   }
 
   // --- Туры: T1..T8, водитель — якорь (assigned_employee_id) ---

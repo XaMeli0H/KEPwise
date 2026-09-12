@@ -308,7 +308,7 @@ async function main() {
     const list = seededEmployees ?? [];
     // Разнообразие категорий: большинство — Vollzeit, пара Teilzeit, один Minijob,
     // один GF ausführend, один неучтённый (unknown) — для демонстрации
-    // driversMissingAusweis/unknownEmployees в индексе готовности.
+    // unknownEmployees в индексе готовности.
     for (let i = 0; i < list.length; i++) {
       const employment_type =
         i === 0
@@ -463,7 +463,7 @@ async function main() {
     console.log("Seeded Marktzugang data");
   }
 
-  // Personnel: Ausweis documents + partial onboarding + one sick leave.
+  // Personnel: contract documents + partial onboarding + one sick leave.
   const { count: docCount } = await supabase
     .from("employee_documents")
     .select("*", { count: "exact", head: true })
@@ -481,13 +481,13 @@ async function main() {
       const plusDays = (n: number) =>
         new Date(today.getTime() + n * 86400000).toISOString().slice(0, 10);
 
+      // Договор у каждого; у каждого четвёртого — срочный, один истекает через
+      // месяц, чтобы статус «истекает» было где увидеть.
       const docs = allEmployees.map((e, i) => ({
         organization_id: orgId,
         employee_id: e.id,
-        doc_type: "ausweis" as const,
-        // Most are GLS Ausweis (no expiry); every 4th is a DPD Ausweis with an expiry,
-        // and one of those expires within 60 days to exercise the "expiring" status.
-        provider: i % 4 === 0 ? "DPD" : "GLS",
+        doc_type: "contract" as const,
+        issued_on: plusDays(-400 - i * 7),
         expires_on: i % 4 === 0 ? plusDays(i === 0 ? 30 : 200) : null,
       }));
       const { error: docError } = await supabase

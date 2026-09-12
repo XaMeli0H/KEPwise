@@ -614,7 +614,7 @@ export async function executeReadTool(
           getMaProfile(orgId),
         ]);
         // Один и тот же вход, что и /marktzugang (readiness.ts) — иначе цифры разойдутся.
-        const readinessInput = buildReadinessInput({ summary, unknownCount: headcount.unknownCount, nachweiseData, profile, today });
+        const readinessInput = buildReadinessInput({ unknownCount: headcount.unknownCount, nachweiseData, profile, today });
         const readiness = computeReadiness(readinessInput);
         const latestDocs = latestByType(nachweiseData.documents);
         const nachweise = MA_DOCUMENT_TYPES.map((docType) => {
@@ -630,11 +630,7 @@ export async function executeReadTool(
           json: {
             vehicles: summary.vehicles,
             employeesByType: summary.employees.byType,
-            drivers: {
-              total: summary.drivers.total,
-              withAusweis: summary.drivers.withAusweis,
-              missing: summary.drivers.missing.map((m) => ({ name: m.name, reason: m.reason })),
-            },
+            drivers: { total: summary.drivers.total },
             nachweise,
             registration: readinessInput.registration,
             readiness: { percent: readiness.percent, passed: readiness.passed, total: readiness.total },
@@ -1244,7 +1240,7 @@ export async function buildProposal(
       const forVehicle = name === "propose_add_vehicle_document";
       const allowed = forVehicle
         ? ["registration", "tuv_hu", "warranty", "maintenance_package", "other"]
-        : ["contract", "insurance", "drivers_license", "ausweis", "other"];
+        : ["contract", "insurance", "drivers_license", "other"];
       const docType = str(input.docType);
       if (!docType || !allowed.includes(docType)) return { ok: false, error: "invalid_payload" };
       let emp: { id: string; full_name: string } | null = null;
@@ -1263,7 +1259,6 @@ export async function buildProposal(
         maintenance_package: "vdocMaintenancePackage",
         contract: "contractDoc",
         insurance: "insuranceDoc",
-        ausweis: "ausweisDoc",
         drivers_license: "licenseDoc",
         other: "otherDoc",
       };

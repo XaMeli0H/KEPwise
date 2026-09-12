@@ -99,11 +99,6 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
     why: "PostG 2024 не знает «Erlaubnis» — только внесение в реестр или отказ (Versagung).",
   },
   {
-    key: "ausweisDoc",
-    de: "KEP-Ausweis",
-    why: "Пропуск курьера от GLS или DPD. Голое «Ausweis» немец прочтёт как Personalausweis — а он в этом же модуле упоминается отдельно, в уведомлении по § 2a SchwarzArbG.",
-  },
-  {
     key: "repairLabor",
     de: "Arbeitslohn",
     why: "Так называется позиция в счёте мастерской.",

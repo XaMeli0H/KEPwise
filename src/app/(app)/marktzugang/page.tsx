@@ -56,7 +56,7 @@ export default async function MarktzugangPage() {
 
   // Сборка входа готовности — общий хелпер buildReadinessInput (readiness.ts):
   // печатный отчёт /marktzugang/report обязан считать ровно так же, как эта страница.
-  const readinessInput = buildReadinessInput({ summary, unknownCount: headcount.unknownCount, nachweiseData, profile, today });
+  const readinessInput = buildReadinessInput({ unknownCount: headcount.unknownCount, nachweiseData, profile, today });
   const { nachweise, profileComplete, registration } = readinessInput;
   const readiness = computeReadiness(readinessInput);
 
@@ -130,7 +130,7 @@ export default async function MarktzugangPage() {
         </div>
       </section>
 
-      {/* Требует действий: red первыми (см. computeReadiness), пофамильно — водители без Ausweis. */}
+      {/* Требует действий: red первыми (см. computeReadiness). */}
       {readiness.tasks.length > 0 && (
         <section className="space-y-1 rounded-2xl bg-card p-4 shadow-sm">
           <p className={`flex items-center gap-1.5 text-sm font-semibold ${hasRedTask ? "text-danger" : "text-warning"}`}>
@@ -145,20 +145,6 @@ export default async function MarktzugangPage() {
                   />
                   <span className="min-w-0 flex-1 truncate text-sm">{taskText(task)}</span>
                 </Link>
-                {task.key === "ausweis" && summary.drivers.missing.length > 0 && (
-                  <ul className="ml-5 space-y-1 pb-2">
-                    {summary.drivers.missing.map((d) => (
-                      <li key={d.id}>
-                        <Link href={`/employees/${d.id}?add=doc&type=ausweis`} className="text-xs text-muted-foreground hover:underline">
-                          {d.name}{" "}
-                          <span className="text-danger">
-                            ({t(locale, d.reason === "expired" ? "maExpired" : "maMissing")})
-                          </span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
               </li>
             ))}
           </ul>
@@ -210,15 +196,7 @@ export default async function MarktzugangPage() {
           {t(locale, "employees")} · {summary.employees.total}
         </span>
         <span className="text-muted-foreground">
-          {t(locale, "maDrivers")}: {t(locale, "maAusweisOk")} {summary.drivers.withAusweis}
-          {summary.drivers.missing.length > 0 && (
-            <>
-              {" · "}
-              <span className="text-danger">
-                {t(locale, "maAusweisMissing")} {summary.drivers.missing.length}
-              </span>
-            </>
-          )}
+          {t(locale, "maDrivers")}: {summary.drivers.total}
         </span>
       </section>
     </div>

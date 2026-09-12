@@ -226,7 +226,6 @@ const EMPLOYEE_COLUMNS: TemplateColumn[] = [
   { key: "licence_categories", labelKey: "licenceCategories", type: "text", width: 18 },
   { key: "licence_country", labelKey: "licenceCountry", type: "text", width: 12 },
   { key: "vehicle_ref", labelKey: "tplVehicleRef", type: "text", width: 18, suggest: "plates" },
-  { key: "ausweis_expires_on", labelKey: "tplAusweisUntil", type: "date", width: 16 },
   { key: "vacation_days_per_year", labelKey: "vacationEntitlement", type: "number", width: 14 },
   { key: "vacation_prorated", labelKey: "vacationProrated", type: "bool", width: 14 },
   { key: "tax_id", labelKey: "taxId", type: "text", width: 18 },

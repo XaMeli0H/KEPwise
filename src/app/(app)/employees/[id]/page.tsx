@@ -94,8 +94,7 @@ export default async function EmployeeDetailPage({
     canSeeSickLeave && (canEditModule(session, "hr") || canEditModule(session, "scheduling"));
   const showEdit = canEdit && sp.edit === "1";
   const showAddDoc = canEdit && sp.add === "doc";
-  // KEP-Ausweis только по ссылке из Marktzugang/напоминаний — в общем списке его нет.
-  const addDocType: DocumentType = sp.type === "ausweis" ? "ausweis" : "contract";
+  const addDocType: DocumentType = "contract";
   const showAddSick = canEditSickLeave && sp.add === "sick";
 
   const supabase = await createClient();

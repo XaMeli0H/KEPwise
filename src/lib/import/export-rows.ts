@@ -73,23 +73,8 @@ export async function exportRows(
   );
 
   if (wants("employees")) {
-    // Ausweis и закреплённая машина живут в соседних таблицах — подтягиваем,
-    // иначе выгрузка выглядела бы беднее карточки.
-    const docs =
-      (
-        await readAll((from, to) =>
-          supabase
-            .from("employee_documents")
-            .select("employee_id, expires_on")
-            .eq("organization_id", orgId)
-            .eq("doc_type", "ausweis")
-            .order("id")
-            .range(from, to),
-        )
-      ).data;
-    const ausweisByEmployee = new Map(
-      docs.filter((d) => d.expires_on).map((d) => [d.employee_id, d.expires_on!]),
-    );
+    // Закреплённая машина живёт в соседней таблице — подтягиваем, иначе
+    // выгрузка выглядела бы беднее карточки.
     const plateByEmployee = new Map(
       vehicles.filter((v) => v.assigned_employee_id).map((v) => [v.assigned_employee_id!, v.plate_number]),
     );
@@ -124,7 +109,6 @@ export async function exportRows(
         licence_categories: formatLicenceCategories(e.licence_categories ?? []),
         licence_country: e.licence_country,
         vehicle_ref: plateByEmployee.get(e.id),
-        ausweis_expires_on: ausweisByEmployee.get(e.id),
         vacation_days_per_year: e.vacation_days_per_year,
         // asRow выбрасывает пустое, поэтому «нет» пишем строкой, а не false.
         vacation_prorated: e.vacation_prorated ? "true" : "false",

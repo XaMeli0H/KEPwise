@@ -9,7 +9,6 @@ import { getComplaints } from "@/lib/complaints/query";
 import { getFuelOverview } from "@/lib/fuel/query";
 import { FUEL_OVERVIEW_MONTHS, fuelWindowStart } from "@/lib/fuel/window";
 import { fuelUnitKeys } from "@/lib/fuel/units";
-import { ausweisValid } from "@/lib/marktzugang/calc";
 import {
   NACHWEIS_RULES,
   MA_DOC_NAME_KEY,
@@ -41,7 +40,6 @@ import {
 export type ReminderSeverity = "red" | "yellow";
 export type ReminderCategory =
   | "service"
-  | "ausweis"
   | "complaint"
   | "fuel"
   | "task"
@@ -90,7 +88,6 @@ function vehicleTitle(
   if (!plate) return name;
   return name ? `${plate} · ${name}` : plate;
 }
-const AUSWEIS_SOON_DAYS = 60;
 const DOC_SOON_DAYS = 60;
 const BIRTHDAY_WINDOW_DAYS = 7;
 /**
@@ -111,7 +108,6 @@ function addDays(iso: string, days: number): string {
 // «security» здесь нет: такие уведомления персональные, добавляются адресно.
 const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCategory>> = {
   service: "fleet",
-  ausweis: "hr",
   complaint: "claims",
   fuel: "fuel",
   task: "fleet",
@@ -142,7 +138,7 @@ const MA_CYCLE_KEY: Record<NachweisCycle, string> = {
   until_expiry: "maCycleUntilExpiry",
 };
 
-// Как и блоки 2 (Ausweis)/6 (Zulassung) выше, getReminders(orgId) не знает locale
+// Как и блок 6 (Zulassung) выше, getReminders(orgId) не знает locale
 // зрителя (роутинг по ответственным происходит до рендера) — строки строятся
 // фиксированной локалью "de" через те же t()/tFormat(), что и остальной i18n.
 function maDocName(docType: MaDocumentType): string {
@@ -182,7 +178,6 @@ export function visibleReminders(
 export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => {
   const supabase = await createClient();
   const today = new Date().toISOString().slice(0, 10);
-  const soonCutoff = addDays(today, AUSWEIS_SOON_DAYS);
   const ONBOARDING_WINDOW = addDays(today, -ONBOARDING_WINDOW_DAYS);
   const out: Reminder[] = [];
 
@@ -219,50 +214,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     }
   }
 
-  // 2. Ausweis missing / expired / expiring within 60 days (active drivers).
-  const drivers = staff;
-  const { data: docs } = await supabase
-    .from("employee_documents")
-    .select("employee_id, expires_on")
-    .eq("organization_id", orgId)
-    .eq("doc_type", "ausweis");
-  const ausweisByEmp = new Map<string, (string | null)[]>();
-  for (const d of docs ?? []) {
-    const list = ausweisByEmp.get(d.employee_id) ?? [];
-    list.push(d.expires_on);
-    ausweisByEmp.set(d.employee_id, list);
-  }
-  for (const e of (drivers ?? []).filter((x) => x.is_driver)) {
-    const list = ausweisByEmp.get(e.id) ?? [];
-    const hasValid = list.some((exp) => ausweisValid(exp, today));
-    if (!hasValid) {
-      out.push({
-        key: `ausweis-${e.id}`,
-        category: "ausweis",
-        title: e.full_name,
-        detail: "",
-        href: `/employees/${e.id}?add=doc&type=ausweis`,
-        severity: "red",
-        actionRequired: true,
-      });
-    } else {
-      // valid but expiring soon?
-      const expiringSoon = list.some(
-        (exp) => exp !== null && exp >= today && exp <= soonCutoff,
-      );
-      if (expiringSoon) {
-        out.push({
-          key: `ausweis-soon-${e.id}`,
-          category: "ausweis",
-          title: e.full_name,
-          detail: "",
-          href: `/employees/${e.id}?add=doc&type=ausweis`,
-          severity: "yellow",
-          actionRequired: true,
-        });
-      }
-    }
-  }
+  // 2. (KEP-Ausweis как документ убран 12.09, миграция 126.)
 
   // 3. Complaints overdue (>3 days without update, not resolved).
   const complaints = await getComplaints(orgId);

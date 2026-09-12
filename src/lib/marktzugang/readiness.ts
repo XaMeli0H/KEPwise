@@ -11,7 +11,6 @@ export type ReadinessInput = {
   nachweise: Record<MaDocumentType, NachweisStatus>;
   route: ExemptionRoute;
   registration: { status: MaRegistrationStatus; provisionalUntil: string | null };
-  driversMissingAusweis: number;
   unknownEmployees: number;
   /** Rechtsform + адрес (street, plz, ort) + Ansprechpartner + ≥1 Auftraggeber. */
   profileComplete: boolean;
@@ -38,7 +37,6 @@ export type Readiness = {
 /** Сырьё для сборки ReadinessInput — структурные подмножества результатов
  * запросов query.ts, чтобы readiness.ts оставался без I/O-импортов. */
 export type ReadinessSourceData = {
-  summary: { drivers: { missing: unknown[] } };
   unknownCount: number;
   nachweiseData: {
     /** Все записи организации, свежие первыми (issued_on desc, created_at desc). */
@@ -102,7 +100,6 @@ export function buildReadinessInput(src: ReadinessSourceData): ReadinessInput {
     nachweise,
     route,
     registration,
-    driversMissingAusweis: src.summary.drivers.missing.length,
     unknownEmployees: src.unknownCount,
     profileComplete,
     today,
@@ -176,18 +173,6 @@ export function computeReadiness(input: ReadinessInput): Readiness {
       href: "/marktzugang/documents",
     });
   }
-
-  // Водители без действующего Ausweis — красное: штраф-риск § 2a SchwarzArbG.
-  total++;
-  if (input.driversMissingAusweis === 0) passed++;
-  else
-    tasks.push({
-      key: "ausweis",
-      severity: "red",
-      labelKey: "maTaskAusweis",
-      count: input.driversMissingAusweis,
-      href: "/marktzugang",
-    });
 
   // Некатегоризированные сотрудники портят матрицу.
   total++;

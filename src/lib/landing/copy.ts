@@ -187,7 +187,7 @@ const de: LandingCopy = {
       },
       {
         quote: "Der Neue fängt Montag an.",
-        note: "Vertrag, Ausweis, Scanner, Tour — drei Tage Telefonate, und am Ende fehlt trotzdem etwas.",
+        note: "Vertrag, Führerschein, Scanner, Tour — drei Tage Telefonate, und am Ende fehlt trotzdem etwas.",
       },
       {
         quote: "Eintragung bei der Bundesnetzagentur?",
@@ -478,7 +478,7 @@ const ru: LandingCopy = {
       },
       {
         quote: "Новенький выходит в понедельник.",
-        note: "Договор, Ausweis, сканер, тур — три дня звонков, и всё равно что-то забыто.",
+        note: "Договор, права, сканер, тур — три дня звонков, и всё равно что-то забыто.",
       },
       {
         quote: "А в реестр Bundesnetzagentur внесены?",
