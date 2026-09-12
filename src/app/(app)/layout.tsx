@@ -17,7 +17,8 @@ import { BillingBanner } from "@/components/layout/billing-banner";
 import { SupportRequestBanner } from "@/components/layout/support-request-banner";
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
 import { orgSecretConfigured } from "@/lib/platform/secrets";
-import { routedReminders } from "@/lib/reminders/personal";
+import { Suspense } from "react";
+import { BellLink, ReminderBell } from "@/components/layout/reminder-bell";
 
 export default async function AppLayout({
   children,
@@ -27,17 +28,71 @@ export default async function AppLayout({
   const session = await getSessionContext();
   if (!session) redirect("/login");
 
+  const locale = resolveLocale(session.profile?.locale);
+  const supabase = await createClient();
+  const orgToday = todayIso(session.organization?.timezone ?? null);
+  const seesPeople =
+    Boolean(session.organization) &&
+    (isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "fleet"));
+  const asksSupport =
+    Boolean(session.organization) &&
+    !session.isPlatformAdmin &&
+    Boolean(session.membership) &&
+    Boolean(session.membership?.is_owner || session.membership?.module_access?.admin === "edit") &&
+    !session.organization?.support_access_enabled;
+
+  // Всё, что оболочке нужно до первого байта, — ОДНОЙ волной. До 12.09 шесть
+  // независимых ожиданий шли по очереди, и каждая страница платила за них
+  // сложением, а не максимумом; на облаке это сотни миллисекунд на ровном
+  // месте. Колокольчика здесь нет нарочно — он стримится ниже.
+  const [
+    { data: aal },
+    feedbackCountRes,
+    lastEnterRes,
+    supportRequestRes,
+    peopleRes,
+    assistantOn,
+  ] = await Promise.all([
+    supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+    session.isPlatformAdmin
+      ? supabase.from("feedback_messages").select("id", { count: "exact", head: true }).eq("handled", false)
+      : Promise.resolve({ count: 0 }),
+    session.observerMode && session.organization
+      ? supabase
+          .from("platform_access_log")
+          .select("reason")
+          .eq("admin_user_id", session.userId)
+          .eq("organization_id", session.organization.id)
+          .eq("action", "enter_org")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    asksSupport && session.organization
+      ? supabase
+          .from("platform_access_requests")
+          .select("id, reason, created_at")
+          .eq("organization_id", session.organization.id)
+          .eq("status", "pending")
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    seesPeople && session.organization
+      ? supabase
+          .from("employees")
+          .select("id, full_name, birth_date, employed_since")
+          .eq("organization_id", session.organization.id)
+          .is("archived_at", null)
+      : Promise.resolve({ data: null }),
+    session.organization && hasAiAccess(session)
+      ? orgSecretConfigured(session.organization.id, "ANTHROPIC_API_KEY")
+      : Promise.resolve(false),
+  ]);
+
   // 2FA-гейт: у пользователя включён аутентификатор, но код в этой сессии не
   // введён (aal1) — пропуск челленджа не должен открывать приложение.
-  {
-    const supabase = await createClient();
-    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
-      redirect("/login/2fa?next=/fleet");
-    }
+  if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
+    redirect("/login/2fa?next=/fleet");
   }
-
-  const locale = resolveLocale(session.profile?.locale);
   // Права разделов внутри «Инструментов» проверяет сама страница /tools;
   // шеллу нужен только доступ к топливу — от него зависит вкладка «Карты».
   const canFuel = isAdmin(session) || hasModuleAccess(session, "fuel");
@@ -62,100 +117,34 @@ export default async function AppLayout({
   };
 
   // Счётчик необработанных обращений/идей — только для платформенного админа.
-  let feedbackCount = 0;
-  if (session.isPlatformAdmin) {
-    const supabase = await createClient();
-    const { count } = await supabase
-      .from("feedback_messages")
-      .select("id", { count: "exact", head: true })
-      .eq("handled", false);
-    feedbackCount = count ?? 0;
-  }
+  const feedbackCount = ("count" in feedbackCountRes ? feedbackCountRes.count : 0) ?? 0;
 
   // Наблюдатель: причина последнего входа в организацию — префилл причины
   // режима поддержки (обычно совпадает; RLS "platform admin reads access log").
-  let lastEnterReason = "";
-  if (session.observerMode && session.organization) {
-    const supabase = await createClient();
-    const { data: lastEnter } = await supabase
-      .from("platform_access_log")
-      .select("reason")
-      .eq("admin_user_id", session.userId)
-      .eq("organization_id", session.organization.id)
-      .eq("action", "enter_org")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    lastEnterReason = (lastEnter?.reason as string | null) ?? "";
-  }
-
-  // Бейдж на колокольчике: персональные напоминания зрителя (+1, если 2FA не
-  // настроена — на /reminders это отдельная строка). Fail-soft: ошибка = без цифры.
-  let reminderCount = 0;
-  try {
-    const { reminders, has2fa } = await routedReminders(session);
-    reminderCount = reminders.length + (has2fa ? 0 : 1);
-  } catch {
-    /* бейдж не критичен */
-  }
+  const lastEnterReason = ((lastEnterRes.data as { reason?: string | null } | null)?.reason as string | null) ?? "";
 
   // Запрос поддержки на наблюдение: баннер только реальному владельцу/админу
   // клиента (не платформенному оператору) и только пока согласие выключено.
   // Fail-soft: до применения миграции 062 запрос вернёт ошибку → без баннера.
-  let supportRequest: { id: string; reason: string; created_at: string } | null = null;
-  if (
-    session.organization &&
-    !session.isPlatformAdmin &&
-    session.membership &&
-    (session.membership.is_owner || session.membership.module_access?.admin === "edit") &&
-    !session.organization.support_access_enabled
-  ) {
-    const supabase = await createClient();
-    const { data } = await supabase
-      .from("platform_access_requests")
-      .select("id, reason, created_at")
-      .eq("organization_id", session.organization.id)
-      .eq("status", "pending")
-      .maybeSingle();
-    supportRequest = (data as { id: string; reason: string; created_at: string } | null) ?? null;
-  }
-  // Ожидающий запрос доступа — это уведомление: подсвечиваем счётчиком в колокольчике,
-  // чтобы владелец не пропустил его (баннер ниже показывается на каждой странице).
-  if (supportRequest) reminderCount += 1;
+  const supportRequest =
+    (supportRequestRes.data as { id: string; reason: string; created_at: string } | null) ?? null;
 
   // Именинники: плашка видна на любом экране, поэтому список читаем в оболочке.
   // Видят её только те, кому вообще открыт раздел сотрудников.
-  let birthdayNames: string[] = [];
-  let anniversaries: { name: string; years: number }[] = [];
-  const orgToday = todayIso(session.organization?.timezone ?? null);
-  if (
-    session.organization &&
-    (isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "fleet"))
-  ) {
-    const supabase = await createClient();
-    const { data } = await supabase
-      .from("employees")
-      .select("id, full_name, birth_date, employed_since")
-      .eq("organization_id", session.organization.id)
-      .is("archived_at", null);
-    birthdayNames = birthdayPeople(data ?? [], orgToday).map((e) => e.full_name);
-    anniversaries = anniversaryPeople(data ?? [], orgToday).map(({ person, years }) => ({
-      name: person.full_name,
-      years,
-    }));
-  }
+  const people = peopleRes.data ?? [];
+  const birthdayNames = birthdayPeople(people, orgToday).map((e) => e.full_name);
+  const anniversaries = anniversaryPeople(people, orgToday).map(({ person, years }) => ({
+    name: person.full_name,
+    years,
+  }));
 
   // Блокирующий экран при входе: владелец/админ должен принять Договор обработки данных (AVV)
   // до начала работы. Платформенного админа и обычных сотрудников не блокируем.
   const needsAvv =
     isAdmin(session) && !session.isPlatformAdmin && !session.organization?.avv_accepted_at;
 
-  // Ассистент: fail-soft — без ключа ИИ или без права «ИИ-ассистент»
-  // (module_access.ai = 'none') виджет просто не рендерится.
-  const assistantOn =
-    session.organization && hasAiAccess(session)
-      ? await orgSecretConfigured(session.organization.id, "ANTHROPIC_API_KEY")
-      : false;
+  // Ассистент (`assistantOn` считан выше): fail-soft — без ключа ИИ или без
+  // права «ИИ-ассистент» (module_access.ai = 'none') виджет не рендерится.
   if (needsAvv) {
     return (
       <I18nProvider locale={locale} messages={messagesFor(locale)}>
@@ -181,7 +170,13 @@ export default async function AppLayout({
         supportAccessEnabled={session.organization?.support_access_enabled ?? false}
         supportReasonPrefill={lastEnterReason}
         feedbackCount={feedbackCount}
-        reminderCount={reminderCount}
+        bell={
+          // Ожидающий запрос доступа — это уведомление: +1 к бейджу, чтобы
+          // владелец не пропустил его (баннер ниже — на каждой странице).
+          <Suspense fallback={<BellLink locale={locale} />}>
+            <ReminderBell session={session} locale={locale} extra={supportRequest ? 1 : 0} />
+          </Suspense>
+        }
       >
         {/* Первой строкой и только один раз: заметка о новом важнее праздников,
             но живёт до первого крестика. */}

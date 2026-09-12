@@ -106,11 +106,25 @@ export default async function EmployeeDetailPage({
 
   const supabase = await createClient();
   const orgId = session.organization.id;
-  // Пункты приёма настраивает компания: чек-лист карточки строится по ним, а не
-  // по нашему списку из восьми.
-  const onboardingItems = await getOnboardingItems(orgId);
+  const canManageAccess = isAdmin(session);
 
-  const [{ data: employee }, { data: documents }, { data: sickLeaves }, { data: vacationLeaves }] =
+  // Три волны вместо десяти ступеней (12.09): сначала всё, что не зависит от
+  // строки сотрудника, потом то, что зависит от неё, потом то, что зависит от
+  // их результата. На облаке каждая ступень — отдельный поход в базу.
+  const [
+    { data: employee },
+    { data: documents },
+    { data: sickLeaves },
+    { data: vacationLeaves },
+    // Пункты приёма настраивает компания: чек-лист карточки строится по ним,
+    // а не по нашему списку из восьми.
+    onboardingItems,
+    handovers,
+    { data: periodRows },
+    { data: orgVehicles },
+    { data: orgTours },
+    { data: aal },
+  ] =
     await Promise.all([
       supabase.from("employees").select("*").eq("id", id).eq("organization_id", orgId).single(),
       supabase
@@ -131,28 +145,105 @@ export default async function EmployeeDetailPage({
         .select("id, leave_type, status, starts_on, ends_on")
         .eq("employee_id", id)
         .eq("organization_id", orgId),
+      getOnboardingItems(orgId),
+      // История передач: и то, что человек получал, и то, что сдавал.
+      getHandoverHistory(orgId, { employeeId: id }),
+      // История занятости (см. комментарий у `periods` ниже).
+      supabase
+        .from("employment_periods")
+        .select("id, kind, starts_on, ends_on, note, document_id")
+        .eq("employee_id", id)
+        .eq("organization_id", orgId)
+        .order("starts_on", { ascending: true }),
+      supabase
+        .from("vehicles")
+        .select("id, fleet_number, plate_number, assigned_employee_id, employee:employees(full_name)")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .order("fleet_number"),
+      // Туры: селект закрепления (несколько на сотрудника; на туре — один человек).
+      supabase
+        .from("tours")
+        .select("id, tour_number, zone, assigned_employee_id, employee:employees(full_name)")
+        .eq("organization_id", orgId)
+        .eq("is_active", true)
+        .order("tour_number"),
+      // Действия из team.ts требуют aal2 и КИДАЮТ, а не возвращают отказ. Без
+      // этой проверки админ без аутентификатора нажимал «Создать аккаунт» и
+      // получал английский экран ошибки вместо экрана настройки 2FA (B-4).
+      canManageAccess
+        ? supabase.auth.mfa.getAuthenticatorAssuranceLevel()
+        : Promise.resolve({ data: null }),
     ]);
 
   if (!employee) notFound();
 
   const e = employee as Employee;
-  const photoUrl = e.photo_path
-    ? await getSignedUrl(STORAGE_BUCKETS.documents, e.photo_path).catch(() => null)
-    : null;
+  const accessAal2 = !canManageAccess || aal?.currentLevel === "aal2";
 
-  // § 2a SchwarzArbG — журнал вручений только для водителей (Ausweispflicht).
-  let ausweisNotices: EmployeeAusweisNotice[] = [];
-  if (e.is_driver) {
-    const { data } = await supabase
-      .from("employee_ausweis_notices")
-      .select("*")
-      .eq("employee_id", id)
-      .eq("organization_id", orgId)
-      .order("notified_on", { ascending: false });
-    ausweisNotices = (data as EmployeeAusweisNotice[]) ?? [];
-  }
+  type MemberRow = {
+    id: string;
+    user_id: string;
+    is_active: boolean;
+    module_access: Record<string, string> | null;
+    is_owner: boolean;
+  };
+  // --- волна B: зависит от строки сотрудника ---
+  const [photoUrl, { data: noticeRowsRaw }, membersRes, linkedRes, authUsers] = await Promise.all([
+    e.photo_path ? getSignedUrl(STORAGE_BUCKETS.documents, e.photo_path).catch(() => null) : null,
+    // § 2a SchwarzArbG — журнал вручений только для водителей (Ausweispflicht).
+    e.is_driver
+      ? supabase
+          .from("employee_ausweis_notices")
+          .select("*")
+          .eq("employee_id", id)
+          .eq("organization_id", orgId)
+          .order("notified_on", { ascending: false })
+      : Promise.resolve({ data: null }),
+    // Доступ в приложение. Не-админу без привязки секция показывает только
+    // «Без доступа» — данные не нужны.
+    canManageAccess || e.user_id
+      ? supabase
+          .from("organization_members")
+          .select("id, user_id, is_active, module_access, is_owner")
+          .eq("organization_id", orgId)
+      : Promise.resolve({ data: null }),
+    // Занятые аккаунты нужны только админу (селект/подсказка привязки).
+    canManageAccess
+      ? supabase.from("employees").select("user_id").eq("organization_id", orgId).not("user_id", "is", null)
+      : Promise.resolve({ data: null }),
+    // Email'ы — через сервисный клиент; без ключа секция работает без email/подсказки.
+    (async () => {
+      if (!(canManageAccess || e.user_id)) return [];
+      try {
+        const admin = createAdminClient();
+        const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
+        return list?.users ?? [];
+      } catch {
+        return []; // нет service-role ключа — fail-soft
+      }
+    })(),
+  ]);
+  const ausweisNotices = (noticeRowsRaw as EmployeeAusweisNotice[] | null) ?? [];
+  const memberRows = (membersRes.data as MemberRow[] | null) ?? [];
+  const linkedEmps = (linkedRes.data as { user_id: string }[] | null) ?? [];
+  const emailByUserId = new Map<string, string>();
+  for (const u of authUsers) emailByUserId.set(u.id, u.email ?? "");
+  const linkedUserIds = new Set(linkedEmps.map((r) => r.user_id));
+  const unlinkedRows = canManageAccess
+    ? memberRows.filter((m) => !m.is_owner && m.is_active && !linkedUserIds.has(m.user_id))
+    : [];
+
+  // --- волна C: зависит от результата волны B ---
   const noticeFilePaths = ausweisNotices.map((n) => n.file_path).filter((p): p is string => !!p);
-  const noticeUrls = await getSignedUrls(STORAGE_BUCKETS.documents, noticeFilePaths);
+  const [noticeUrls, { data: profileRows }] = await Promise.all([
+    getSignedUrls(STORAGE_BUCKETS.documents, noticeFilePaths),
+    unlinkedRows.length > 0
+      ? supabase.from("profiles").select("id, full_name").in("id", unlinkedRows.map((m) => m.user_id as string))
+      : Promise.resolve({ data: null }),
+  ]);
+  const nameByUserId = new Map<string, string>();
+  for (const pr of profileRows ?? []) nameByUserId.set(pr.id as string, (pr.full_name as string) ?? "");
   // Supabase Storage отдаёт объекты с content-type "text/html" как "text/plain"
   // (защита от XSS через хранилище — сработает и в облаке): инлайн-открытие
   // показало бы сырой HTML-текст. Форсируем download=<имя файла>.html — сам
@@ -180,18 +271,9 @@ export default async function EmployeeDetailPage({
     (vacationLeaves as { id: string; leave_type: string; starts_on: string; ends_on: string }[] | null) ?? [],
     (sickLeaves as SickLeave[] | null) ?? [],
   );
-  // История передач: и то, что человек получал, и то, что сдавал.
-  const handovers = await getHandoverHistory(orgId, { employeeId: id });
-
   // История занятости. Отпуск считается СО ДНЯ РАБОЧЕГО КОНТРАКТА — стажировка
   // в стаж не идёт. Периодов нет — считаем по-старому, от даты приёма, и
   // карточки заведённых раньше людей продолжают работать без переноса данных.
-  const { data: periodRows } = await supabase
-    .from("employment_periods")
-    .select("id, kind, starts_on, ends_on, note, document_id")
-    .eq("employee_id", id)
-    .eq("organization_id", orgId)
-    .order("starts_on", { ascending: true });
   const periods: PeriodView[] = (periodRows ?? []).map((p) => ({
     id: p.id as string,
     kind: p.kind as "internship" | "contract",
@@ -312,12 +394,6 @@ export default async function EmployeeDetailPage({
       : []),
   ];
 
-  const { data: orgVehicles } = await supabase
-    .from("vehicles")
-    .select("id, fleet_number, plate_number, assigned_employee_id, employee:employees(full_name)")
-    .eq("organization_id", session.organization.id)
-    .eq("is_archived", false)
-    .order("fleet_number");
   // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
   (orgVehicles ?? []).sort((a, b) =>
     compareFleetNumbers(a.fleet_number as string, b.fleet_number as string),
@@ -333,13 +409,6 @@ export default async function EmployeeDetailPage({
   const currentVehicleId =
     (orgVehicles ?? []).find((v) => v.assigned_employee_id === id)?.id ?? null;
 
-  // Туры: селект закрепления (несколько на сотрудника; на туре — один человек).
-  const { data: orgTours } = await supabase
-    .from("tours")
-    .select("id, tour_number, zone, assigned_employee_id, employee:employees(full_name)")
-    .eq("organization_id", session.organization.id)
-    .eq("is_active", true)
-    .order("tour_number");
   const tourOptions = (orgTours ?? []).map((tr) => ({
     id: tr.id as string,
     label: `${tr.tour_number}${tr.zone ? ` · ${tr.zone}` : ""}`,
@@ -352,56 +421,6 @@ export default async function EmployeeDetailPage({
     .filter((tr) => tr.assigned_employee_id === id)
     .map((tr) => tr.id as string);
 
-  // --- Доступ в приложение: связь сотрудника с аккаунтом организации ---
-  const canManageAccess = isAdmin(session);
-  // Действия из team.ts требуют aal2 и КИДАЮТ, а не возвращают отказ. Без этой
-  // проверки админ без аутентификатора нажимал «Создать аккаунт» и получал
-  // английский экран ошибки вместо экрана настройки 2FA (прогон 11.09, B-4).
-  let accessAal2 = true;
-  if (canManageAccess) {
-    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    accessAal2 = aal?.currentLevel === "aal2";
-  }
-  type MemberRow = {
-    id: string;
-    user_id: string;
-    is_active: boolean;
-    module_access: Record<string, string> | null;
-    is_owner: boolean;
-  };
-  let memberRows: MemberRow[] = [];
-  let linkedEmps: { user_id: string }[] = [];
-  const emailByUserId = new Map<string, string>();
-  // Не-админу без привязки секция показывает только «Без доступа» — данные не нужны.
-  if (canManageAccess || e.user_id) {
-    const [membersRes, linkedRes, authUsers] = await Promise.all([
-      supabase
-        .from("organization_members")
-        .select("id, user_id, is_active, module_access, is_owner")
-        .eq("organization_id", orgId),
-      // Занятые аккаунты нужны только админу (селект/подсказка привязки).
-      canManageAccess
-        ? supabase
-            .from("employees")
-            .select("user_id")
-            .eq("organization_id", orgId)
-            .not("user_id", "is", null)
-        : Promise.resolve({ data: null }),
-      // Email'ы — через сервисный клиент; без ключа секция работает без email/подсказки.
-      (async () => {
-        try {
-          const admin = createAdminClient();
-          const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
-          return list?.users ?? [];
-        } catch {
-          return []; // нет service-role ключа — fail-soft
-        }
-      })(),
-    ]);
-    memberRows = (membersRes.data as MemberRow[] | null) ?? [];
-    linkedEmps = (linkedRes.data as { user_id: string }[] | null) ?? [];
-    for (const u of authUsers) emailByUserId.set(u.id, u.email ?? "");
-  }
   // Локализованное краткое описание прав: владелец — «owner», иначе модули с уровнем.
   // Ярлыки — из общего словаря пикера; admin в пикере нет, добавляем его ключ сверху.
   const ACCESS_MODULE_KEY: Record<string, string> = { ...MODULE_LABEL, admin: "adminArea" };
@@ -422,18 +441,6 @@ export default async function EmployeeDetailPage({
               .join(", "),
       }
     : null;
-  const linkedUserIds = new Set(linkedEmps.map((r) => r.user_id));
-  const unlinkedRows = canManageAccess
-    ? memberRows.filter((m) => !m.is_owner && m.is_active && !linkedUserIds.has(m.user_id))
-    : [];
-  const nameByUserId = new Map<string, string>();
-  if (unlinkedRows.length > 0) {
-    const { data: profileRows } = await supabase
-      .from("profiles")
-      .select("id, full_name")
-      .in("id", unlinkedRows.map((m) => m.user_id as string));
-    for (const p of profileRows ?? []) nameByUserId.set(p.id as string, (p.full_name as string) ?? "");
-  }
   const unlinkedMembers = unlinkedRows.map((m) => ({
     memberId: m.id as string,
     email: emailByUserId.get(m.user_id) ?? "",
@@ -457,6 +464,7 @@ export default async function EmployeeDetailPage({
             locale={locale}
             licenceCategories={e.licence_categories ?? []}
             licenceCountry={e.licence_country ?? null}
+            carrier={session.organization.carrier}
             showList={false}
             showAdd
             returnTo={back}
@@ -691,7 +699,6 @@ export default async function EmployeeDetailPage({
         onboarding={e.onboarding}
         items={onboardingItems}
         jobRole={e.job_role}
-        locale={locale}
         canEdit={canEdit}
         memberId={session.membership?.id ?? null}
         isAdmin={isAdmin(session)}
@@ -723,6 +730,7 @@ export default async function EmployeeDetailPage({
         locale={locale}
         licenceCategories={e.licence_categories ?? []}
         licenceCountry={e.licence_country ?? null}
+        carrier={session.organization.carrier}
         showAdd={false}
         canEdit={canEdit}
       />

@@ -58,6 +58,7 @@ export function DocumentsSection({
   locale,
   licenceCategories = [],
   licenceCountry = null,
+  carrier = null,
   returnTo,
   showList = true,
   showAdd = true,
@@ -70,6 +71,14 @@ export function DocumentsSection({
   /** Категории и страна — данные человека, форма документа их только спрашивает. */
   licenceCategories?: string[];
   licenceCountry?: string | null;
+  /**
+   * Перевозчик компании (`organizations.carrier`) — почти всегда тот же, что
+   * стоит на KEP-Ausweis: спрашивать его заново на каждый документ было
+   * лишним полем ради значения, которое и так известно. Подставляем как
+   * значение по умолчанию, а не убираем совсем: субподрядчик под двумя сетями
+   * иногда встречается, и поле остаётся редактируемым.
+   */
+  carrier?: string | null;
   /**
    * Куда уйти после записи. Задан, когда форма открыта отдельным экраном:
    * человек нажал «Сохранить» — значит, он закончил, и место документа теперь
@@ -223,7 +232,7 @@ export function DocumentsSection({
         <div className="grid grid-cols-2 gap-2">
           <div>
             <Label htmlFor="provider">{t(locale, "provider")}</Label>
-            <Input id="provider" name="provider" placeholder="GLS / DPD / Hermes" />
+            <Input id="provider" name="provider" defaultValue={carrier ?? ""} placeholder="GLS / DPD / Hermes" />
           </div>
           <div>
             <Label htmlFor="number">{t(locale, "docNumber")}</Label>

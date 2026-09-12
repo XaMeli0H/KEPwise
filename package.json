@@ -21,7 +21,8 @@
     "qa:routes": "node scripts/qa-routes.mjs",
     "test:health": "tsx scripts/smoke-health.ts",
     "qa:rls": "node scripts/qa-rls.mjs",
-    "seed:heavy": "tsx scripts/seed-heavy.ts"
+    "seed:heavy": "tsx scripts/seed-heavy.ts",
+    "qa:timing": "node scripts/qa-timing.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.105.0",

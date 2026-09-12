@@ -8,6 +8,9 @@ import type { BillingContext, SessionContext, Subscription } from "@/types/datab
 
 // Wrapped in React cache(): deduped per request, so the (app) layout and the
 // page it renders share ONE session lookup instead of querying Supabase twice.
+/** Организация + её подписка одним запросом (см. блок биллинга ниже). */
+const ORG_WITH_SUB = "*, subscriptions(*)";
+
 export const getSessionContext = cache(
   async (): Promise<SessionContext | null> => {
     const supabase = await createClient();
@@ -41,7 +44,7 @@ export const getSessionContext = cache(
     if (isPlatformAdmin) {
       const cookieOrg = cookieStore.get("kepwise-active-org")?.value;
       if (cookieOrg) {
-        const { data } = await supabase.from("organizations").select("*").eq("id", cookieOrg).maybeSingle();
+        const { data } = await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", cookieOrg).maybeSingle();
         // Клиент вправе отозвать доступ в любой момент, а кука активной орг живёт
         // 30 дней. Без этой проверки оператор, вошедший ДО отключения, продолжал
         // бы открывать страницы клиента — обещание «выключил и всё» не работало.
@@ -53,7 +56,7 @@ export const getSessionContext = cache(
         }
       }
     } else if (activeOrgId) {
-      const { data } = await supabase.from("organizations").select("*").eq("id", activeOrgId).maybeSingle();
+      const { data } = await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", activeOrgId).maybeSingle();
       organization = data;
     }
     // Членство релевантно только для своей орг; в чужой (для платформенного админа) — null.
@@ -93,16 +96,16 @@ export const getSessionContext = cache(
     // Биллинг активной орг (гейт доступа). Fail-OPEN: ошибка чтения НЕ блокирует
     // платящего — возвращаем grandfathered(full) и тихо алертим (cron — авторитетный
     // продвигатель статуса). Отсутствие строки подписки ⇒ полный доступ.
+    // Строка подписки приезжает вложенной в организацию (`ORG_WITH_SUB`): на
+    // каждой странице и каждом действии это минус один поход в базу. Ошибку
+    // чтения здесь не отличить от «строки нет» — PostgREST отдаёт пустой
+    // список; в обоих случаях полный доступ, как и раньше при отсутствии строки.
     let billing: BillingContext | null = null;
     if (organization) {
+      const subRows = (organization as { subscriptions?: Subscription[] | null }).subscriptions;
+      delete (organization as { subscriptions?: unknown }).subscriptions;
       try {
-        const { data: subRow, error } = await supabase
-          .from("subscriptions")
-          .select("*")
-          .eq("organization_id", organization.id)
-          .maybeSingle();
-        if (error) throw error;
-        billing = deriveBillingContext((subRow as Subscription | null) ?? null, new Date());
+        billing = deriveBillingContext(subRows?.[0] ?? null, new Date());
       } catch (e) {
         billing = grandfatheredContext();
         void notifyBillingReadError(organization.id, e instanceof Error ? e.message : String(e));

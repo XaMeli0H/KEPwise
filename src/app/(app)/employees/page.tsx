@@ -63,6 +63,8 @@ export default async function EmployeesPage({
     { data: sick },
     { data: vehicles },
     { data: tours },
+    { data: periodRows },
+    onboardingItems,
   ] = await Promise.all([
     supabase.from("employees").select("*").eq("organization_id", orgId).order("full_name"),
     readAll((from, to) =>
@@ -98,6 +100,17 @@ export default async function EmployeesPage({
           .eq("is_active", true)
           .order("tour_number")
       : Promise.resolve({ data: null }),
+    // Периоды и пункты приёма не зависят от списка — в ту же волну, а не
+    // третьей и четвёртой ступенью после неё (12.09: −2 похода на страницу).
+    readAll((from, to) =>
+      supabase
+        .from("employment_periods")
+        .select("employee_id, kind, starts_on, ends_on")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to),
+    ),
+    getOnboardingItems(orgId),
   ]);
 
   const locale = resolveLocale(session.profile?.locale);
@@ -131,11 +144,6 @@ export default async function EmployeesPage({
 
   // Метка «стажёр» в списке: у человека прямо сейчас идёт практика. Одним
   // запросом на всех — по карточке на сотрудника список бы не выдержал.
-  const { data: periodRows } = await readAll((from, to) =>
-      supabase.from("employment_periods")
-    .select("employee_id, kind, starts_on, ends_on")
-    .eq("organization_id", orgId).order("id").range(from, to),
-    );
   const periodsByEmployee = new Map<string, EmploymentPeriod[]>();
   for (const p of periodRows ?? []) {
     const key = p.employee_id as string;
@@ -172,7 +180,6 @@ export default async function EmployeesPage({
   // Считаем по пунктам КОМПАНИИ и должности, как карточка, а не по нашим восьми:
   // иначе список пугал «онбординг не завершён» у бухгалтера, которому положены
   // два пункта, и у фирмы, выключившей чек-лист вовсе. Ноль пунктов — не долг.
-  const onboardingItems = await getOnboardingItems(orgId);
   const onboardingOf = (e: Employee) =>
     progressFor(e.onboarding, applicableItems(onboardingItems, e.job_role));
   const obList = active.filter((e) => {

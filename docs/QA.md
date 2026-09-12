@@ -39,6 +39,7 @@ npm run lint && npm run test:run && npm run build      # 1. машина
 npm run qa:map && npm run qa:grants && npm run qa:rls   # 2. карта, права, изоляция
 npm run build && kill $(lsof -tnP -iTCP:3100 -sTCP:LISTEN); PORT=3100 npm run start &   # 3. прод-сборка (не dev!)
 QA_BASE_URL=http://localhost:3100 npm run qa:routes     # 4. обход: 4 прохода (QA_PASS=пустая — один)
+npm run qa:timing                                       # 4а. TTFB по страницам: ориентир 130–180 мс, >250 — искать ступень
 /qa                                                     # 5. ревьюеры + проверяющий
 ```
 

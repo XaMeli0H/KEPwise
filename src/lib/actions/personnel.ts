@@ -158,22 +158,33 @@ export async function setOnboardingItem(input: {
   // Интерфейс это уже показывает, но действие вызывается и напрямую: без
   // проверки сюда пролезал выключенный пункт, пункт чужой должности и вовсе
   // произвольный ключ, который просто раздувал бы jsonb в карточке.
-  const { data: item } = await supabase
-    .from("onboarding_items")
-    .select("responsible_member_id, roles, is_active")
-    .eq("organization_id", orgId)
-    .eq("key", input.item)
-    .maybeSingle();
+  //
+  // Пункт и сотрудник независимы — раньше их читали ДВУМЯ последовательными
+  // запросами, а сотрудника вдобавок читали ещё раз ниже (job_role, потом
+  // отдельно onboarding). Три похода подряд на клик по галочке и давали
+  // заметную задержку (11.09: 3-4 секунды до визуального отклика; полечено
+  // ещё и с другой стороны — сам чек-лист теперь оптимистичный, см.
+  // onboarding-checklist.tsx). Один запрос к сотруднику и параллельно к
+  // пункту — 2 похода вместо 3.
+  const [{ data: item }, { data: employee, error: readError }] = await Promise.all([
+    supabase
+      .from("onboarding_items")
+      .select("responsible_member_id, roles, is_active")
+      .eq("organization_id", orgId)
+      .eq("key", input.item)
+      .maybeSingle(),
+    supabase
+      .from("employees")
+      .select("job_role, onboarding")
+      .eq("id", input.employee_id)
+      .eq("organization_id", orgId)
+      .single<{ job_role: string; onboarding: Record<string, unknown> }>(),
+  ]);
   if (!item || !item.is_active) throw new ActionError("onboardingUnknownItem");
+  if (readError) throw new Error(readError.message);
 
-  const { data: person } = await supabase
-    .from("employees")
-    .select("job_role")
-    .eq("id", input.employee_id)
-    .eq("organization_id", orgId)
-    .maybeSingle();
   const roles = (item.roles as string[]) ?? [];
-  if (roles.length && !roles.includes(person?.job_role as string)) {
+  if (roles.length && !roles.includes(employee.job_role)) {
     throw new ActionError("onboardingUnknownItem");
   }
 
@@ -189,14 +200,6 @@ export async function setOnboardingItem(input: {
   // Read-modify-write on the onboarding jsonb. Two concurrent toggles on the
   // same employee can lose one update — acceptable for a few office users; if it
   // ever matters, move to a jsonb_set RPC.
-  const { data: employee, error: readError } = await supabase
-    .from("employees")
-    .select("onboarding")
-    .eq("id", input.employee_id)
-    .eq("organization_id", orgId)
-    .single<{ onboarding: Record<string, unknown> }>();
-  if (readError) throw new Error(readError.message);
-
   const onboarding: Record<string, unknown> = { ...(employee.onboarding ?? {}) };
   if (input.done) {
     onboarding[input.item] = new Date().toISOString();

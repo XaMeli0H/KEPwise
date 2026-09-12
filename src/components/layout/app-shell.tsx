@@ -58,7 +58,7 @@ export function AppShell({
   supportAccessEnabled = false,
   supportReasonPrefill = "",
   feedbackCount = 0,
-  reminderCount = 0,
+  bell = null,
 }: {
   children: React.ReactNode;
   canEmployees?: boolean;
@@ -74,7 +74,8 @@ export function AppShell({
   supportAccessEnabled?: boolean;
   supportReasonPrefill?: string;
   feedbackCount?: number;
-  reminderCount?: number;
+  /** Колокольчик с бейджем — серверный элемент из layout (см. reminder-bell.tsx). */
+  bell?: React.ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -179,18 +180,9 @@ export function AppShell({
               <p className="truncate text-xs text-muted-foreground">{t("tagline")}</p>
             </div>
           </div>
-          <Link
-            href="/reminders"
-            aria-label={t("notifications")}
-            className="relative shrink-0 rounded-lg p-2 text-muted-foreground hover:bg-muted"
-          >
-            <AppIcon name="bell" className="size-5" />
-            {reminderCount > 0 && (
-              <span className="absolute -top-0.5 right-0 min-w-[1.1rem] rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white">
-                {reminderCount > 9 ? "9+" : reminderCount}
-              </span>
-            )}
-          </Link>
+          {/* Колокольчик приходит из layout готовым серверным элементом под
+              Suspense: число на нём считается ПОСЛЕ отдачи страницы, а не до. */}
+          {bell}
         </div>
       </header>
 
