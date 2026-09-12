@@ -571,11 +571,6 @@ async function main() {
         has_fire_extinguisher: i % 3 !== 0,
         has_cargo_net: true,
         has_blaue_mappe: i % 5 !== 0,
-        warranty_expires_at:
-          i % 6 === 0
-            ? new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10)
-            : null,
-        warranty_dealer_name: i % 6 === 0 ? "Mercedes Berlin" : null,
       };
     });
 
@@ -745,9 +740,21 @@ async function main() {
         doc_type: "tuv_hu",
         expires_on: inDays(i === 1 ? -20 : i < 5 ? 14 + i * 6 : 60 + ((i * 53) % 540)),
       }));
+      // Гарантия дилера — документ warranty (123), не поле машины: у каждой
+      // шестой машины, одна истекает через три недели (напоминание за 30 дней).
+      for (const [i, v] of (fleet ?? []).entries()) {
+        if (i % 6 !== 0) continue;
+        docs.push({
+          organization_id: orgId,
+          vehicle_id: v.id,
+          doc_type: "warranty",
+          provider: "Mercedes Berlin",
+          expires_on: inDays(i === 0 ? 21 : 180 + i * 10),
+        } as (typeof docs)[number]);
+      }
       const { error: docErr } = await supabase.from("vehicle_documents").insert(docs);
       if (docErr) console.log("vehicle documents skipped:", docErr.message);
-      else console.log("Inserted", docs.length, "vehicle documents (TÜV)");
+      else console.log("Inserted", docs.length, "vehicle documents (TÜV + Garantie)");
     }
   }
 

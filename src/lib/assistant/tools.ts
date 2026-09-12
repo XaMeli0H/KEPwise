@@ -523,8 +523,9 @@ export const TOOLS: AssistantTool[] = [
           type: "string",
           // Страховки здесь нет намеренно: полисы живут в отдельном реестре
           // (раздел «Страховки»), а не в документах машины.
-          enum: ["registration", "accounting_control", "tuv_hu", "leasing", "other"],
-          description: "Тип: registration (Zulassung), accounting_control, tuv_hu (ТО), leasing, other",
+          enum: ["registration", "tuv_hu", "warranty", "maintenance_package", "other"],
+          description:
+            "Тип: registration (Zulassung), tuv_hu (HU/TÜV), warranty (гарантия дилера), maintenance_package (Wartungspaket — договор на ТО у дилера), other",
         },
         provider: { type: "string", description: "Провайдер/страховая (необязательно)" },
         number: { type: "string", description: "Номер документа (необязательно)" },
@@ -546,8 +547,9 @@ export const TOOLS: AssistantTool[] = [
         employee: { type: "string", description: "Имя сотрудника" },
         docType: {
           type: "string",
-          enum: ["contract", "ausweis", "drivers_license", "other"],
-          description: "Тип: contract (договор), ausweis (KEP-Ausweis), drivers_license (права), other",
+          enum: ["contract", "insurance", "drivers_license", "ausweis", "other"],
+          description:
+            "Тип: contract (договор), insurance (страховка), drivers_license (права), ausweis (KEP-Ausweis), other",
         },
         provider: { type: "string", description: "Кем выдан (необязательно)" },
         number: { type: "string", description: "Номер документа (необязательно)" },

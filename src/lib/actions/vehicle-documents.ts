@@ -2,6 +2,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { isOwnedObjectPath } from "@/lib/storage/owned-path";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -41,6 +42,15 @@ async function uploadDocScan(
   return path;
 }
 
+/**
+ * Путь скана — только под своей машиной: `<org>/<vehicle>/<имя>`. Удаление
+ * ниже идёт сервисным ключом, поэтому строка не должна уметь ссылаться на
+ * чужой объект бакета (документы сотрудников, снапшоты, другая организация).
+ */
+function assertVehicleFilePath(path: string, orgId: string, vehicleId: string) {
+  if (!isOwnedObjectPath(path, `${orgId}/${vehicleId}/`)) throw new ActionError("Forbidden");
+}
+
 export async function addVehicleDocument(input: {
   vehicle_id: string;
   doc_type: VehicleDocumentType;
@@ -57,6 +67,7 @@ export async function addVehicleDocument(input: {
   await assertOwned(supabase, "vehicles", input.vehicle_id, orgId, "vehicle_not_found");
 
   let filePath = input.file_path ?? null;
+  if (filePath) assertVehicleFilePath(filePath, orgId, input.vehicle_id);
   if (input.file && input.file.size > 0) {
     filePath = await uploadDocScan(supabase, orgId, input.vehicle_id, input.file);
   }
@@ -119,10 +130,12 @@ export async function deleteVehicleDocument(input: { id: string; vehicle_id: str
   const orgId = session.organization!.id;
   const { data: existing } = await supabase
     .from("vehicle_documents")
-    .select("file_path")
+    .select("file_path, vehicle_id")
     .eq("id", input.id)
     .eq("organization_id", orgId)
     .maybeSingle();
+  // Сверяем с машиной СТРОКИ: сервисный ключ ниже границ организации не знает.
+  if (existing?.file_path) assertVehicleFilePath(existing.file_path, orgId, existing.vehicle_id as string);
   const { data: deleted, error } = await supabase
     .from("vehicle_documents")
     .delete()

@@ -1243,8 +1243,8 @@ export async function buildProposal(
     case "propose_add_employee_document": {
       const forVehicle = name === "propose_add_vehicle_document";
       const allowed = forVehicle
-        ? ["registration", "accounting_control", "tuv_hu", "leasing", "other"]
-        : ["contract", "ausweis", "drivers_license", "other"];
+        ? ["registration", "tuv_hu", "warranty", "maintenance_package", "other"]
+        : ["contract", "insurance", "drivers_license", "ausweis", "other"];
       const docType = str(input.docType);
       if (!docType || !allowed.includes(docType)) return { ok: false, error: "invalid_payload" };
       let emp: { id: string; full_name: string } | null = null;
@@ -1258,10 +1258,11 @@ export async function buildProposal(
       }
       const DOC_KEY: Record<string, string> = {
         registration: "vdocRegistration",
-        accounting_control: "vdocAccounting",
         tuv_hu: "vdocTuvHu",
-        leasing: "vdocLeasing",
+        warranty: "vdocWarranty",
+        maintenance_package: "vdocMaintenancePackage",
         contract: "contractDoc",
+        insurance: "insuranceDoc",
         ausweis: "ausweisDoc",
         drivers_license: "licenseDoc",
         other: "otherDoc",

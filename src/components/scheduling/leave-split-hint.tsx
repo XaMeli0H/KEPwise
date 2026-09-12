@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { tFormat } from "@/lib/i18n/messages";
-import { leaveDays, splitPaidUnpaid } from "@/lib/scheduling/vacation";
+import { splitPaidUnpaid, workdaysInclusive } from "@/lib/scheduling/vacation";
 
 export function LeaveSplitHint({
   remainingById,
@@ -32,7 +32,8 @@ export function LeaveSplitHint({
       const value = (name: string) => String(data.get(name) ?? "");
       // Неоплачиваемый отпуск и «прочее» делить не на что.
       if (value("leave_type") !== "vacation") return setSplit(null);
-      const days = leaveDays(value("starts_on"), value("ends_on"));
+      // Будни, как и остаток: две недели отпуска — это 10 дней, а не 14.
+      const days = workdaysInclusive(value("starts_on"), value("ends_on"));
       setSplit(splitPaidUnpaid(days, remainingById[value("employee_id")] ?? null));
     };
     form.addEventListener("input", read);

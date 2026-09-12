@@ -73,7 +73,7 @@ type Db = Awaited<ReturnType<typeof createClient>>;
  */
 async function updateRow(
   supabase: Db,
-  table: "employees" | "vehicles" | "fuel_cards",
+  table: "employees" | "vehicles" | "fuel_cards" | "vehicle_documents",
   orgId: string,
   id: string,
   patch: Record<string, unknown>,
@@ -322,6 +322,58 @@ async function importEmployees(
  * Полис машины из строки файла — в реестр страховок. Ошибка не валит импорт:
  * машина уже заведена, а полис человек допишет в разделе «Страховки».
  */
+/**
+ * Гарантия дилера — документ типа warranty (123), не поле машины. Файл может
+ * и обновить существующую машину: тогда правим её документ гарантии (последний
+ * по сроку), а не заводим второй; нет документа — создаём. Обе ветки под
+ * снимком архива, чтобы откат загрузки работал и по гарантии.
+ */
+async function saveWarranty(
+  supabase: Db,
+  session: SessionContext,
+  orgId: string,
+  vehicleId: string,
+  r: { warranty_until?: string | null; warranty_dealer_name?: string | null },
+  errors: string[],
+  label: string,
+  archive: { runId: string | null | undefined; seq: () => number },
+) {
+  if (!r.warranty_until && !r.warranty_dealer_name) return;
+  const { data: current } = await supabase
+    .from("vehicle_documents")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("vehicle_id", vehicleId)
+    .eq("doc_type", "warranty")
+    .order("expires_on", { ascending: false, nullsFirst: false })
+    .limit(1)
+    .maybeSingle();
+  if (current) {
+    const err = await updateRow(supabase, "vehicle_documents", orgId, current.id, {
+      provider: r.warranty_dealer_name,
+      expires_on: r.warranty_until,
+    }, undefined, archive);
+    if (err) errors.push(`${label} (Garantie): ${err}`);
+    return;
+  }
+  const { data: wDoc, error: wErr } = await supabase
+    .from("vehicle_documents")
+    .insert({
+      organization_id: orgId,
+      vehicle_id: vehicleId,
+      doc_type: "warranty",
+      provider: r.warranty_dealer_name ?? null,
+      expires_on: r.warranty_until ?? null,
+    })
+    .select("id")
+    .single();
+  if (wErr) errors.push(`${label} (Garantie): ${why(session, wErr)}`);
+  if (wDoc) {
+    const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "vehicle_documents", wDoc.id, archive.seq());
+    if (snapErr) errors.push(`${label}: ${snapErr}`);
+  }
+}
+
 async function saveInsurance(
   supabase: Db,
   session: SessionContext,
@@ -517,6 +569,7 @@ async function importVehiclesSection(
         out.created?.push({ id: r.record_id, label: fleet });
         added.push({ make: r.make, model: r.model });
         await saveInsurance(supabase, session, orgId, r.record_id, r, out.errors, fleet, archive);
+        await saveWarranty(supabase, session, orgId, r.record_id, r, out.errors, fleet, archive);
       }
       continue;
     }
@@ -565,25 +618,7 @@ async function importVehiclesSection(
       if (snapErr) out.errors.push(`${fleet}: ${snapErr}`);
     }
     added.push({ make: r.make, model: r.model });
-    if (r.warranty_until) {
-      // Гарантия дилера — документ типа warranty (123), не поле машины.
-      const { data: wDoc, error: wErr } = await supabase
-        .from("vehicle_documents")
-        .insert({
-          organization_id: orgId,
-          vehicle_id: inserted.id,
-          doc_type: "warranty",
-          provider: r.warranty_dealer_name ?? null,
-          expires_on: r.warranty_until,
-        })
-        .select("id")
-        .single();
-      if (wErr) out.errors.push(`${fleet} (Garantie): ${why(session, wErr)}`);
-      if (wDoc) {
-        const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "vehicle_documents", wDoc.id, archive.seq());
-        if (snapErr) out.errors.push(`${fleet}: ${snapErr}`);
-      }
-    }
+    await saveWarranty(supabase, session, orgId, inserted.id, r, out.errors, fleet, archive);
     if (r.tuv_until) {
       // TÜV/HU — срок в документах ТС; ошибка не валит импорт.
       const { data: createdDoc, error: docErr } = await supabase
@@ -640,6 +675,7 @@ async function importCardsSection(
         status: r.status,
         consumption_norm: r.consumption_norm,
         monthly_limit_liters: r.monthly_limit_liters,
+        fuel_type: r.fuel_type,
         note: r.note,
       }, clearPatch("cards", r.cleared ?? []), archive);
       if (err) {

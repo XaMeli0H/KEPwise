@@ -2,6 +2,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { isOwnedObjectPath } from "@/lib/storage/owned-path";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -45,6 +46,19 @@ async function requireSickLeaveAccess() {
   return session;
 }
 
+/**
+ * Путь файла приходит с клиента (загрузка идёт в Storage напрямую, см.
+ * document-upload.ts). Принимаем только свой префикс
+ * `<org>/employee-docs/<employee>/<имя>`: иначе строка могла бы сослаться на
+ * чужой объект — а удаление ниже идёт сервисным ключом, и вместе со строкой
+ * исчез бы файл другой организации или снапшот вручения § 2a.
+ */
+function assertEmployeeFilePath(path: string, orgId: string, employeeId: string) {
+  if (!isOwnedObjectPath(path, `${orgId}/employee-docs/${employeeId}/`)) {
+    throw new ActionError("Forbidden");
+  }
+}
+
 export async function addEmployeeDocument(input: {
   employee_id: string;
   doc_type: DocumentType;
@@ -59,6 +73,7 @@ export async function addEmployeeDocument(input: {
   const supabase = await createClient();
   const orgId = session.organization!.id;
   await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
+  if (input.file_path) assertEmployeeFilePath(input.file_path, orgId, input.employee_id);
 
   const { data, error } = await supabase
     .from("employee_documents")
@@ -112,11 +127,14 @@ export async function updateEmployeeDocument(input: {
   if (input.file_path) {
     const { data: existing } = await supabase
       .from("employee_documents")
-      .select("file_path")
+      .select("file_path, employee_id")
       .eq("id", input.id)
       .eq("organization_id", orgId)
       .maybeSingle();
-    previousPath = (existing?.file_path as string | null) ?? null;
+    if (!existing) throw new ActionError("errNoRightsHere");
+    // Префикс сверяем с сотрудником СТРОКИ, а не с тем, что прислал клиент.
+    assertEmployeeFilePath(input.file_path, orgId, existing.employee_id as string);
+    previousPath = (existing.file_path as string | null) ?? null;
     patch.file_path = input.file_path;
   }
   const { data: updated, error } = await supabase
@@ -128,7 +146,7 @@ export async function updateEmployeeDocument(input: {
   if (error) throw new Error(error.message);
   if (!updated?.length) throw new ActionError("errNoRightsHere");
   if (previousPath && previousPath !== input.file_path) {
-    await removeEmployeeFile(previousPath);
+    await removeEmployeeFile(previousPath, orgId);
     await recordAuditEvent({
       organizationId: orgId,
       actorId: session.userId,
@@ -147,7 +165,10 @@ export async function updateEmployeeDocument(input: {
  * история, а сирота. Удаление объекта в бакете разрешено политикой только
  * org-админу, а сюда допускается любой кадровик — поэтому сервисный клиент.
  */
-async function removeEmployeeFile(path: string) {
+async function removeEmployeeFile(path: string, orgId: string) {
+  // Сервисный ключ не знает организаций — границу держим здесь: только свой
+  // префикс документов сотрудников, никаких фото, подписей и чужих папок.
+  if (!path.startsWith(`${orgId}/employee-docs/`)) throw new ActionError("Forbidden");
   const admin = createAdminClient();
   const { error } = await admin.storage.from(STORAGE_BUCKETS.documents).remove([path]);
   if (error) throw new Error(error.message);
@@ -178,7 +199,7 @@ export async function deleteEmployeeDocument(input: {
   // «удалено» о строке, которая осталась.
   if (!removed?.length) throw new ActionError("errNoRightsHere");
   const filePath = (existing?.file_path as string | null) ?? null;
-  if (filePath) await removeEmployeeFile(filePath);
+  if (filePath) await removeEmployeeFile(filePath, orgId);
 
   await recordAuditEvent({
     organizationId: orgId,

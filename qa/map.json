@@ -1,10 +1,21 @@
 {
-  "generatedAt": "2026-09-12T16:41:38.583Z",
+  "generatedAt": "2026-09-12T18:48:52.115Z",
   "routes": [
     {
       "route": "/cards",
       "file": "src/app/(app)/cards/page.tsx",
       "params": [],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/cards/handover",
+      "file": "src/app/(app)/cards/handover/page.tsx",
+      "params": [
+        "mode"
+      ],
       "modules": [
         "fuel"
       ],
@@ -95,12 +106,12 @@
       "file": "src/app/(app)/employees/[id]/page.tsx",
       "params": [
         "edit",
-        "add"
+        "add",
+        "type"
       ],
       "modules": [
         "hr",
         "fleet",
-        "compliance",
         "scheduling"
       ],
       "redirects": true
@@ -503,9 +514,9 @@
       "name": "addCardHandover",
       "file": "cards.ts",
       "tables": [
+        "fuel_cards",
         "signatures",
-        "fuel_card_handovers",
-        "fuel_cards"
+        "fuel_card_handovers"
       ],
       "ops": [
         "insert",
@@ -542,25 +553,12 @@
       "name": "addEmployeeFormAction",
       "file": "employees.ts",
       "tables": [
-        "employees",
-        "employment_periods"
+        "employees"
       ],
       "ops": [
         "insert"
       ],
       "guard": "requireEmployeeAccess",
-      "helper": false
-    },
-    {
-      "name": "addEmploymentPeriod",
-      "file": "employment.ts",
-      "tables": [
-        "employment_periods"
-      ],
-      "ops": [
-        "insert"
-      ],
-      "guard": "requireHr",
       "helper": false
     },
     {
@@ -973,19 +971,6 @@
       "helper": false
     },
     {
-      "name": "convertToContract",
-      "file": "employment.ts",
-      "tables": [
-        "employment_periods"
-      ],
-      "ops": [
-        "insert",
-        "update"
-      ],
-      "guard": "requireHr",
-      "helper": false
-    },
-    {
       "name": "countOnboardingItemUsage",
       "file": "onboarding.ts",
       "tables": [
@@ -1152,18 +1137,6 @@
         "delete"
       ],
       "guard": "requirePersonnelAccess",
-      "helper": false
-    },
-    {
-      "name": "deleteEmploymentPeriod",
-      "file": "employment.ts",
-      "tables": [
-        "employment_periods"
-      ],
-      "ops": [
-        "delete"
-      ],
-      "guard": "requireHr",
       "helper": false
     },
     {
@@ -1416,18 +1389,6 @@
       "helper": false
     },
     {
-      "name": "endEmploymentPeriod",
-      "file": "employment.ts",
-      "tables": [
-        "employment_periods"
-      ],
-      "ops": [
-        "update"
-      ],
-      "guard": "requireHr",
-      "helper": false
-    },
-    {
       "name": "endSickLeave",
       "file": "personnel.ts",
       "tables": [
@@ -1631,20 +1592,6 @@
       "helper": false
     },
     {
-      "name": "recordAusweisNotice",
-      "file": "personnel.ts",
-      "tables": [
-        "employees",
-        "ma_company_profiles",
-        "employee_ausweis_notices"
-      ],
-      "ops": [
-        "insert"
-      ],
-      "guard": "getSessionContext",
-      "helper": false
-    },
-    {
       "name": "recordOdometer",
       "file": "fleet.ts",
       "tables": [
@@ -1714,6 +1661,16 @@
         "update"
       ],
       "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "replaceFuelCard",
+      "file": "cards.ts",
+      "tables": [
+        "signatures"
+      ],
+      "ops": [],
+      "guard": "requireFuelAccess",
       "helper": false
     },
     {
@@ -1995,18 +1952,6 @@
       "helper": false
     },
     {
-      "name": "setEmploymentPeriodDates",
-      "file": "employment.ts",
-      "tables": [
-        "employment_periods"
-      ],
-      "ops": [
-        "update"
-      ],
-      "guard": "requireHr",
-      "helper": false
-    },
-    {
       "name": "setEmploymentType",
       "file": "personnel.ts",
       "tables": [
@@ -2228,18 +2173,6 @@
       ],
       "ops": [],
       "guard": "requirePlatform",
-      "helper": false
-    },
-    {
-      "name": "setPeriodDocument",
-      "file": "employment.ts",
-      "tables": [
-        "employment_periods"
-      ],
-      "ops": [
-        "update"
-      ],
-      "guard": "requireHr",
       "helper": false
     },
     {
@@ -3170,6 +3103,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/cards/units.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/complaints/batch.ts",
       "tested": true
     },
@@ -3510,15 +3447,19 @@
       "tested": true
     },
     {
+      "file": "src/lib/personnel/document-upload.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/personnel/documents.ts",
       "tested": true
     },
     {
-      "file": "src/lib/personnel/employment-periods.ts",
+      "file": "src/lib/personnel/ids.ts",
       "tested": true
     },
     {
-      "file": "src/lib/personnel/ids.ts",
+      "file": "src/lib/personnel/internship.ts",
       "tested": true
     },
     {
@@ -3587,10 +3528,6 @@
     },
     {
       "file": "src/lib/reminders/query.ts",
-      "tested": false
-    },
-    {
-      "file": "src/lib/report/ausweis-notice-html.ts",
       "tested": false
     },
     {
@@ -3790,6 +3727,7 @@
       "src/lib/marktzugang/query.ts",
       "src/lib/members/query.ts",
       "src/lib/org/carriers.ts",
+      "src/lib/personnel/document-upload.ts",
       "src/lib/personnel/onboarding-items.ts",
       "src/lib/personnel/onboarding-query.ts",
       "src/lib/platform/provider-alert.ts",
@@ -3797,7 +3735,6 @@
       "src/lib/pwa/install-prompt-store.ts",
       "src/lib/reminders/personal.ts",
       "src/lib/reminders/query.ts",
-      "src/lib/report/ausweis-notice-html.ts",
       "src/lib/report/damage-report-html.ts",
       "src/lib/report/marktzugang-report-data.ts",
       "src/lib/report/photo-data-urls.ts",
@@ -3823,7 +3760,6 @@
       "coupons",
       "feedback_messages",
       "fuel_card_handovers",
-      "ma_company_profiles",
       "ma_subcontractors",
       "notifications",
       "platform_access_requests",
