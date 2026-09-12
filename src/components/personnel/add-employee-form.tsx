@@ -4,6 +4,7 @@
 import { useActionState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
+import { localToday } from "@/lib/i18n/local-date";
 import { addEmployeeFormAction, type AddEmployeeState } from "@/lib/actions/employees";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
@@ -66,18 +67,19 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
           <Label htmlFor="birth_date">{t("birthDate")}</Label>
           <Input id="birth_date" name="birth_date" type="date" />
         </div>
+        {/* Практика по умолчанию с сегодняшнего дня: так берут почти всех, и
+            пустое поле дороже лишнего — без него отпуск начнёт считаться с
+            первого дня, то есть щедрее положенного. Очистить можно всегда. */}
         <div>
-          <Label htmlFor="employed_since">{t("employedSince")}</Label>
-          <Input id="employed_since" name="employed_since" type="date" />
+          <Label htmlFor="internship_started_on">{t("internshipStartedOn")}</Label>
+          <Input id="internship_started_on" name="internship_started_on" type="date" defaultValue={localToday()} />
         </div>
       </div>
-      {/* Стажировка по умолчанию: так берут почти всех, и забытая галочка
-          дороже лишней — без периода отпуск начнёт считаться от первого дня
-          практики, то есть щедрее положенного. Снять её можно всегда. */}
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="start_internship" defaultChecked className="size-4" />
-        {t("employmentStartInternship")}
-      </label>
+      <div>
+        <Label htmlFor="employed_since">{t("employedSince")}</Label>
+        <Input id="employed_since" name="employed_since" type="date" />
+        <p className="mt-1 text-[11px] text-muted-foreground">{t("employedSinceHint")}</p>
+      </div>
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor="vacation_days_per_year">{t("vacationEntitlement")}</Label>

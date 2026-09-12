@@ -43,6 +43,7 @@ function headerLookup(sheet: TemplateSheet): Map<string, string> {
   const map = new Map<string, string>();
   for (const col of sheet.columns) {
     for (const locale of LOCALES) map.set(norm(t(locale, col.labelKey)), col.key);
+    for (const legacy of col.legacyLabels ?? []) map.set(norm(legacy), col.key);
   }
   return map;
 }

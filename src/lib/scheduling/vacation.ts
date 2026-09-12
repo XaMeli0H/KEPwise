@@ -10,10 +10,32 @@ export interface VacationLeaveLite {
   ends_on: string;
 }
 
-/** Кол-во календарных дней между from и to включительно (0, если to < from). */
+/** Кол-во календарных дней между from и to включительно (0, если to < from). Больничные. */
 export function leaveDays(fromIso: string, toIso: string): number {
   return daysInclusive(fromIso, toIso);
 }
+
+/**
+ * Рабочие дни (пн–пт) между from и to включительно. Решение 12.09.2026: отпуск
+ * считается только по будням — суббота и воскресенье и так выходные, списывать
+ * их из отпуска значило воровать у человека два дня на каждую неделю.
+ * Праздники не вычитаются: земли разные, а просили только про выходные.
+ * Если лимит в договоре в Werktage (пн–сб), в карточку вписывают Arbeitstage.
+ */
+export function workdaysInclusive(fromIso: string, toIso: string): number {
+  const from = Date.parse(`${fromIso}T00:00:00Z`);
+  const to = Date.parse(`${toIso}T00:00:00Z`);
+  if (Number.isNaN(from) || Number.isNaN(to) || to < from) return 0;
+  let n = 0;
+  for (let t = from; t <= to; t += 86_400_000) {
+    const dow = new Date(t).getUTCDay(); // 0 = вс, 6 = сб
+    if (dow !== 0 && dow !== 6) n++;
+  }
+  return n;
+}
+
+/** Дни отпуска = будни. Отдельное имя, чтобы больничные не перепутать с отпуском. */
+export const vacationDays = workdaysInclusive;
 
 function daysInclusive(fromIso: string, toIso: string): number {
   const from = Date.parse(`${fromIso}T00:00:00Z`);
@@ -42,7 +64,7 @@ export function vacationDaysUsed(
     const start = l.starts_on < yearStart ? yearStart : l.starts_on;
     const end = l.ends_on > yearEnd ? yearEnd : l.ends_on;
     if (start > end) continue; // нет пересечения с этим годом
-    used += daysInclusive(start, end);
+    used += workdaysInclusive(start, end);
   }
   return used;
 }

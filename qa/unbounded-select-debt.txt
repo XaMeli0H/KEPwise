@@ -1,5 +1,4 @@
 src/app/(app)/employees/[id]/page.tsx:employee_documents#1
-src/app/(app)/employees/[id]/page.tsx:employment_periods#1
 src/app/(app)/employees/[id]/page.tsx:leaves#1
 src/app/(app)/employees/[id]/page.tsx:sick_leaves#1
 src/app/(app)/fleet/[id]/page.tsx:vehicle_documents#1
@@ -8,7 +7,6 @@ src/lib/actions/employee-data.ts:employee_documents#1
 src/lib/actions/employee-data.ts:employee_documents#2
 src/lib/actions/employee-data.ts:leaves#1
 src/lib/actions/employee-data.ts:sick_leaves#1
-src/lib/actions/employment.ts:employment_periods#1
 src/lib/assistant/execute.ts:complaints#1
 src/lib/assistant/execute.ts:fuel_entries#1
 src/lib/assistant/execute.ts:fuel_entries#2

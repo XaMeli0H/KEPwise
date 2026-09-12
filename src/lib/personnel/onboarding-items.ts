@@ -26,7 +26,16 @@ export interface OnboardingItemRow extends OnboardingItemDef {
   sortOrder: number;
   dueDays: number | null;
   isDefault: boolean;
+  /** Колонка чек-листа: `field` — оперативная, `office` — операционная (12.09). */
+  group: OnboardingGroup;
 }
+
+export type OnboardingGroup = "field" | "office";
+export const ONBOARDING_GROUPS: OnboardingGroup[] = ["field", "office"];
+export const ONBOARDING_GROUP_KEY: Record<OnboardingGroup, string> = {
+  field: "obGroupField",
+  office: "obGroupOffice",
+};
 
 /**
  * Подпись пункта. `translate` — это `t` активной локали.

@@ -3,10 +3,9 @@ import { explainDbError } from "./explain-error";
 
 describe("explainDbError — почему так нельзя", () => {
   it("нарушение проверки дат объясняет, что даты не сходятся", () => {
-    // Именно этот случай человек видел как голое «Ошибка»: перевод на контракт
-    // в день начала стажировки закрывал период вчерашним днём.
+    // Именно этот случай человек видел как голое «Ошибка»: конец раньше начала.
     expect(
-      explainDbError({ code: "23514", message: 'violates check constraint "employment_periods_dates"' }),
+      explainDbError({ code: "23514", message: 'violates check constraint "leaves_dates"' }),
     ).toBe("errDatesConflict");
   });
 

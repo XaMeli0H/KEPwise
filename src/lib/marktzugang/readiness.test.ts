@@ -18,7 +18,6 @@ function input(patch: Partial<ReadinessInput> = {}): ReadinessInput {
     driversMissingAusweis: 0,
     unknownEmployees: 0,
     profileComplete: true,
-    noticesCoverage: { notified: 3, drivers: 3 },
     today: TODAY,
     ...patch,
   };
@@ -145,7 +144,6 @@ describe("buildReadinessInput", () => {
         },
         today: TODAY,
       },
-      { notified: 0, drivers: 0 },
     );
     expect(result.route).toBe("gueterkraft");
     expect(result.nachweise.finanzamt).toBe("not_required");
@@ -162,7 +160,6 @@ describe("buildReadinessInput", () => {
         profile: null,
         today: TODAY,
       },
-      { notified: 0, drivers: 0 },
     );
     expect(result.profileComplete).toBe(false);
     expect(result.registration.status).toBe("not_submitted");

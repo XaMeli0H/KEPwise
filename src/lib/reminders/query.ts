@@ -24,6 +24,7 @@ import { registrationReminder } from "@/lib/marktzugang/readiness";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
 import { isBirthdaySoon } from "@/lib/reminders/birthday";
+import { newcomerSince } from "@/lib/personnel/internship";
 import { policyDeadlines } from "@/lib/insurance/deadlines";
 import { insuranceKindInfo } from "@/lib/insurance/kinds";
 import { resolveResponsible } from "@/lib/responsibilities/resolve";
@@ -190,7 +191,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // вместе с оболочкой employees читались четыре раза на каждую страницу.
   const { data: staffRows } = await supabase
     .from("employees")
-    .select("id, full_name, is_driver, archived_at, birth_date, job_role, onboarding, employed_since")
+    .select("id, full_name, is_driver, archived_at, birth_date, job_role, onboarding, employed_since, internship_started_on, employed_until")
     .eq("organization_id", orgId)
     .is("archived_at", null);
   const staff = staffRows ?? [];
@@ -777,33 +778,11 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // «оформить человека» и «поменять масло» — разговоры к разным людям и с
   // разной ценой промедления.
   const newcomers = staff;
-  const [{ data: periodRows }, { data: obItems }] = await Promise.all([
-    readAll((from, to) =>
-      supabase
-        .from("employment_periods")
-        .select("employee_id, kind, starts_on, ends_on")
-        .eq("organization_id", orgId)
-        .order("id")
-        .range(from, to),
-    ),
-    supabase
-      .from("onboarding_items")
-      .select("key, title, roles, responsible_member_id, due_days, is_active")
-      .eq("organization_id", orgId)
-      .eq("is_active", true),
-  ]);
-
-  const byEmployee = new Map<string, { kind: string; starts_on: string; ends_on: string | null }[]>();
-  for (const p of periodRows ?? []) {
-    const key = p.employee_id as string;
-    const list = byEmployee.get(key) ?? [];
-    list.push({
-      kind: p.kind as string,
-      starts_on: p.starts_on as string,
-      ends_on: (p.ends_on as string | null) ?? null,
-    });
-    byEmployee.set(key, list);
-  }
+  const { data: obItems } = await supabase
+    .from("onboarding_items")
+    .select("key, title, roles, responsible_member_id, due_days, is_active")
+    .eq("organization_id", orgId)
+    .eq("is_active", true);
 
   const items = (obItems ?? []).map((i) => ({
     key: i.key as string,
@@ -816,50 +795,16 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   for (const e of newcomers ?? []) {
     const id = e.id as string;
     const name = e.full_name as string;
-    const periods = byEmployee.get(id) ?? [];
-
-    // Конец стажировки: за пять дней. Раньше — человек ещё работает и решение
-    // принимать не на чем; позже — договор не успеют оформить.
-    for (const p of periods) {
-      if (p.kind !== "internship" || !p.ends_on) continue;
-      const days = wsDaysUntil(p.ends_on, today);
-      const hasContract = periods.some((c) => c.kind === "contract");
-      if (days >= 0 && days <= 5 && !hasContract) {
-        out.push({
-          key: `onboarding-internship-${id}`,
-          category: "onboarding",
-          title: name,
-          detail: tFormat("de", "remInternshipEnding", { name, days: String(days) }),
-          href: `/employees/${id}`,
-          severity: "yellow",
-          actionRequired: true,
-          daysUntil: days,
-        });
-      } else if (days < 0 && !hasContract) {
-        // Стажировка кончилась, контракта нет — красным и без срока давности.
-        // Тихо тянуть это нельзя: человек ходит на работу неоформленным, и
-        // отвечает за это компания, а не он.
-        out.push({
-          key: `onboarding-undecided-${id}`,
-          category: "onboarding",
-          title: name,
-          detail: tFormat("de", "remInternshipEnded", { name }),
-          href: `/employees/${id}`,
-          severity: "red",
-          actionRequired: true,
-          daysUntil: days,
-        });
-      }
-    }
-
     // Незакрытые пункты — только по НОВИЧКАМ. У компании, которая завела
     // систему на действующем штате, чек-лист пуст у всех разом: без этого
     // окна лента получает по строке на каждого сотрудника и тонет, а вместе с
     // ней тонут сроки ТО и страховок. Задним числом эти галочки всё равно
     // никто не проставит.
-    const startedAt =
-      periods.map((p) => p.starts_on).sort().at(-1) ?? (e.employed_since as string | null);
+    // Окно от ПОЗДНЕЙ из двух дат: контракт после долгой практики — снова новичок
+    // для пунктов приёма (машина, карта, тур), а не человек «с апреля».
+    const startedAt = newcomerSince(e);
     if (!startedAt || startedAt < ONBOARDING_WINDOW) continue;
+    const dueBase = (e.employed_since as string | null) ?? (e.internship_started_on as string | null);
 
     const state = (e.onboarding as Record<string, unknown>) ?? {};
     const role = e.job_role as string;
@@ -868,8 +813,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     );
     if (!mine.length) continue;
 
-    const overdue = e.employed_since
-      ? mine.filter((i) => i.dueDays != null && addDays(e.employed_since as string, i.dueDays) < today)
+    const overdue = dueBase
+      ? mine.filter((i) => i.dueDays != null && addDays(dueBase, i.dueDays) < today)
       : [];
     for (const i of overdue) {
       out.push({

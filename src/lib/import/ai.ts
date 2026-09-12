@@ -85,7 +85,8 @@ const TOOL: Anthropic.Tool = {
             full_name: { type: "string" },
             employee_code: { type: "string" },
             phone: { type: "string" },
-            employed_since: { type: "string", description: "YYYY-MM-DD" },
+            employed_since: { type: "string", description: "YYYY-MM-DD, начало рабочего контракта" },
+            internship_started_on: { type: "string", description: "YYYY-MM-DD, начало практики/стажировки (Praktikum)" },
             employment_type: {
               type: "string",
               enum: ["full_time", "part_time", "mini_job", "unknown"],
@@ -244,6 +245,7 @@ function normalize(raw: Record<string, unknown>): AnalyzeResult {
     employee_code: str(r.employee_code),
     phone: str(r.phone),
     employed_since: dateStr(r.employed_since),
+    internship_started_on: dateStr(r.internship_started_on),
     employment_type: pick(r.employment_type, EMPLOYMENT),
     ausweis_expires_on: dateStr(r.ausweis_expires_on),
     licence_categories: str(r.licence_categories),

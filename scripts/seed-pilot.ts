@@ -330,9 +330,22 @@ async function main() {
       };
       const employedSince =
         i === 0 ? yearsAgo(3) : i === 1 ? yearsAgo(7) : i % 2 === 0 ? "2024-03-01" : "2025-02-01";
+      // Стажировка как две даты (12.09): один стажёр без контракта (метка в
+      // списке, отпуск «начисляется с контракта»), один контрактник после
+      // практики. Иначе окно «через год» проверяется только руками.
+      const daysAgo = (n: number) => {
+        const d = new Date();
+        d.setDate(d.getDate() - n);
+        return d.toISOString().slice(0, 10);
+      };
+      const internship = i === 5 ? daysAgo(9) : i === 6 ? daysAgo(120) : null;
       await supabase
         .from("employees")
-        .update({ employment_type, employed_since: employedSince })
+        .update({
+          employment_type,
+          employed_since: i === 5 ? null : employedSince,
+          internship_started_on: internship,
+        })
         .eq("id", list[i].id);
     }
 

@@ -9,25 +9,17 @@ import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/li
 import { archiveEmployee, restoreEmployee } from "@/lib/actions/personnel";
 import { setEmployeeDetails } from "@/lib/actions/employees";
 import { EmployeePhotoForm } from "@/components/personnel/employee-photo-form";
-import { getSignedUrl, getSignedUrls } from "@/lib/storage/client";
+import { getSignedUrl } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OnboardingChecklist } from "@/components/personnel/onboarding-checklist";
-import { EmploymentHistory, type PeriodView } from "@/components/personnel/employment-history";
-import { vacationBaseFor } from "@/lib/personnel/employment-periods";
+import { ageYears, tenure, vacationBase } from "@/lib/personnel/internship";
 
 // Подпись документа в выборе договора к периоду. Тот же словарь, что в разделе
 // документов; держать его здесь дешевле, чем экспортировать из клиентского
 // компонента в серверный.
-const DOC_TYPE_LABEL: Record<string, string> = {
-  contract: "contractDoc",
-  ausweis: "ausweisDoc",
-  drivers_license: "licenseDoc",
-  other: "otherDoc",
-};
 import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { DocumentsSection } from "@/components/personnel/documents-section";
 import { FocusScreen } from "@/components/ui/focus-screen";
-import { AusweisNoticeSection } from "@/components/personnel/ausweis-notice-section";
 import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
 import { AbsenceHistorySection } from "@/components/personnel/absence-history-section";
@@ -52,7 +44,6 @@ import { MODULE_LABEL } from "@/lib/team/module-access";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import type {
   Employee,
-  EmployeeAusweisNotice,
   EmployeeDocument,
   EmploymentType,
   JobRole,
@@ -90,9 +81,6 @@ export default async function EmployeeDetailPage({
   const canEdit = canEditModule(session, "hr") || canEditModule(session, "fleet");
   // § 2a — HR/compliance-артефакт: fleet-редактор без hr журнал не видит (RLS)
   // и фиксировать вручение не может — секцию ему не показываем вовсе.
-  const canSeeNotices =
-    isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "compliance");
-  const canEditNotices = canEditModule(session, "hr") || canEditModule(session, "compliance");
   // sick_leaves: RLS пишет только hr|scheduling (fleet видит, кто на больничном,
   // но не оформляет) — уже отдельный canEdit тут не годится, см. personnel.ts.
   // Провайдеру больничные закрыты политикой БД — кнопку не показываем, иначе
@@ -120,7 +108,6 @@ export default async function EmployeeDetailPage({
     // а не по нашему списку из восьми.
     onboardingItems,
     handovers,
-    { data: periodRows },
     { data: orgVehicles },
     { data: orgTours },
     { data: aal },
@@ -148,13 +135,6 @@ export default async function EmployeeDetailPage({
       getOnboardingItems(orgId),
       // История передач: и то, что человек получал, и то, что сдавал.
       getHandoverHistory(orgId, { employeeId: id }),
-      // История занятости (см. комментарий у `periods` ниже).
-      supabase
-        .from("employment_periods")
-        .select("id, kind, starts_on, ends_on, note, document_id")
-        .eq("employee_id", id)
-        .eq("organization_id", orgId)
-        .order("starts_on", { ascending: true }),
       supabase
         .from("vehicles")
         .select("id, fleet_number, plate_number, assigned_employee_id, employee:employees(full_name)")
@@ -189,17 +169,8 @@ export default async function EmployeeDetailPage({
     is_owner: boolean;
   };
   // --- волна B: зависит от строки сотрудника ---
-  const [photoUrl, { data: noticeRowsRaw }, membersRes, linkedRes, authUsers] = await Promise.all([
+  const [photoUrl, membersRes, linkedRes, authUsers] = await Promise.all([
     e.photo_path ? getSignedUrl(STORAGE_BUCKETS.documents, e.photo_path).catch(() => null) : null,
-    // § 2a SchwarzArbG — журнал вручений только для водителей (Ausweispflicht).
-    e.is_driver
-      ? supabase
-          .from("employee_ausweis_notices")
-          .select("*")
-          .eq("employee_id", id)
-          .eq("organization_id", orgId)
-          .order("notified_on", { ascending: false })
-      : Promise.resolve({ data: null }),
     // Доступ в приложение. Не-админу без привязки секция показывает только
     // «Без доступа» — данные не нужны.
     canManageAccess || e.user_id
@@ -224,7 +195,6 @@ export default async function EmployeeDetailPage({
       }
     })(),
   ]);
-  const ausweisNotices = (noticeRowsRaw as EmployeeAusweisNotice[] | null) ?? [];
   const memberRows = (membersRes.data as MemberRow[] | null) ?? [];
   const linkedEmps = (linkedRes.data as { user_id: string }[] | null) ?? [];
   const emailByUserId = new Map<string, string>();
@@ -235,30 +205,12 @@ export default async function EmployeeDetailPage({
     : [];
 
   // --- волна C: зависит от результата волны B ---
-  const noticeFilePaths = ausweisNotices.map((n) => n.file_path).filter((p): p is string => !!p);
-  const [noticeUrls, { data: profileRows }] = await Promise.all([
-    getSignedUrls(STORAGE_BUCKETS.documents, noticeFilePaths),
+  const { data: profileRows } =
     unlinkedRows.length > 0
-      ? supabase.from("profiles").select("id, full_name").in("id", unlinkedRows.map((m) => m.user_id as string))
-      : Promise.resolve({ data: null }),
-  ]);
+      ? await supabase.from("profiles").select("id, full_name").in("id", unlinkedRows.map((m) => m.user_id as string))
+      : { data: null };
   const nameByUserId = new Map<string, string>();
   for (const pr of profileRows ?? []) nameByUserId.set(pr.id as string, (pr.full_name as string) ?? "");
-  // Supabase Storage отдаёт объекты с content-type "text/html" как "text/plain"
-  // (защита от XSS через хранилище — сработает и в облаке): инлайн-открытие
-  // показало бы сырой HTML-текст. Форсируем download=<имя файла>.html — сам
-  // query-параметр не входит в подпись (token), добавлять его после подписи
-  // безопасно; браузер сохранит файл и откроет его по расширению .html.
-  const noticeRows = ausweisNotices.map((n) => {
-    let url = n.file_path ? (noticeUrls.get(n.file_path) ?? null) : null;
-    if (url && n.file_path) {
-      const filename = n.file_path.split("/").pop() ?? "ausweis-hinweis.html";
-      const withDownload = new URL(url);
-      withDownload.searchParams.set("download", filename);
-      url = withDownload.toString();
-    }
-    return { id: n.id, notified_on: n.notified_on, url };
-  });
   const locale = resolveLocale(session.profile?.locale);
   // В поясе фирмы: статусы документов и стажа считаются от «сегодня», а UTC
   // ночью даёт вчера.
@@ -271,29 +223,19 @@ export default async function EmployeeDetailPage({
     (vacationLeaves as { id: string; leave_type: string; starts_on: string; ends_on: string }[] | null) ?? [],
     (sickLeaves as SickLeave[] | null) ?? [],
   );
-  // История занятости. Отпуск считается СО ДНЯ РАБОЧЕГО КОНТРАКТА — стажировка
-  // в стаж не идёт. Периодов нет — считаем по-старому, от даты приёма, и
-  // карточки заведённых раньше людей продолжают работать без переноса данных.
-  const periods: PeriodView[] = (periodRows ?? []).map((p) => ({
-    id: p.id as string,
-    kind: p.kind as "internship" | "contract",
-    starts_on: p.starts_on as string,
-    ends_on: (p.ends_on as string | null) ?? null,
-    note: (p.note as string) ?? "",
-    documentId: (p.document_id as string | null) ?? null,
-  }));
-
   const vacationOpts = {
     employedSince: e.employed_since,
-    // Три состояния, а не два: истории нет — считаем от даты приёма; история
-    // есть без контракта — не начисляем вовсе; контракт есть — от него.
-    contractSince: vacationBaseFor(periods),
+    // Три состояния (см. vacationBase): контракт есть — от него; практика без
+    // контракта — не начисляем вовсе; ни того ни другого — как раньше.
+    contractSince: vacationBase(e),
     prorated: e.vacation_prorated,
   };
   const remaining = remainingVacation(e.vacation_days_per_year, leavesThisYear, year, {
     ...vacationOpts,
     adjustment: e.vacation_days_adjustment,
   });
+  const age = ageYears(e.birth_date, today);
+  const seniority = tenure(e.employed_since, today);
 
   async function updateDetails(formData: FormData) {
     "use server";
@@ -312,6 +254,10 @@ export default async function EmployeeDetailPage({
     const adjustment = balance != null
       ? adjustmentForBalance(balance, entitlement, leavesThisYear, year, {
           employedSince: String(formData.get("employed_since") ?? "").trim() || null,
+          contractSince: vacationBase({
+            employed_since: String(formData.get("employed_since") ?? "").trim() || null,
+            internship_started_on: String(formData.get("internship_started_on") ?? "").trim() || null,
+          }),
           prorated,
         })
       : 0;
@@ -329,6 +275,7 @@ export default async function EmployeeDetailPage({
       address: String(formData.get("address") ?? "").trim(),
       birth_date: String(formData.get("birth_date") ?? "").trim() || null,
       employed_since: String(formData.get("employed_since") ?? "").trim() || null,
+      internship_started_on: String(formData.get("internship_started_on") ?? "").trim() || null,
       employed_until: String(formData.get("employed_until") ?? "").trim() || null,
       notes: String(formData.get("notes") ?? "").trim(),
       is_flex: formData.get("is_flex") === "on",
@@ -369,14 +316,32 @@ export default async function EmployeeDetailPage({
         }]
       : []),
     ...(e.phone ? [{ label: t(locale, "phone"), value: e.phone }] : []),
-    ...(e.birth_date ? [{ label: t(locale, "birthDate"), value: e.birth_date }] : []),
-    ...(e.employed_since ? [{ label: t(locale, "employedSince"), value: e.employed_since }] : []),
-    ...(remaining !== null
+    // Возраст и стаж — в скобках, как просили («как в телеграме»): сокращения
+    // по локали, без склонений. Стаж только от рабочего контракта.
+    ...(e.birth_date
       ? [{
-          label: t(locale, "vacationEntitlement"),
-          value: tFormat(locale, "vacationRemaining", { remaining, total: e.vacation_days_per_year ?? 0 }),
+          label: t(locale, "birthDate"),
+          value: age != null ? `${e.birth_date} (${tFormat(locale, "ageShort", { n: age })})` : e.birth_date,
         }]
       : []),
+    ...(e.internship_started_on ? [{ label: t(locale, "internshipStartedOn"), value: e.internship_started_on }] : []),
+    ...(e.employed_since
+      ? [{
+          label: t(locale, "employedSince"),
+          value: seniority
+            ? `${e.employed_since} (${tFormat(locale, "tenureShort", { y: seniority.years, m: seniority.months })})`
+            : e.employed_since,
+        }]
+      : []),
+    // Стажёр без контракта: «0 / 24» читалось бы как «всё отгулял».
+    ...(vacationOpts.contractSince === null && e.vacation_days_per_year != null
+      ? [{ label: t(locale, "vacationEntitlement"), value: t(locale, "vacationNotYet") }]
+      : remaining !== null
+        ? [{
+            label: t(locale, "vacationEntitlement"),
+            value: tFormat(locale, "vacationRemaining", { remaining, total: e.vacation_days_per_year ?? 0 }),
+          }]
+        : []),
     ...(e.address ? [{ label: t(locale, "address"), value: e.address }] : []),
     ...(e.tax_id ? [{ label: t(locale, "taxId"), value: formatTaxId(e.tax_id) }] : []),
     ...(e.social_security_number
@@ -538,8 +503,13 @@ export default async function EmployeeDetailPage({
               <Input id="birth_date" name="birth_date" type="date" defaultValue={e.birth_date ?? ""} />
             </div>
             <div>
+              <Label htmlFor="internship_started_on">{t(locale, "internshipStartedOn")}</Label>
+              <Input id="internship_started_on" name="internship_started_on" type="date" defaultValue={e.internship_started_on ?? ""} />
+            </div>
+            <div>
               <Label htmlFor="employed_since">{t(locale, "employedSince")}</Label>
               <Input id="employed_since" name="employed_since" type="date" defaultValue={e.employed_since ?? ""} />
+              <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "employedSinceHint")}</p>
               {/* Без этой строки поле читают как «с какого дня идёт отпуск», а
                   отпуск считается от контракта — это разные даты. */}
               <p className="mt-1 text-xs text-muted-foreground">{t(locale, "employedSinceHint")}</p>
@@ -675,25 +645,6 @@ export default async function EmployeeDetailPage({
         </section>
       )}
 
-      {/* Периоды по RLS читают кадры и планирование. Остальным блок не рисуем:
-          «Истории пока нет» у человека с действующим контрактом — ложь. */}
-      {(hasModuleAccess(session, "hr") || hasModuleAccess(session, "scheduling") || isAdmin(session)) && (
-      <EmploymentHistory
-        employeeId={id}
-        periods={periods}
-        documents={((documents as EmployeeDocument[]) ?? []).map((d) => ({
-          id: d.id,
-          title: [t(locale, DOC_TYPE_LABEL[d.doc_type] ?? "otherDoc"), d.number]
-            .filter(Boolean)
-            .join(" · "),
-        }))}
-        // Периоды по RLS пишет только кадровик. Показывать кнопки автопарку
-        // значило бы обещать действие, которое отобьётся отказом.
-        canEdit={canEditModule(session, "hr")}
-        timezone={session.organization.timezone}
-      />
-      )}
-
       <OnboardingChecklist
         employeeId={id}
         onboarding={e.onboarding}
@@ -735,16 +686,6 @@ export default async function EmployeeDetailPage({
         canEdit={canEdit}
       />
 
-      {e.is_driver && canSeeNotices && (
-        <section className="rounded-2xl bg-card p-4 shadow-sm">
-          <AusweisNoticeSection
-            employeeId={id}
-            notices={noticeRows}
-            locale={locale}
-            canEdit={canEditNotices}
-          />
-        </section>
-      )}
 
       {canSeeSickLeave ? (
         <SickLeaveSection

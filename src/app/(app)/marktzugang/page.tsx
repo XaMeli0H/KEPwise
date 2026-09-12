@@ -13,7 +13,6 @@ import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
 import { MA_DOC_NAME_KEY } from "@/lib/marktzugang/nachweise";
 import {
-  getAusweisNoticeCoverage,
   getMaHeadcount,
   getMarktzugangSummary,
   getMaNachweise,
@@ -48,20 +47,16 @@ export default async function MarktzugangPage() {
   const orgId = session.organization.id;
   const today = new Date().toISOString().slice(0, 10);
 
-  const [summary, headcount, nachweiseData, profile, noticesCoverage] = await Promise.all([
+  const [summary, headcount, nachweiseData, profile] = await Promise.all([
     getMarktzugangSummary(orgId),
     getMaHeadcount(orgId, today),
     getMaNachweise(orgId),
     getMaProfile(orgId),
-    getAusweisNoticeCoverage(orgId),
   ]);
 
   // Сборка входа готовности — общий хелпер buildReadinessInput (readiness.ts):
   // печатный отчёт /marktzugang/report обязан считать ровно так же, как эта страница.
-  const readinessInput = buildReadinessInput(
-    { summary, unknownCount: headcount.unknownCount, nachweiseData, profile, today },
-    noticesCoverage,
-  );
+  const readinessInput = buildReadinessInput({ summary, unknownCount: headcount.unknownCount, nachweiseData, profile, today });
   const { nachweise, profileComplete, registration } = readinessInput;
   const readiness = computeReadiness(readinessInput);
 
@@ -194,19 +189,6 @@ export default async function MarktzugangPage() {
           <span className="shrink-0 text-xs text-muted-foreground">
             {tFormat(locale, "maNachweiseCount", { ok: okDocCount, total: requiredDocCount })}
           </span>
-        </Link>
-        <Link
-          href="/employees"
-          className="flex items-center justify-between gap-2 rounded-xl px-2 py-2.5 hover:bg-muted"
-        >
-          <span className="text-sm font-medium">{t(locale, "maNoticesSection")}</span>
-          {noticesCoverage.drivers === 0 || noticesCoverage.notified >= noticesCoverage.drivers ? (
-            <AppIcon name="ok" className="size-4 shrink-0 text-success" />
-          ) : (
-            <span className="shrink-0 rounded-full bg-warning/15 px-2 py-0.5 text-xs text-warning">
-              {tFormat(locale, "maNoticesCount", { done: noticesCoverage.notified, total: noticesCoverage.drivers })}
-            </span>
-          )}
         </Link>
         <Link
           href="/marktzugang/subcontractors"

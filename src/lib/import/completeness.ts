@@ -48,7 +48,8 @@ export function markMissing(result: AnalyzeResult): AnalyzeResult {
       ...r,
       missing: missingOf([
         ["phone", r.phone],
-        ["employed_since", r.employed_since],
+        // Стажёр без контракта — не «неполный»: дата контракта появится позже.
+        ["employed_since", r.employed_since || (r.internship_started_on ? "ok" : "")],
         // Непустая, но нечитаемая страна — тоже «дозаполнить»: пустой её
         // считать нельзя, человек что-то написал.
         ["licence_country", unreadableCountry(r.licence_country) ? "" : "ok"],

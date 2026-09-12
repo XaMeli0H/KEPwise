@@ -34,6 +34,7 @@ export function employeeValues(orgId: string, r: EmployeeCandidate, fullName: st
   put(out, "address", r.address);
   put(out, "birth_date", r.birth_date);
   put(out, "employed_since", r.employed_since);
+  put(out, "internship_started_on", r.internship_started_on);
   put(out, "employment_type", r.employment_type);
   // Должность вне списка — не наша, лучше дефолт схемы, чем чужое значение.
   if (isJobRole(r.job_role)) out.job_role = r.job_role;

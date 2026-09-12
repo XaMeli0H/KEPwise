@@ -39,8 +39,11 @@ export function AbsenceHistorySection({
             <div key={y.year}>
               <div className="mb-1.5 flex items-baseline justify-between gap-2">
                 <p className="text-sm font-medium">{y.year}</p>
+                {/* Отпуск и отсутствия — в буднях; больничный — календарные дни,
+                    поэтому отдельной строкой, а не в общем «всего». */}
                 <p className="text-xs text-muted-foreground">
                   {tFormat(locale, "absenceYearTotal", { days: y.total })}
+                  {y.sick > 0 ? ` · ${tFormat(locale, "absenceYearSick", { days: y.sick })}` : ""}
                 </p>
               </div>
               <ul className="space-y-1.5">

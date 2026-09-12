@@ -22,7 +22,7 @@ import { Input, Select } from "@/components/ui/input";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER, isJobRole } from "@/lib/personnel/job-roles";
 import { onboardingLists } from "@/lib/personnel/onboarding-lists";
-import { onboardingItemLabel, type OnboardingItemRow } from "@/lib/personnel/onboarding-items";
+import { ONBOARDING_GROUPS, ONBOARDING_GROUP_KEY, onboardingItemLabel, type OnboardingItemRow } from "@/lib/personnel/onboarding-items";
 import {
   addOnboardingItem,
   countOnboardingItemUsage,
@@ -78,6 +78,7 @@ export function OnboardingItemsForm({
         responsible: patch.responsible !== undefined ? patch.responsible : item.responsible,
         dueDays: patch.dueDays !== undefined ? patch.dueDays : item.dueDays,
         active: patch.active ?? item.active,
+        group: patch.group ?? item.group,
       }),
     );
 
@@ -297,6 +298,31 @@ export function OnboardingItemsForm({
                                 }`}
                               >
                                 {t(JOB_ROLE_KEY[role])}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <p className="mb-1 text-xs font-medium text-muted-foreground">
+                            {t("onboardingItemGroup")}
+                          </p>
+                          {/* Колонка чек-листа в карточке: оперативная (склад, машина,
+                              карта, тур) или операционная (договор, документы, обучение). */}
+                          <div className="flex flex-wrap gap-1.5">
+                            {ONBOARDING_GROUPS.map((group) => (
+                              <button
+                                key={group}
+                                type="button"
+                                disabled={pending}
+                                onClick={() => save(item, { group })}
+                                className={`min-h-8 rounded-lg px-2.5 text-xs ${
+                                  item.group === group
+                                    ? "bg-blue-600 text-white"
+                                    : "border border-border text-muted-foreground"
+                                }`}
+                              >
+                                {t(ONBOARDING_GROUP_KEY[group])}
                               </button>
                             ))}
                           </div>

@@ -3,6 +3,7 @@ import {
   leaveDays,
   splitPaidUnpaid,
   vacationDaysUsed,
+  workdaysInclusive,
   remainingVacation,
   proratedEntitlement,
   adjustmentForBalance,
@@ -16,8 +17,10 @@ const v = (starts_on: string, ends_on: string, status: "planned" | "approved" = 
 });
 
 describe("vacationDaysUsed", () => {
-  it("counts inclusive calendar days within the year", () => {
+  it("считает будни: пн–пт = 5, а неделя целиком — тоже 5", () => {
     expect(vacationDaysUsed([v("2026-03-02", "2026-03-06")], 2026)).toBe(5);
+    expect(vacationDaysUsed([v("2026-03-02", "2026-03-08")], 2026)).toBe(5);
+    expect(vacationDaysUsed([v("2026-03-07", "2026-03-08")], 2026)).toBe(0);
   });
 
   it("ignores non-vacation leaves", () => {
@@ -30,7 +33,8 @@ describe("vacationDaysUsed", () => {
 
   it("clamps cross-year leaves to the year window", () => {
     // Dec 30 2025 → Jan 3 2026: only Jan 1-3 (3 days) count for 2026.
-    expect(vacationDaysUsed([v("2025-12-30", "2026-01-03")], 2026)).toBe(3);
+    // 1 (чт), 2 (пт) — будни; 3 января — суббота.
+    expect(vacationDaysUsed([v("2025-12-30", "2026-01-03")], 2026)).toBe(2);
     // and the 2025 share is Dec 30, 31 = 2 days.
     expect(vacationDaysUsed([v("2025-12-30", "2026-01-03")], 2025)).toBe(2);
   });
@@ -40,7 +44,7 @@ describe("vacationDaysUsed", () => {
   });
 
   it("can filter by status when requested", () => {
-    const leaves = [v("2026-02-01", "2026-02-02", "planned"), v("2026-03-01", "2026-03-01", "approved")];
+    const leaves = [v("2026-02-02", "2026-02-03", "planned"), v("2026-03-02", "2026-03-02", "approved")];
     expect(vacationDaysUsed(leaves, 2026, { countStatuses: ["approved"] })).toBe(1);
     expect(vacationDaysUsed(leaves, 2026)).toBe(3); // default counts all
   });
@@ -325,5 +329,18 @@ describe("отпуск во время стажировки", () => {
     expect(
       remainingVacation(24, [], 2026, { employedSince: "2026-09-05", contractSince: null }),
     ).toBe(0);
+  });
+});
+
+describe("workdaysInclusive", () => {
+  it("две недели = 10 будней", () => {
+    expect(workdaysInclusive("2026-09-07", "2026-09-20")).toBe(10);
+  });
+  it("выходные — ноль; обратный порядок — ноль", () => {
+    expect(workdaysInclusive("2026-09-12", "2026-09-13")).toBe(0);
+    expect(workdaysInclusive("2026-09-14", "2026-09-10")).toBe(0);
+  });
+  it("один будний день = 1", () => {
+    expect(workdaysInclusive("2026-09-14", "2026-09-14")).toBe(1);
   });
 });

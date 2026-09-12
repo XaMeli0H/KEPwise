@@ -7,7 +7,7 @@
 // Итоги режут период по границе года — ровно как расчёт остатка отпуска
 // (`vacationDaysUsed`). Иначе цифра «за 2026-й» в истории расходилась бы с
 // цифрой в карточке, и верить было бы нечему.
-import { leaveDays } from "@/lib/scheduling/vacation";
+import { leaveDays, vacationDays } from "@/lib/scheduling/vacation";
 
 export type AbsenceKind = "vacation" | "unpaid" | "other" | "sick";
 
@@ -48,7 +48,8 @@ export function absenceHistory(leaves: LeaveRow[], sickLeaves: SickRow[]): Absen
       kind: leaveKind(l.leave_type),
       starts_on: l.starts_on,
       ends_on: l.ends_on,
-      days: leaveDays(l.starts_on, l.ends_on),
+      // Отпуск и отсутствия — в буднях (12.09); больничный ниже — календарные.
+      days: vacationDays(l.starts_on, l.ends_on),
     })),
     ...sickLeaves.map((s) => ({
       id: s.id,
@@ -76,7 +77,7 @@ function daysInYear(a: Absence, year: number): number {
   if (!a.ends_on) return 0; // незакрытый больничный ещё не сосчитан
   const from = a.starts_on < `${year}-01-01` ? `${year}-01-01` : a.starts_on;
   const to = a.ends_on > `${year}-12-31` ? `${year}-12-31` : a.ends_on;
-  return leaveDays(from, to);
+  return a.kind === "sick" ? leaveDays(from, to) : vacationDays(from, to);
 }
 
 /** Итоги по годам, от свежего к старому. */

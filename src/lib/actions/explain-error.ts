@@ -1,7 +1,7 @@
 // src/lib/actions/explain-error.ts — почему действие не прошло, словами.
 //
 // Сырой текст Postgres пользователю не показываем никогда: на любой локали он
-// выглядит как «violates check constraint "employment_periods_dates"». Но и
+// выглядит как «violates check constraint "leaves_dates"». Но и
 // голое «Ошибка» никуда не годится — человек не понимает, он ли ошибся, и
 // пробует то же самое ещё раз.
 //

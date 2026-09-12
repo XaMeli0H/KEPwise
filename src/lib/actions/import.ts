@@ -174,6 +174,7 @@ async function importEmployees(
         address: r.address,
         birth_date: r.birth_date,
         employed_since: r.employed_since,
+        internship_started_on: r.internship_started_on,
         employment_type: r.employment_type,
         job_role: isJobRole(r.job_role) ? r.job_role : undefined,
         is_flex: r.is_flex,

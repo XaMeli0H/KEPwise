@@ -11,7 +11,7 @@ import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/li
 import { Button } from "@/components/ui/button";
 import { applicableItems, progressFor } from "@/lib/personnel/onboarding-config";
 import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
-import { isIntern, type EmploymentPeriod } from "@/lib/personnel/employment-periods";
+import { isIntern } from "@/lib/personnel/internship";
 import { anniversaryPeople, birthdayPeople, todayIso, yearsLabel } from "@/lib/personnel/celebrations";
 import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
 import { TourManager } from "@/components/personnel/tour-manager";
@@ -63,7 +63,6 @@ export default async function EmployeesPage({
     { data: sick },
     { data: vehicles },
     { data: tours },
-    { data: periodRows },
     onboardingItems,
   ] = await Promise.all([
     supabase.from("employees").select("*").eq("organization_id", orgId).order("full_name"),
@@ -100,16 +99,7 @@ export default async function EmployeesPage({
           .eq("is_active", true)
           .order("tour_number")
       : Promise.resolve({ data: null }),
-    // Периоды и пункты приёма не зависят от списка — в ту же волну, а не
-    // третьей и четвёртой ступенью после неё (12.09: −2 похода на страницу).
-    readAll((from, to) =>
-      supabase
-        .from("employment_periods")
-        .select("employee_id, kind, starts_on, ends_on")
-        .eq("organization_id", orgId)
-        .order("id")
-        .range(from, to),
-    ),
+    // Пункты приёма не зависят от списка — в ту же волну (правило «волнами, не ступенями»).
     getOnboardingItems(orgId),
   ]);
 
@@ -142,23 +132,9 @@ export default async function EmployeesPage({
     if (v.assigned_employee_id) vehByEmp.set(v.assigned_employee_id, v.fleet_number);
   }
 
-  // Метка «стажёр» в списке: у человека прямо сейчас идёт практика. Одним
-  // запросом на всех — по карточке на сотрудника список бы не выдержал.
-  const periodsByEmployee = new Map<string, EmploymentPeriod[]>();
-  for (const p of periodRows ?? []) {
-    const key = p.employee_id as string;
-    const list = periodsByEmployee.get(key) ?? [];
-    list.push({
-      id: `${key}-${p.starts_on as string}`,
-      kind: p.kind as "internship" | "contract",
-      starts_on: p.starts_on as string,
-      ends_on: (p.ends_on as string | null) ?? null,
-    });
-    periodsByEmployee.set(key, list);
-  }
-  const interns = new Set(
-    [...periodsByEmployee.entries()].filter(([, list]) => isIntern(list)).map(([id]) => id),
-  );
+  // Метка «стажёр» в списке: практика началась, контракт ещё не начался (12.09:
+  // две даты в карточке вместо периодов).
+  const interns = new Set(active.filter((e) => isIntern(e, today)).map((e) => e.id));
 
   const empName = new Map(all.map((e) => [e.id, e.full_name]));
   const managedTours = ((tours as { id: string; tour_number: string; zone: string | null; assigned_employee_id: string | null }[] | null) ?? []).map((tr) => ({

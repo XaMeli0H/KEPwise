@@ -70,6 +70,8 @@ export async function addEmployeeFormAction(
   const fullName = [firstName, lastName].filter(Boolean).join(" ").trim();
   const birth = String(formData.get("birth_date") ?? "").trim();
   const employedSince = String(formData.get("employed_since") ?? "").trim();
+  // Начало практики: в стаж и отпуск не идёт (12.09). Пусто — практики не было.
+  const internshipStartedOn = String(formData.get("internship_started_on") ?? "").trim();
   const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
   const balanceRaw = String(formData.get("vacation_balance") ?? "").trim();
   const prorated = formData.get("vacation_prorated") !== null;
@@ -79,7 +81,7 @@ export async function addEmployeeFormAction(
   // отключённым JS или подделанным запросом.
   const personalIds = parsePersonalIds(formData);
   if (!personalIds.valid) return { error: "personalIdsInvalid" };
-  const { data: created, error } = await supabase.from("employees").insert({
+  const { error } = await supabase.from("employees").insert({
     organization_id: session.organization!.id,
     full_name: fullName,
     first_name: firstName,
@@ -90,6 +92,7 @@ export async function addEmployeeFormAction(
     job_role: JOB_ROLES.includes(jobRole) ? jobRole : "driver",
     birth_date: birth || null,
     employed_since: employedSince || null,
+    internship_started_on: internshipStartedOn || null,
     notes: String(formData.get("notes") ?? "").trim(),
     vacation_days_per_year: vacationRaw ? roundOrNull(parseNumber(vacationRaw)) : null,
     vacation_prorated: prorated,
@@ -104,40 +107,15 @@ export async function addEmployeeFormAction(
             // Год — по поясу фирмы: в новогоднюю ночь UTC ещё в прошлом году, и
             // поправка считалась против него.
             Number(todayIn(session.organization!.timezone).slice(0, 4)),
-            { employedSince: employedSince || null, prorated },
+            // Практика без контракта — начисление 0 (contractSince: null), как в карточке.
+            { employedSince: employedSince || null, prorated, contractSince: employedSince || (internshipStartedOn ? null : undefined) },
           ),
         )
       : 0,
     ...personalIds.values,
-  }).select("id").maybeSingle();
+  });
   if (error) {
     return { error: error.code === "23505" ? "codeTaken" : "addFailed" };
-  }
-
-  // Стажировка заводится по умолчанию: так берут почти всех, и без периода
-  // отпуск начал бы считаться от первого дня практики — щедрее положенного.
-  // Галочку можно снять и завести человека сразу на контракт.
-  //
-  // Право проверяем отдельно: сотрудника заводит и автопарк, а периоды по RLS
-  // пишет только кадровик. Без этой проверки запись молча отбивалась бы
-  // политикой, ошибка уходила в никуда, а отпуск у человека считался бы от
-  // даты приёма — то есть щедрее положенного, ровно та ошибка, ради которой
-  // периоды и заводились.
-  if (created?.id && canEditModule(session, "hr")) {
-    const kind = formData.get("start_internship") !== null ? "internship" : "contract";
-    const { error: periodError } = await supabase.from("employment_periods").insert({
-      organization_id: session.organization!.id,
-      employee_id: created.id as string,
-      kind,
-      // Дата в часовом поясе фирмы, а не в UTC: до двух часов ночи по Берлину
-      // UTC показывает вчера, и стажировка заводилась вчерашним числом.
-      starts_on: employedSince || todayIn(session.organization!.timezone),
-      created_by: session.userId,
-    });
-    // Наверх не поднимаем: сотрудник уже заведён, и возврат формы с ошибкой
-    // заставил бы завести его вторым нажатием дважды. Но в лог — обязательно:
-    // молча потерянный период проявится только через год, в расчёте отпуска.
-    if (periodError) console.error("[addEmployee] period insert failed:", periodError.message);
   }
 
   revalidatePath("/employees");
@@ -156,6 +134,7 @@ export async function setEmployeeDetails(input: {
   address?: string;
   birth_date?: string | null;
   employed_since?: string | null;
+  internship_started_on?: string | null;
   employed_until?: string | null;
   notes?: string;
   /**
@@ -193,6 +172,7 @@ export async function setEmployeeDetails(input: {
   if (input.address !== undefined) patch.address = input.address;
   if (input.birth_date !== undefined) patch.birth_date = input.birth_date || null;
   if (input.employed_since !== undefined) patch.employed_since = input.employed_since || null;
+  if (input.internship_started_on !== undefined) patch.internship_started_on = input.internship_started_on || null;
   if (input.employed_until !== undefined) patch.employed_until = input.employed_until || null;
   if (input.notes !== undefined) patch.notes = input.notes;
   // Белый список, а не расплющивание объекта: действие зовут и мимо формы, а

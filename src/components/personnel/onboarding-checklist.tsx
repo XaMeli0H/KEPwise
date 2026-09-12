@@ -15,7 +15,7 @@
 import { useOptimistic, useState, useTransition } from "react";
 import { setOnboardingItem } from "@/lib/actions/personnel";
 import { applicableItems, progressFor } from "@/lib/personnel/onboarding-config";
-import { onboardingItemLabel, type OnboardingItemRow } from "@/lib/personnel/onboarding-items";
+import { ONBOARDING_GROUPS, ONBOARDING_GROUP_KEY, onboardingItemLabel, type OnboardingItemRow } from "@/lib/personnel/onboarding-items";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 
@@ -83,40 +83,56 @@ export function OnboardingChecklist({
           style={{ width: `${progress.percent}%` }}
         />
       </div>
-      <ul className="space-y-1">
-        {mine.map((item) => {
-          const done = Boolean(optimistic[item.key]);
-          const editable = canMark(item) && !pending;
+      {/* Две колонки по группам (12.09): оперативная и операционная. На узком
+          экране группы стопкой, пустую группу не рисуем — у бухгалтера
+          оперативных пунктов нет, и пустой столбец с заголовком лгал бы. */}
+      <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
+        {ONBOARDING_GROUPS.map((group) => {
+          const rows = mine.filter((item) => item.group === group);
+          if (rows.length === 0) return null;
           return (
-            <li key={item.key}>
-              <button
-                type="button"
-                disabled={!editable}
-                onClick={() => toggle(item, !done)}
-                className={`flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left text-sm ${canMark(item) ? "hover:bg-background" : "cursor-default"} disabled:opacity-70`}
-              >
-                <span
-                  className={`flex size-5 shrink-0 items-center justify-center rounded-full border text-xs ${
-                    done
-                      ? "border-emerald-500 bg-emerald-500 text-white"
-                      : "border-border text-transparent"
-                  }`}
-                >
-                  ✓
-                </span>
-                <span className={done ? "text-foreground" : "text-muted-foreground"}>
-                  {onboardingItemLabel(item, t)}
-                </span>
-                {!canMark(item) && item.responsible && (
-                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                    {t("onboardingOtherOwner")}
-                  </span>
-                )}
-              </button>
-            </li>
+            <div key={group}>
+              <p className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                {t(ONBOARDING_GROUP_KEY[group])}
+              </p>
+              <ul className="space-y-1">
+                {rows.map((item) => {
+                  const done = Boolean(optimistic[item.key]);
+                  const editable = canMark(item) && !pending;
+                  return (
+                    <li key={item.key}>
+                      <button
+                        type="button"
+                        disabled={!editable}
+                        onClick={() => toggle(item, !done)}
+                        className={`flex w-full items-start gap-2 rounded-xl px-2 py-2 text-left text-sm ${canMark(item) ? "hover:bg-background" : "cursor-default"} disabled:opacity-70`}
+                      >
+                        <span
+                          className={`mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-xs ${
+                            done
+                              ? "border-emerald-500 bg-emerald-500 text-white"
+                              : "border-border text-transparent"
+                          }`}
+                        >
+                          ✓
+                        </span>
+                        <span className={`min-w-0 ${done ? "text-foreground" : "text-muted-foreground"}`}>
+                          {onboardingItemLabel(item, t)}
+                          {!canMark(item) && item.responsible && (
+                            <span className="block text-[11px] text-muted-foreground">
+                              {t("onboardingOtherOwner")}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           );
         })}
-      </ul>
+      </div>
       {mine.length === 0 && (
         <p className="px-2 text-sm text-muted-foreground">{t("onboardingNoItems")}</p>
       )}

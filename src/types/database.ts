@@ -583,6 +583,8 @@ export interface Employee {
   address: string;
   birth_date: string | null;
   employed_since: string | null;
+  /** Начало практики (стажировки); в стаж и отпуск не идёт. */
+  internship_started_on: string | null;
   /** Уволен с (дата); null = работает. Питает среднегодовые PQ-KEP-счётчики. */
   employed_until: string | null;
   notes: string;
@@ -963,15 +965,6 @@ export interface MaDocument {
   updated_at: string;
 }
 
-export interface EmployeeAusweisNotice {
-  id: string;
-  organization_id: string;
-  employee_id: string;
-  notified_on: string;
-  notified_by: string | null;
-  file_path: string | null;
-  created_at: string;
-}
 
 // --- Телематика (миграция 075) ---
 

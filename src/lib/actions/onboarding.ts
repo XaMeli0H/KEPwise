@@ -89,6 +89,7 @@ export async function addOnboardingItem(input: {
   roles: string[];
   responsible: string | null;
   dueDays: number | null;
+  group?: "field" | "office";
 }) {
   const session = await requireAdmin();
   const title = input.title.trim().slice(0, 120);
@@ -115,6 +116,7 @@ export async function addOnboardingItem(input: {
     responsible_member_id: await cleanResponsible(supabase, orgId, input.responsible),
     due_days: cleanDueDays(input.dueDays),
     is_default: false,
+    item_group: input.group === "office" ? "office" : "field",
   });
   if (error) throw new Error(explainDbError(error));
   revalidatePath("/settings/onboarding");
@@ -127,6 +129,7 @@ export async function updateOnboardingItem(input: {
   responsible: string | null;
   dueDays: number | null;
   active: boolean;
+  group?: "field" | "office";
 }) {
   const session = await requireAdmin();
   const supabase = await createClient();
@@ -137,6 +140,7 @@ export async function updateOnboardingItem(input: {
     due_days: cleanDueDays(input.dueDays),
     is_active: input.active,
   };
+  if (input.group !== undefined) patch.item_group = input.group === "office" ? "office" : "field";
   // Название наших пунктов не трогаем: у них подпись из словаря на шести
   // языках, и вписанный текст сделал бы карточку одноязычной.
   if (input.title !== undefined) patch.title = input.title.trim().slice(0, 120);

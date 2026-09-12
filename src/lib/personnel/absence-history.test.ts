@@ -54,7 +54,8 @@ describe("absenceYears", () => {
       ),
     );
     expect(years[0]).toMatchObject({ year: 2026, vacation: 5, sick: 3 });
-    expect(years[1]).toMatchObject({ year: 2025, vacation: 10 });
+    // 1.08.2025 — пятница, 4–8 — будни: 6 рабочих дней из 10 календарных.
+    expect(years[1]).toMatchObject({ year: 2025, vacation: 6 });
   });
 
   it("отсутствие через Новый год делится между годами", () => {
@@ -62,7 +63,8 @@ describe("absenceYears", () => {
     // период по границе года.
     const years = absenceYears(absenceHistory([leave("2025-12-30", "2026-01-03")], []));
     expect(years.find((y) => y.year === 2025)?.vacation).toBe(2);
-    expect(years.find((y) => y.year === 2026)?.vacation).toBe(3);
+    // 1 (чт) и 2 (пт) января — будни, 3-е — суббота.
+    expect(years.find((y) => y.year === 2026)?.vacation).toBe(2);
   });
 
   it("открытый больничный в итоги не попадает", () => {

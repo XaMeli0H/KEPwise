@@ -178,30 +178,6 @@ export async function getMaHeadcount(orgId: string, today: string): Promise<MaHe
 
 // ——— Marktzugang: покрытие письменных уведомлений § 2a SchwarzArbG ———
 
-/** Активные водители vs те, у кого есть ≥1 запись в employee_ausweis_notices
- * (append-only журнал вручений, миграция 070). Считаем именно пересечение с
- * текущими водителями, а не «сколько всего записей в журнале» — уволенный
- * водитель или сотрудник, переставший быть водителем, не должен искажать счётчик. */
-export async function getAusweisNoticeCoverage(orgId: string): Promise<{ notified: number; drivers: number }> {
-  const supabase = await createClient();
-  const results = await Promise.all([
-    supabase
-      .from("employees")
-      .select("id")
-      .eq("organization_id", orgId)
-      .eq("is_driver", true)
-      .is("archived_at", null),
-    supabase.from("employee_ausweis_notices").select("employee_id").eq("organization_id", orgId),
-  ]);
-  for (const r of results) {
-    if (r.error) throw new Error(r.error.message);
-  }
-  const [{ data: drivers }, { data: notices }] = results;
-  const notifiedIds = new Set((notices ?? []).map((n) => n.employee_id as string));
-  const driverIds = (drivers ?? []).map((d) => d.id as string);
-  const notified = driverIds.filter((id) => notifiedIds.has(id)).length;
-  return { notified, drivers: driverIds.length };
-}
 
 // ——— Marktzugang: реестр Nachweise (справки фирмы, § 6 PostG) ———
 

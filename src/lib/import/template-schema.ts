@@ -38,6 +38,11 @@ export type TemplateColumn = {
   /** Служебная колонка: в файле есть, но от глаз скрыта. */
   hidden?: true;
   /**
+   * Прежние подписи шапки (все локали), которые разбор по-прежнему узнаёт:
+   * файл клиента, выгруженный до переименования, не должен терять колонку.
+   */
+  legacyLabels?: string[];
+  /**
    * Список-подсказка из данных самой организации (марки её парка, её водители).
    * В отличие от `enum` он НЕ запирает ячейку: клиент выбирает из списка или
    * вписывает своё — справочника всех марок мира у нас нет и быть не может.
@@ -188,7 +193,15 @@ const EMPLOYEE_COLUMNS: TemplateColumn[] = [
   { key: "phone", labelKey: "phone", type: "text", width: 18 },
   { key: "address", labelKey: "address", type: "text", width: 30 },
   { key: "birth_date", labelKey: "birthDate", type: "date", width: 14 },
-  { key: "employed_since", labelKey: "employedSince", type: "date", width: 14 },
+  {
+    key: "employed_since",
+    labelKey: "employedSince",
+    type: "date",
+    width: 14,
+    // До 12.09 колонка называлась «Работает с»; старые файлы клиентов — с ней.
+    legacyLabels: ["Beschäftigt seit", "Работает с", "Angajat din", "Employed since", "İşe başlama", "Zatrudniony od"],
+  },
+  { key: "internship_started_on", labelKey: "internshipStartedOn", type: "date", width: 14 },
   {
     key: "employment_type",
     labelKey: "employmentType",

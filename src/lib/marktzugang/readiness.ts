@@ -15,9 +15,6 @@ export type ReadinessInput = {
   unknownEmployees: number;
   /** Rechtsform + адрес (street, plz, ort) + Ansprechpartner + ≥1 Auftraggeber. */
   profileComplete: boolean;
-  /** Письменные уведомления § 2a SchwarzArbG: сколько активных водителей уже
-   * получили уведомление (≥1 запись в employee_ausweis_notices) из скольких всего. */
-  noticesCoverage: { notified: number; drivers: number };
   today: string; // YYYY-MM-DD
 };
 
@@ -63,12 +60,8 @@ export type ReadinessSourceData = {
 
 /** Единая сборка входа computeReadiness — страница обзора и печатный отчёт
  * обязаны считать одинаково, поэтому логика живёт здесь, а не в page.tsx.
- * noticesCoverage — отдельным аргументом: считается своим запросом
- * (getAusweisNoticeCoverage, query.ts), не входит в ReadinessSourceData. */
-export function buildReadinessInput(
-  src: ReadinessSourceData,
-  noticesCoverage: { notified: number; drivers: number },
-): ReadinessInput {
+ */
+export function buildReadinessInput(src: ReadinessSourceData): ReadinessInput {
   const { nachweiseData, profile, today } = src;
 
   const route = exemptionRoute(nachweiseData.documents, today);
@@ -112,7 +105,6 @@ export function buildReadinessInput(
     driversMissingAusweis: src.summary.drivers.missing.length,
     unknownEmployees: src.unknownCount,
     profileComplete,
-    noticesCoverage,
     today,
   };
 }
@@ -196,20 +188,6 @@ export function computeReadiness(input: ReadinessInput): Readiness {
       count: input.driversMissingAusweis,
       href: "/marktzugang",
     });
-
-  // Письменное уведомление § 2a SchwarzArbG: без водителей вопрос неприменим (pass).
-  total++;
-  if (input.noticesCoverage.drivers === 0 || input.noticesCoverage.notified >= input.noticesCoverage.drivers) {
-    passed++;
-  } else {
-    tasks.push({
-      key: "ausweis-notices",
-      severity: "yellow",
-      labelKey: "maTaskNotices",
-      count: input.noticesCoverage.drivers - input.noticesCoverage.notified,
-      href: "/employees",
-    });
-  }
 
   // Некатегоризированные сотрудники портят матрицу.
   total++;

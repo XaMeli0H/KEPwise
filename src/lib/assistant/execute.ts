@@ -10,7 +10,6 @@ import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
 import { getReminders } from "@/lib/reminders/query";
 import {
-  getAusweisNoticeCoverage,
   getMaHeadcount,
   getMarktzugangSummary,
   getMaNachweise,
@@ -608,18 +607,14 @@ export async function executeReadTool(
       }
       case "marktzugang_summary": {
         const today = new Date().toISOString().slice(0, 10);
-        const [summary, headcount, nachweiseData, profile, noticesCoverage] = await Promise.all([
+        const [summary, headcount, nachweiseData, profile] = await Promise.all([
           getMarktzugangSummary(orgId),
           getMaHeadcount(orgId, today),
           getMaNachweise(orgId),
           getMaProfile(orgId),
-          getAusweisNoticeCoverage(orgId),
         ]);
         // Один и тот же вход, что и /marktzugang (readiness.ts) — иначе цифры разойдутся.
-        const readinessInput = buildReadinessInput(
-          { summary, unknownCount: headcount.unknownCount, nachweiseData, profile, today },
-          noticesCoverage,
-        );
+        const readinessInput = buildReadinessInput({ summary, unknownCount: headcount.unknownCount, nachweiseData, profile, today });
         const readiness = computeReadiness(readinessInput);
         const latestDocs = latestByType(nachweiseData.documents);
         const nachweise = MA_DOCUMENT_TYPES.map((docType) => {
@@ -643,7 +638,6 @@ export async function executeReadTool(
             nachweise,
             registration: readinessInput.registration,
             readiness: { percent: readiness.percent, passed: readiness.passed, total: readiness.total },
-            ausweisNotices: noticesCoverage,
           },
         };
       }
