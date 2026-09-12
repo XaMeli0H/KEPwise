@@ -42,15 +42,21 @@ export function PolicyForm({
   locale,
   vehicles,
   policy,
+  defaultVehicleId = null,
 }: {
   locale: Locale;
   vehicles: { id: string; label: string }[];
   /** Задан — форма правит этот полис, иначе заводит новый. */
   policy?: PolicyFormValues;
+  /** Из карточки машины: область «машина» и сама машина уже выбраны. */
+  defaultVehicleId?: string | null;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
-  const [scope, setScope] = useState<InsuranceScope>(policy?.scope ?? "company");
+  const [scope, setScope] = useState<InsuranceScope>(policy?.scope ?? (defaultVehicleId ? "vehicle" : "company"));
+  // Область «машина» предлагается только из карточки машины или при правке
+  // такого полиса (12.09: в реестре страховок — фирма и парк).
+  const vehicleScopeAllowed = policy?.scope === "vehicle" || Boolean(defaultVehicleId);
   const [kind, setKind] = useState(policy?.kind ?? "verkehrshaftung");
   const [error, setError] = useState<string | null>(null);
   const editing = Boolean(policy);
@@ -96,7 +102,7 @@ export function PolicyForm({
         >
           <option value="company">{t("insScopeCompany")}</option>
           <option value="fleet">{t("insScopeFleet")}</option>
-          <option value="vehicle">{t("insScopeVehicle")}</option>
+          {vehicleScopeAllowed && <option value="vehicle">{t("insScopeVehicle")}</option>}
         </Select>
       </div>
 
@@ -106,7 +112,7 @@ export function PolicyForm({
           {vehicles.length === 0 && (
             <p className="text-sm text-muted-foreground">{t("emptyNoVehiclesHint")}</p>
           )}
-          <Select id="vehicle_id" name="vehicle_id" defaultValue={policy?.vehicle_id ?? ""} required disabled={vehicles.length === 0}>
+          <Select id="vehicle_id" name="vehicle_id" defaultValue={policy?.vehicle_id ?? defaultVehicleId ?? ""} required disabled={vehicles.length === 0}>
             {vehicles.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.label}

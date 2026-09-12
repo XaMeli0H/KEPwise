@@ -5,7 +5,10 @@ import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatTime, dateIn } from "@/lib/i18n/datetime";
+import Link from "next/link";
 import { InspectionForm } from "@/components/inspection/inspection-form";
+import { DamageMarksEditor } from "@/components/fleet/van-damage-inspector";
+import { getOpenVehicleDamageMarks } from "@/lib/fleet/damage-view";
 import { getVehicleInspections } from "@/lib/inspection/query";
 import {
   INSPECTION_EQUIPMENT,
@@ -38,9 +41,11 @@ export default async function InspectionRecordPage({
   const orgId = session.organization.id;
   const supabase = await createClient();
 
-  const [{ data: vehicle }, history] = await Promise.all([
+  const [{ data: vehicle }, history, openMarks] = await Promise.all([
     supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).single(),
     getVehicleInspections(orgId, id),
+    // Открытые повреждения машины — та же схема кузова, что в замене авто.
+    getOpenVehicleDamageMarks(orgId, id).catch(() => []),
   ]);
   if (!vehicle) notFound();
   const v = vehicle as Vehicle;
@@ -59,6 +64,25 @@ export default async function InspectionRecordPage({
       {(canEditModule(session, "inspection") || canEditModule(session, "fleet")) && (
         <InspectionForm vehicleId={id} defaultOdometer={v.current_odometer} />
       )}
+
+      {/* Повреждения в Auto Check-up (12.09): открытые отметки только для чтения,
+          новые — тем же потоком, что в быстрой замене авто (свои подписи и отчёт),
+          без третьего вида сессии. */}
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <p className="text-sm font-semibold">{t(locale, "inspDamagesTitle")}</p>
+          {(canEditModule(session, "inspection") || canEditModule(session, "fleet")) && (
+            <Link href={`/fleet/${id}/damage`} className="text-sm font-medium text-accent hover:underline">
+              ＋ {t(locale, "inspAddDamage")}
+            </Link>
+          )}
+        </div>
+        {openMarks.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t(locale, "inspNoDamages")}</p>
+        ) : (
+          <DamageMarksEditor marks={openMarks} readonly />
+        )}
+      </section>
 
       {history.length > 0 && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">

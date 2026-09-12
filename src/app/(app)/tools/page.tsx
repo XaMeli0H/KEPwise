@@ -34,27 +34,26 @@ export default async function ToolsPage() {
         <p className="text-sm text-muted-foreground">{t(locale, "toolsSubtitle")}</p>
       </div>
 
+      {/* Инвентаризация одной строкой (12.09): склад, общая, офисная — пока
+          заглушки, разрабатываем позже. Проверка оснастки ушла внутрь неё. */}
       <p className={sectionLabel}>{t(locale, "toolsSectionInventory")}</p>
       <ComingSoonItem
         icon="list"
         title={t(locale, "toolsInventur")}
-        desc={t(locale, "toolsInventurDesc")}
-        {...soon}
-      />
-      <ComingSoonItem
-        icon="inspection"
-        title={t(locale, "toolsEquipCheck")}
-        desc={t(locale, "toolsEquipCheckDesc")}
+        desc={`${t(locale, "toolsInventurSub")} — ${t(locale, "toolsInventurDesc")}`}
         {...soon}
       />
 
-      <p className={sectionLabel}>{t(locale, "toolsSectionDaily")}</p>
-      {canClaims && <HubLink href="/complaints" icon="package" title={t(locale, "claims")} />}
+      <p className={sectionLabel}>{t(locale, "toolsSectionOps")}</p>
       {canSchedule && <HubLink href="/scheduling" icon="calendar" title={t(locale, "scheduling")} />}
       {canInspection && <HubLink href="/inspection" icon="inspection" title={t(locale, "walkaround")} />}
       {(admin || canFuel) && <HubLink href="/import" icon="import" title={t(locale, "importNav")} />}
-      {/* Уведомлений здесь нет намеренно: колокольчик в шапке виден на любом
+
+      {/* Tagesgeschäft — секция, не хаб (прогулка 12.09): Claims и UHB.
+          Уведомлений здесь нет намеренно: колокольчик в шапке виден на любом
           экране, а второй вход в тот же раздел только удлиняет список. */}
+      <p className={sectionLabel}>{t(locale, "toolsSectionDaily")}</p>
+      {canClaims && <HubLink href="/complaints" icon="package" title={t(locale, "claims")} />}
       <ComingSoonItem
         icon="file"
         title={t(locale, "toolsUhb")}

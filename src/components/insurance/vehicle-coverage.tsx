@@ -11,9 +11,12 @@ import type { InsurancePolicy } from "@/types/database";
 export function VehicleCoverage({
   policy,
   locale,
+  addHref = null,
 }: {
   policy: InsurancePolicy | null;
   locale: Locale;
+  /** Куда завести полис именно на эту машину — реестр страховок машины не предлагает. */
+  addHref?: string | null;
 }) {
   // Показываем блок только тем, у кого есть доступ к страховкам, — иначе
   // «полиса нет» означало бы «я его не вижу», а выглядело как факт. Проверку
@@ -23,6 +26,11 @@ export function VehicleCoverage({
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-1 text-sm font-semibold">{t(locale, "insTitle")}</p>
         <p className="text-sm text-muted-foreground">{t(locale, "insNoCoverage")}</p>
+        {addHref && (
+          <Link href={addHref} className="mt-2 inline-block text-sm font-medium text-accent hover:underline">
+            ＋ {t(locale, "insAddVehiclePolicy")}
+          </Link>
+        )}
       </section>
     );
   }

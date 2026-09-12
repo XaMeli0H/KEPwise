@@ -535,6 +535,7 @@ export default async function VehicleDetailPage({
         <VehicleCoverage
           policy={coverage}
           locale={locale}
+                  addHref={canEditModule(session, "insurance") ? `/insurance?add=1&vehicle=${id}` : null}
         />
       </div>
       )}
