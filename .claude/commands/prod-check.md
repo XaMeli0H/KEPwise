@@ -20,7 +20,7 @@ gh api repos/XaMeli0H/KEPwise/commits/$(git rev-parse origin/main)/status --jq '
 ## 2. Отклик
 
 ```
-for p in / /login /pricing /datenschutz; do
+for p in / /login /impressum /datenschutz; do
   curl -s -o /dev/null -w "$p  %{http_code}  ttfb=%{time_starttransfer}s\n" --max-time 20 "https://kepwise.de$p"
 done
 ```
