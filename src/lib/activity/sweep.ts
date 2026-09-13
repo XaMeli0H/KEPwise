@@ -10,8 +10,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 export const EVENTS_RETENTION_DAYS = 90;
 export const PRESENCE_RETENTION_DAYS = 30;
-const BATCH = 5_000;
-const MAX_BATCHES = 40;
+// Список id уходит в URL запроса: локальный Kong режет ~8 КБ, Cloudflare перед
+// Supabase Cloud — 16 КБ, то есть ~400 UUID. 100 за раз, до 300 пачек за ночь
+// (30 000 строк) — с запасом к суточному приросту.
+export const SWEEP_BATCH = 100;
+const MAX_BATCHES = 300;
 
 export function retentionCutoffs(now = new Date()): { events: string; presence: string } {
   const day = 86_400_000;
@@ -38,7 +41,7 @@ export async function sweepActivity(now = new Date()): Promise<ActivitySweepResu
       .select("id")
       .lt("created_at", cut.events)
       .order("created_at", { ascending: true })
-      .limit(BATCH);
+      .limit(SWEEP_BATCH);
     if (selErr) { result.errors.push(selErr.message); break; }
     const ids = (batch ?? []).map((r) => r.id as string);
     if (!ids.length) break;
@@ -46,7 +49,7 @@ export async function sweepActivity(now = new Date()): Promise<ActivitySweepResu
     const { data: gone, error: delErr } = await supabase.from("usage_events").delete().in("id", ids).select("id");
     if (delErr) { result.errors.push(delErr.message); break; }
     result.events += gone?.length ?? 0;
-    if (ids.length < BATCH) break;
+    if (ids.length < SWEEP_BATCH) break;
   }
 
   const { data: stale, error: prErr } = await supabase

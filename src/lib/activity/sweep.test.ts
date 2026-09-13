@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { retentionCutoffs } from "./sweep";
+import { SWEEP_BATCH, retentionCutoffs } from "./sweep";
 
 describe("retentionCutoffs", () => {
   it("события — 90 дней, присутствие — 30", () => {
@@ -8,5 +8,11 @@ describe("retentionCutoffs", () => {
       events: "2026-06-15T03:00:00.000Z",
       presence: "2026-08-14T03:00:00.000Z",
     });
+  });
+});
+
+describe("SWEEP_BATCH", () => {
+  it("список id помещается в URL за шлюзом (Kong 8 КБ, Cloudflare 16 КБ ≈ 400 UUID)", () => {
+    expect(SWEEP_BATCH).toBeLessThanOrEqual(150);
   });
 });

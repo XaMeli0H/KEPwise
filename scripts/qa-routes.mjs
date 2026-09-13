@@ -22,6 +22,7 @@
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
+import { createHmac } from "node:crypto";
 
 const BASE = process.env.QA_BASE_URL ?? "http://localhost:3000";
 const PASSWORD = process.env.QA_PASSWORD ?? "kepwise-demo";
@@ -77,16 +78,44 @@ function expand(route, ids) {
   return [route.replace(/\[[^\]]+\]/, id)];
 }
 
-async function login(page, email) {
+async function login(page, email, base = BASE) {
   await page.context().clearCookies();
-  await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${base}/login`, { waitUntil: "domcontentloaded" });
   await page.locator('input[type="email"]').fill(email);
   await page.locator('input[type="password"]').fill(PASSWORD);
   const consent = page.locator('input[type="checkbox"]').first();
   if (await consent.count()) { try { await consent.check({ timeout: 1500 }); } catch {} }
   await page.getByRole("button", { name: /Войти|Anmelden|Sign in/ }).click();
   await page.waitForTimeout(3500);
+  // Платформенный аккаунт с аутентификатором: код берём из локального секрета
+  // (.env.admin-totp.local, только на машине разработчика) — иначе кабинет и
+  // статистику до гейта 2FA не отрисовать.
+  if (page.url().includes("/login/2fa")) {
+    const secret = totpSecret();
+    if (!secret) throw new Error(`нужен код 2FA для ${email}, а .env.admin-totp.local нет`);
+    await page.locator('input[placeholder="000000"], input[inputmode="numeric"]').first().fill(totp(secret));
+    await page.getByRole("button", { name: /Подтвердить|Bestätigen|Confirm|Войти|Anmelden/ }).first().click();
+    await page.waitForTimeout(3500);
+  }
   if (page.url().includes("/login")) throw new Error(`вход не удался: ${email}`);
+}
+
+function totpSecret() {
+  try {
+    const m = readFileSync(".env.admin-totp.local", "utf8").match(/ADMIN_TOTP_SECRET=([A-Z2-7]+)/);
+    return m?.[1] ?? null;
+  } catch { return null; }
+}
+
+function totp(secret) {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const c of secret) bits += A.indexOf(c).toString(2).padStart(5, "0");
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const t = Math.floor(Date.now() / 1000 / 30);
+  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(t));
+  const h = createHmac("sha1", key).update(msg).digest(); const o = h[19] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, "0");
 }
 
 // Проверки в DOM, которые ловят «форма выглядит рабочей, а отправить нельзя».
@@ -125,6 +154,19 @@ const PASSES = [
   },
 ];
 
+// Кабинет живёт на админском хосте: QA_ADMIN_BASE_URL=http://admin.localhost:3100
+// добавляет проход платформенного аккаунта по /platform/stats/** (до гейта 2FA:
+// у сида админа нет аутентификатора, страница отдаёт регистрацию — это уже
+// рендер requirePlatformPage, ошибки ключей и RPC в нём видны).
+const ADMIN_BASE = process.env.QA_ADMIN_BASE_URL ?? "";
+if (ADMIN_BASE) {
+  PASSES.push({
+    org: "GLS Pilot", email: "admin@kepwise.local", label: "платформа на админском хосте",
+    base: ADMIN_BASE,
+    only: ["/platform", "/platform/stats", "/platform/stats/companies", "/platform/stats/people", "/platform/stats/buttons"],
+  });
+}
+
 const problems = [];
 const browser = await chromium.launch();
 
@@ -148,9 +190,10 @@ for (const pass of PASSES) {
 
   try {
     pass.before?.(org);
-    await login(page, pass.email);
+    const base = pass.base ?? BASE;
+    await login(page, pass.email, base);
 
-    const targets = [
+    const targets = pass.only ?? [
       ...map.routes.flatMap((r) => expand(r.route, ids)),
       ...(ids.bare ? [`/employees/${ids.bare}`] : []),
     ];
@@ -160,14 +203,14 @@ for (const pass of PASSES) {
       navigations = 0;
       let status = 0;
       try {
-        const res = await page.goto(BASE + route, { waitUntil: "domcontentloaded", timeout: 45000 });
+        const res = await page.goto(base + route, { waitUntil: "domcontentloaded", timeout: 45000 });
         status = res?.status() ?? 0;
         await page.waitForTimeout(700);
       } catch (e) {
         const text = String(e);
         if (/interrupted by another navigation/i.test(text)) {
           await page.waitForTimeout(1500);
-          if (navigations > 6) problems.push({ account: pass.label, route, kind: "петля редиректов", detail: `${navigations} навигаций, сейчас ${page.url().replace(BASE, "")}` });
+          if (navigations > 6) problems.push({ account: pass.label, route, kind: "петля редиректов", detail: `${navigations} навигаций, сейчас ${page.url().replace(base, "")}` });
           continue;
         }
         problems.push({ account: pass.label, route, kind: "не открылась", detail: text.slice(0, 160) });

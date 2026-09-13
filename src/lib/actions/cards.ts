@@ -219,7 +219,7 @@ async function recordHandover(
  * (функция replace_fuel_card, 124). Две записи журнала связаны operation_id;
  * подпись одна на операцию, путь общий для обеих строк.
  */
-export async function replaceFuelCard(input: {
+async function replaceFuelCardInner(input: {
   oldCardId: string;
   newCardId: string;
   employeeId: string;
@@ -268,6 +268,13 @@ export async function replaceFuelCard(input: {
   }
   revalidatePath("/cards", "layout");
   return { ok: true };
+}
+
+/** Замена карты — вторая ветка мастера передачи; в журнал активности как и выдача. */
+export async function replaceFuelCard(input: Parameters<typeof replaceFuelCardInner>[0]) {
+  const result = await replaceFuelCardInner(input);
+  await trackAction(await getSessionContext(), "replaceFuelCard", result.ok ? "ok" : errorResult(result.error));
+  return result;
 }
 
 // ── PIN ─────────────────────────────────────────────────────────────────────

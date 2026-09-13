@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    loginErrorTooMany: "Zu viele Versuche. Warte eine Minute.",
     statsShow: "Anzeigen",
     activityLogNote: "Nutzungsprotokoll (Bereiche und Schaltflächen, ohne Inhalte) wird unabhängig vom Support-Zugriff geführt, 90 Tage.",
     statsAllCompanies: "Alle Firmen",
@@ -1659,6 +1660,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    loginErrorTooMany: "Слишком много попыток. Подожди минуту.",
     statsShow: "Показать",
     activityLogNote: "Журнал активности (разделы и кнопки, без содержимого) ведётся независимо от доступа поддержки, хранится 90 дней.",
     statsAllCompanies: "Все компании",
@@ -3269,6 +3271,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    loginErrorTooMany: "Prea multe încercări. Așteaptă un minut.",
     statsShow: "Afișează",
     activityLogNote: "Jurnalul de activitate (secțiuni și butoane, fără conținut) se ține independent de accesul suportului, 90 de zile.",
     statsAllCompanies: "Toate firmele",
@@ -4879,6 +4882,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    loginErrorTooMany: "Too many attempts. Wait a minute.",
     statsShow: "Show",
     activityLogNote: "The activity log (sections and buttons, no content) is kept independently of support access, 90 days.",
     statsAllCompanies: "All companies",
@@ -6489,6 +6493,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    loginErrorTooMany: "Çok fazla deneme. Bir dakika bekle.",
     statsShow: "Göster",
     activityLogNote: "Etkinlik günlüğü (bölümler ve düğmeler, içerik yok) destek erişiminden bağımsız tutulur, 90 gün.",
     statsAllCompanies: "Tüm firmalar",
@@ -8099,6 +8104,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    loginErrorTooMany: "Zbyt wiele prób. Odczekaj minutę.",
     statsShow: "Pokaż",
     activityLogNote: "Dziennik aktywności (sekcje i przyciski, bez treści) jest prowadzony niezależnie od dostępu wsparcia, 90 dni.",
     statsAllCompanies: "Wszystkie firmy",

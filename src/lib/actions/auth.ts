@@ -2,13 +2,14 @@
 
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
+import { allowLoginAttempt, clientKey } from "@/lib/auth/login-rate-limit";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { siteUrl } from "@/lib/site";
-import { cabinetHref, requestHost } from "@/lib/auth/admin-host";
+import { adminHost, cabinetHref, isAdminHost, requestHost } from "@/lib/auth/admin-host";
 
 export async function signIn(formData: FormData) {
   const email = String(formData.get("email") ?? "");
@@ -20,6 +21,14 @@ export async function signIn(formData: FormData) {
 
   // Turnstile (если включён): токен из скрытого поля виджета; проверяет Supabase
   const captchaToken = String(formData.get("cf-turnstile-response") ?? "") || undefined;
+
+  // Админский хост: 10 попыток в минуту на IP (спек 13.09). Клиентский хост
+  // лимитирует Turnstile и сам Supabase; здесь дверь к управлению всеми
+  // компаниями, замок нужен свой.
+  const hdrs = await headers();
+  if (isAdminHost(requestHost(hdrs), adminHost()) && !allowLoginAttempt(clientKey(hdrs))) {
+    redirect("/login?error=too_many");
+  }
 
   const supabase = await createClient();
   const { data: signedIn, error } = await supabase.auth.signInWithPassword({

@@ -31,6 +31,8 @@ import type { BillingCycle, DiscountKind, SubscriptionStatus } from "@/types/dat
 
 // Роль + 2FA, без хоста: только для clearActiveOrg, который с клиентского хоста
 // уводит в кабинет на админском (кука активной организации — на хост, где нажали).
+// Без проверки хоста: «В кабинет» и кнопки поддержки в баннере рисуются
+// платформенному на любом хосте (кука активной компании живёт 30 дней).
 async function requirePlatformRole() {
   const session = await getSessionContext();
   if (!session?.isPlatformAdmin) throw new ActionError("Forbidden");
@@ -259,7 +261,7 @@ export async function startSupportSession(
   orgId: string,
   reason: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await requirePlatform();
+  const session = await requirePlatformRole();
   const supabase = await createClient();
   const { data: org } = await supabase
     .from("organizations")
@@ -279,7 +281,7 @@ export async function startSupportSession(
 
 // Завершить режим поддержки досрочно.
 export async function endSupportSession(orgId: string): Promise<{ ok: boolean; error?: string }> {
-  const session = await requirePlatform();
+  const session = await requirePlatformRole();
   const supabase = await createClient();
   const { data: ended, error } = await supabase
     .from("platform_support_sessions")

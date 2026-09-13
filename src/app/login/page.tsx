@@ -68,7 +68,9 @@ export default async function LoginPage({
             {/* Коды маппим в локализованный текст; сырую строку Supabase не показываем. */}
             {params.error === "captcha"
               ? t(locale, "loginCaptchaError")
-              : params.error === "invalid_credentials"
+              : params.error === "too_many"
+                ? t(locale, "loginErrorTooMany")
+                : params.error === "invalid_credentials"
                 ? t(locale, "loginInvalidCredentials")
                 : t(locale, "loginErrorGeneric")}
           </p>
