@@ -140,6 +140,7 @@ export function SupportSection({
         </button>
       </div>
       {sent && <p className="text-sm text-success">✓ {t("feedbackSent")}</p>}
+      {isAdmin && <p className="text-xs text-muted-foreground">{t("activityLogNote")}</p>}
       {isAdmin && supportEnabled && (
         <p className="text-xs text-muted-foreground">
           ✓ {t("supportEnabled")} ·{" "}

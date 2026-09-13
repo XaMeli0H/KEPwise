@@ -43,6 +43,7 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
         <li>Maschinelle Übersetzung von Freitext-Notizen der Schadensdokumentation (DeepL, EU): mehrsprachige Anzeige — Art. 6 Abs. 1 lit. b/f.</li>
         <li>Gesundheitsbezogene Daten (Krankmeldungen, besondere Kategorie): nur im erforderlichen Umfang — Art. 9 Abs. 2 lit. b i. V. m. § 26 Abs. 3 BDSG.</li>
         <li>Protokolldaten (Zugriffs-/Sicherheitsprotokolle): Sicherheit und Nachweisbarkeit — Art. 6 Abs. 1 lit. f, Art. 5 Abs. 2.</li>
+        <li>Nutzungsprotokoll (Anwesenheit in der Anwendung, aufgerufene Bereiche, betätigte Schaltflächen, ausgeführte Aktionen — jeweils nur Bezeichnung und Pfad, ohne Inhalte, Feldwerte oder Gesundheitsdaten): Support, Fehlersuche und Weiterentwicklung des Produkts — Art. 6 Abs. 1 lit. f, im Beschäftigungskontext § 26 BDSG. Das Protokoll wird unabhängig vom Support-Zugriff geführt und ist ausschließlich dem Anbieter zugänglich; der Kunde informiert seine Beschäftigten (Anlage zum AVV).</li>
       </ul>
     ),
   },
@@ -82,10 +83,15 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
           Beachtung gesetzlicher Aufbewahrungsfristen (z. B. § 257 HGB, § 147 AO — i. d. R. 6 bzw. 10
           Jahre). Einzelheiten im Löschkonzept.
         </p>
-        <p>
+        <p className="mb-1.5">
           <b>Import-Dateien:</b> Von Ihnen hochgeladene Dateien (Excel/CSV zur Datenübernahme)
           werden 90 Tage nach dem Upload automatisch gelöscht; der Eintrag über den Upload selbst
           bleibt als Nachweis erhalten. Auf Wunsch löschen wir eine Datei jederzeit früher.
+        </p>
+        <p>
+          <b>Nutzungsprotokoll:</b> Einträge werden 90 Tage nach Entstehung automatisch gelöscht;
+          die Anwesenheitsinformation wird nur als aktueller Stand gehalten. Beim Löschen eines
+          Kontos werden dessen Einträge anonymisiert.
         </p>
       </>
     ),

@@ -6,6 +6,7 @@
 import { sweepSubscriptions } from "@/lib/billing/sweep-server";
 import { runTelematicsSweep } from "@/lib/telematics/sync-server";
 import { sweepImportFiles } from "@/lib/import/retention-server";
+import { sweepActivity } from "@/lib/activity/sweep";
 
 export const maxDuration = 300;
 
@@ -28,11 +29,19 @@ export async function GET(req: Request) {
     console.error("[platform/subscriptions-sweep] import retention failed:", e);
     imports = { error: "failed" };
   }
+  // Статистика активности: события 90 дней, присутствие 30 (спек 13.09).
+  let activity: Awaited<ReturnType<typeof sweepActivity>> | { error: string };
+  try {
+    activity = await sweepActivity();
+  } catch (e) {
+    console.error("[platform/subscriptions-sweep] activity retention failed:", e);
+    activity = { error: "failed" };
+  }
   try {
     const result = await sweepSubscriptions();
-    return Response.json({ ok: true, ...result, telematics, imports });
+    return Response.json({ ok: true, ...result, telematics, imports, activity });
   } catch (e) {
     console.error("[platform/subscriptions-sweep] failed:", e);
-    return Response.json({ error: "failed", telematics, imports }, { status: 500 });
+    return Response.json({ error: "failed", telematics, imports, activity }, { status: 500 });
   }
 }

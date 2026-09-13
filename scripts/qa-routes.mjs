@@ -174,6 +174,9 @@ for (const pass of PASSES) {
         continue;
       }
       if (status >= 500) { problems.push({ account: pass.label, route, kind: `HTTP ${status}` }); continue; }
+      // Кабинет живёт на админском хосте (ADMIN_HOST): на клиентском обычному
+      // аккаунту /platform отдаёт 404 намеренно — это не поломка.
+      if (route.startsWith("/platform") && status === 404) continue;
       if (navigations > 6) { problems.push({ account: pass.label, route, kind: "петля редиректов", detail: `${navigations} навигаций` }); continue; }
       const real = errors.filter((t) => !/favicon|beforeinstallprompt|Download the React DevTools/i.test(t));
       if (real.length) problems.push({ account: pass.label, route, kind: "ошибка в консоли", detail: real[0] });

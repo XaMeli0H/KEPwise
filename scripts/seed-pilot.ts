@@ -1478,6 +1478,40 @@ async function main() {
     }
   }
 
+  // ——— Статистика активности (130): чтобы экраны /platform/stats на локале
+  // не были пустыми. Только для двух аккаунтов, неделя событий.
+  {
+    const evalId = userIdByEmail.get("eval@kepwise.local");
+    const petruId = userIdByEmail.get("petru@kepwise.local");
+    if (evalId && petruId) {
+      const paths = ["/fleet", "/employees", "/cards", "/fleet/[id]", "/employees/[id]", "/tools", "/daily", "/reminders"];
+      const clicks = ["Добавить сотрудника", "link:/fleet/[id]", "Передать эту карту", "Сохранить", "link:/employees/[id]", "Записать пробег"];
+      const events: Record<string, unknown>[] = [];
+      for (let d = 0; d < 7; d++) {
+        for (const [userId, n] of [[evalId, 6], [petruId, 3]] as [string, number][]) {
+          for (let i = 0; i < n; i++) {
+            const at = new Date(Date.now() - d * 86_400_000 - (i + 1) * 47 * 60_000).toISOString();
+            const path = paths[(d + i) % paths.length];
+            events.push({ organization_id: orgId, company_id: orgId, user_id: userId, kind: "view", name: path, path, device: i % 2 ? "phone" : "desktop", meta: {}, created_at: at });
+            if (i % 2 === 0) {
+              events.push({ organization_id: orgId, company_id: orgId, user_id: userId, kind: "click", name: clicks[(d + i) % clicks.length], path, device: "desktop", meta: {}, created_at: at });
+            }
+          }
+        }
+      }
+      events.push({ organization_id: orgId, company_id: orgId, user_id: evalId, kind: "action", name: "addCardHandover", path: "addCardHandover", device: "desktop", meta: { result: "ok" }, created_at: new Date().toISOString() });
+      const { error: evErr } = await supabase.from("usage_events").insert(events);
+      if (evErr) console.log("usage_events skipped:", evErr.message);
+      else console.log(`Inserted ${events.length} usage events`);
+      const { error: prErr } = await supabase.from("presence").upsert([
+        { user_id: evalId, organization_id: orgId, company_id: orgId, last_seen_at: new Date().toISOString(), path: "/fleet", device: "desktop" },
+        { user_id: petruId, organization_id: orgId, company_id: orgId, last_seen_at: new Date(Date.now() - 3 * 3_600_000).toISOString(), path: "/cards", device: "phone" },
+      ]);
+      if (prErr) console.log("presence skipped:", prErr.message);
+      else console.log("Inserted presence for 2 accounts");
+    }
+  }
+
   // ——— «Голый» сотрудник: как он приезжает импортом из файла.
   //
   // Заводится ПОСЛЕДНИМ и намеренно: ни один блок выше не успеет прицепить к

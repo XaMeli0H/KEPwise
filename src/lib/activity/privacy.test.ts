@@ -48,12 +48,14 @@ describe("сторож приватности: имена событий без 
         <input type="text" name="note" value="Иванов болеет">
         <button type="submit">Добавить сотрудника</button>
       </form>
-      <div data-track="cards:issue"><span>Выдать карту 482941 Иванову</span></div>`;
+      <div data-track="cards:issue"><span>Выдать карту 482941 Иванову</span></div>
+      <a href="/fleet/new"><button>＋ Fahrzeug hinzufügen</button></a>`;
     const names = [...document.body.querySelectorAll("*")].map(clickName);
     const leaked = names.filter((n) => n && FORBIDDEN.some((w) => n.includes(w)));
     expect(leaked).toEqual([]);
     expect(new Set(names.filter(Boolean))).toEqual(
-      new Set(["link:/employees/[id]", "Krankmeldungen (3)", "Добавить сотрудника", "cards:issue"]),
+      // Кнопка внутри ссылки — переход: в журнал идёт путь, не текст кнопки.
+      new Set(["link:/employees/[id]", "Krankmeldungen (3)", "Добавить сотрудника", "cards:issue", "link:/fleet/new"]),
     );
     // Поле формы само по себе — не цель клика: значение никуда не уходит.
     expect(clickName(document.querySelector('input[name="iban"]')!)).toBeNull();

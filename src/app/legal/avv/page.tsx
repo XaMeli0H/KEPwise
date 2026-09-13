@@ -30,7 +30,7 @@ const SECTIONS: { h: string; p: string[] }[] = [
     h: "§ 2 Art, Umfang, Zweck der Verarbeitung; Datenarten; Betroffene",
     p: [
       "(1) Art und Zweck: Speicherung, Anzeige, Änderung, Auswertung, Archivierung und Löschung von Daten zum Betrieb der Flottenverwaltung (Fahrzeuge, Personal, Wartung, Beanstandungen, Tank- und Kontrolldaten).",
-      "(2) Datenarten (Anlage 1): Konto-/Anmeldedaten; Mitarbeiter-/Fahrerstammdaten (Name, Kontakt, Beschäftigung, ggf. Geburtsdatum, Urlaub); besondere Kategorien gem. Art. 9 (Krankmeldungen); Fahrzeug- und Betriebsdaten.",
+      "(2) Datenarten (Anlage 1): Konto-/Anmeldedaten; Mitarbeiter-/Fahrerstammdaten (Name, Kontakt, Beschäftigung, ggf. Geburtsdatum, Urlaub); besondere Kategorien gem. Art. 9 (Krankmeldungen); Fahrzeug- und Betriebsdaten; Nutzungsprotokoll der Anwendung (Anwesenheit, aufgerufene Bereiche, betätigte Schaltflächen, ausgeführte Aktionen — nur Bezeichnung und Pfad, ohne Inhalte und ohne Gesundheitsdaten).",
       "(3) Kreis der Betroffenen: Beschäftigte/Fahrer des Verantwortlichen sowie Nutzer der Anwendung.",
     ],
   },
@@ -38,7 +38,7 @@ const SECTIONS: { h: string; p: string[] }[] = [
     h: "§ 3 Weisungsrecht (Art. 28 Abs. 3 lit. a)",
     p: [
       "(1) Der Auftragsverarbeiter verarbeitet personenbezogene Daten ausschließlich auf dokumentierte Weisung des Verantwortlichen, einschließlich der bestimmungsgemäßen Nutzung der Funktionen von KEPwise, sofern keine gesetzliche Pflicht zur Verarbeitung besteht.",
-      "(2) Support-/Administrationszugriffe des Auftragsverarbeiters auf Kundendaten erfolgen ausschließlich zweckgebunden zur Einrichtung, Wartung und Störungsbehebung. Der Support-Zugriff ist ab Einrichtung des Mandanten aktiv; der Verantwortliche kann ihn jederzeit in den Einstellungen deaktivieren. Ist er deaktiviert, erfolgt ein Zugriff nur nach vorheriger Freigabe durch den Verantwortlichen und mit dokumentiertem Grund. Jeder Zugriff wird protokolliert; das Protokoll ist dem Verantwortlichen jederzeit einsehbar.",
+      "(2) Support-/Administrationszugriffe des Auftragsverarbeiters auf Kundendaten erfolgen ausschließlich zweckgebunden zur Einrichtung, Wartung und Störungsbehebung. Der Support-Zugriff ist ab Einrichtung des Mandanten aktiv; der Verantwortliche kann ihn jederzeit in den Einstellungen deaktivieren. Ist er deaktiviert, erfolgt ein Zugriff nur nach vorheriger Freigabe durch den Verantwortlichen und mit dokumentiertem Grund. Jeder Zugriff wird protokolliert; das Protokoll ist dem Verantwortlichen jederzeit einsehbar. Das Nutzungsprotokoll nach § 2 Abs. 2 wird unabhängig vom Support-Zugriff geführt, enthält keine Inhalte und dient dem Auftragsverarbeiter zu Support, Fehlersuche und Weiterentwicklung; der Verantwortliche informiert seine Beschäftigten hierüber.",
       "(3) Hält der Auftragsverarbeiter eine Weisung für rechtswidrig, informiert er den Verantwortlichen unverzüglich.",
     ],
   },
@@ -85,7 +85,7 @@ const SECTIONS: { h: string; p: string[] }[] = [
   {
     h: "§ 10 Löschung und Rückgabe (Art. 28 Abs. 3 lit. g)",
     p: [
-      "Nach Abschluss der Leistungen löscht der Auftragsverarbeiter nach Wahl des Verantwortlichen alle personenbezogenen Daten oder gibt sie zurück und löscht vorhandene Kopien, sofern keine gesetzliche Aufbewahrungspflicht besteht (vgl. Löschkonzept).",
+      "Nach Abschluss der Leistungen löscht der Auftragsverarbeiter nach Wahl des Verantwortlichen alle personenbezogenen Daten oder gibt sie zurück und löscht vorhandene Kopien, sofern keine gesetzliche Aufbewahrungspflicht besteht (vgl. Löschkonzept). Einträge des Nutzungsprotokolls werden spätestens 90 Tage nach Entstehung gelöscht.",
     ],
   },
   {

@@ -94,7 +94,10 @@ on delete cascade), `last_seen_at`, `path`, `device` (`phone` | `desktop`),
 RLS: `presence` — insert и **update** для `user_id = auth.uid()` и своей
 организации (пинг — upsert, без политики update второй пинг молча отвергнут);
 `usage_events` — только insert для члена своей организации. Чтение и удаление
-обеих — только `is_platform_admin()`. Клиентских политик чтения нет вовсе.
+обеих — только `is_platform_admin()`. Единственная клиентская политика чтения —
+`presence` своей строки (`user_id = auth.uid()`): без неё `insert … on conflict
+do update` под пользователем невозможен (Postgres требует SELECT на колонку
+арбитра). Человек видит только свой пинг; `usage_events` клиент не читает.
 
 **Агрегаты считает база**, не JS: при 60 людях компания накапливает ~180 000
 строк в месяц, и `readAll` на экран — минуты. Функции `security definer` с

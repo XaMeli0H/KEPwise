@@ -1,5 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { homePath } from "@/lib/auth/home";
+import { requestHost } from "@/lib/auth/admin-host";
 import { redirect } from "next/navigation";
 import Script from "next/script";
 import { signIn } from "@/lib/actions/auth";
@@ -41,7 +42,8 @@ export default async function LoginPage({
   if (session) {
     const safeNext = params.next ? safeNextPath(params.next, "") || null : null;
     if (safeNext) redirect(safeNext);
-    if (session.isPlatformAdmin || session.organization) redirect(homePath(session));
+    // Владелец на клиентском хосте едет сразу в кабинет на админском (хост в homePath).
+    if (session.isPlatformAdmin || session.organization) redirect(homePath(session, requestHost(await headers())));
   }
 
   // No profile yet — use the explicit cookie choice, else the browser language.

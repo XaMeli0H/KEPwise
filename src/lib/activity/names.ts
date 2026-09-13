@@ -78,8 +78,12 @@ export function nameFor(input: NameInput): string | null {
 
 /** Тонкая DOM-обёртка над nameFor: ближайшая a / button / summary / [data-track]. */
 export function clickName(el: Element): string | null {
-  const target = el.closest("a,button,summary,[data-track]");
-  if (!target) return null;
+  const nearest = el.closest("a,button,summary,[data-track]");
+  if (!nearest) return null;
+  // Кнопка внутри ссылки (<Link><Button>…) — это переход: берём ссылку, иначе
+  // в журнал уйдёт текст кнопки, а по правилу для переходов пишется путь.
+  const anchor = nearest.tagName === "A" ? nearest : nearest.closest("a");
+  const target = anchor ?? nearest;
   return nameFor({
     tag: target.tagName,
     href: target.getAttribute("href"),

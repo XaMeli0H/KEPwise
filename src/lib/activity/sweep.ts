@@ -1,0 +1,61 @@
+// src/lib/activity/sweep.ts — хранение статистики активности (спек 13.09):
+// события 90 дней, присутствие — только текущее (строки старше 30 дней уходят).
+//
+// Прицеп к ночному /api/platform/subscriptions-sweep: на Vercel Hobby два
+// крон-слота и оба заняты. Удаляем пачками, чтобы не держать таблицу под
+// одним длинным DELETE; сервисный клиент — RLS пускает к удалению только
+// платформу, а крон — не человек.
+
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export const EVENTS_RETENTION_DAYS = 90;
+export const PRESENCE_RETENTION_DAYS = 30;
+const BATCH = 5_000;
+const MAX_BATCHES = 40;
+
+export function retentionCutoffs(now = new Date()): { events: string; presence: string } {
+  const day = 86_400_000;
+  return {
+    events: new Date(now.getTime() - EVENTS_RETENTION_DAYS * day).toISOString(),
+    presence: new Date(now.getTime() - PRESENCE_RETENTION_DAYS * day).toISOString(),
+  };
+}
+
+export interface ActivitySweepResult {
+  events: number;
+  presence: number;
+  errors: string[];
+}
+
+export async function sweepActivity(now = new Date()): Promise<ActivitySweepResult> {
+  const supabase = createAdminClient();
+  const cut = retentionCutoffs(now);
+  const result: ActivitySweepResult = { events: 0, presence: 0, errors: [] };
+
+  for (let i = 0; i < MAX_BATCHES; i++) {
+    const { data: batch, error: selErr } = await supabase
+      .from("usage_events")
+      .select("id")
+      .lt("created_at", cut.events)
+      .order("created_at", { ascending: true })
+      .limit(BATCH);
+    if (selErr) { result.errors.push(selErr.message); break; }
+    const ids = (batch ?? []).map((r) => r.id as string);
+    if (!ids.length) break;
+    // `.select("id")` ради счётчика: DELETE без него не отличает «удалил» от отказа.
+    const { data: gone, error: delErr } = await supabase.from("usage_events").delete().in("id", ids).select("id");
+    if (delErr) { result.errors.push(delErr.message); break; }
+    result.events += gone?.length ?? 0;
+    if (ids.length < BATCH) break;
+  }
+
+  const { data: stale, error: prErr } = await supabase
+    .from("presence")
+    .delete()
+    .lt("last_seen_at", cut.presence)
+    .select("user_id");
+  if (prErr) result.errors.push(prErr.message);
+  else result.presence = stale?.length ?? 0;
+
+  return result;
+}

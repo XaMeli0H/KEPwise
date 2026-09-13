@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { adminHost, adminUrl, hostRule, requestHost } from "@/lib/auth/admin-host";
@@ -236,6 +237,13 @@ export default async function PlatformPage() {
         ))}
       </div>
 
+      <Link
+        href="/platform/stats"
+        className="flex items-center justify-between rounded-2xl bg-card p-4 text-sm font-medium shadow-sm hover:bg-muted"
+      >
+        <span><AppIcon name="clock" className="inline size-4 -translate-y-px" /> {t(locale, "statsTitle")}</span>
+        <span className="text-muted-foreground">›</span>
+      </Link>
       <CreateOrgForm />
 
       <IntegrationsSection statuses={secretStatuses} />

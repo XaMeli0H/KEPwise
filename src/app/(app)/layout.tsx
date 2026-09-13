@@ -21,6 +21,7 @@ import { AssistantWidget } from "@/components/assistant/assistant-widget";
 import { orgSecretConfigured } from "@/lib/platform/secrets";
 import { Suspense } from "react";
 import { BellLink, ReminderBell } from "@/components/layout/reminder-bell";
+import { ActivityTracker } from "@/components/layout/activity-tracker";
 
 export default async function AppLayout({
   children,
@@ -203,6 +204,8 @@ export default async function AppLayout({
       </AppShell>
       <InstallPrompt />
       <RouteProgress />
+      {/* Статистика активности (130): платформенные аккаунты и режим поддержки не считаем. */}
+      <ActivityTracker enabled={!session.isPlatformAdmin && Boolean(session.organization)} />
       {assistantOn && <AssistantWidget userKey={session.userId.slice(0, 8)} />}
       </CanEditProvider>
     </I18nProvider>
