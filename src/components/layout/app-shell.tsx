@@ -288,7 +288,31 @@ export function AppShell({
         {children}
       </main>
 
-      {!cabinetOnly && (
+      {cabinetOnly ? (
+        // Вкладки кабинета: «Платформа» и «Активность». Клиентских вкладок
+        // здесь нет — они появляются после «Зайти в компанию».
+        <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          <div className="flex gap-0.5">
+            {(
+              [
+                { href: "/platform", label: t("platform"), icon: "globe" as AppIconName, active: !pathname.startsWith("/platform/stats") },
+                { href: "/platform/stats", label: t("statsTitle"), icon: "clock" as AppIconName, active: pathname.startsWith("/platform/stats") },
+              ] as const
+            ).map((item) => (
+              <Link key={item.href} href={item.href} className={`${tabBase} ${item.active ? tabActive : tabIdle}`}>
+                <TabPending />
+                {item.href === "/platform" && feedbackCount > 0 && (
+                  <span className="absolute right-1 top-0.5 min-w-[1rem] rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white">
+                    {feedbackCount}
+                  </span>
+                )}
+                <AppIcon name={item.icon} className="size-5" />
+                <span className="w-full truncate text-center">{item.label}</span>
+              </Link>
+            ))}
+          </div>
+        </nav>
+      ) : (
       <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <div className="flex gap-0.5">
           {modules.map((item) => {
