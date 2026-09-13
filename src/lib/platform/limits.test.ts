@@ -4,17 +4,18 @@ import { describe, expect, it } from "vitest";
 import { CRONS_USED, PLANS, formatBytes, navLevel, usageLevel } from "./limits";
 
 describe("лимиты тарифов", () => {
-  it("уровни: 70 % предупреждение, 90 % критично, без лимита — ок", () => {
+  it("уровни: 75 % жёлтый, 90 % красный, без нормы — ок", () => {
     expect(usageLevel(10, 100)).toBe("ok");
-    expect(usageLevel(70, 100)).toBe("warn");
-    expect(usageLevel(95, 100)).toBe("crit");
+    expect(usageLevel(74, 100)).toBe("ok");
+    expect(usageLevel(75, 100)).toBe("warn");
+    expect(usageLevel(90, 100)).toBe("crit");
     expect(usageLevel(5, 0)).toBe("ok");
   });
 
-  it("p95 перехода: красным выше 1500 мс, жёлтым выше 900", () => {
+  it("p95 перехода против нормы 1500 мс", () => {
     expect(navLevel(400)).toBe("ok");
-    expect(navLevel(1000)).toBe("warn");
-    expect(navLevel(1600)).toBe("crit");
+    expect(navLevel(1200)).toBe("warn");
+    expect(navLevel(1400)).toBe("crit");
     expect(navLevel(null)).toBe("ok");
   });
 

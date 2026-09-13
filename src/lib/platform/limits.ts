@@ -63,30 +63,30 @@ export const CRONS_USED = 2;
 
 export type Level = "ok" | "warn" | "crit";
 
-/** Доля от лимита → уровень: 70 % предупреждение, 90 % критично. */
+/** Доля от нормы → уровень (решение владельца 13.09): 75 % жёлтый, 90 % красный. */
 export function usageLevel(used: number, limit: number): Level {
   if (limit <= 0) return "ok";
   const share = used / limit;
   if (share >= 0.9) return "crit";
-  if (share >= 0.7) return "warn";
+  if (share >= 0.75) return "warn";
   return "ok";
 }
 
-/** Пороги скорости и базы (спек 13.09). */
-export const THRESHOLDS = {
-  /** p95 перехода/ответа, мс — выше красным. */
-  p95NavMs: 1500,
-  /** Попадание в кэш ниже — красным. */
-  cacheHit: 0.95,
-  /** Доля занятых соединений выше — красным. */
-  connectionsShare: 0.6,
+/**
+ * Нормы (правый край полосы). Всё на экране «Нагрузка» — полоска слева
+ * направо до нормы, цвет по usageLevel.
+ */
+export const NORMS = {
+  /** p95 перехода/ответа страницы, мс. */
+  navMs: 1500,
+  /** Промахи кэша базы: 5 % — норма, выше плохо. */
+  cacheMiss: 0.05,
+  /** p95 круга «функция → база», мс. */
+  dbRoundtripMs: 200,
 } as const;
 
 export function navLevel(p95: number | null): Level {
-  if (p95 == null) return "ok";
-  if (p95 > THRESHOLDS.p95NavMs) return "crit";
-  if (p95 > THRESHOLDS.p95NavMs * 0.6) return "warn";
-  return "ok";
+  return p95 == null ? "ok" : usageLevel(p95, NORMS.navMs);
 }
 
 export function formatBytes(n: number, locale = "de"): string {

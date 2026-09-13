@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    loadCacheMiss: "Cache-Fehlgriffe",
     loadOf: "von",
     loadNotMeasured: "nicht gemessen",
     loadInDashboard: "Im Dashboard nachsehen",
@@ -1698,6 +1699,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    loadCacheMiss: "Промахи кэша",
     loadOf: "из",
     loadNotMeasured: "не меряем",
     loadInDashboard: "Смотреть в дашборде",
@@ -3347,6 +3349,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    loadCacheMiss: "Ratări cache",
     loadOf: "din",
     loadNotMeasured: "nemăsurat",
     loadInDashboard: "Vezi în dashboard",
@@ -4996,6 +4999,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    loadCacheMiss: "Cache misses",
     loadOf: "of",
     loadNotMeasured: "not measured",
     loadInDashboard: "Check in dashboard",
@@ -6645,6 +6649,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    loadCacheMiss: "Önbellek kaçırma",
     loadOf: "/",
     loadNotMeasured: "ölçülmüyor",
     loadInDashboard: "Panele bak",
@@ -8294,6 +8299,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    loadCacheMiss: "Chybienia cache",
     loadOf: "z",
     loadNotMeasured: "nie mierzone",
     loadInDashboard: "Sprawdź w panelu",

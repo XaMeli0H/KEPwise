@@ -1,27 +1,16 @@
 import { requirePlatformPage } from "@/lib/auth/platform-page";
-import { getDbStats, getHealth, getPerfHours, getPerfPages } from "@/lib/activity/query";
+import { getDbStats, getHealth, getPerfPages } from "@/lib/activity/query";
 import { pathLabelKey } from "@/lib/activity/aggregate";
-import { CRONS_USED, LIMITS_VERIFIED_ON, PLANS, THRESHOLDS, formatBytes, navLevel, usageLevel, type Level } from "@/lib/platform/limits";
+import { CRONS_USED, LIMITS_VERIFIED_ON, NORMS, PLANS, formatBytes } from "@/lib/platform/limits";
 import { formatDateTime } from "@/lib/i18n/datetime";
 import { t, tFormat } from "@/lib/i18n/messages";
 import { StatsNav } from "@/components/platform/stats-nav";
+import { Meter } from "@/components/platform/meter";
 import { AppIcon } from "@/components/ui/app-icon";
 
-// «Нагрузка» (спек 2026-09-13-load-stats-design): скорость глазами людей,
-// база, здоровье, лимиты тарифов. Все цифры — из функций базы (131).
-const levelText: Record<Level, string> = { ok: "text-success", warn: "text-warning", crit: "text-danger" };
-const levelBar: Record<Level, string> = { ok: "bg-success", warn: "bg-warning", crit: "bg-danger" };
-
-function Bar({ used, limit }: { used: number; limit: number }) {
-  const level = usageLevel(used, limit);
-  const width = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
-  return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-      <div className={`h-full ${levelBar[level]}`} style={{ width: `${width}%` }} />
-    </div>
-  );
-}
-
+// «Нагрузка» (спек 2026-09-13-load-stats-design). Один язык на весь экран
+// (решение владельца 13.09): полоска слева направо, правый край — норма,
+// до 75 % зелёная, от 75 % жёлтая, от 90 % красная. Цифры — из функций базы (131).
 export default async function StatsLoadPage({
   searchParams,
 }: {
@@ -32,22 +21,12 @@ export default async function StatsLoadPage({
   const { locale } = gate;
   const sp = await searchParams;
   const days = sp.days === "7" ? 7 : 1;
-  const [pages, hours, health, db] = await Promise.all([getPerfPages(days), getPerfHours(24), getHealth(24), getDbStats()]);
-  const maxHour = Math.max(1, ...hours.map((h) => h.p95_nav ?? 0));
+  const [pages, health, db] = await Promise.all([getPerfPages(days), getHealth(24), getDbStats()]);
   const unit = locale === "ru" ? "мс" : "ms";
-  const ms = (v: number | null) => (v == null ? "—" : `${v.toLocaleString(locale)} ${unit}`);
-  const dbLevel: Level =
-    db.cache_hit != null && db.cache_hit < THRESHOLDS.cacheHit ? "crit" : "ok";
-  const connLevel: Level =
-    db.connections != null && db.max_connections
-      ? db.connections / db.max_connections > THRESHOLDS.connectionsShare ? "crit" : "ok"
-      : "ok";
-  const measured: Record<string, number | undefined> = {
-    db_bytes: db.db_bytes,
-    storage_bytes: db.storage_bytes,
-    connections: db.connections,
-    crons: CRONS_USED,
-  };
+  const ms = (v: number | null | undefined) => (v == null ? "—" : `${v.toLocaleString(locale)} ${unit}`);
+  const pct = (v: number) => `${(v * 100).toFixed(1)} %`;
+  const card = "rounded-2xl bg-card px-4 py-2 shadow-sm divide-y divide-border";
+  const cacheMiss = db.cache_hit == null ? null : Math.max(0, 1 - db.cache_hit);
 
   return (
     <div className="space-y-4">
@@ -57,7 +36,7 @@ export default async function StatsLoadPage({
       </div>
       <StatsNav />
 
-      {/* Скорость */}
+      {/* Скорость: p95 перехода по страницам против нормы 1,5 с */}
       <section className="space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-semibold">{t(locale, "loadSpeed")}</h2>
@@ -77,52 +56,21 @@ export default async function StatsLoadPage({
         {pages.length === 0 ? (
           <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">{t(locale, "loadNoSamples")}</p>
         ) : (
-          <div className="overflow-x-auto rounded-2xl bg-card shadow-sm">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-                <tr>
-                  <th className="p-3">{t(locale, "loadPage")}</th>
-                  <th className="p-3 text-right">{t(locale, "loadSamples")}</th>
-                  <th className="p-3 text-right">{t(locale, "loadNav")} p50 / p95</th>
-                  <th className="p-3 text-right">{t(locale, "loadTtfb")} p95</th>
-                  <th className="p-3 text-right">{t(locale, "loadLcp")} p95</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pages.map((r) => {
-                  const key = pathLabelKey(r.path);
-                  return (
-                    <tr key={`${r.path}:${r.device}`} className="border-t border-border">
-                      <td className="p-3">
-                        <span className="font-medium">{key ? t(locale, key) : r.path}</span>
-                        <span className="ml-1 font-mono text-xs text-muted-foreground">{r.path}</span>
-                        <span className="ml-2 text-xs text-muted-foreground">{t(locale, r.device === "phone" ? "statsDevicePhone" : "statsDeviceDesktop")}</span>
-                      </td>
-                      <td className="p-3 text-right tabular-nums">{r.samples}</td>
-                      <td className={`p-3 text-right tabular-nums ${levelText[navLevel(r.p95_nav)]}`}>{ms(r.p50_nav)} / {ms(r.p95_nav)}</td>
-                      <td className="p-3 text-right tabular-nums">{ms(r.p95_ttfb)}</td>
-                      <td className="p-3 text-right tabular-nums">{ms(r.p95_lcp)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {hours.length > 0 && (
-          <div className="rounded-2xl bg-card p-4 shadow-sm">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t(locale, "loadByHour")}</p>
-            <div className="flex h-24 items-end gap-1">
-              {hours.map((h) => {
-                const v = h.p95_nav ?? 0;
-                return (
-                  <div key={h.hour_start} className="flex min-w-0 max-w-10 flex-1 flex-col items-center gap-1" title={`${formatDateTime(h.hour_start, "Europe/Berlin", locale)} · ${ms(h.p95_nav)} · ${h.samples}`}>
-                    <div className={`w-full rounded-t ${levelBar[navLevel(h.p95_nav)]}`} style={{ height: `${Math.max(4, Math.round((v / maxHour) * 80))}px` }} />
-                    <span className="text-[10px] tabular-nums text-muted-foreground">{new Date(h.hour_start).toLocaleTimeString(locale, { hour: "2-digit", timeZone: "Europe/Berlin" })}</span>
-                  </div>
-                );
-              })}
-            </div>
+          <div className={card}>
+            {pages.map((r) => {
+              const key = pathLabelKey(r.path);
+              return (
+                <Meter
+                  key={`${r.path}:${r.device}`}
+                  label={key ? t(locale, key) : r.path}
+                  hint={`${r.path} · ${t(locale, r.device === "phone" ? "statsDevicePhone" : "statsDeviceDesktop")} · ${r.samples}`}
+                  used={r.p95_nav}
+                  limit={NORMS.navMs}
+                  usedText={ms(r.p95_nav)}
+                  limitText={ms(NORMS.navMs)}
+                />
+              );
+            })}
           </div>
         )}
       </section>
@@ -131,116 +79,119 @@ export default async function StatsLoadPage({
       <section className="space-y-2">
         <h2 className="text-base font-semibold">{t(locale, "loadDb")}</h2>
         {db.error && <p className="rounded-2xl bg-card p-4 text-sm text-danger">{db.error}</p>}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <div className="rounded-2xl bg-card p-4 shadow-sm">
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t(locale, "loadDbSize")}</p>
-            <p className="text-lg font-semibold tabular-nums">{db.db_bytes != null ? formatBytes(db.db_bytes, locale) : "—"}</p>
-          </div>
-          <div className="rounded-2xl bg-card p-4 shadow-sm">
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t(locale, "loadStorage")}</p>
-            <p className="text-lg font-semibold tabular-nums">{db.storage_bytes != null ? formatBytes(db.storage_bytes, locale) : "—"}</p>
-            <p className="text-xs text-muted-foreground">{db.storage_files ?? 0} {t(locale, "loadStorage").toLowerCase()}</p>
-          </div>
-          <div className="rounded-2xl bg-card p-4 shadow-sm">
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t(locale, "loadConnections")}</p>
-            <p className={`text-lg font-semibold tabular-nums ${levelText[connLevel]}`}>{db.connections ?? "—"} {t(locale, "loadOf")} {db.max_connections ?? "—"}</p>
-          </div>
-          <div className="rounded-2xl bg-card p-4 shadow-sm">
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t(locale, "loadCacheHit")}</p>
-            <p className={`text-lg font-semibold tabular-nums ${levelText[dbLevel]}`}>{db.cache_hit != null ? `${(db.cache_hit * 100).toFixed(1)} %` : "—"}</p>
-          </div>
+        <div className={card}>
+          <Meter
+            label={t(locale, "loadDbSize")}
+            used={db.db_bytes ?? null}
+            limit={PLANS[0].limits.find((l) => l.key === "db_bytes")!.value}
+            usedText={db.db_bytes != null ? formatBytes(db.db_bytes, locale) : "—"}
+            limitText={formatBytes(PLANS[0].limits.find((l) => l.key === "db_bytes")!.value, locale)}
+          />
+          <Meter
+            label={t(locale, "loadStorage")}
+            hint={db.storage_files != null ? String(db.storage_files) : undefined}
+            used={db.storage_bytes ?? null}
+            limit={PLANS[0].limits.find((l) => l.key === "storage_bytes")!.value}
+            usedText={db.storage_bytes != null ? formatBytes(db.storage_bytes, locale) : "—"}
+            limitText={formatBytes(PLANS[0].limits.find((l) => l.key === "storage_bytes")!.value, locale)}
+          />
+          <Meter
+            label={t(locale, "loadConnections")}
+            used={db.connections ?? null}
+            limit={db.max_connections ?? 0}
+            usedText={db.connections != null ? String(db.connections) : "—"}
+            limitText={db.max_connections != null ? String(db.max_connections) : "—"}
+          />
+          <Meter
+            label={t(locale, "loadCacheMiss")}
+            hint={db.cache_hit != null ? `${t(locale, "loadCacheHit")} ${pct(db.cache_hit)}` : undefined}
+            used={cacheMiss}
+            limit={NORMS.cacheMiss}
+            usedText={cacheMiss != null ? pct(cacheMiss) : "—"}
+            limitText={pct(NORMS.cacheMiss)}
+          />
         </div>
         {(db.slow?.length ?? 0) > 0 && (
-          <div className="overflow-x-auto rounded-2xl bg-card shadow-sm">
-            <table className="w-full min-w-[560px] text-sm">
-              <thead className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-                <tr>
-                  <th className="p-3">{t(locale, "loadSlowQueries")}</th>
-                  <th className="p-3 text-right">{t(locale, "loadCalls")}</th>
-                  <th className="p-3 text-right">{t(locale, "loadMean")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {db.slow!.map((q, i) => (
-                  <tr key={i} className="border-t border-border">
-                    <td className="p-3 font-mono text-xs">{q.query}</td>
-                    <td className="p-3 text-right tabular-nums">{q.calls}</td>
-                    <td className="p-3 text-right tabular-nums">{q.mean_ms}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {(db.tables?.length ?? 0) > 0 && (
-          <div className="rounded-2xl bg-card p-4 shadow-sm">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t(locale, "loadBigTables")}</p>
-            <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-              {db.tables!.map((tb) => (
-                <li key={tb.name} className="flex justify-between gap-2"><span className="truncate font-mono text-xs">{tb.name}</span><span className="tabular-nums text-muted-foreground">{formatBytes(tb.bytes, locale)}</span></li>
+          <details className="rounded-2xl bg-card p-4 shadow-sm">
+            <summary className="cursor-pointer text-sm font-medium">{t(locale, "loadSlowQueries")}</summary>
+            <ul className="mt-2 space-y-1 text-xs">
+              {db.slow!.map((q, i) => (
+                <li key={i} className="flex justify-between gap-3">
+                  <span className="min-w-0 truncate font-mono">{q.query}</span>
+                  <span className="shrink-0 tabular-nums text-muted-foreground">{q.calls} · {q.mean_ms} {unit}</span>
+                </li>
               ))}
             </ul>
-          </div>
+          </details>
+        )}
+        {(db.tables?.length ?? 0) > 0 && (
+          <details className="rounded-2xl bg-card p-4 shadow-sm">
+            <summary className="cursor-pointer text-sm font-medium">{t(locale, "loadBigTables")}</summary>
+            <ul className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
+              {db.tables!.map((tb) => (
+                <li key={tb.name} className="flex justify-between gap-2"><span className="truncate font-mono">{tb.name}</span><span className="tabular-nums text-muted-foreground">{formatBytes(tb.bytes, locale)}</span></li>
+              ))}
+            </ul>
+          </details>
         )}
       </section>
 
       {/* Здоровье */}
       <section className="space-y-2">
         <h2 className="text-base font-semibold">{t(locale, "loadHealth")}</h2>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <div className="rounded-2xl bg-card p-4 shadow-sm">
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t(locale, "loadDbRoundtrip")}</p>
-            {health.db && health.db.samples > 0 ? (
-              <p className="text-sm">
-                <span className="text-lg font-semibold tabular-nums">{ms(health.db.p50_ms)}</span>
-                <span className="text-muted-foreground"> / p95 {ms(health.db.p95_ms)} · {health.db.samples} · {t(locale, "loadFailures").toLowerCase()}: {health.db.failures}</span>
-              </p>
-            ) : (
-              <p className="text-sm text-muted-foreground">{t(locale, "loadNoSamples")}</p>
-            )}
-          </div>
-          <div className="rounded-2xl bg-card p-4 shadow-sm">
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t(locale, "loadCronLast")}</p>
+        <div className={card}>
+          <Meter
+            label={t(locale, "loadDbRoundtrip")}
+            hint={health.db && health.db.samples > 0 ? `p50 ${ms(health.db.p50_ms)} · ${health.db.samples} · ${t(locale, "loadFailures").toLowerCase()}: ${health.db.failures}` : t(locale, "loadNoSamples")}
+            used={health.db?.p95_ms ?? null}
+            limit={NORMS.dbRoundtripMs}
+            usedText={ms(health.db?.p95_ms)}
+            limitText={ms(NORMS.dbRoundtripMs)}
+          />
+          <div className="flex items-baseline justify-between gap-3 py-2 text-sm">
+            <span>{t(locale, "loadCronLast")}</span>
             {health.cron ? (
-              <p className="text-sm">
+              <span className="tabular-nums">
                 <span className={`font-semibold ${health.cron.ok ? "text-success" : "text-danger"}`}>{health.cron.ok ? "✓" : "✕"}</span>{" "}
                 {formatDateTime(health.cron.created_at, "Europe/Berlin", locale)} · {ms(health.cron.duration_ms)}
-              </p>
+              </span>
             ) : (
-              <p className="text-sm text-muted-foreground">{t(locale, "loadCronNever")}</p>
+              <span className="text-muted-foreground">{t(locale, "loadCronNever")}</span>
             )}
           </div>
         </div>
       </section>
 
-      {/* Лимиты */}
+      {/* Лимиты тарифов: что не меряем — цифра и ссылка */}
       <section className="space-y-2">
         <h2 className="text-base font-semibold">{t(locale, "loadLimits")}</h2>
         <p className="text-xs text-muted-foreground">{tFormat(locale, "loadLimitsHint", { date: LIMITS_VERIFIED_ON })}</p>
         {PLANS.map((plan) => (
-          <div key={plan.key} className="rounded-2xl bg-card p-4 shadow-sm">
-            <div className="mb-2 flex items-baseline justify-between gap-2">
+          <div key={plan.key} className={card}>
+            <div className="flex items-baseline justify-between gap-2 py-2">
               <p className="font-semibold">{plan.name}</p>
               <a href={plan.dashboardUrl} target="_blank" rel="noreferrer" className="text-xs underline">{t(locale, "loadInDashboard")}</a>
             </div>
-            <ul className="space-y-2">
-              {plan.limits.map((l) => {
-                const limit = l.key === "connections" ? (db.max_connections ?? 0) : l.value;
-                const used = measured[l.key];
-                const fmt = (v: number) => (l.unit === "bytes" ? formatBytes(v, locale) : l.unit === "hours" ? `${v} h` : v.toLocaleString(locale));
-                return (
-                  <li key={l.key} className="text-sm">
-                    <div className="flex justify-between gap-2">
-                      <span>{t(locale, l.labelKey)}</span>
-                      <span className="tabular-nums text-muted-foreground">
-                        {l.measured && used != null ? `${fmt(used)} ${t(locale, "loadOf")} ${fmt(limit)}` : `${fmt(limit)} · ${t(locale, "loadNotMeasured")}`}
-                      </span>
-                    </div>
-                    {l.measured && used != null && limit > 0 && <div className="mt-1"><Bar used={used} limit={limit} /></div>}
-                  </li>
-                );
-              })}
-            </ul>
+            {plan.limits.map((l) => {
+              const limit = l.key === "connections" ? (db.max_connections ?? 0) : l.value;
+              const measured: Record<string, number | null | undefined> = {
+                db_bytes: db.db_bytes,
+                storage_bytes: db.storage_bytes,
+                connections: db.connections,
+                crons: CRONS_USED,
+              };
+              const used = measured[l.key];
+              const fmt = (v: number) => (l.unit === "bytes" ? formatBytes(v, locale) : l.unit === "hours" ? `${v} h` : v.toLocaleString(locale));
+              if (l.measured && used != null) {
+                return <Meter key={l.key} label={t(locale, l.labelKey)} used={used} limit={limit} usedText={fmt(used)} limitText={fmt(limit)} />;
+              }
+              return (
+                <div key={l.key} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+                  <span>{t(locale, l.labelKey)}</span>
+                  <span className="tabular-nums text-muted-foreground">{fmt(limit)} · {t(locale, "loadNotMeasured")}</span>
+                </div>
+              );
+            })}
           </div>
         ))}
       </section>
