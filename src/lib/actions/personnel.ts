@@ -12,6 +12,7 @@ import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/sess
 import { recordAuditEvent } from "@/lib/audit/log";
 import { todayIn } from "@/lib/i18n/datetime";
 import { assertOwned } from "./ownership";
+import { trackAction } from "@/lib/activity/track-server";
 import type { DocumentType, EmploymentType } from "@/types/database";
 
 async function requirePersonnelAccess() {
@@ -91,7 +92,10 @@ export async function addEmployeeDocument(input: {
     })
     .select("id")
     .single();
-  if (error) throw new Error(error.message);
+  if (error) {
+    await trackAction(session, "addEmployeeDocument", "error:db");
+    throw new Error(error.message);
+  }
 
   await recordAuditEvent({
     organizationId: orgId,
@@ -101,6 +105,7 @@ export async function addEmployeeDocument(input: {
     action: "created",
     payload: { employee_id: input.employee_id, doc_type: input.doc_type },
   });
+  await trackAction(session, "addEmployeeDocument", "ok");
   revalidatePath(`/employees/${input.employee_id}`);
 }
 

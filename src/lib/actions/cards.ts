@@ -10,6 +10,7 @@ import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/sess
 import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
 import { clearCardPin, revealCardPin, setCardPin } from "@/lib/cards/pins";
 import { assertOwned } from "./ownership";
+import { errorResult, trackAction } from "@/lib/activity/track-server";
 import type { FuelCardFuelType, FuelCardStatus, SessionContext } from "@/types/database";
 import { CARD_FUEL_TYPES } from "@/lib/cards/units";
 
@@ -143,6 +144,16 @@ export async function addCardHandover(
   input: HandoverInput,
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireFuelAccess();
+  const result = await recordHandover(session, input);
+  // Журнал активности: передача карты — одно из трёх стартовых действий.
+  await trackAction(session, "addCardHandover", result.ok ? "ok" : errorResult(result.error));
+  return result;
+}
+
+async function recordHandover(
+  session: SessionContext,
+  input: HandoverInput,
+): Promise<{ ok: boolean; error?: string }> {
   const supabase = await createClient();
   const orgId = session.organization!.id;
   const dateErr = futureDateError(input.occurredOn, session);

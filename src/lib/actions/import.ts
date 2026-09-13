@@ -3,6 +3,7 @@
 import { todayIn } from "@/lib/i18n/datetime";
 import { ActionError } from "@/lib/actions/action-error";
 import { readAll } from "@/lib/supabase/paged";
+import { trackAction } from "@/lib/activity/track-server";
 
 // Импорт данных из файла: один вызов пишет все подтверждённые разделы в
 // правильном порядке (сотрудники → туры → машины → топливо → отпуска →
@@ -1075,6 +1076,10 @@ export async function importAll(
       console.error("[import] finish_import_run failed:", finishError?.message ?? "returned false");
     }
   }
+
+  // Журнал активности: «частично» — хоть одна секция с ошибками или без права.
+  const partial = Object.values(summary).some((sec) => sec?.errors?.length);
+  await trackAction(session, "importAll", partial ? "error:partial" : "ok");
 
   revalidatePath("/", "layout");
   return summary;

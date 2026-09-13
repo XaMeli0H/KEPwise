@@ -1,0 +1,112 @@
+// src/lib/activity/track-server.ts — серверная сторона журнала активности:
+// разбор тела /api/track и запись `action` из server actions.
+//
+// trackAction пишет сервисным клиентом (вне RLS клиента) и НИКОГДА не кидает:
+// сбор статистики не должен ломать работу человека. Платформенные аккаунты не
+// считаем в любом режиме — иначе владелец портит себе цифры.
+
+import { createAdminClient } from "@/lib/supabase/admin";
+import type { SessionContext } from "@/types/database";
+import type { ActivityDevice } from "./names";
+import type { ActivityEvent, ActivityKind } from "./queue";
+
+export const TRACK_LIMITS = {
+  events: 50,
+  name: 80,
+  path: 160,
+  metaBytes: 500,
+} as const;
+
+const KINDS: readonly ActivityKind[] = ["view", "click", "action"];
+const DEVICES: readonly ActivityDevice[] = ["phone", "desktop"];
+
+export interface TrackBody {
+  presence: { path: string; device: ActivityDevice } | null;
+  events: ActivityEvent[];
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function isDevice(v: unknown): v is ActivityDevice {
+  return typeof v === "string" && (DEVICES as readonly string[]).includes(v);
+}
+
+function pathOf(v: unknown): string | null {
+  if (typeof v !== "string" || v.length > TRACK_LIMITS.path) return null;
+  return v || "/";
+}
+
+function metaOf(v: unknown): Record<string, unknown> {
+  if (!isRecord(v)) return {};
+  try {
+    return JSON.stringify(v).length <= TRACK_LIMITS.metaBytes ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Тело запроса → проверенные данные. Невалидное событие пропускается,
+ * лишние (сверх 50) отбрасываются молча. null — тело вовсе не объект.
+ */
+export function parseTrackBody(raw: unknown): TrackBody | null {
+  if (!isRecord(raw)) return null;
+  let presence: TrackBody["presence"] = null;
+  if (isRecord(raw.presence)) {
+    const path = pathOf(raw.presence.path);
+    if (path && isDevice(raw.presence.device)) presence = { path, device: raw.presence.device };
+  }
+  const events: ActivityEvent[] = [];
+  if (Array.isArray(raw.events)) {
+    for (const item of raw.events.slice(0, TRACK_LIMITS.events)) {
+      if (!isRecord(item)) continue;
+      const { kind, name, device } = item;
+      const path = pathOf(item.path);
+      if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind)) continue;
+      if (typeof name !== "string" || !name.trim() || name.length > TRACK_LIMITS.name) continue;
+      if (!path || !isDevice(device)) continue;
+      events.push({ kind: kind as ActivityKind, name, path, device, meta: metaOf(item.meta) });
+    }
+  }
+  return { presence, events };
+}
+
+export type ActionResult = "ok" | `error:${string}`;
+
+/**
+ * Результат для trackAction из кода ошибки действия. В meta уходит только
+ * код словаря; сообщение базы или хранилища («Key (number)=(482941)…») —
+ * не код, оно сворачивается в `error:db`.
+ */
+export function errorResult(code: string | null | undefined): ActionResult {
+  return `error:${code && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(code) ? code : "db"}`;
+}
+
+/**
+ * Событие `action` от server action: имя функции и результат. Сервисный
+ * клиент, вне RLS. Платформенный аккаунт и вызов без организации — тишина.
+ */
+export async function trackAction(
+  session: SessionContext | null,
+  name: string,
+  result: ActionResult,
+): Promise<void> {
+  if (!session?.organization || session.isPlatformAdmin) return;
+  try {
+    const { error } = await createAdminClient().from("usage_events").insert({
+      organization_id: session.organization.id,
+      company_id: session.company?.id ?? session.organization.id,
+      user_id: session.userId,
+      kind: "action",
+      name: name.slice(0, TRACK_LIMITS.name),
+      path: name.slice(0, TRACK_LIMITS.path),
+      device: "desktop",
+      meta: { result },
+    });
+    if (error) console.error("[activity] trackAction failed:", error.message);
+  } catch (e) {
+    console.error("[activity] trackAction failed:", e instanceof Error ? e.message : String(e));
+  }
+}
