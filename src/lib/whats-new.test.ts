@@ -18,9 +18,17 @@ const ROOT = join(import.meta.dirname, "..", "..");
 /** Верхняя запись журнала: «## v0.29.0 — заголовок (дата)». */
 function latestChangelogVersion(): string {
   const text = readFileSync(join(ROOT, "CHANGELOG.md"), "utf8");
-  const match = text.match(/^## v(\d+\.\d+\.\d+)/m);
-  if (!match) throw new Error("В CHANGELOG.md не найдено ни одной записи «## vX.Y.Z»");
-  return match[1];
+  // Релиз, незаметный клиенту, может выйти без новой плашки — тогда запись
+  // журнала начинается с пометки «Без заметки «Что нового»» (решение владельца
+  // 13.09), и сторож смотрит на предыдущую запись.
+  const sections = text.split(/^(?=## v\d+\.\d+\.\d+)/m).filter((s) => s.startsWith("## v"));
+  for (const section of sections) {
+    const match = section.match(/^## v(\d+\.\d+\.\d+)/);
+    if (!match) continue;
+    if (/Без заметки «Что нового»/.test(section.split("\n").slice(0, 4).join("\n"))) continue;
+    return match[1];
+  }
+  throw new Error("В CHANGELOG.md не найдено ни одной записи «## vX.Y.Z»");
 }
 
 describe("заметка «Что нового»", () => {
