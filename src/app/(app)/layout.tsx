@@ -202,7 +202,8 @@ export default async function AppLayout({
         {session.billing && !session.isPlatformAdmin && <BillingBanner billing={session.billing} />}
         {children}
       </AppShell>
-      <InstallPrompt />
+      {/* Кабинет без компании — установка PWA не предлагается: это не рабочее место водителя. */}
+      {!(session.isPlatformAdmin && !session.organization) && <InstallPrompt />}
       <RouteProgress />
       {/* Статистика активности (130): платформенные аккаунты и режим поддержки не считаем. */}
       <ActivityTracker enabled={!session.isPlatformAdmin && Boolean(session.organization)} />

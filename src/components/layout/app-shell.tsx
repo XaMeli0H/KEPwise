@@ -153,6 +153,9 @@ export function AppShell({
     { href: "/workshop", label: t("workshopNav"), icon: "wrench", show: canWorkshop, match: ["/workshop", "/maintenance"] },
   ];
   const modules = allModules.filter((m) => m.show);
+  // Платформенный без открытой компании видит только кабинет: вкладок
+  // клиентского интерфейса нет, пока он не «зашёл в компанию» (13.09).
+  const cabinetOnly = isPlatformAdmin && !activeOrgId;
 
   // «Инструменты» подсвечиваются на своих страницах и на всём, что не накрыто
   // основными вкладками (настройки, платформа, график и т.д.).
@@ -285,6 +288,7 @@ export function AppShell({
         {children}
       </main>
 
+      {!cabinetOnly && (
       <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <div className="flex gap-0.5">
           {modules.map((item) => {
@@ -316,6 +320,7 @@ export function AppShell({
           </Link>
         </div>
       </nav>
+      )}
     </div>
   );
 }
