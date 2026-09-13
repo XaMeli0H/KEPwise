@@ -3,21 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "./explain-error";
-import { headers } from "next/headers";
+import { siteUrl } from "@/lib/site";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, isAdmin, isOwner, assertCanWrite } from "@/lib/auth/session";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { probeEmailRegistered } from "@/lib/auth/admin-users";
 import type { ModuleAccess, SessionContext } from "@/types/database";
-
-// Базовый URL приложения (для ссылок в письмах-приглашениях).
-export async function siteOrigin(): Promise<string> {
-  const h = await headers();
-  const proto = h.get("x-forwarded-proto") ?? "https";
-  const host = h.get("host") ?? "kepwise.vercel.app";
-  return `${proto}://${host}`;
-}
 
 async function requireAdmin() {
   const session = await getSessionContext();
@@ -179,7 +171,7 @@ async function inviteToOrg(
   if (probe === "unknown") return { ok: false, error: "error" };
 
   const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
-    redirectTo: `${await siteOrigin()}/auth/callback`,
+    redirectTo: `${siteUrl}/auth/callback`,
     data: { full_name: fullName },
   });
   // Письмо не ушло — пользователь не создан. «Аккаунт есть, войти некому» не бывает.
@@ -408,7 +400,7 @@ export async function resendMemberInvite(
   if (gErr || !email) return { ok: false, error: "notFound" };
 
   const { error: iErr } = await admin.auth.admin.inviteUserByEmail(email, {
-    redirectTo: `${await siteOrigin()}/auth/callback`,
+    redirectTo: `${siteUrl}/auth/callback`,
   });
   if (iErr) return { ok: false, error: authErrorKey(iErr.message) };
   return { ok: true };

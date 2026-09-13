@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { siteUrl } from "@/lib/site";
+import { cabinetHref, requestHost } from "@/lib/auth/admin-host";
 
 export async function signIn(formData: FormData) {
   const email = String(formData.get("email") ?? "");
@@ -97,11 +98,13 @@ export async function signIn(formData: FormData) {
         .select("user_id")
         .eq("user_id", signedIn.user.id)
         .maybeSingle();
-      if (pa) target = "/platform";
+      // Кабинет живёт на админском хосте: с клиентского — абсолютный адрес
+      // (сессия к хосту привязана, там владелец войдёт заново, уже с 2FA).
+      if (pa) target = cabinetHref(requestHost(await headers()));
     }
   }
 
-  if (needsTwoFa) redirect(`/login/2fa?next=${encodeURIComponent(target)}`);
+  if (needsTwoFa && target.startsWith("/")) redirect(`/login/2fa?next=${encodeURIComponent(target)}`);
   redirect(target);
 }
 

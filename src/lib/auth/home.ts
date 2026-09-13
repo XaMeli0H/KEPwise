@@ -7,6 +7,7 @@
 //
 // Без I/O: порядок — что человек, скорее всего, пришёл делать.
 import { hasModuleAccess } from "@/lib/auth/session";
+import { cabinetHref } from "@/lib/auth/admin-host";
 import type { SessionContext } from "@/types/database";
 
 const HOMES: [module: string, path: string][] = [
@@ -26,7 +27,16 @@ export function homePathFor(has: (module: string) => boolean): string {
   return HOMES.find(([module]) => has(module))?.[1] ?? "/tools";
 }
 
-export function homePath(session: SessionContext): string {
-  if (!session.organization) return session.isPlatformAdmin ? "/platform" : "/login";
+/**
+ * `host` — хост запроса (`requestHost(await headers())`), если вызывающему он
+ * известен: платформенный без компании на клиентском хосте едет в кабинет на
+ * админском (абсолютный URL, redirect его умеет), а не в 404. Без хоста — как
+ * раньше, `/platform` (на клиентском хосте это страница со ссылкой в кабинет).
+ */
+export function homePath(session: SessionContext, host?: string | null): string {
+  if (!session.organization) {
+    if (!session.isPlatformAdmin) return "/login";
+    return host === undefined ? "/platform" : cabinetHref(host);
+  }
   return homePathFor((module) => hasModuleAccess(session, module));
 }

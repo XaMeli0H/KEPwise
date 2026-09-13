@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { adminHost, isAdminHost, requestHost } from "@/lib/auth/admin-host";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/layout/app-shell";
@@ -27,6 +29,9 @@ export default async function AppLayout({
 }) {
   const session = await getSessionContext();
   if (!session) redirect("/login");
+  // На админском хосте живёт только платформа. Прерываем здесь, а не на /login:
+  // приглашение и сброс пароля ставят сессию без формы входа.
+  if (!session.isPlatformAdmin && isAdminHost(requestHost(await headers()), adminHost())) redirect("/not-here");
 
   const locale = resolveLocale(session.profile?.locale);
   const supabase = await createClient();

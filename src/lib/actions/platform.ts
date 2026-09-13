@@ -3,12 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { probeEmailRegistered } from "@/lib/auth/admin-users";
-import { siteOrigin } from "@/lib/actions/team";
+import { siteUrl } from "@/lib/site";
+import { adminHost, cabinetHref, isAdminHost, requestHost } from "@/lib/auth/admin-host";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { sendEmail } from "@/lib/email/send";
 import { getSessionContext } from "@/lib/auth/session";
@@ -28,7 +29,9 @@ import { setSubscriptionState, type SubscriptionPatch } from "@/lib/billing/muta
 import { extendedPeriodEnd, trialEndsAtFrom } from "@/lib/billing/access";
 import type { BillingCycle, DiscountKind, SubscriptionStatus } from "@/types/database";
 
-async function requirePlatform() {
+// Роль + 2FA, без хоста: только для clearActiveOrg, который с клиентского хоста
+// уводит в кабинет на админском (кука активной организации — на хост, где нажали).
+async function requirePlatformRole() {
   const session = await getSessionContext();
   if (!session?.isPlatformAdmin) throw new ActionError("Forbidden");
   // 2FA: если у админа зарегистрирован аутентификатор, платформенные действия
@@ -38,6 +41,16 @@ async function requirePlatform() {
   if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
     throw new ActionError("Forbidden");
   }
+  return session;
+}
+
+async function requirePlatform() {
+  const session = await requirePlatformRole();
+  // Второе условие — запрос с админского хоста. Хост читаем прямо из заголовков,
+  // а не из метки middleware: `/api/*` и пути с точкой middleware не трогает, там
+  // такую метку подделали бы снаружи. Хост без роли и роль без хоста — отказ.
+  const admin = adminHost();
+  if (admin && !isAdminHost(requestHost(await headers()), admin)) throw new ActionError("Forbidden");
   return session;
 }
 
@@ -291,11 +304,13 @@ export async function endSupportSession(orgId: string): Promise<{ ok: boolean; e
 }
 
 export async function clearActiveOrg() {
-  await requirePlatform();
+  await requirePlatformRole();
   const store = await cookies();
   store.delete("kepwise-active-org");
   revalidatePath("/", "layout");
-  redirect("/platform"); // выход из компании → кабинет провайдера (один переход)
+  // Выход из компании → кабинет провайдера (один переход). С клиентского хоста —
+  // абсолютный адрес админского: кабинета там нет.
+  redirect(cabinetHref(requestHost(await headers())));
 }
 
 export async function createOrganization(input: {
@@ -329,7 +344,7 @@ export async function createOrganization(input: {
   if (probe === "unknown") return { ok: false, error: "error" };
 
   const { data: created, error: iErr } = await admin.auth.admin.inviteUserByEmail(ownerEmail, {
-    redirectTo: `${await siteOrigin()}/auth/callback`,
+    redirectTo: `${siteUrl}/auth/callback`,
   });
   if (iErr || !created?.user) return { ok: false, error: authErrorKey(iErr?.message) };
   const ownerUserId = created.user.id;
@@ -534,7 +549,7 @@ export async function resendOwnerInvite(
   if (!email) return { ok: false, error: "notFound" };
 
   const { error } = await admin.auth.admin.inviteUserByEmail(email, {
-    redirectTo: `${await siteOrigin()}/auth/callback`,
+    redirectTo: `${siteUrl}/auth/callback`,
   });
   if (error) return { ok: false, error: authErrorKey(error.message) };
   return { ok: true };

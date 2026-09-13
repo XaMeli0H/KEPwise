@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    platformElsewhere: "Das Cockpit ist unter {host}",
+    notHereText: "Das ist nur das Cockpit der Plattform. Die App für deine Firma läuft unter",
+    notHereTitle: "Nicht hier",
     insFileTitlePlaceholder: "z. B. Police 2026, Nachtrag, Rechnung",
     insKindOtherName: "Welche Versicherung?",
     calendarNav: "Kalender",
@@ -1627,6 +1630,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    platformElsewhere: "Кабинет — на {host}",
+    notHereText: "Здесь только кабинет платформы. Приложение для твоей компании — по адресу",
+    notHereTitle: "Не здесь",
     insFileTitlePlaceholder: "например: полис 2026, дополнение, счёт",
     insKindOtherName: "Название страховки",
     calendarNav: "Календарь",
@@ -3205,6 +3211,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    platformElsewhere: "Cockpitul se află la {host}",
+    notHereText: "Aici este doar cockpitul platformei. Aplicația pentru firma ta se află la",
+    notHereTitle: "Nu aici",
     insFileTitlePlaceholder: "de ex.: poliță 2026, act adițional, factură",
     insKindOtherName: "Denumirea asigurării",
     calendarNav: "Calendar",
@@ -4783,6 +4792,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    platformElsewhere: "The cockpit is at {host}",
+    notHereText: "This is only the platform cockpit. The app for your company is at",
+    notHereTitle: "Not here",
     insFileTitlePlaceholder: "e.g. policy 2026, endorsement, invoice",
     insKindOtherName: "Insurance name",
     calendarNav: "Calendar",
@@ -6361,6 +6373,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    platformElsewhere: "Kokpit {host} adresinde",
+    notHereText: "Burası yalnızca platform kokpiti. Şirketinin uygulaması şu adreste",
+    notHereTitle: "Burada değil",
     insFileTitlePlaceholder: "örn. poliçe 2026, ek, fatura",
     insKindOtherName: "Sigorta adı",
     calendarNav: "Takvim",
@@ -7939,6 +7954,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    platformElsewhere: "Kokpit jest pod adresem {host}",
+    notHereText: "To tylko kokpit platformy. Aplikacja dla twojej firmy jest pod adresem",
+    notHereTitle: "Nie tutaj",
     insFileTitlePlaceholder: "np. polisa 2026, aneks, faktura",
     insKindOtherName: "Nazwa ubezpieczenia",
     calendarNav: "Kalendarz",

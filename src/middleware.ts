@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
+import { adminHost, hostRule, requestHost } from "@/lib/auth/admin-host";
 
 const PUBLIC_PATHS = [
   // Лендинг: «/» публичный (точное совпадение — startsWith даёт лишь "//…").
@@ -9,6 +10,8 @@ const PUBLIC_PATHS = [
   "/auth/callback",
   // Ссылка из письма сброса пароля (сессию ставит сама страница).
   "/auth/reset",
+  // Не-платформенная сессия на админском хосте: «приложение на kepwise.de» + выход.
+  "/not-here",
   // Юридические страницы — доступны без входа (ссылки с формы логина).
   "/datenschutz",
   "/impressum",
@@ -35,6 +38,14 @@ export async function middleware(request: NextRequest) {
     pathname.includes(".")
   ) {
     return NextResponse.next();
+  }
+
+  // Правило хоста (спек 2026-09-13-admin-domain-analytics): чужой хост вне
+  // лендинга и юридических страниц — 404 до любого похода в Auth.
+  // `platform-elsewhere` (кабинет на клиентском хосте) решает сама страница:
+  // платформенному — ссылка на кабинет, остальным — 404. Без ADMIN_HOST всё «ok».
+  if (hostRule(requestHost(request.headers), pathname, adminHost()) === "not-found") {
+    return new NextResponse(null, { status: 404 });
   }
 
   const { response, userId, authError } = await updateSession(request);

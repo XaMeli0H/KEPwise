@@ -1,5 +1,7 @@
 import type { MetadataRoute } from "next";
+import { headers } from "next/headers";
 import { siteUrl } from "@/lib/site";
+import { adminHost, isAdminHost, requestHost } from "@/lib/auth/admin-host";
 
 // Приложенческие разделы краулерам не нужны (все отдают 307 на /login без сессии).
 // AI-боты (GPTBot, ClaudeBot, PerplexityBot и т.п.) сознательно не ограничены:
@@ -22,7 +24,11 @@ const APP_SECTIONS = [
   "/settings",
 ];
 
-export default function robots(): MetadataRoute.Robots {
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  // Админский хост целиком закрыт для краулеров, без sitemap: кабинет — не сайт.
+  if (isAdminHost(requestHost(await headers()), adminHost())) {
+    return { rules: { userAgent: "*", disallow: "/" } };
+  }
   return {
     rules: {
       userAgent: "*",

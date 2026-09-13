@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { cabinetHref, requestHost } from "@/lib/auth/admin-host";
 import { getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { signOut } from "@/lib/actions/auth";
@@ -70,7 +72,10 @@ export default async function ToolsPage() {
           <HubRow href="/settings/responsibilities" icon="target" label={t(locale, "responsibilities")} />
         )}
         {(admin || canFuel) && <HubRow href="/import" icon="import" label={t(locale, "importNav")} />}
-        {session.isPlatformAdmin && <HubRow href="/platform" icon="globe" label={t(locale, "platform")} />}
+        {session.isPlatformAdmin && (
+          // На клиентском хосте кабинета нет — ведём на админский.
+          <HubRow href={cabinetHref(requestHost(await headers()))} icon="globe" label={t(locale, "platform")} />
+        )}
         <ToolsInstallItem />
         <form action={signOut}>
           <button

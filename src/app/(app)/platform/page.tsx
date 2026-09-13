@@ -1,10 +1,12 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { adminHost, adminUrl, hostRule, requestHost } from "@/lib/auth/admin-host";
 import { homePath } from "@/lib/auth/home";
 import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { resolveLocale, t } from "@/lib/i18n/messages";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDateTime } from "@/lib/i18n/datetime";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
@@ -45,6 +47,26 @@ import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionC
 export default async function PlatformPage() {
   const session = await getSessionContext();
   if (!session) redirect("/login");
+  // Кабинет живёт на админском хосте. На клиентском — обычным аккаунтам 404
+  // (адреса как будто нет), платформенному — ссылка: адрес не прячем, он и так
+  // виден в CT-журналах, а тупик для владельца ежедневный.
+  const admin = adminHost();
+  if (hostRule(requestHost(await headers()), "/platform", admin) === "platform-elsewhere") {
+    if (!session.isPlatformAdmin) notFound();
+    const locale = resolveLocale(session.profile?.locale);
+    return (
+      <div className="mx-auto max-w-md space-y-4">
+        <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "platform")}</h1>
+        <p className="text-sm text-muted-foreground">{tFormat(locale, "platformElsewhere", { host: admin ?? "" })}</p>
+        <a
+          href={adminUrl("/platform", admin) ?? "/platform"}
+          className="inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700"
+        >
+          {t(locale, "toCabinet")}
+        </a>
+      </div>
+    );
+  }
   if (!session.isPlatformAdmin) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
 
