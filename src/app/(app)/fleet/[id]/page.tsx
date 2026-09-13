@@ -447,12 +447,12 @@ export default async function VehicleDetailPage({
           {facts.map((f) => (
             <div key={f.label} className="min-w-0">
               <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</dt>
-              <dd className={`flex items-center gap-1.5 text-sm font-semibold ${f.accent ?? ""}`}>
+              <dd className={`flex items-start gap-1.5 text-sm font-semibold ${f.accent ?? ""}`}>
                 {f.photoUrl && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={f.photoUrl} alt={f.value} className="size-9 shrink-0 rounded-full object-cover" />
                 )}
-                <span className="truncate">{f.value}</span>
+                <span className="min-w-0 break-words">{f.value}</span>
               </dd>
             </div>
           ))}

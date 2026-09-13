@@ -35,9 +35,9 @@ export function CopyValue({ value, copy, className = "" }: { value: string; copy
       type="button"
       onClick={onClick}
       title={t("copyHint")}
-      className={`inline-flex max-w-full items-center gap-1.5 rounded-md text-left hover:bg-muted/60 active:bg-muted ${className}`}
+      className={`inline-flex max-w-full items-start gap-1.5 rounded-md text-left hover:bg-muted/60 active:bg-muted ${className}`}
     >
-      <span className="truncate">{value}</span>
+      <span className="min-w-0 break-words">{value}</span>
       <span
         aria-live="polite"
         className={`shrink-0 text-[10px] font-normal text-emerald-500 transition-opacity ${done ? "opacity-100" : "opacity-0"}`}

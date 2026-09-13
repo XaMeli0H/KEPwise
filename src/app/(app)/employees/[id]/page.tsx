@@ -663,7 +663,7 @@ export default async function EmployeeDetailPage({
           {employeeFacts.map((f) => (
             <div key={f.label} className="min-w-0">
               <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</dt>
-              <dd className="truncate text-sm font-semibold">
+              <dd className="break-words text-sm font-semibold">
                 {f.copy ? <CopyValue value={f.value} copy={f.copy} /> : f.value}
               </dd>
             </div>
