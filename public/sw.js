@@ -1,8 +1,8 @@
 // Minimal app-shell service worker.
 // Intercepts ONLY navigations (network-first → cached /offline fallback).
 // Does not touch /_next/* or data requests — safe for dev HMR; no push (deferred to T8).
-const CACHE = "kepwise-shell-v1";
-const SHELL = ["/offline", "/icon-192", "/icon-512"];
+const CACHE = "kepwise-shell-v2"; // v2: новые иконки поставки 13.09, старый кэш со старым значком сбрасывается
+const SHELL = ["/offline", "/icons/pwa-192.png", "/icons/pwa-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

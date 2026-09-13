@@ -10,21 +10,22 @@ export default function manifest(): MetadataRoute.Manifest {
     // Раньше здесь стоял «/», и это работало только потому, что лендинг сам
     // уводил вошедших в /fleet; с 10.09 он этого не делает (по ссылке на сайт
     // человек должен видеть сайт). Не вошедшего middleware отправит на /login.
+    // id = прежний start_url: установленные приложения остаются теми же, а не «вторым KEPwise».
+    id: "/fleet",
     start_url: "/fleet",
     display: "standalone",
     orientation: "portrait",
     background_color: "#0f1b35",
     theme_color: "#0f1b35",
     lang: "de",
+    // Иконки поставки 13.09 (public/icons). ?v=2 — чтобы установленные
+    // приложения перечитали иконку: без смены адреса Chrome и Android держат
+    // старую до переустановки.
     icons: [
-      { src: "/icon-192", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/icon-512", sizes: "512x512", type: "image/png", purpose: "any" },
-      {
-        src: "/icon-maskable",
-        sizes: "512x512",
-        type: "image/png",
-        purpose: "maskable",
-      },
+      { src: "/icons/pwa-192.png?v=2", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/icons/pwa-512.png?v=2", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/icons/pwa-maskable-192.png?v=2", sizes: "192x192", type: "image/png", purpose: "maskable" },
+      { src: "/icons/pwa-maskable-512.png?v=2", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
 }
