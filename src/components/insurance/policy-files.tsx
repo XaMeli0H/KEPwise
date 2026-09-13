@@ -74,7 +74,7 @@ export function PolicyFiles({
         >
           <div>
             <Label htmlFor="file_title">{t(locale, "insFileTitle")}</Label>
-            <Input id="file_title" name="title" />
+            <Input id="file_title" name="title" placeholder={t(locale, "insFileTitlePlaceholder")} />
           </div>
           <div>
             <Label htmlFor="policy_file">{t(locale, "insFileAdd")}</Label>

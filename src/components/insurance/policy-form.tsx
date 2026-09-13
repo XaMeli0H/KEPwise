@@ -136,7 +136,7 @@ export function PolicyForm({
 
       {kind === "other" && (
         <div>
-          <Label htmlFor="kind_note">{t("insFileTitle")}</Label>
+          <Label htmlFor="kind_note">{t("insKindOtherName")}</Label>
           <Input id="kind_note" name="kind_note" defaultValue={val(policy?.kind_note)} required />
         </div>
       )}
