@@ -755,6 +755,33 @@ export interface AiUsage {
   updated_at: string;
 }
 
+// Статистика активности (миграция 130): присутствие и журнал событий. Читает только платформа.
+export type ActivityDevice = "phone" | "desktop";
+export type UsageEventKind = "view" | "click" | "action";
+
+export interface Presence {
+  user_id: string;
+  organization_id: string;
+  company_id: string;
+  last_seen_at: string;
+  path: string;
+  device: ActivityDevice;
+  updated_at: string;
+}
+
+export interface UsageEvent {
+  id: string;
+  organization_id: string;
+  company_id: string;
+  user_id: string | null;
+  kind: UsageEventKind;
+  name: string;
+  path: string;
+  device: ActivityDevice;
+  meta: Record<string, unknown>;
+  created_at: string;
+}
+
 export interface FeedbackMessage {
   id: string;
   organization_id: string;
