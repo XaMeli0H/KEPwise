@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-12T23:51:44.082Z",
+  "generatedAt": "2026-09-13T13:16:06.885Z",
   "routes": [
     {
       "route": "/cards",
@@ -380,6 +380,36 @@
       "params": [],
       "modules": [],
       "redirects": true
+    },
+    {
+      "route": "/platform/stats",
+      "file": "src/app/(app)/platform/stats/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": false
+    },
+    {
+      "route": "/platform/stats/buttons",
+      "file": "src/app/(app)/platform/stats/buttons/page.tsx",
+      "params": [
+        "days"
+      ],
+      "modules": [],
+      "redirects": false
+    },
+    {
+      "route": "/platform/stats/companies",
+      "file": "src/app/(app)/platform/stats/companies/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": false
+    },
+    {
+      "route": "/platform/stats/people",
+      "file": "src/app/(app)/platform/stats/people/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": false
     },
     {
       "route": "/reminders",
@@ -935,7 +965,7 @@
       "file": "platform.ts",
       "tables": [],
       "ops": [],
-      "guard": "requirePlatform",
+      "guard": "requirePlatformRole",
       "helper": false
     },
     {
@@ -2380,14 +2410,6 @@
       "helper": false
     },
     {
-      "name": "siteOrigin",
-      "file": "team.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "getSessionContext",
-      "helper": false
-    },
-    {
       "name": "startRepairWork",
       "file": "maintenance.ts",
       "tables": [
@@ -2868,6 +2890,11 @@
       "rls": true
     },
     {
+      "name": "presence",
+      "migration": "20260913120000_130_presence_usage_events.sql",
+      "rls": true
+    },
+    {
       "name": "profiles",
       "migration": "20250607160000_001_organizations_and_auth.sql",
       "rls": true
@@ -2910,6 +2937,11 @@
     {
       "name": "tours",
       "migration": "20260614140000_011_scheduling.sql",
+      "rls": true
+    },
+    {
+      "name": "usage_events",
+      "migration": "20260913120000_130_presence_usage_events.sql",
       "rls": true
     },
     {
@@ -3035,6 +3067,30 @@
   ],
   "pure": [
     {
+      "file": "src/lib/activity/aggregate.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/activity/names.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/activity/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/activity/queue.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/activity/sweep.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/activity/track-server.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/ai/cost.ts",
       "tested": true
     },
@@ -3127,6 +3183,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/auth/admin-host.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/auth/admin-users.ts",
       "tested": true
     },
@@ -3141,6 +3201,10 @@
     {
       "file": "src/lib/auth/home.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/auth/platform-page.ts",
+      "tested": false
     },
     {
       "file": "src/lib/auth/safe-next.ts",
@@ -3765,6 +3829,7 @@
     ],
     "tablesWithoutRls": [],
     "pureWithoutTests": [
+      "src/lib/activity/query.ts",
       "src/lib/ai/damage-vision.ts",
       "src/lib/ai/usage-server.ts",
       "src/lib/assistant/app-guide.ts",
@@ -3775,6 +3840,7 @@
       "src/lib/assistant/suggestions.ts",
       "src/lib/audit/log.ts",
       "src/lib/auth/authors.ts",
+      "src/lib/auth/platform-page.ts",
       "src/lib/auth/session.ts",
       "src/lib/billing/alert-server.ts",
       "src/lib/billing/mutate-server.ts",
