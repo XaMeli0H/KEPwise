@@ -9,8 +9,8 @@ import { ComingSoonItem } from "@/components/ui/coming-soon-item";
 import { ToolsInstallItem } from "@/components/tools/install-item";
 
 // Пятая вкладка — «Инструменты». Плоский список без секций (решение 12.09):
-// инвентаризация, отпуска, Auto Check-up, Tagesgeschäft (Claims + UHB одним
-// входом), инструктажи, страховки, Marktzugang, «Arbeitszeit & Lohn» (учёт
+// инвентаризация, отпуска, Tagesgeschäft (Claims + UHB + Auto Check-up одним
+// входом, 13.09), инструктажи, страховки, Marktzugang, «Arbeitszeit & Lohn» (учёт
 // времени + Mindestlohn одним входом). Внизу — «Система»: настройки, команда,
 // ответственные, импорт, платформа, установка, выход.
 export default async function ToolsPage() {
@@ -22,8 +22,6 @@ export default async function ToolsPage() {
   const canFuel = admin || hasModuleAccess(session, "fuel");
   const canCompliance = admin || hasModuleAccess(session, "compliance");
   const canInsurance = admin || hasModuleAccess(session, "insurance");
-  const canInspection =
-    admin || hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet");
   const soon = { badge: t(locale, "comingSoon"), note: t(locale, "comingSoonNote") };
 
   return (
@@ -39,8 +37,7 @@ export default async function ToolsPage() {
         desc={`${t(locale, "toolsInventurSub")} — ${t(locale, "toolsInventurDesc")}`}
         {...soon}
       />
-      {canSchedule && <HubLink href="/scheduling" icon="calendar" title={t(locale, "scheduling")} />}
-      {canInspection && <HubLink href="/inspection" icon="inspection" title={t(locale, "walkaround")} />}
+      {canSchedule && <HubLink href="/scheduling" icon="calendar" title={t(locale, "calendarNav")} />}
       <HubLink href="/daily" icon="package" title={t(locale, "toolsDaily")} desc={t(locale, "toolsDailyDesc")} />
       <ComingSoonItem
         icon="lock"

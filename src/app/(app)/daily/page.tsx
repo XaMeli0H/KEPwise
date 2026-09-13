@@ -13,6 +13,9 @@ export default async function DailyPage() {
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
   const canClaims = isAdmin(session) || hasModuleAccess(session, "claims");
+  // Auto Check-up переехал сюда из «Инструментов» (13.09): это ежедневная операция.
+  const canInspection =
+    isAdmin(session) || hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet");
   const soon = { badge: t(locale, "comingSoon"), note: t(locale, "uhbPlanned") };
 
   return (
@@ -23,6 +26,7 @@ export default async function DailyPage() {
       </div>
 
       {canClaims && <HubLink href="/complaints" icon="package" title={t(locale, "claims")} />}
+      {canInspection && <HubLink href="/inspection" icon="inspection" title={t(locale, "walkaround")} />}
       <ComingSoonItem icon="file" title={t(locale, "toolsUhb")} desc={t(locale, "toolsUhbDesc")} {...soon} />
 
       <section className="rounded-2xl border border-dashed border-border p-4">

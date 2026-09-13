@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSessionContext } from "@/lib/auth/session";
+import { getSessionContext, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { type Reminder, type ReminderCategory } from "@/lib/reminders/query";
 import { routedReminders } from "@/lib/reminders/personal";
@@ -91,7 +91,7 @@ export default async function RemindersPage() {
   const orgId = session.organization.id;
   // Каждому — только его уведомления (по ответственным; нет ответственного →
   // владельцу; платформенный админ видит все). Общий сборщик с бейджем в шапке.
-  const [{ reminders: routed, has2fa }, doneTasks] = await Promise.all([
+  const [{ reminders: routed, has2fa, responsiblesCount }, doneTasks] = await Promise.all([
     routedReminders(session),
     getDoneVehicleTasks(orgId),
   ]);
@@ -123,6 +123,11 @@ export default async function RemindersPage() {
   return (
     <div className="space-y-5">
       <h1 className="text-xl font-semibold">{t(locale, "notifications")}</h1>
+      {responsiblesCount === 0 && isAdmin(session) && !session.isPlatformAdmin && (
+        <p className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+          {t(locale, "remNoResponsibleHint")}
+        </p>
+      )}
 
       {reminders.length === 0 ? (
         <p className="rounded-2xl bg-card p-4 text-sm text-success shadow-sm">

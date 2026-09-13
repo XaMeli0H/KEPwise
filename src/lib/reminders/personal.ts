@@ -17,8 +17,8 @@ type SessionLike = {
  */
 export async function routedReminders(
   session: SessionLike,
-): Promise<{ reminders: Reminder[]; has2fa: boolean }> {
-  if (!session.organization) return { reminders: [], has2fa: true };
+): Promise<{ reminders: Reminder[]; has2fa: boolean; responsiblesCount: number }> {
+  if (!session.organization) return { reminders: [], has2fa: true, responsiblesCount: 0 };
   const orgId = session.organization.id;
   const supabase = await createClient();
   const [allReminders, responsibilities, { data: ownerRow }, { data: factors }] =
@@ -42,5 +42,7 @@ export async function routedReminders(
         ownerMemberId: ownerRow?.id ?? null,
       });
   const has2fa = (factors?.totp ?? []).some((f) => f.status === "verified");
-  return { reminders, has2fa };
+  // Депо без ответственных: всё уходит владельцу, и админ депо видит пустую
+  // страницу без объяснения — страница показывает подсказку.
+  return { reminders, has2fa, responsiblesCount: responsibilities.length };
 }

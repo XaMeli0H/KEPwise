@@ -241,7 +241,7 @@ function FillField({
   );
 }
 
-export function ImportWizard() {
+export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] }) {
   const { t, locale } = useI18n();
   const [files, setFiles] = useState<File[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
@@ -453,7 +453,7 @@ export function ImportWizard() {
             если сотрудники уже загружены, а карту выдать — если есть и водитель,
             и машина. Поэтому шаги пронумерованы. */}
         <div className="flex flex-wrap gap-2">
-          {TEMPLATE_SHEETS.map((sheet, i) => (
+          {TEMPLATE_SHEETS.filter((sheet) => allowed.includes(sheet.key)).map((sheet, i) => (
             <a
               key={sheet.key}
               href={`/api/import/template?sheet=${sheet.key}`}
@@ -560,6 +560,18 @@ export function ImportWizard() {
           {IMPORT_SECTIONS.map((s) => {
             const rows = result[s];
             if (!rows.length) return null;
+            // Раздел без права записи: строки покажем, но объясним заранее —
+            // импорт их всё равно отклонит («нет прав»).
+            if (!allowed.includes(s)) {
+              return (
+                <details key={s} className="rounded-2xl bg-card p-4 shadow-sm">
+                  <summary className="cursor-pointer text-sm font-semibold text-muted-foreground">
+                    <AppIcon name={SECTION_ICON[s]} className="inline size-4 -translate-y-px" />{" "}
+                    {t(SECTION_TITLE_KEY[s])} ({rows.length}) · {t("forbidden")}
+                  </summary>
+                </details>
+              );
+            }
             const isTemplate =
               result.source === "template" && TEMPLATE_SHEETS.some((sh) => sh.key === s);
             const active = rows.filter((_, i) => !excluded.has(`${s}:${i}`)).length;

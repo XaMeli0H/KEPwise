@@ -626,6 +626,8 @@ export interface Employee {
   vacation_days_per_year: number | null;
   /** Служебная поправка остатка: считается из введённого остатка, не вводится руками. */
   vacation_days_adjustment: number;
+  /** Год поправки (129); null — поправки нет или она старая. */
+  vacation_adjustment_year: number | null;
   /** За год приёма начислять пропорционально (1/12 за месяц). */
   vacation_prorated: boolean;
   photo_path: string | null;

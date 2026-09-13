@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import type { ImportSection } from "@/lib/import/schema";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { importConfigured } from "@/lib/import/ai";
 import { ImportWizard } from "@/components/import/import-wizard";
@@ -19,6 +20,15 @@ export default async function ImportPage() {
 
   const locale = resolveLocale(session.profile?.locale);
   const configured = await importConfigured(session.organization.id);
+  // Листы — по праву записи (то же правило, что и в самом импорте): роль
+  // «топливо» не должна получать шаблон сотрудников, который потом откажет.
+  const allowed: ImportSection[] = [
+    ...(canEditModule(session, "fleet") ? (["vehicles"] as const) : []),
+    ...(canEditModule(session, "hr") ? (["employees"] as const) : []),
+    ...(canEditModule(session, "fuel") ? (["cards", "fuel"] as const) : []),
+    ...(canEditModule(session, "scheduling") ? (["leaves"] as const) : []),
+    ...(canEditModule(session, "inspection") || canEditModule(session, "fleet") ? (["damages"] as const) : []),
+  ];
 
   return (
     <div>
@@ -38,7 +48,7 @@ export default async function ImportPage() {
           {t(locale, "importNotConfigured")}
         </p>
       )}
-      <ImportWizard />
+      <ImportWizard allowed={allowed} />
     </div>
   );
 }

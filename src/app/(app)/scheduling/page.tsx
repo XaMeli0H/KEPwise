@@ -16,6 +16,7 @@ import { FocusScreen } from "@/components/ui/focus-screen";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import type { Leave, SickLeave } from "@/types/database";
+import { vacationBase } from "@/lib/personnel/internship";
 import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
 
 function pad(n: number): string {
@@ -54,7 +55,7 @@ export default async function SchedulingPage({
     // только число — кадровые номера и реквизиты в payload по-прежнему не едут.
     supabase
       .from("employees")
-      .select("id, full_name, vacation_days_per_year, vacation_days_adjustment, vacation_prorated, employed_since")
+      .select("id, full_name, vacation_days_per_year, vacation_days_adjustment, vacation_adjustment_year, vacation_prorated, employed_since, internship_started_on")
       .eq("organization_id", orgId)
       .order("full_name"),
     // Страницами: из этой же выборки считается остаток отпуска, и обрезание на
@@ -74,6 +75,8 @@ export default async function SchedulingPage({
     full_name: string;
     vacation_days_per_year: number | null;
     vacation_days_adjustment: number;
+    vacation_adjustment_year: number | null;
+    internship_started_on: string | null;
     vacation_prorated: boolean;
     employed_since: string | null;
   };
@@ -99,7 +102,10 @@ export default async function SchedulingPage({
       thisYear,
       {
         employedSince: e.employed_since,
+        // Стажёру без контракта отпуск не начисляем — как в карточке (119).
+        contractSince: vacationBase(e),
         adjustment: e.vacation_days_adjustment,
+        adjustmentYear: e.vacation_adjustment_year,
         prorated: e.vacation_prorated,
       },
     ),
@@ -193,7 +199,7 @@ export default async function SchedulingPage({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t(locale, "scheduling")}</h1>
+        <h1 className="text-xl font-semibold">{t(locale, "calendarNav")}</h1>
         <SectionMenu
           items={[
             ...(canEdit ? [{ label: t(locale, "addLeave"), href: "/scheduling?add=1", icon: "plus" as const }] : []),

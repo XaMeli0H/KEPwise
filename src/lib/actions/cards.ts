@@ -128,10 +128,15 @@ export type HandoverInput = {
  * Дата передачи не из будущего: журнал append-only читается по occurred_on, и
  * опечатка «2062» навсегда встала бы первой строкой истории карты.
  */
-function assertNotFuture(occurredOn: string, session: SessionContext) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(occurredOn) || occurredOn > todayIn(session.organization!.timezone)) {
-    throw new ActionError("errDateInFuture");
-  }
+// Дата передачи не из будущего. Допуск — один день: у телефона водителя может
+// быть уже завтра (пояс, сбитые часы), а мастер шлёт localToday(). Возвращает
+// код ошибки, не кидает: мастер ждёт { ok:false, error } и показывает словами.
+function futureDateError(occurredOn: string, session: SessionContext): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(occurredOn)) return "errDateInFuture";
+  const today = todayIn(session.organization!.timezone);
+  const limit = new Date(`${today}T00:00:00Z`);
+  limit.setUTCDate(limit.getUTCDate() + 1);
+  return occurredOn > limit.toISOString().slice(0, 10) ? "errDateInFuture" : null;
 }
 
 export async function addCardHandover(
@@ -140,7 +145,8 @@ export async function addCardHandover(
   const session = await requireFuelAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
-  assertNotFuture(input.occurredOn, session);
+  const dateErr = futureDateError(input.occurredOn, session);
+  if (dateErr) return { ok: false, error: dateErr };
   await assertOwned(supabase, "fuel_cards", input.cardId, orgId, "notFound");
   await assertOwned(supabase, "employees", input.employeeId, orgId, "notFound");
   if (input.action === "issued" && !input.employeeId) return { ok: false, error: "error" };
@@ -213,7 +219,8 @@ export async function replaceFuelCard(input: {
   const session = await requireFuelAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
-  assertNotFuture(input.occurredOn, session);
+  const dateErr2 = futureDateError(input.occurredOn, session);
+  if (dateErr2) return { ok: false, error: dateErr2 };
   await assertOwned(supabase, "fuel_cards", input.oldCardId, orgId, "notFound");
   await assertOwned(supabase, "fuel_cards", input.newCardId, orgId, "notFound");
   await assertOwned(supabase, "employees", input.employeeId, orgId, "notFound");

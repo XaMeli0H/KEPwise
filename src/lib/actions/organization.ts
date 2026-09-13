@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { explainDbError } from "./explain-error";
 import { ActionError } from "@/lib/actions/action-error";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
@@ -15,6 +16,8 @@ import { EUROPE_TIMEZONES } from "@/lib/i18n/datetime";
 export async function setSupportAccess(enabled: boolean) {
   const session = await getSessionContext();
   if (!session || !isAdmin(session) || !session.organization) throw new ActionError("Forbidden");
+  // Согласие даёт клиент, не провайдер: у сессии поддержки/наблюдателя членства нет.
+  if (!session.membership) throw new ActionError("Forbidden");
   const supabase = await createClient();
   const { error } = await supabase
     .from("organizations")
@@ -90,6 +93,9 @@ export async function rejectSupportRequest(requestId: string) {
 export async function acceptAvv() {
   const session = await getSessionContext();
   if (!session || !isAdmin(session) || !session.organization) throw new ActionError("Forbidden");
+  // Договор подписывает клиент своим аккаунтом: провайдер в сессии поддержки
+  // принять AVV «за него» не может (финальный прогон 13.09).
+  if (!session.membership) throw new ActionError("Forbidden");
 
   const forwarded = (await headers()).get("x-forwarded-for");
   const ip = forwarded ? forwarded.split(",")[0]!.trim() || null : null;
@@ -108,12 +114,35 @@ export async function acceptAvv() {
   revalidatePath("/settings");
 }
 
+// Название компании (13.09): только из головной организации — у депо своё
+// имя на странице депо, а имя компании стоит в актах и письмах.
+export async function setOrgName(name: string) {
+  const session = await getSessionContext();
+  if (!session || !isAdmin(session) || !session.organization || !session.membership) {
+    throw new ActionError("Forbidden");
+  }
+  if (session.organization.parent_id !== null) throw new ActionError("Forbidden");
+  assertCanWrite(session);
+  const value = name.trim().slice(0, 120);
+  if (!value) throw new ActionError("error");
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("organizations")
+    .update({ name: value })
+    .eq("id", session.organization.id)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+  revalidatePath("/", "layout");
+}
+
 // Часовой пояс компании — только админ-область. Принимаем только из списка европейских.
 export async function setOrgTimezone(timezone: string) {
   const session = await getSessionContext();
   if (!session || !isAdmin(session) || !session.organization) throw new ActionError("Forbidden");
   assertCanWrite(session);
-  if (!EUROPE_TIMEZONES.some((z) => z.value === timezone)) throw new Error("Invalid timezone");
+  if (!EUROPE_TIMEZONES.some((z) => z.value === timezone)) throw new ActionError("error");
 
   const supabase = await createClient();
   const { error } = await supabase

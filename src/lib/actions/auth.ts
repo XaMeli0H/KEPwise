@@ -108,6 +108,9 @@ export async function signIn(formData: FormData) {
 export async function signOut() {
   const supabase = await createClient();
   await supabase.auth.signOut();
+  // Cookie активного депо/компании не переживает выход: на общем браузере
+  // следующий вошедший начинал бы с чужой организации.
+  (await cookies()).delete("kepwise-active-org");
   redirect("/login");
 }
 

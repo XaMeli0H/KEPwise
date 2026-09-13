@@ -17,7 +17,9 @@ describe("коды ошибок доезжают до прод-клиента", 
     for (const name of readdirSync(dir)) {
       if (!name.endsWith(".ts") || name.endsWith(".test.ts")) continue;
       const src = readFileSync(join(dir, name), "utf8");
-      for (const m of src.matchAll(/throw new Error\("([A-Za-z0-9_]+)"\)/g)) bad.push(`${name}: ${m[1]}`);
+      // И «коды» из нескольких слов ("Not found", "no permission"): на проде они
+      // точно так же превращаются в «Ошибка».
+      for (const m of src.matchAll(/throw new Error\("([A-Za-z0-9_ ]+)"\)/g)) bad.push(`${name}: ${m[1]}`);
       // explainDbError отдаёт КОД словаря — через new Error он тоже стирается в проде.
       for (const m of src.matchAll(/throw new Error\(explainDbError\(/g)) bad.push(`${name}: explainDbError@${m.index}`);
     }

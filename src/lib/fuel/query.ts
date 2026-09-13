@@ -123,6 +123,7 @@ async function loadOrg(orgId: string, sinceIso?: string) {
         .eq("organization_id", orgId)
         .gte("period_month", sinceIso ?? "0001-01-01")
         .order("period_month", { ascending: true })
+        .order("id", { ascending: true })
         .range(from, to),
     ),
   ]);

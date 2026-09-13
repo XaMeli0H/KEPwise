@@ -10,6 +10,7 @@ import {
   hasModuleAccess,
   hasOrgContext,
   isAdmin,
+  assertCanWrite,
 } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { isInsuranceKind, kindFitsScope, type InsuranceScope } from "@/lib/insurance/kinds";
@@ -137,6 +138,7 @@ export async function deleteInsurancePolicy(id: string) {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   if (!isAdmin(session)) throw new ActionError("Forbidden");
+  assertCanWrite(session);
   const orgId = session.organization!.id;
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -193,6 +195,7 @@ export async function deleteInsurancePremium(id: string, policyId: string) {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   if (!isAdmin(session)) throw new ActionError("Forbidden");
+  assertCanWrite(session);
   const orgId = session.organization!.id;
   const supabase = await createClient();
   // `.select` ради счётчика: политика удаления узкая, и DELETE без совпадений
@@ -256,7 +259,7 @@ export async function deleteInsuranceFile(id: string, policyId: string) {
     .eq("id", id)
     .eq("organization_id", orgId)
     .maybeSingle();
-  if (!row) throw new Error("Not found");
+  if (!row) throw new ActionError("notFound");
 
   // Сначала файл, потом ссылка на него: если бакет откажет, строка останется на
   // месте и человек увидит ошибку. В обратном порядке отказ бакета оставлял бы

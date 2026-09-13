@@ -2,7 +2,7 @@ import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasModuleAccess, isAdmin, canWrite } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
@@ -167,7 +167,7 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
         urls={fileUrls}
         locale={locale}
         canEdit={canEdit}
-        canDelete={isAdmin(session)}
+        canDelete={isAdmin(session) && canWrite(session)}
       />
 
       <PremiumHistory

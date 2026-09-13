@@ -384,7 +384,7 @@ export async function archiveVehicle(vehicleId: string) {
     .eq("organization_id", orgId)
     .single();
 
-  if (!vehicle) throw new Error("Vehicle not found");
+  if (!vehicle) throw new ActionError("notFound");
 
   const { data: replacementId } = await supabase.rpc(
     "suggest_replacement_vehicle",
@@ -460,7 +460,7 @@ export async function reportBreakdown(input: {
     .eq("id", input.vehicleId)
     .eq("organization_id", orgId)
     .single();
-  if (!vehicle) throw new Error("Vehicle not found");
+  if (!vehicle) throw new ActionError("notFound");
 
   // 1. Сменить статус.
   await supabase

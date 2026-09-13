@@ -12,6 +12,7 @@ import { ThemeSwitcher } from "@/components/layout/theme-switcher";
 import { StyleSwitcher } from "@/components/layout/style-switcher";
 import { InspectionIntervalForm } from "@/components/settings/inspection-interval-form";
 import { TimezoneForm } from "@/components/settings/timezone-form";
+import { OrgNameForm } from "@/components/settings/org-name-form";
 import { SupportSection } from "@/components/settings/support-section";
 import { AvvAcceptForm } from "@/components/settings/avv-accept-form";
 import { CredentialField } from "@/components/settings/credential-field";
@@ -74,7 +75,8 @@ export default async function SettingsPage() {
     const { data: events } = await supabase
       .from("ai_usage_events")
       .select("user_id, input_tokens, output_tokens")
-      .eq("organization_id", session.organization.id)
+      // Расход ИИ — на компании (128): события лежат на головной.
+      .eq("organization_id", session.company?.id ?? session.organization.id)
       .gte("created_at", monthStart.toISOString());
     const agg = new Map<string, { tokens: number; count: number }>();
     for (const ev of events ?? []) {
@@ -152,6 +154,12 @@ export default async function SettingsPage() {
         <p className="mb-2 text-sm font-medium">{t(locale, "interfaceStyle")}</p>
         <StyleSwitcher current={uiStyle} />
       </section>
+      {isAdmin(session) && session.membership && session.organization.parent_id === null && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium">{t(locale, "orgName")}</p>
+          <OrgNameForm value={session.organization.name} />
+        </section>
+      )}
       {isAdmin(session) && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium">{t(locale, "inspectionInterval")}</p>

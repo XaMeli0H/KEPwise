@@ -64,7 +64,7 @@ export const DATASETS: Dataset[] = [
     module: "fleet",
     purpose: "Документы машин и их сроки: Zulassung, HU, лизинг и прочее.",
     columns:
-      "plate_number text, doc_type text (registration|accounting_control|insurance|tuv_hu|leasing|other), " +
+      "plate_number text, doc_type text (registration|accounting_control|insurance|tuv_hu|leasing|warranty|maintenance_package|other), " +
       "issued_on date, expires_on date, days_left int (минус — просрочен)",
   },
   {

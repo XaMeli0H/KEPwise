@@ -12,7 +12,7 @@ export type Theme = (typeof THEMES)[number];
 
 export async function setTheme(theme: Theme) {
   if (!(THEMES as readonly string[]).includes(theme)) {
-    throw new Error("Unsupported theme");
+    throw new ActionError("error");
   }
   const session = await getSessionContext();
   if (!session) throw new ActionError("Unauthorized");
@@ -41,7 +41,7 @@ export type UiStyle = (typeof STYLES)[number];
 
 export async function setStyle(style: UiStyle) {
   if (!(STYLES as readonly string[]).includes(style)) {
-    throw new Error("Unsupported style");
+    throw new ActionError("error");
   }
   const session = await getSessionContext();
   if (!session) throw new ActionError("Unauthorized");

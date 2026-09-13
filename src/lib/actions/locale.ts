@@ -12,7 +12,7 @@ export async function setLocale(locale: Locale) {
   const session = await getSessionContext();
   if (!session) throw new ActionError("Unauthorized");
   if (!(LOCALES as string[]).includes(locale)) {
-    throw new Error("Unsupported locale");
+    throw new ActionError("error");
   }
   const supabase = await createClient();
   const { error } = await supabase

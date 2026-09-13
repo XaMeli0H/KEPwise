@@ -1,5 +1,6 @@
 // Смена статуса карты: заблокировать / разблокировать / отметить утерянной.
 // Утеря и блокировка снимают держателя — карта физически «не на руках».
+// «В архив» — для заведённой по ошибке: из списков уходит, передачи остаются.
 "use client";
 
 import { useRouter } from "next/navigation";
@@ -38,7 +39,7 @@ export function CardStatusButtons({
           {t("fcBlock")}
         </button>
       )}
-      {status !== "lost" && (
+      {status !== "lost" && status !== "archived" && (
         <button
           type="button"
           disabled={pending}
@@ -46,6 +47,16 @@ export function CardStatusButtons({
           className={`${btn} text-danger`}
         >
           {t("fcMarkLost")}
+        </button>
+      )}
+      {/* Заведённая по ошибке карта: удаления нет (передачи — история), есть архив. */}
+      {status === "archived" ? (
+        <button type="button" disabled={pending} onClick={() => set("active")} className={btn}>
+          {t("activate")}
+        </button>
+      ) : (
+        <button type="button" disabled={pending} onClick={() => set("archived")} className={btn} title={t("fcArchiveHint")}>
+          {t("fcArchive")}
         </button>
       )}
     </div>

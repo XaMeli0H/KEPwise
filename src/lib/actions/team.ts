@@ -58,8 +58,8 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
     .eq("id", memberId)
     .in("organization_id", companyIds)
     .maybeSingle();
-  if (!target) throw new Error("Not found");
-  if (target.is_owner) throw new Error("Cannot change owner access");
+  if (!target) throw new ActionError("notFound");
+  if (target.is_owner) throw new ActionError("forbidden");
 
   // Право «Администрирование» выдаёт/снимает только владелец (или платформенный админ).
   const next: ModuleAccess = { ...moduleAccess };
@@ -104,10 +104,15 @@ async function userConfinedToCompany(
   userId: string,
   depotIds: string[],
 ): Promise<boolean> {
-  const [{ data: platform }, { data: outside }] = await Promise.all([
+  const [{ data: platform, error: pErr }, { data: outside, error: oErr }] = await Promise.all([
     admin.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle(),
     admin.from("organization_members").select("id").eq("user_id", userId).not("organization_id", "in", `(${depotIds.join(",")})`).limit(1),
   ]);
+  // Fail-closed: не смогли проверить — считаем, что человек может быть чужим.
+  if (pErr || oErr) {
+    console.error("[team/userConfinedToCompany]", pErr?.message ?? oErr?.message);
+    return false;
+  }
   return !platform && !(outside?.length);
 }
 
@@ -217,7 +222,12 @@ async function inviteToOrg(
       : mErr.message.includes("user_belongs_elsewhere")
         ? "errUserBelongsElsewhere"
         : "error";
-    return { ok: false, invited: true, error: code };
+    // Аккаунт без членства — мёртвый: повторное приглашение упрётся в
+    // «адрес занят», а войти ему некуда. Сносим (он наш: членств не было),
+    // чтобы админ мог просто попробовать снова.
+    const { error: dErr } = await admin.auth.admin.deleteUser(data.user.id);
+    if (dErr) console.error("[team/inviteToOrg] cleanup failed:", dErr.message);
+    return { ok: false, invited: !!dErr, error: code };
   }
   revalidatePath("/settings/team");
   return { ok: true, invited: true, userId: data.user.id };
@@ -511,8 +521,8 @@ export async function setMemberActive(memberId: string, active: boolean) {
     .eq("id", memberId)
     .in("organization_id", session.depots.map((d) => d.id))
     .maybeSingle();
-  if (!target) throw new Error("Not found");
-  if (target.is_owner) throw new Error("Cannot deactivate owner");
+  if (!target) throw new ActionError("notFound");
+  if (target.is_owner) throw new ActionError("forbidden");
 
   // Аккаунт отключается во всей компании, не в одном депо (127).
   const { error } = await supabase.rpc("company_set_member_active", {

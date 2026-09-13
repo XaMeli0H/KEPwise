@@ -130,6 +130,8 @@ export interface VacationOpts {
   contractSince?: string | null;
   /** Служебная поправка. Её больше не вводят руками — см. adjustmentForBalance. */
   adjustment?: number | null;
+  /** Год поправки (129): в другом году она не применяется; null — как раньше. */
+  adjustmentYear?: number | null;
   /** false = полный годовой лимит с первого дня, без пропорции за год приёма. */
   prorated?: boolean;
 }
@@ -149,7 +151,9 @@ export function remainingVacation(
 ): number | null {
   const ent = proratedEntitlement(entitlement, opts?.employedSince, year, opts);
   if (ent == null) return null;
-  return ent + (opts?.adjustment ?? 0) - vacationDaysUsed(leaves, year, opts);
+  const adjustment =
+    opts?.adjustmentYear != null && opts.adjustmentYear !== year ? 0 : (opts?.adjustment ?? 0);
+  return ent + adjustment - vacationDaysUsed(leaves, year, opts);
 }
 
 /**

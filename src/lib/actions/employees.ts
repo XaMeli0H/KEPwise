@@ -75,6 +75,23 @@ export async function addEmployeeFormAction(
   const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
   const balanceRaw = String(formData.get("vacation_balance") ?? "").trim();
   const prorated = formData.get("vacation_prorated") !== null;
+  // Год — по поясу фирмы: в новогоднюю ночь UTC ещё в прошлом году, и
+  // поправка считалась против него.
+  const orgYear = Number(todayIn(session.organization!.timezone).slice(0, 4));
+  // Отпусков у нового сотрудника ещё нет, поэтому поправка = введённый
+  // остаток минус то, что начислено на сегодня.
+  const newAdjustment = parseNumber(balanceRaw) != null
+    ? Math.round(
+        adjustmentForBalance(
+          parseNumber(balanceRaw)!,
+          vacationRaw ? roundOrNull(parseNumber(vacationRaw)) : null,
+          [],
+          orgYear,
+          // Практика без контракта — начисление 0 (contractSince: null), как в карточке.
+          { employedSince: employedSince || null, prorated, contractSince: employedSince || (internshipStartedOn ? null : undefined) },
+        ),
+      )
+    : 0;
   const jobRole = String(formData.get("job_role") ?? "driver") as JobRole;
   if (!fullName) return { error: "addFailed" };
   // Кадровые номера проверяем и на сервере: браузерная проверка снимается
@@ -96,22 +113,9 @@ export async function addEmployeeFormAction(
     notes: String(formData.get("notes") ?? "").trim(),
     vacation_days_per_year: vacationRaw ? roundOrNull(parseNumber(vacationRaw)) : null,
     vacation_prorated: prorated,
-    // Отпусков у нового сотрудника ещё нет, поэтому поправка = введённый
-    // остаток минус то, что начислено на сегодня.
-    vacation_days_adjustment: parseNumber(balanceRaw) != null
-      ? Math.round(
-          adjustmentForBalance(
-            parseNumber(balanceRaw)!,
-            vacationRaw ? roundOrNull(parseNumber(vacationRaw)) : null,
-            [],
-            // Год — по поясу фирмы: в новогоднюю ночь UTC ещё в прошлом году, и
-            // поправка считалась против него.
-            Number(todayIn(session.organization!.timezone).slice(0, 4)),
-            // Практика без контракта — начисление 0 (contractSince: null), как в карточке.
-            { employedSince: employedSince || null, prorated, contractSince: employedSince || (internshipStartedOn ? null : undefined) },
-          ),
-        )
-      : 0,
+    vacation_days_adjustment: newAdjustment,
+    // Поправка — только на этот год (129): в январе она не переезжает.
+    vacation_adjustment_year: newAdjustment === 0 ? null : orgYear,
     ...personalIds.values,
   });
   if (error) {
@@ -157,6 +161,8 @@ export async function setEmployeeDetails(input: {
    * (adjustmentForBalance). Форма спрашивает остаток, а не дельту.
    */
   vacation_days_adjustment?: number;
+  /** Год поправки (129); null — поправки нет. */
+  vacation_adjustment_year?: number | null;
 }) {
   const session = await requireEmployeeAccess();
   const supabase = await createClient();
@@ -206,6 +212,8 @@ export async function setEmployeeDetails(input: {
   if (input.vacation_prorated !== undefined) patch.vacation_prorated = input.vacation_prorated;
   if (input.vacation_days_adjustment !== undefined)
     patch.vacation_days_adjustment = input.vacation_days_adjustment;
+  if (input.vacation_adjustment_year !== undefined)
+    patch.vacation_adjustment_year = input.vacation_adjustment_year;
   const { error } = await supabase
     .from("employees")
     .update(patch)

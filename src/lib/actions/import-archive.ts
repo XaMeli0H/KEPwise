@@ -97,7 +97,7 @@ async function loadRun(runId: string) {
     .eq("id", runId)
     .eq("organization_id", orgId)
     .maybeSingle<ImportRun>();
-  if (!run) throw new Error("Not found");
+  if (!run) throw new ActionError("notFound");
   return { session, supabase, orgId, run };
 }
 
@@ -212,7 +212,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
 
   // Права проверяем до заявки: заявка необратима, а отказ по правам должен
   // оставлять загрузку откатываемой.
-  if (missingModule(session, byTable)) throw new Error("no permission");
+  if (missingModule(session, byTable)) throw new ActionError("forbidden");
   if (!snapshots.length || byTable.size === 0) throw new ActionError("nothing_to_rollback");
   // Быстрый ответ на понятную причину, чтобы человек увидел «уже откачено», а
   // не безымянный отказ заявки.

@@ -3,7 +3,7 @@ import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
-import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import { resolveLocale, t } from "@/lib/i18n/messages";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/components/ui/app-icon";
 import { PolicyForm } from "@/components/insurance/policy-form";
@@ -52,13 +52,11 @@ export default async function InsurancePage({
   );
 
   // В реестре — полисы фирмы и флотский (12.09). Полисы отдельных машин
-  // живут в карточке машины; здесь они свёрнуты внизу, чтобы заведённые
-  // раньше не стали недостижимыми.
+  // живут в карточке машины и на этой странице не показываются (13.09).
   const groups = [
     { scope: "company" as const, titleKey: "insScopeCompany" },
     { scope: "fleet" as const, titleKey: "insScopeFleet" },
   ];
-  const vehicleRows = rows.filter((p) => p.scope === "vehicle");
   // Полис машины заводят из её карточки: ?add=1&vehicle=<id> предвыбирает машину.
   const defaultVehicleId = sp.vehicle && (vehicles ?? []).some((v) => v.id === sp.vehicle) ? sp.vehicle : null;
 
@@ -122,24 +120,8 @@ export default async function InsurancePage({
         );
       })}
 
-      {vehicleRows.length > 0 && (
-        <details className="group rounded-2xl bg-card p-4 shadow-sm">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
-            {tFormat(locale, "insVehiclePolicies", { n: vehicleRows.length })}
-            <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
-          </summary>
-          <div className="mt-3 space-y-2">
-            {vehicleRows.map((p) => (
-              <PolicyRow
-                key={p.id}
-                policy={p}
-                vehicleLabel={p.vehicle_id ? (plateById.get(p.vehicle_id) ?? null) : null}
-                locale={locale}
-              />
-            ))}
-          </div>
-        </details>
-      )}
+      {/* Полисы машин здесь не показываем (решение 13.09): они живут в карточке
+          машины и заводятся оттуда (?add=1&vehicle=). */}
     </div>
   );
 }

@@ -5,8 +5,20 @@ import { useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { AppIcon } from "@/components/ui/app-icon";
 
-/** Меню «⋯» в шапке авто: добавить задачу / документ, редактировать. */
-export function VehicleActionsMenu({ vehicleId }: { vehicleId: string }) {
+/**
+ * Меню «⋯» в шапке авто: добавить задачу / документ, редактировать. Пункты —
+ * по правам: тот, кто может только документы (мастерская), не видит «Изменить»
+ * и «Задачу», иначе форма открывалась и отказывала уже при сохранении.
+ */
+export function VehicleActionsMenu({
+  vehicleId,
+  canEditFleet,
+  canEditDocs,
+}: {
+  vehicleId: string;
+  canEditFleet: boolean;
+  canEditDocs: boolean;
+}) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const base = `/fleet/${vehicleId}`;
@@ -31,21 +43,27 @@ export function VehicleActionsMenu({ vehicleId }: { vehicleId: string }) {
             role="menu"
             className="absolute right-0 z-50 mt-1 w-56 rounded-xl border border-border bg-card p-1 shadow-lg"
           >
-            <Link href={`${base}?add=task`} className={item} onClick={() => setOpen(false)}>
-              <AppIcon name="plus" className="size-4.5 shrink-0" /> {t("addTask")}
-            </Link>
-            <Link href={`${base}?add=doc`} className={item} onClick={() => setOpen(false)}>
-              <AppIcon name="file" className="size-4.5 shrink-0" /> {t("addDocument")}
-            </Link>
+            {canEditFleet && (
+              <Link href={`${base}?add=task`} className={item} onClick={() => setOpen(false)}>
+                <AppIcon name="plus" className="size-4.5 shrink-0" /> {t("addTask")}
+              </Link>
+            )}
+            {canEditDocs && (
+              <Link href={`${base}?add=doc`} className={item} onClick={() => setOpen(false)}>
+                <AppIcon name="file" className="size-4.5 shrink-0" /> {t("addDocument")}
+              </Link>
+            )}
             <Link href={`/inspection/${vehicleId}`} className={item} onClick={() => setOpen(false)}>
               <AppIcon name="inspection" className="size-4.5 shrink-0" /> {t("inspectionRecord")}
             </Link>
             <Link href={`${base}/history`} className={item} onClick={() => setOpen(false)}>
               <AppIcon name="clock" className="size-4.5 shrink-0" /> {t("vehicleHistory")}
             </Link>
-            <Link href={`${base}?edit=1`} className={item} onClick={() => setOpen(false)}>
-              <AppIcon name="pencil" className="size-4.5 shrink-0" /> {t("editVehicle")}
-            </Link>
+            {canEditFleet && (
+              <Link href={`${base}?edit=1`} className={item} onClick={() => setOpen(false)}>
+                <AppIcon name="pencil" className="size-4.5 shrink-0" /> {t("editVehicle")}
+              </Link>
+            )}
           </div>
         </>
       )}

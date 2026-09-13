@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-12T21:12:38.746Z",
+  "generatedAt": "2026-09-12T23:51:44.082Z",
   "routes": [
     {
       "route": "/cards",
@@ -93,7 +93,9 @@
       "file": "src/app/(app)/daily/page.tsx",
       "params": [],
       "modules": [
-        "claims"
+        "claims",
+        "inspection",
+        "fleet"
       ],
       "redirects": true
     },
@@ -244,7 +246,10 @@
       "params": [],
       "modules": [
         "fleet",
-        "fuel"
+        "fuel",
+        "hr",
+        "scheduling",
+        "inspection"
       ],
       "redirects": true
     },
@@ -445,9 +450,7 @@
         "scheduling",
         "fuel",
         "compliance",
-        "insurance",
-        "inspection",
-        "fleet"
+        "insurance"
       ],
       "redirects": true
     },
@@ -908,7 +911,7 @@
       "file": "team.ts",
       "tables": [],
       "ops": [],
-      "guard": "делегирует:resolveMemberUser",
+      "guard": "requireAdmin",
       "helper": false
     },
     {
@@ -1257,7 +1260,8 @@
       "file": "team.ts",
       "tables": [
         "employees",
-        "organization_members"
+        "organization_members",
+        "platform_admins"
       ],
       "ops": [
         "update"
@@ -1819,7 +1823,7 @@
       "file": "team.ts",
       "tables": [],
       "ops": [],
-      "guard": "делегирует:resolveMemberUser",
+      "guard": "requireAdmin",
       "helper": false
     },
     {
@@ -2199,6 +2203,18 @@
       "helper": false
     },
     {
+      "name": "setOrgName",
+      "file": "organization.ts",
+      "tables": [
+        "organizations"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "setOrgSecret",
       "file": "platform.ts",
       "tables": [
@@ -2563,6 +2579,7 @@
       "file": "team.ts",
       "tables": [
         "organization_members",
+        "platform_admins",
         "profiles"
       ],
       "ops": [],

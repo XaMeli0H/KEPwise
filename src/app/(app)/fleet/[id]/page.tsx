@@ -299,7 +299,9 @@ export default async function VehicleDetailPage({
             <AppIcon name="wrench" className="inline size-3.5 -translate-y-px" /> {t(locale, "damageInspection")}
           </Link>
         )}
-        {(canEditFleet || canEditDocs) && <VehicleActionsMenu vehicleId={id} />}
+        {(canEditFleet || canEditDocs) && (
+          <VehicleActionsMenu vehicleId={id} canEditFleet={canEditFleet} canEditDocs={canEditDocs} />
+        )}
       </div>
 
       <div className="mb-4 flex gap-2">

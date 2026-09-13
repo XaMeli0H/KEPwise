@@ -131,6 +131,14 @@ export async function runTelematicsSweep(): Promise<{
     .select("organization_id")
     .eq("status", "read_only");
   const readOnly = new Set((readOnlySubs ?? []).map((s) => s.organization_id as string));
+  // Подписка — на компании: депо read_only-компании тоже не тянем (127/128).
+  if (readOnly.size) {
+    const { data: depots } = await admin
+      .from("organizations")
+      .select("id, parent_id")
+      .in("parent_id", [...readOnly]);
+    for (const d of depots ?? []) readOnly.add(d.id as string);
+  }
   let updated = 0;
   let errors = 0;
   for (const c of connections ?? []) {

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext } from "@/lib/auth/session";
+import { getSessionContext, isAdmin } from "@/lib/auth/session";
 import { isValidFeedbackPhotoPath } from "@/lib/feedback/paths";
 
 const MAX_PHOTOS = 8;
@@ -43,7 +43,9 @@ export async function submitFeedback(
   if (insertErr) return { ok: false, error: "error" };
 
   // «Решить проблему» + согласие → включаем доступ провайдера.
-  if (kind === "problem" && formData.get("consent") === "on") {
+  // Согласие — административное решение клиента: обычный сотрудник или
+  // провайдер в сессии поддержки его дать не может (13.09).
+  if (kind === "problem" && formData.get("consent") === "on" && isAdmin(session) && session.membership) {
     await supabase
       .from("organizations")
       .update({ support_access_enabled: true, support_consent_at: new Date().toISOString() })

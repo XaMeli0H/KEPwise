@@ -554,8 +554,8 @@ export async function markFeedbackHandled(id: string, handled: boolean) {
 // только платформенный админ. null = вернуться к дефолту функции.
 export async function setAiFeatureModel(feature: AiFeature, model: string | null) {
   await requirePlatform();
-  if (!AI_FEATURES.includes(feature)) throw new Error("Invalid feature");
-  if (model !== null && !isAllowedAiModel(model)) throw new Error("Invalid model");
+  if (!AI_FEATURES.includes(feature)) throw new ActionError("error");
+  if (model !== null && !isAllowedAiModel(model)) throw new ActionError("error");
   const admin = createAdminClient();
   const { error } = model
     ? await admin
@@ -599,7 +599,7 @@ export async function setOrgLimit(orgId: string, limit: number) {
 export async function setOrgCarrier(orgId: string, carrier: string) {
   const session = await requirePlatform();
   const value = carrier.trim().slice(0, 40);
-  if (!value) throw new Error("Empty carrier");
+  if (!value) throw new ActionError("error");
   const admin = createAdminClient();
   const { error } = await admin
     .from("organizations")

@@ -159,7 +159,7 @@ export const TOOLS: AssistantTool[] = [
     module: "compliance",
     mode: "read",
     description:
-      "Статистика Marktzugang (доступ на рынок, § 6 PostG): парк по классам (N1/N2/…), персонал по типам занятости, у каких водителей нет действующего KEP-Ausweis, статусы девяти справок (Nachweise), статус регистрации в Anbieterverzeichnis Bundesnetzagentur, процент готовности и покрытие § 2a-уведомлений.",
+      "Статистика Marktzugang (доступ на рынок, § 6 PostG): парк по классам (N1/N2/…), персонал по типам занятости, статусы девяти справок (Nachweise), статус регистрации в Anbieterverzeichnis Bundesnetzagentur, процент готовности и покрытие § 2a-уведомлений.",
     input_schema: { type: "object", properties: {} },
   },
   {

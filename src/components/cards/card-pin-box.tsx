@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { saveCardPin, showCardPin } from "@/lib/actions/cards";
 import { Spinner } from "@/components/ui/spinner";
@@ -30,7 +31,7 @@ export function CardPinBox({
   const reveal = () =>
     start(async () => {
       setError(null);
-      const r = await showCardPin(cardId);
+      const r = await showCardPin(cardId).catch((e: unknown) => ({ ok: false as const, error: errorCode(e), pin: null }));
       if (!r.ok || !r.pin) {
         setError(tError(r.error));
         return;
@@ -68,7 +69,7 @@ export function CardPinBox({
               {t("fcPinHide")}
             </button>
           </div>
-        ) : (
+        ) : canEdit ? (
           <button
             type="button"
             onClick={reveal}
@@ -78,6 +79,9 @@ export function CardPinBox({
             {pending && <Spinner />}
             {t("fcPinShow")}
           </button>
+        ) : (
+          // Показ PIN — это выдача карты (журнал просмотров): роль «просмотр» его не видит.
+          <p className="text-sm text-muted-foreground">{t("fcPinNotSet")}</p>
         )
       ) : (
         <p className="text-sm text-muted-foreground">{t("fcPinNotSet")}</p>

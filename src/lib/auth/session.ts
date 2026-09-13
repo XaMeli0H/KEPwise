@@ -67,10 +67,13 @@ export const getSessionContext = cache(
     // через куку (вкл. свою фирму); без куки — кабинет.
     // Один запрос на путь: кука валидируется сразу загрузкой полной строки организации.
     let activeOrgId = isPlatformAdmin ? null : resolveActiveOrg(memberships, cookieOrg);
-    let organization: (Organization & { subscriptions?: Subscription[] | null }) | null = null;
+    // PostgREST при уникальном индексе отдаёт вложение ОБЪЕКТОМ, а не массивом:
+    // чтение как `[0]` молча выключало биллинг-гейт (финальный прогон 13.09).
+    type WithSub = Organization & { subscriptions?: Subscription[] | Subscription | null };
+    let organization: WithSub | null = null;
     // Головная организация активного депо: подписка, AVV и доступ провайдера
     // живут на ней. Для головной — она сама.
-    let head: (Organization & { subscriptions?: Subscription[] | null }) | null = null;
+    let head: WithSub | null = null;
     if (isPlatformAdmin) {
       if (cookieOrg) {
         const { data } = await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", cookieOrg).maybeSingle();
@@ -163,11 +166,12 @@ export const getSessionContext = cache(
     // Подписка — на компании: у депо берём строку головной (127).
     let billing: BillingContext | null = null;
     if (organization) {
-      const subRows = (head ?? organization).subscriptions;
+      const raw = (head ?? organization).subscriptions;
+      const sub = Array.isArray(raw) ? (raw[0] ?? null) : (raw ?? null);
       delete organization.subscriptions;
       if (head) delete head.subscriptions;
       try {
-        billing = deriveBillingContext(subRows?.[0] ?? null, new Date());
+        billing = deriveBillingContext(sub, new Date());
       } catch (e) {
         billing = grandfatheredContext();
         void notifyBillingReadError(organization.id, e instanceof Error ? e.message : String(e));
@@ -221,7 +225,8 @@ export function hasModuleAccess(session: SessionContext, module: string): boolea
 // Семантика ОБРАТНАЯ обычным модулям: ключа 'ai' нет → доступ ЕСТЬ
 // (обратная совместимость), 'none' → владелец выключил. Админ — всегда.
 export function hasAiAccess(session: SessionContext): boolean {
-  if (session.isPlatformAdmin) return true;
+  // Наблюдатель без сессии поддержки только читает — квоту клиента не тратит.
+  if (session.isPlatformAdmin) return !session.observerMode || session.supportMode;
   const m = session.membership;
   if (!m) return false;
   if (m.is_owner || m.module_access?.admin === "edit") return true;

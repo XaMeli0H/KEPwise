@@ -350,7 +350,7 @@ export default async function EmployeesPage({
           shown.map(card)
         ) : (
           <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
-            {t(locale, "noEmployees")}
+            {t(locale, statusFilter ? "noEmployeesForFilter" : "noEmployees")}
           </p>
         )}
       </div>

@@ -250,6 +250,7 @@ export default async function EmployeeDetailPage({
   const remaining = remainingVacation(e.vacation_days_per_year, leavesThisYear, year, {
     ...vacationOpts,
     adjustment: e.vacation_days_adjustment,
+    adjustmentYear: e.vacation_adjustment_year,
   });
   const age = ageYears(e.birth_date, today);
   const seniority = tenure(e.employed_since, today);
@@ -307,6 +308,7 @@ export default async function EmployeeDetailPage({
       vacation_days_per_year: entitlement == null ? null : Math.round(entitlement),
       vacation_prorated: prorated,
       vacation_days_adjustment: adjustmentDays,
+      vacation_adjustment_year: adjustmentDays === 0 ? null : year,
     });
     // Правка — отдельный экран, и «Сохранить» его закрывает: человек хочет
     // увидеть карточку с новыми данными, а не ту же форму ещё раз.
@@ -362,7 +364,11 @@ export default async function EmployeeDetailPage({
             label: t(locale, "vacationEntitlement"),
             value: tFormat(locale, "vacationRemaining", { remaining, total: e.vacation_days_per_year ?? 0 }),
           }]
-        : []),
+        // Норма не задана — говорим об этом, а не молчим: «остатка нет» и
+        // «не заполнили» выглядят одинаково только для того, кто заполнял.
+        : e.vacation_days_per_year == null && !e.archived_at
+          ? [{ label: t(locale, "vacationEntitlement"), value: t(locale, "vacationNotSet") }]
+          : []),
     ...(e.address ? [{ label: t(locale, "address"), value: e.address, copy: e.address }] : []),
     // В буфер — без пробелов: так ждут формы банков и Lohnbüro.
     ...(e.tax_id ? [{ label: t(locale, "taxId"), value: formatTaxId(e.tax_id), copy: e.tax_id }] : []),

@@ -607,6 +607,10 @@ async function importCardsSection(
       continue;
     }
     if (r.update && r.record_id) {
+      // Держатель — и при обновлении: раньше колонка «Водитель» работала только
+      // для новых карт, и повторная загрузка оставляла все карты без держателя.
+      const holderId = r.holder_ref ? employees.get(norm(r.holder_ref)) : undefined;
+      if (r.holder_ref && !holderId) out.errors.push(`${number}: employee not found — ${r.holder_ref}`);
       const err = await updateRow(supabase, "fuel_cards", orgId, r.record_id, {
         card_number: number,
         provider: r.provider,
@@ -615,6 +619,7 @@ async function importCardsSection(
         consumption_norm: r.consumption_norm,
         monthly_limit_liters: r.monthly_limit_liters,
         fuel_type: r.fuel_type,
+        current_holder_id: holderId,
         note: r.note,
       }, clearPatch("cards", r.cleared ?? []), archive);
       if (err) {
