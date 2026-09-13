@@ -19,6 +19,12 @@
 begin;
 set local lock_timeout = '5s';
 
+-- Облако (13.09): на vehicle_documents есть check-ограничение
+-- vehicle_documents_doc_type_check со СТАРЫМ списком типов — его нет ни в одной
+-- миграции и нет локально (создано мимо миграций). Оно дублирует enum и режет
+-- 'warranty' из 122. Снимаем: типы держит сам enum vehicle_document_type.
+alter table public.vehicle_documents drop constraint if exists vehicle_documents_doc_type_check;
+
 alter table public.vehicles add column if not exists trim text;
 comment on column public.vehicles.trim is 'Исполнение: поколение, рестайлинг, кузов (L2H2). Свободный текст, из каталога — подпись поколения.';
 
