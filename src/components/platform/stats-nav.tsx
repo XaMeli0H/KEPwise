@@ -16,14 +16,14 @@ export function StatsNav() {
   const { t } = useI18n();
   const pathname = usePathname();
   return (
-    <nav className="flex flex-wrap gap-2" aria-label={t("statsTitle")}>
+    <nav className="grid grid-cols-2 gap-1 rounded-2xl bg-card p-1 shadow-sm" aria-label={t("statsTitle")}>
       {TABS.map(([href, key]) => {
         const active = pathname === href;
         return (
           <Link
             key={href}
             href={href}
-            className={`min-h-9 rounded-full px-3 py-1.5 text-sm font-medium ${active ? "bg-accent text-accent-foreground" : "border border-border text-foreground hover:bg-muted"}`}
+            className={`flex min-h-10 items-center justify-center rounded-xl px-3 text-sm font-medium ${active ? "bg-accent text-accent-foreground" : "text-foreground hover:bg-muted"}`}
           >
             {t(key)}
           </Link>
