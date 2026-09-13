@@ -153,6 +153,24 @@ export async function setOrgTimezone(timezone: string) {
   revalidatePath("/", "layout");
 }
 
+// Какие дни списываются из отпуска (134) — только админ-область.
+export async function setOrgVacationWeek(week: string) {
+  const session = await getSessionContext();
+  if (!session || !isAdmin(session) || !session.organization) throw new ActionError("Forbidden");
+  assertCanWrite(session);
+  if (week !== "mon_fri" && week !== "mon_sat") throw new ActionError("error");
+  const supabase = await createClient();
+  // Настройка компании, а не локации: остаток у человека один, где бы он ни числился.
+  const { data, error } = await supabase
+    .from("organizations")
+    .update({ vacation_week: week })
+    .eq("id", session.company?.id ?? session.organization.id)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+  revalidatePath("/", "layout");
+}
+
 // Периодичность обходов (месяцы) — только админ-область.
 export async function setInspectionInterval(months: number) {
   const session = await getSessionContext();

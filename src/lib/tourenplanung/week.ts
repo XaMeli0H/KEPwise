@@ -1,0 +1,66 @@
+// src/lib/tourenplanung/week.ts — неделя плана туров: понедельник, дни,
+// номер недели. Чистые функции над ISO-датами YYYY-MM-DD (сравниваются
+// лексикографически, арифметика в UTC, чтобы летнее время не сдвигало день).
+import type { VacationWeek } from "@/types/database";
+
+const DAY_MS = 86_400_000;
+
+export function addDays(iso: string, n: number): string {
+  const t = Date.parse(`${iso}T00:00:00Z`);
+  return new Date(t + n * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** 0 = вс … 6 = сб. */
+export function weekday(iso: string): number {
+  return new Date(Date.parse(`${iso}T00:00:00Z`)).getUTCDay();
+}
+
+/** Понедельник недели, в которой лежит день. */
+export function mondayOf(iso: string): string {
+  const dow = weekday(iso);
+  return addDays(iso, dow === 0 ? -6 : 1 - dow);
+}
+
+/**
+ * Рабочие дни недели: пн–пт, или пн–сб у компании с рабочей субботой (134).
+ * Воскресенья в плане нет никогда.
+ */
+export function weekDays(monday: string, week: VacationWeek = "mon_fri"): string[] {
+  const n = week === "mon_sat" ? 6 : 5;
+  return Array.from({ length: n }, (_, i) => addDays(monday, i));
+}
+
+/** Номер недели по ISO 8601 (KW). */
+export function isoWeekNumber(iso: string): number {
+  const d = new Date(Date.parse(`${iso}T00:00:00Z`));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
+  return Math.ceil(((d.getTime() - yearStart) / DAY_MS + 1) / 7);
+}
+
+/**
+ * Неделя «по умолчанию»: та, в которой лежит сегодня, а если рабочие дни уже
+ * прошли (воскресенье; суббота у компании без рабочей субботы) — следующая:
+ * в выходные диспетчер планирует понедельник, а не смотрит на прошедшее.
+ */
+export function defaultWeek(today: string, week: VacationWeek = "mon_fri"): string {
+  const monday = mondayOf(today);
+  const days = weekDays(monday, week);
+  return today > days[days.length - 1] ? addDays(monday, 7) : monday;
+}
+
+/** `week=` из адреса: любая дата приводится к понедельнику; мусор — к неделе по умолчанию. */
+export function resolveWeek(param: string | undefined, today: string, week: VacationWeek = "mon_fri"): string {
+  if (param && /^\d{4}-\d{2}-\d{2}$/.test(param) && !Number.isNaN(Date.parse(`${param}T00:00:00Z`))) {
+    return mondayOf(param);
+  }
+  return defaultWeek(today, week);
+}
+
+/** `date=` из адреса: день внутри недели, иначе сегодняшний день недели или понедельник. */
+export function resolveDay(param: string | undefined, days: string[], today: string): string {
+  if (param && days.includes(param)) return param;
+  if (days.includes(today)) return today;
+  return days[0];
+}

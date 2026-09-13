@@ -11,14 +11,14 @@ import { FUEL_OVERVIEW_MONTHS, fuelWindowStart } from "@/lib/fuel/window";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import {
   NACHWEIS_RULES,
-  MA_DOC_NAME_KEY,
+  isDocRequired,
   isGueterkraftRequired,
   latestByType,
   nachweisStatus,
+  nachweisTitle,
   nachweisValidUntil,
   type NachweisCycle,
 } from "@/lib/marktzugang/nachweise";
-import { exemptionRoute, isDocRequired } from "@/lib/marktzugang/exemptions";
 import { registrationReminder } from "@/lib/marktzugang/readiness";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
@@ -133,16 +133,18 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
 // Цикл обновления → i18n-ключ maCycle<...>.
 const MA_CYCLE_KEY: Record<NachweisCycle, string> = {
   quarterly: "maCycleQuarterly",
+  half_yearly: "maCycleHalfYearly",
   yearly: "maCycleYearly",
   on_change: "maCycleOnChange",
   until_expiry: "maCycleUntilExpiry",
 };
 
-// Как и блок 6 (Zulassung) выше, getReminders(orgId) не знает locale
-// зрителя (роутинг по ответственным происходит до рендера) — строки строятся
-// фиксированной локалью "de" через те же t()/tFormat(), что и остальной i18n.
+// Имя документа — немецкое, с листа заказчика, с номером позиции (единое для
+// карточки, отчёта и ленты). Как и блок 6 (Zulassung) выше, getReminders(orgId)
+// не знает locale зрителя (роутинг по ответственным происходит до рендера) —
+// подписи строятся фиксированной локалью "de".
 function maDocName(docType: MaDocumentType): string {
-  return t("de", MA_DOC_NAME_KEY[docType]);
+  return nachweisTitle(docType);
 }
 
 function maCycleDetail(docType: MaDocumentType): string {
@@ -418,18 +420,20 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     });
   }
 
-  // 9. Marktzugang (Postgesetz §§ 4–6): справки фирмы (Nachweise) + срочность
-  // регистрации в Anbieterverzeichnis Bundesnetzagentur. В отличие от бывшей
-  // добровольной PQ-KEP-анкеты, требование действует на любую организацию —
-  // «активности» профиля здесь не проверяем (см. buildReadinessInput).
+  // 9. Marktzugang: 32 документа листа заказчика (137) + срочность регистрации
+  // в Anbieterverzeichnis Bundesnetzagentur. Требование действует на любую
+  // организацию — «активности» профиля здесь не проверяем (см. buildReadinessInput).
   {
     const [{ data: maDocs }, { data: maProfile }, { data: maActiveVehicles }] = await Promise.all([
       supabase
         .from("ma_documents")
-        .select("doc_type, issued_on, valid_until")
+        .select("doc_type, state, issued_on, valid_until, created_at")
         .eq("organization_id", orgId)
         // Свежайшая запись на тип — как в buildReadinessInput/latestByType:
         // при двух записях одного дня совпадает со страницей /marktzugang/documents.
+        // created_at нужен latestByType: документ, загруженный позже отметки
+        // «Nicht zutreffend», её вытесняет — без колонки напоминание разошлось бы
+        // со страницей.
         .order("issued_on", { ascending: false })
         .order("created_at", { ascending: false }),
       supabase
@@ -448,16 +452,17 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     );
     const typedMaDocs = (maDocs ?? []).map((d) => ({
       doc_type: d.doc_type as MaDocumentType,
+      state: d.state as "provided" | "not_applicable",
       issued_on: d.issued_on as string,
       valid_until: (d.valid_until as string | null) ?? null,
+      created_at: d.created_at as string,
     }));
-    const route = exemptionRoute(typedMaDocs, today);
     // Заявление уже подано, только если профиль есть и его статус сдвинулся с
     // «не подано» — та же трактовка, что в buildReadinessInput.
     const registrationStarted = maProfile != null && maProfile.bnetza_status !== "not_submitted";
     const latestDocs = latestByType(typedMaDocs);
     for (const docType of MA_DOCUMENT_TYPES) {
-      const required = isDocRequired(docType, route, {
+      const required = isDocRequired(docType, {
         gueterkraftRequired: gueterkraftNeeded,
         registrationStarted,
       });

@@ -9,8 +9,7 @@
 // не переписана заново).
 import type { Locale } from "@/lib/i18n/messages";
 import { t, tFormat } from "@/lib/i18n/messages";
-import { EXEMPTION_LABEL_KEY, EXEMPTIBLE_TYPES } from "@/lib/marktzugang/exemptions";
-import { MA_DOC_NAME_KEY } from "@/lib/marktzugang/nachweise";
+import { nachweisTitle } from "@/lib/marktzugang/nachweise";
 import type { NachweisStatus } from "@/lib/marktzugang/nachweise";
 import type { EmploymentType, MaRegistrationStatus } from "@/types/database";
 import type { MarktzugangReportData } from "./marktzugang-report-data";
@@ -140,12 +139,12 @@ function section3Staff(data: MarktzugangReportData, locale: Locale): string {
 function section4Documents(data: MarktzugangReportData, locale: Locale): string {
   const rows = data.documents
     .map((d) => {
-      const name = `${t(locale, MA_DOC_NAME_KEY[d.docType])}${d.label ? ` (${esc(d.label)})` : ""}`;
+      const name = `${esc(nachweisTitle(d.docType))}${d.label ? ` (${esc(d.label)})` : ""}`;
       return `<tr><td>${name}</td><td>${dateDe(d.issuedOn)}</td><td>${dateDe(d.validUntil)}</td><td>${t(locale, STATUS_KEY[d.status])}</td></tr>`;
     })
     .join("");
   return `
-  ${sect(`${t(locale, "maDocumentsTitle")} (§ 6 Abs. 2 S. 1, § 6 Abs. 3 PostG)`)}
+  ${sect(`${t(locale, "maDocumentsTitle")} (Dokument / Unterlagen — Unternehmer)`)}
   <table>
     <tr><th>${t(locale, "name")}</th><th>${t(locale, "maDocIssuedOn")}</th><th>${t(locale, "maDocValidUntilLabel")}</th><th>${t(locale, "status")}</th></tr>
     ${rows}
@@ -153,20 +152,10 @@ function section4Documents(data: MarktzugangReportData, locale: Locale): string 
 }
 
 function section5Registration(data: MarktzugangReportData, locale: Locale): string {
-  const route = data.exemptionRoute;
-  const exemptedNames =
-    route === "none" ? "—" : EXEMPTIBLE_TYPES.map((dt) => t(locale, MA_DOC_NAME_KEY[dt])).join(", ");
   const p = data.profile;
   const statusKey = p ? REG_STATUS_LABEL_KEY[p.bnetza_status] : REG_STATUS_LABEL_KEY.not_submitted;
-  // На экране (/marktzugang/documents) рядом с маршрутом всегда стоит оговорка
-  // maExemptionHint — признание PQ-сертификата по § 6 Abs. 4 S. 2 официально не
-  // подтверждено (спека, раздел 13.1). Отчёт — тот артефакт, с которым владелец
-  // садится заполнять форму ведомства, и не должен выглядеть увереннее экрана.
-  const exemptionHint = route !== "none" ? `<div class="srcnote">${t(locale, "maExemptionHint")}</div>` : "";
   return `
-  ${sect(`${t(locale, "maRegTitle")} (§ 6 Abs. 4 PostG)`)}
-  ${fieldRowHtml(t(locale, EXEMPTION_LABEL_KEY[route]), exemptedNames)}
-  ${exemptionHint}
+  ${sect(`${t(locale, "maRegTitle")} (§ 4 PostG)`)}
   ${fieldRow(t(locale, "status"), t(locale, statusKey))}
   ${fieldRow(t(locale, "maStammnummer"), p?.bnetza_stammnummer)}
   ${fieldRow(t(locale, "maAppliedOn"), dateDe(p?.bnetza_applied_on))}

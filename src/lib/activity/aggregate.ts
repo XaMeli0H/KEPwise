@@ -46,15 +46,31 @@ export function displayName(name: string): string {
   return name.startsWith("link:") ? name.slice(5) : name;
 }
 
-/** Границы календарного дня `dayIso` (YYYY-MM-DD) в поясе `tz`, как ISO-строки UTC. */
+/**
+ * Границы календарного дня `dayIso` (YYYY-MM-DD) в поясе `tz`, как ISO-строки UTC.
+ * Конец дня — локальная полночь СЛЕДУЮЩЕГО дня, а не «+24 часа»: в день
+ * перевода часов сутки длятся 25 или 23 часа, и «+24» теряло час 25.10 и
+ * засчитывало лишний 29.03. Соседние дни стыкуются без зазора и нахлёста.
+ */
 export function dayBounds(dayIso: string, tz = STATS_TZ): { from: string; to: string } {
   const [y, m, d] = dayIso.split("-").map(Number);
-  const utcMidnight = Date.UTC(y, m - 1, d);
-  // Смещение пояса в этот день: Берлин это +1 или +2 часа.
-  const offsetMin = tzOffsetMinutesAt(new Date(utcMidnight), tz);
-  const from = new Date(utcMidnight - offsetMin * 60_000);
-  const to = new Date(from.getTime() + 86_400_000);
+  const from = localMidnightUtc(y, m, d, tz);
+  // Date.UTC нормализует переполнение дня сам (31 → 1 следующего месяца).
+  const next = new Date(Date.UTC(y, m - 1, d + 1));
+  const to = localMidnightUtc(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), tz);
   return { from: from.toISOString(), to: to.toISOString() };
+}
+
+/**
+ * Момент UTC, когда в поясе `tz` наступает полночь календарного дня y-m-d.
+ * Два прохода: смещение сначала берём на UTC-полночь, затем уточняем на
+ * найденный момент — на случай, если между ними лежит перевод часов.
+ */
+function localMidnightUtc(y: number, m: number, d: number, tz: string): Date {
+  const utcMidnight = Date.UTC(y, m - 1, d);
+  const firstGuess = utcMidnight - tzOffsetMinutesAt(new Date(utcMidnight), tz) * 60_000;
+  const refined = utcMidnight - tzOffsetMinutesAt(new Date(firstGuess), tz) * 60_000;
+  return new Date(refined);
 }
 
 function tzOffsetMinutesAt(at: Date, tz: string): number {

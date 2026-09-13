@@ -16,7 +16,7 @@ import {
   getMaProfile,
 } from "@/lib/marktzugang/query";
 import { buildReadinessInput, computeReadiness } from "@/lib/marktzugang/readiness";
-import { latestByType, nachweisValidUntil } from "@/lib/marktzugang/nachweise";
+import { latestByType, nachweisTitle, nachweisValidUntil } from "@/lib/marktzugang/nachweise";
 import { COMPLIANCE_REFERENCE } from "./compliance-reference";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { t, type Locale } from "@/lib/i18n/messages";
@@ -621,6 +621,7 @@ export async function executeReadTool(
           const latest = latestDocs.get(docType) ?? null;
           return {
             type: docType,
+            title: nachweisTitle(docType),
             status: readinessInput.nachweise[docType],
             validUntil: latest ? nachweisValidUntil(latest) : null,
           };

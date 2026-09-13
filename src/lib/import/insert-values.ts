@@ -11,6 +11,7 @@
 // что обслуженной) и «поставщик = Hoyer» у любой карты.
 //
 // Без I/O, поэтому инвариант проверяется тестом, а не глазами.
+import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { isJobRole } from "@/lib/personnel/job-roles";
 import { normalizeIban, normalizeSvNumber, normalizeTaxId } from "@/lib/personnel/ids";
 import { licenceCountryCode, parseLicenceCategories } from "@/lib/personnel/licence";
@@ -62,8 +63,11 @@ export function vehicleValues(orgId: string, r: VehicleCandidate, fleet: string)
   // Госномер not null и без умолчания — единственное поле, которое подставляем
   // из ярлыка строки: без него машину вообще не завести.
   const out: Values = { organization_id: orgId, plate_number: (r.plate_number || fleet).trim() };
-  put(out, "make", r.make);
-  put(out, "model", r.model);
+  // «MB Sprinter» в колонке марки → Mercedes-Benz + Sprinter: логотип и
+  // справочник живут по каноническому написанию (make-normalize).
+  const mm = normalizeMakeModel(r.make, r.model);
+  put(out, "make", r.make ? mm.make : r.make);
+  put(out, "model", mm.model || r.model);
   put(out, "year", r.year);
   put(out, "vin", r.vin);
   put(out, "tank_liters", r.tank_liters);

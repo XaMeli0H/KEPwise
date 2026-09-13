@@ -496,7 +496,14 @@ export async function deleteMember(memberId: string): Promise<{ ok: boolean; err
   // состоящий в другой компании остаётся (128).
   const { data: platform } = await admin.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle();
   if ((!others || others.length === 0) && !platform) {
-    await admin.auth.admin.deleteUser(userId);
+    // Без проверки ответа отказ GoTrue (например, триггер в БД) терялся: экран
+    // говорил «удалено», а аккаунт оставался и мог войти.
+    const { error: dErr } = await admin.auth.admin.deleteUser(userId);
+    if (dErr) {
+      console.error("[team/deleteMember] auth delete failed:", dErr.message);
+      revalidatePath("/settings/team");
+      return { ok: false, error: "error" };
+    }
   }
   revalidatePath("/settings/team");
   return { ok: true };

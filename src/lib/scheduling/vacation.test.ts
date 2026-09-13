@@ -344,3 +344,18 @@ describe("workdaysInclusive", () => {
     expect(workdaysInclusive("2026-09-14", "2026-09-14")).toBe(1);
   });
 });
+
+describe("vacation_week (134): рабочая суббота", () => {
+  it("пн–сб: неделя отпуска — 6 дней, воскресенье не списывается", () => {
+    // 2026-09-14 — понедельник, 2026-09-20 — воскресенье.
+    expect(workdaysInclusive("2026-09-14", "2026-09-20")).toBe(5);
+    expect(workdaysInclusive("2026-09-14", "2026-09-20", "mon_sat")).toBe(6);
+    expect(workdaysInclusive("2026-09-19", "2026-09-19", "mon_sat")).toBe(1); // суббота
+    expect(workdaysInclusive("2026-09-20", "2026-09-20", "mon_sat")).toBe(0); // воскресенье
+  });
+  it("остаток учитывает настройку: две недели при пн–сб — 12 дней", () => {
+    const leaves = [{ leave_type: "vacation" as const, starts_on: "2026-09-14", ends_on: "2026-09-27" }];
+    expect(remainingVacation(30, leaves, 2026)).toBe(20);
+    expect(remainingVacation(30, leaves, 2026, { week: "mon_sat" })).toBe(18);
+  });
+});

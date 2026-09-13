@@ -14,10 +14,13 @@ export function VehicleActionsMenu({
   vehicleId,
   canEditFleet,
   canEditDocs,
+  canMove = false,
 }: {
   vehicleId: string;
   canEditFleet: boolean;
   canEditDocs: boolean;
+  /** Перемещение в другую локацию (132): владелец/админ, локаций больше одной. Последним — редкое действие. */
+  canMove?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -62,6 +65,11 @@ export function VehicleActionsMenu({
             {canEditFleet && (
               <Link href={`${base}?edit=1`} className={item} onClick={() => setOpen(false)}>
                 <AppIcon name="pencil" className="size-4.5 shrink-0" /> {t("editVehicle")}
+              </Link>
+            )}
+            {canMove && (
+              <Link href={`${base}?move=1`} className={`${item} border-t border-border`} onClick={() => setOpen(false)}>
+                <AppIcon name="grid" className="size-4.5 shrink-0" /> {t("locMoveTo")}
               </Link>
             )}
           </div>

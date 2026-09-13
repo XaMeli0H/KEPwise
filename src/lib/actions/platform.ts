@@ -468,6 +468,9 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
   const { error } = await admin.from("organizations").delete().eq("id", orgId);
   if (error) return { ok: false, error: error.message };
 
+  // Отказ GoTrue раньше терялся: компания удалена, а аккаунты-сироты оставались
+  // без единой строки в логе. Считаем неудачи и говорим о них честно.
+  let authFailed = 0;
   for (const uid of userIds) {
     const { data: others } = await admin
       .from("organization_members")
@@ -475,7 +478,11 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
       .eq("user_id", uid)
       .limit(1);
     if (!others || others.length === 0) {
-      await admin.auth.admin.deleteUser(uid);
+      const { error: dErr } = await admin.auth.admin.deleteUser(uid);
+      if (dErr) {
+        authFailed++;
+        console.error("[platform/deleteOrganization] auth delete failed:", uid, dErr.message);
+      }
     }
   }
 
@@ -485,6 +492,7 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
     action: "delete_org",
   });
   revalidatePath("/platform");
+  if (authFailed) return { ok: false, error: "error" };
   return { ok: true };
 }
 

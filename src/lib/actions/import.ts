@@ -19,6 +19,7 @@ import { t, resolveLocale } from "@/lib/i18n/messages";
 import { zoneLabelKey } from "@/lib/fleet/damage-marks";
 import { aggregateFuelMonths } from "@/lib/import/aggregate";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
+import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import {
   cardValues,
   employeeValues,
@@ -480,11 +481,17 @@ async function importVehiclesSection(
       out.skipped++;
       continue;
     }
+    // «MB Sprinter» → Mercedes-Benz + Sprinter один раз на строку: и в
+    // обновление, и в справочник уходит то же, что кладёт vehicleValues при
+    // вставке; сырые make/model в базу не попадают ни одной веткой.
+    const mm = normalizeMakeModel(r.make, r.model);
+    const make = r.make ? mm.make : r.make;
+    const model = mm.model || r.model;
     if (r.update && r.record_id) {
       const err = await updateRow(supabase, "vehicles", orgId, r.record_id, {
         plate_number: r.plate_number,
-        make: r.make,
-        model: r.model,
+        make,
+        model,
         year: r.year,
         vin: r.vin,
         tank_liters: r.tank_liters,
@@ -507,7 +514,7 @@ async function importVehiclesSection(
       } else {
         out.updated = (out.updated ?? 0) + 1;
         out.created?.push({ id: r.record_id, label: fleet });
-        added.push({ make: r.make, model: r.model });
+        added.push({ make, model });
         await saveInsurance(supabase, session, orgId, r.record_id, r, out.errors, fleet, archive);
         await saveWarranty(supabase, session, orgId, r.record_id, r, out.errors, fleet, archive);
       }
@@ -557,7 +564,7 @@ async function importVehiclesSection(
       const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "vehicles", inserted.id, archive.seq());
       if (snapErr) out.errors.push(`${fleet}: ${snapErr}`);
     }
-    added.push({ make: r.make, model: r.model });
+    added.push({ make, model });
     await saveWarranty(supabase, session, orgId, inserted.id, r, out.errors, fleet, archive);
     if (r.tuv_until) {
       // TÜV/HU — срок в документах ТС; ошибка не валит импорт.

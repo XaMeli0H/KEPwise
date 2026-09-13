@@ -3,7 +3,7 @@ import { homePath } from "@/lib/auth/home";
 import { AppIcon } from "@/components/ui/app-icon";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess, canEditModule, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, canEditModule, canWrite, isAdmin } from "@/lib/auth/session";
 import { VehicleForm } from "@/components/fleet/vehicle-form";
 import { MakeLogo } from "@/components/fleet/make-logo";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
@@ -13,6 +13,7 @@ import { ArchiveVehicleButton } from "@/components/fleet/archive-vehicle-button"
 import { getDriverOccupancy } from "@/lib/fleet/occupancy";
 import { RepairForm } from "@/components/maintenance/repair-form";
 import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
+import { MoveToLocation } from "@/components/locations/move-to-location";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
 import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
@@ -49,7 +50,7 @@ export default async function VehicleDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ add?: string; edit?: string; tab?: string; rtab?: string; period?: string; year?: string; breakdown?: string }>;
+  searchParams: Promise<{ add?: string; edit?: string; tab?: string; rtab?: string; period?: string; year?: string; breakdown?: string; move?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -71,6 +72,9 @@ export default async function VehicleDetailPage({
   const canEditFleet = canEditModule(session, "fleet");
   const canEditMaint = canEditModule(session, "maintenance");
   const canEditDocs = canEditFleet || canEditMaint;
+  // Перемещение между локациями (132): владелец/админ компании, локаций больше одной.
+  // Под read-only подпиской переезд закрыт, как и любая запись (панель по ?move=1 тоже).
+  const canMove = isAdmin(session) && canWrite(session) && session.depots.length > 1;
 
   const supabase = await createClient();
   const orgId = session.organization.id;
@@ -300,9 +304,13 @@ export default async function VehicleDetailPage({
           </Link>
         )}
         {(canEditFleet || canEditDocs) && (
-          <VehicleActionsMenu vehicleId={id} canEditFleet={canEditFleet} canEditDocs={canEditDocs} />
+          <VehicleActionsMenu vehicleId={id} canEditFleet={canEditFleet} canEditDocs={canEditDocs} canMove={canMove} />
         )}
       </div>
+      {/* Перемещение в другую локацию (132) — из меню «⋯», адрес ?move=1. */}
+      {canMove && sp.move === "1" && (
+        <MoveToLocation kind="vehicle" id={id} name={vehicle.plate_number} currentId={session.organization!.id} locations={session.depots} basePath={`/fleet/${id}`} />
+      )}
 
       <div className="mb-4 flex gap-2">
         <Link href={`/fleet/${id}`} scroll={false} className={tabCls(tab === "vehicle")}>

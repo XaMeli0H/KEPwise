@@ -1,9 +1,6 @@
 src/app/(app)/complaints/page.tsx
 src/app/(app)/fleet/[id]/page.tsx
 src/app/(app)/fuel/[vehicleId]/page.tsx
-src/app/(app)/marktzugang/documents/page.tsx
-src/app/(app)/marktzugang/page.tsx
-src/app/(app)/marktzugang/subcontractors/page.tsx
 src/app/(app)/workshop/equipment/page.tsx
 src/app/(app)/workshop/warranty/page.tsx
 src/app/api/assistant/suggestions/route.ts

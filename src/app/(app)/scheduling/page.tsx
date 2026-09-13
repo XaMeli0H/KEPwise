@@ -87,6 +87,7 @@ export default async function SchedulingPage({
   // Год — по поясу фирмы: в новогоднюю ночь UTC ещё в прошлом году, и остаток
   // показывался декабрьский при январском календаре на том же экране.
   const thisYear = Number(todayIn(session.organization.timezone).slice(0, 4));
+  const vacationWeek = session.company?.vacation_week ?? session.organization.vacation_week;
   const leavesByEmployee = new Map<string, VacationLeaveLite[]>();
   for (const l of (leaves as Leave[] | null) ?? []) {
     const list = leavesByEmployee.get(l.employee_id) ?? [];
@@ -101,6 +102,7 @@ export default async function SchedulingPage({
       leavesByEmployee.get(e.id) ?? [],
       thisYear,
       {
+        week: vacationWeek,
         employedSince: e.employed_since,
         // Стажёру без контракта отпуск не начисляем — как в карточке (119).
         contractSince: vacationBase(e),
@@ -188,6 +190,7 @@ export default async function SchedulingPage({
           employees={empList}
           leaves={(leaves as Leave[] | null) ?? []}
           locale={locale}
+          vacationWeek={vacationWeek}
           showAddForm
           showList={false}
           returnTo="/scheduling"
@@ -241,6 +244,7 @@ export default async function SchedulingPage({
         employees={empList}
         leaves={(leaves as Leave[] | null) ?? []}
         locale={locale}
+        vacationWeek={vacationWeek}
         showAddForm={false}
         filterEmployeeId={filterEmp}
         canEdit={canEdit}

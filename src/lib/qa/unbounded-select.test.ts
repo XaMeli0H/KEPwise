@@ -26,6 +26,7 @@ const GROWING = [
   "vehicle_documents", "import_row_snapshots", "ai_query_log", "complaints",
   "repairs", "vehicle_inspections", "vehicle_handovers", "workshop_equipment_checks",
   "notifications", "insurance_premiums", "fuel_card_handovers", "employment_periods",
+  "tour_plan_entries",
 ];
 
 const BOUNDED = /\.(range|limit|single|maybeSingle)\(|head:\s*true/;

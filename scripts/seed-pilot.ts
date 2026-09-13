@@ -463,13 +463,13 @@ async function main() {
       if (subError) throw subError;
     }
 
-    // Nachweise (справки, § 6 Abs. 2–4 PostG): по одной записи каждого из
-    // девяти типов. zuverlaessigkeitsnachweis — свежая (issued_on < 12 мес),
-    // поэтому маршрут освобождения "zuverlaessigkeit" активен: шесть справок
-    // Abs. 2 S. 1 Nr. 1-4 и Abs. 3 гаснут как not_required на странице
-    // документов, а bnetza (обязательна, т.к. регистрация уже подана) и
-    // gueterkraft_lizenz (просроченная — маршрут "gueterkraft" НЕ активен)
-    // остаются видимыми со своим статусом. Оба состояния маршрута видны разом.
+    // Документы листа заказчика «Dokument / Unterlagen — Unternehmer» (GLS/DPD,
+    // 137): 22 записи из 32 позиций, по одной на тип — чтобы на странице были
+    // видны все состояния разом: действует, истекает, истекла, отсутствует,
+    // «Nicht zutreffend» (Beteiligungen, Gefahrgut), лицензия GüKG со сроком,
+    // введённым вручную (парк ≤3,5 т, поэтому позиция «не требуется», но запись
+    // видна), bnetza/bnetza_kontrolle обязательны, т.к. заявление в
+    // Bundesnetzagentur уже подано (bnetza_status provisional выше).
     // Проверка по наличию любой записи организации — повторный прогон seed
     // не плодит дубликаты (по образцу subId выше).
     const { data: existingDocs } = await supabase
@@ -482,21 +482,38 @@ async function main() {
       // по объединению ключей всей пачки: если бы label отсутствовал у части
       // строк, туда ушёл бы явный NULL (а не DB-default ''), что валит весь
       // batch-insert из-за not null constraint.
+      // Лист заказчика (137): около двух третей позиций закрыто, две истекают в
+      // ближайшие 30 дней, одна истекла, две «не применимо». label — явно у
+      // каждой строки: PostgREST строит колонки пачки по объединению ключей.
+      const row = (doc_type: string, days: number, over: Record<string, unknown> = {}) => ({
+        organization_id: orgId, doc_type, state: "provided", label: "", issued_on: iso(daysAgo(days)), valid_until: null, note: "", ...over,
+      });
       const { error: docsError } = await supabase.from("ma_documents").insert([
-        { organization_id: orgId, doc_type: "bnetza", label: "Eingangsbestätigung BNetzA", issued_on: iso(daysAgo(200)) },
-        { organization_id: orgId, doc_type: "gewerbeanmeldung", label: "", issued_on: iso(daysAgo(300)) },
-        { organization_id: orgId, doc_type: "schuldnerverzeichnis", label: "", issued_on: iso(daysAgo(340)) },
-        { organization_id: orgId, doc_type: "finanzamt", label: "", issued_on: iso(daysAgo(400)) },
-        { organization_id: orgId, doc_type: "gemeindesteueramt", label: "", issued_on: iso(daysAgo(30)) },
-        { organization_id: orgId, doc_type: "erklaerung_strafverfahren", label: "", issued_on: iso(daysAgo(50)) },
-        { organization_id: orgId, doc_type: "fuehrungszeugnis", label: "", issued_on: iso(daysAgo(80)) },
-        // until_expiry с датой в прошлом → expired, маршрут "gueterkraft" не активен.
-        { organization_id: orgId, doc_type: "gueterkraft_lizenz", label: "", issued_on: iso(daysAgo(700)), valid_until: iso(daysAgo(30)) },
-        // свежая (< 12 мес) → активирует маршрут "zuverlaessigkeit".
-        { organization_id: orgId, doc_type: "zuverlaessigkeitsnachweis", label: "TÜV Rheinland", issued_on: iso(daysAgo(30)) },
+        row("briefbogen", 400),
+        row("sanktionsliste", 20),
+        row("internetcheck", 350), // истекает через ~15 дней
+        row("mitarbeiter_fahrzeuge", 10, { note: "22 Fahrer, 35 Fahrzeuge" }),
+        row("beteiligungen", 10, { state: "not_applicable", note: "gibts nicht" }),
+        row("gewerbeanmeldung", 900),
+        row("bonitaet", 400), // истекла
+        row("bnetza", 200, { label: "Eingangsbestätigung BNetzA" }),
+        row("bnetza_kontrolle", 30),
+        row("guekg_erlaubnis", 700, { valid_until: iso(daysAgo(-500)) }),
+        row("handelsregister", 100),
+        row("gesellschafterliste", 900),
+        row("bg_mitgliedschaft", 60),
+        row("fuehrungszeugnis", 80),
+        row("betriebshaftpflicht", 200, { valid_until: iso(daysAgo(-25)) }), // истекает через 25 дней
+        row("verkehrshaftpflicht", 200, { valid_until: iso(daysAgo(-300)) }),
+        row("kfz_haftpflicht", 200, { valid_until: iso(daysAgo(-300)) }),
+        row("pq", 30, { label: "TÜV Rheinland", valid_until: iso(daysAgo(-335)) }),
+        row("gefahrgut_beauftragter", 10, { state: "not_applicable", note: "kein Gefahrgut" }),
+        row("finanzamt_unbedenklichkeit", 40),
+        row("krankenkasse_unbedenklichkeit", 40),
+        row("arbeitsschutz_koordinator", 10, { note: "M. Ionescu / A. Stan" }),
       ]);
       if (docsError) throw docsError;
-      console.log("Seeded 9 Marktzugang documents");
+      console.log("Seeded Marktzugang documents: 22 entries");
     }
 
     // § 2a SchwarzArbG: журнал уведомлений — демо-покрытие ~80% водителей
@@ -902,6 +919,99 @@ async function main() {
     }
   }
 
+
+  // ── Tourenplanung (135): Stammfahrer у туров, FLEX, открытый больничный, записи ──
+  //
+  // Без этого доска после сида — 36 пунктирных flex-туров и ни одной дыры:
+  // пустое состояние импорта важно, но проверять его будут на Depot Süd
+  // (там записей плана нет). Здесь: у большинства туров есть ответственный,
+  // трое FLEX, один Stammfahrer на открытом больничном с позавчера, замена
+  // ему стоит на Пн–Ср текущей недели, на одном flex-туре стоит человек в Чт.
+  const { count: planCount } = await supabase
+    .from("tour_plan_entries")
+    .select("*", { count: "exact", head: true })
+    .eq("organization_id", orgId);
+  if (!planCount) {
+    const { data: planTours } = await supabase
+      .from("tours")
+      .select("id, tour_number, assigned_employee_id")
+      .eq("organization_id", orgId)
+      .eq("is_active", true)
+      .order("tour_number");
+    const { data: planDrivers } = await supabase
+      .from("employees")
+      .select("id, full_name")
+      .eq("organization_id", orgId)
+      .eq("job_role", "driver")
+      .is("archived_at", null)
+      .not("employed_since", "is", null)
+      .order("employee_code");
+    const tourList = planTours ?? [];
+    const driverList = planDrivers ?? [];
+    if (tourList.length >= 4 && driverList.length >= 6) {
+      // Ответственные: тур i → водитель i, последние два тура остаются flex.
+      const stammCount = Math.min(tourList.length - 2, driverList.length - 3);
+      for (let i = 0; i < stammCount; i++) {
+        if (tourList[i].assigned_employee_id) continue;
+        const { error } = await supabase
+          .from("tours")
+          .update({ assigned_employee_id: driverList[i].id })
+          .eq("id", tourList[i].id);
+        if (error) throw error;
+      }
+      // FLEX — трое последних водителей без тура.
+      const flexIds = driverList.slice(-3).map((d) => d.id);
+      const { error: flexErr } = await supabase.from("employees").update({ is_flex: true }).in("id", flexIds);
+      if (flexErr) throw flexErr;
+      // Неделя по календарю сида: понедельник текущей недели (UTC — сид локальный, час не важен).
+      const now = new Date();
+      const dow = now.getUTCDay() || 7;
+      const monday = new Date(now.getTime() - (dow - 1) * 86400000);
+      const day = (i: number) => new Date(monday.getTime() + i * 86400000).toISOString().slice(0, 10);
+      // Stammfahrer второго тура болеет с позавчера, конца нет.
+      const sickStamm = driverList[1].id;
+      const since = new Date(now.getTime() - 2 * 86400000).toISOString().slice(0, 10);
+      const { error: sickErr } = await supabase.from("sick_leaves").insert({
+        organization_id: orgId,
+        employee_id: sickStamm,
+        starts_on: since,
+        ends_on: null,
+        note: "Seed: offene Krankmeldung",
+      });
+      if (sickErr) throw sickErr;
+      // Третий Stammfahrer — в отпуске Ср–Пт этой недели: дыра от отпуска с
+      // известным концом, чтобы «до конца отсутствия» было на чём проверить.
+      const { error: leaveErr } = await supabase.from("leaves").insert({
+        organization_id: orgId,
+        employee_id: driverList[2].id,
+        leave_type: "vacation",
+        starts_on: day(2),
+        ends_on: day(4),
+        status: "approved",
+        note: "Seed: Urlaub Mi–Fr",
+      });
+      if (leaveErr) throw leaveErr;
+      const rows = [
+        ...[0, 1, 2].map((i) => ({
+          organization_id: orgId,
+          plan_date: day(i),
+          tour_id: tourList[1].id,
+          employee_id: flexIds[0],
+          kind: "replacement",
+        })),
+        {
+          organization_id: orgId,
+          plan_date: day(3),
+          tour_id: tourList[tourList.length - 1].id,
+          employee_id: flexIds[1],
+          kind: "flex",
+        },
+      ];
+      const { error: planErr } = await supabase.from("tour_plan_entries").insert(rows);
+      if (planErr) throw planErr;
+      console.log("Tourenplanung: Stammfahrer für", stammCount, "Touren, 3 FLEX, 1 Krankmeldung, 4 Planzeilen");
+    }
+  }
 
   // ── Мастерская: склад, движения, оборудование, проверки ──────────────────
   const { count: wsItemCount } = await supabase

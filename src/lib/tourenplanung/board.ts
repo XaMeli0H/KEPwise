@@ -1,0 +1,369 @@
+// src/lib/tourenplanung/board.ts — доска Tourenplanung из карточек и записей.
+//
+// Ничего не хранится, кроме записей плана: Stammfahrer, машина, отсутствия,
+// FLEX и стажёры берутся из туров, машин, отпусков, больничных и сотрудников
+// на момент показа (спек 2026-09-13-tourenplanung). Чистая логика без I/O:
+// страница собирает входы одной волной, доска считается здесь и тестируется.
+import { isIntern } from "@/lib/personnel/internship";
+import type { TourPlanEntry, TourPlanKind } from "@/types/database";
+
+export interface BoardTour {
+  id: string;
+  tour_number: string;
+  zone: string | null;
+  is_active: boolean;
+  assigned_employee_id: string | null;
+}
+
+export interface BoardEmployee {
+  id: string;
+  full_name: string;
+  is_driver: boolean;
+  is_flex: boolean;
+  employed_since: string | null;
+  internship_started_on: string | null;
+  employed_until: string | null;
+  archived_at: string | null;
+}
+
+export interface BoardVehicle {
+  id: string;
+  fleet_number: string;
+  assigned_employee_id: string | null;
+  tour_id: string | null;
+}
+
+export interface BoardLeave {
+  employee_id: string;
+  starts_on: string;
+  ends_on: string | null;
+  /** vacation / unpaid / other — из leaves; sick — из sick_leaves. */
+  reason: "vacation" | "unpaid" | "other" | "sick";
+}
+
+export interface BoardInput {
+  days: string[];
+  today: string;
+  tours: BoardTour[];
+  employees: BoardEmployee[];
+  vehicles: BoardVehicle[];
+  absences: BoardLeave[];
+  entries: TourPlanEntry[];
+}
+
+/** Почему человека нет в этот день. */
+export interface Absence {
+  reason: BoardLeave["reason"];
+  starts_on: string;
+  ends_on: string | null;
+}
+
+export type CellKind =
+  /** Stammfahrer на месте. */
+  | "stamm"
+  /** Замена (или человек на flex-туре) стоит. */
+  | "planned"
+  /** Stammfahrer отсутствует, замены нет. */
+  | "hole"
+  /** Тур без ответственного, никого не поставили. */
+  | "flex"
+  /** Stammfahrer ушёл или в архиве: назначить нового в карточке. */
+  | "no_owner";
+
+export interface CellPerson {
+  employee_id: string;
+  name: string;
+  /** Человек стоит по записи, но в этот день отсутствует (заболел после плана). */
+  absent: Absence | null;
+  /** Ушёл или архивен — запись на будущее показана красным «уволен». */
+  gone: boolean;
+  /**
+   * Записи с employee_id, которого нет среди сотрудников локации (человек
+   * переехал в другое депо): имени нет, считается ушедшим (gone), а не живым —
+   * иначе дыра выглядела бы закрытой.
+   */
+  moved: boolean;
+  /**
+   * Stammfahrer на месте, но на день поставлена замена: он вытеснен — в этот
+   * день не ездит по своему туру и свободен для других (решение владельца
+   * 13.09: «поставить» на присутствующего — это заменить, а не добавить второго).
+   */
+  displaced: boolean;
+  entry_id: string | null;
+  kind: "stamm" | TourPlanKind;
+}
+
+export interface TourCell {
+  tour_id: string;
+  date: string;
+  kind: CellKind;
+  /** Кто ездит в этот день (для дыры и flex — пусто; для planned — все поставленные). */
+  people: CellPerson[];
+  /** Отсутствующий Stammfahrer, если он есть — причина дыры или подпись у замены. */
+  stamm_absent: { employee_id: string; name: string; absence: Absence } | null;
+  /** Стажёры, едущие с водителями этого тура в этот день. */
+  interns: { employee_id: string; name: string; entry_id: string; with_employee_id: string }[];
+  /** Машина: по водителю дня, иначе по vehicles.tour_id. */
+  fleet_number: string | null;
+}
+
+export interface TourRow {
+  tour: BoardTour;
+  stamm_name: string | null;
+  cells: TourCell[];
+}
+
+export type PersonCellKind = "free" | "tour" | "absent" | "intern_ok" | "intern_none" | "not_started" | "gone";
+
+export interface PersonCell {
+  employee_id: string;
+  date: string;
+  kind: PersonCellKind;
+  /** Туры человека в этот день (Stammfahrer или по записи). */
+  tours: { tour_id: string; tour_number: string; entry_id: string | null; kind: "stamm" | TourPlanKind }[];
+  absence: Absence | null;
+  /**
+   * Стажёр: с кем едет (имя) и запись; пусто — записи нет. Если водитель в этот
+   * день отсутствует, ушёл или переехал (absent / gone / moved), клетка всё равно
+   * intern_none — но запись видна и её можно убрать, а не ждать, пока всплывёт.
+   */
+  with: { employee_id: string; name: string; entry_id: string; absent: Absence | null; gone: boolean; moved: boolean } | null;
+}
+
+export type PersonGroup = "flex" | "intern" | "absent" | "driver";
+
+export interface PersonRow {
+  employee: BoardEmployee;
+  group: PersonGroup;
+  cells: PersonCell[];
+}
+
+export interface DayCounters {
+  date: string;
+  holes: number;
+  interns_without: number;
+  flex_open: number;
+}
+
+export interface Board {
+  days: string[];
+  tours: TourRow[];
+  people: PersonRow[];
+  counters: DayCounters[];
+  /** Сколько туров без ответственного (после импорта — все). */
+  no_owner_tours: number;
+}
+
+const spans = (a: { starts_on: string; ends_on: string | null }, date: string) =>
+  a.starts_on <= date && (a.ends_on === null || a.ends_on >= date);
+
+/** Отсутствие человека в день: первое по дате начала. */
+export function absenceOn(absences: BoardLeave[], employeeId: string, date: string): Absence | null {
+  let best: Absence | null = null;
+  for (const a of absences) {
+    if (a.employee_id !== employeeId || !spans(a, date)) continue;
+    if (!best || a.starts_on < best.starts_on) best = { reason: a.reason, starts_on: a.starts_on, ends_on: a.ends_on };
+  }
+  return best;
+}
+
+/** Ушёл (employed_until в прошлом) или в архиве — ставить нельзя, а как Stammfahrer — тур без хозяина. */
+export function isGone(e: BoardEmployee, date: string): boolean {
+  if (e.archived_at) return true;
+  return Boolean(e.employed_until && e.employed_until < date);
+}
+
+/** Ещё не вышел: ни контракт, ни практика не начались к этому дню. */
+export function notStarted(e: BoardEmployee, date: string): boolean {
+  const since = [e.employed_since, e.internship_started_on].filter(Boolean).sort()[0];
+  return Boolean(since && since > date);
+}
+
+/** Кого вообще можно ставить: водитель, не ушёл, уже вышел. */
+export function placeable(e: BoardEmployee, date: string): boolean {
+  return e.is_driver && !isGone(e, date) && !notStarted(e, date);
+}
+
+export function buildBoard(input: BoardInput): Board {
+  const { days, tours, employees, vehicles, absences, entries } = input;
+  const empById = new Map(employees.map((e) => [e.id, e]));
+  const name = (id: string) => empById.get(id)?.full_name ?? "—";
+  const live = entries.filter((e) => !e.removed_at);
+  const vehicleByDriver = new Map<string, BoardVehicle>();
+  const vehicleByTour = new Map<string, BoardVehicle>();
+  for (const v of vehicles) {
+    if (v.assigned_employee_id && !vehicleByDriver.has(v.assigned_employee_id)) vehicleByDriver.set(v.assigned_employee_id, v);
+    if (v.tour_id && !vehicleByTour.has(v.tour_id)) vehicleByTour.set(v.tour_id, v);
+  }
+  const entriesByTourDate = new Map<string, TourPlanEntry[]>();
+  const internsByDate = new Map<string, TourPlanEntry[]>();
+  for (const e of live) {
+    if (e.kind === "intern") {
+      const list = internsByDate.get(e.plan_date) ?? [];
+      list.push(e);
+      internsByDate.set(e.plan_date, list);
+    } else if (e.tour_id) {
+      const key = `${e.tour_id}|${e.plan_date}`;
+      const list = entriesByTourDate.get(key) ?? [];
+      list.push(e);
+      entriesByTourDate.set(key, list);
+    }
+  }
+
+  // Кто на каком туре в день: Stammfahrer (если на месте) + записи.
+  const driverOfTourDay = new Map<string, string[]>(); // tour|date → employee ids on the tour
+  const toursOfPersonDay = new Map<string, PersonCell["tours"]>(); // emp|date → tours
+  const push = (empId: string, date: string, t: PersonCell["tours"][number]) => {
+    const key = `${empId}|${date}`;
+    const list = toursOfPersonDay.get(key) ?? [];
+    list.push(t);
+    toursOfPersonDay.set(key, list);
+  };
+
+  const tourRows: TourRow[] = [];
+  let noOwnerTours = 0;
+  const sortedTours = [...tours].sort((a, b) => a.tour_number.localeCompare(b.tour_number, undefined, { numeric: true }));
+  for (const tour of sortedTours) {
+    const stamm = tour.assigned_employee_id ? empById.get(tour.assigned_employee_id) ?? null : null;
+    const ownerGone = stamm ? isGone(stamm, days[0]) : false;
+    if (!stamm || ownerGone) noOwnerTours++;
+    const cells: TourCell[] = days.map((date) => {
+      const planned = entriesByTourDate.get(`${tour.id}|${date}`) ?? [];
+      const people: CellPerson[] = [];
+      let stammAbsent: TourCell["stamm_absent"] = null;
+      let stammPerson: CellPerson | null = null;
+      let kind: CellKind;
+      if (!stamm || isGone(stamm, date)) {
+        kind = stamm ? "no_owner" : "flex";
+      } else {
+        const abs = absenceOn(absences, stamm.id, date);
+        if (abs) {
+          stammAbsent = { employee_id: stamm.id, name: stamm.full_name, absence: abs };
+          kind = "hole";
+        } else {
+          kind = "stamm";
+          stammPerson = { employee_id: stamm.id, name: stamm.full_name, absent: null, gone: false, moved: false, displaced: false, entry_id: null, kind: "stamm" };
+          people.push(stammPerson);
+        }
+      }
+      for (const e of planned) {
+        const emp = empById.get(e.employee_id);
+        const abs = absenceOn(absences, e.employee_id, date);
+        // Нет в списке локации (переехал в другое депо) — как ушедший: дыра остаётся дырой.
+        const gone = emp ? isGone(emp, date) : true;
+        people.push({ employee_id: e.employee_id, name: name(e.employee_id), absent: abs, gone, moved: !emp, displaced: false, entry_id: e.id, kind: e.kind });
+        if (!abs && !gone) {
+          // Живая замена при присутствующем Stammfahrer вытесняет его на день.
+          if (stammPerson) stammPerson.displaced = true;
+          kind = "planned";
+        }
+      }
+      // Замена или flex-человек — кто-то живой на туре; иначе дыра/flex как было.
+      const driversToday = people.filter((p) => !p.absent && !p.gone && !p.displaced).map((p) => p.employee_id);
+      driverOfTourDay.set(`${tour.id}|${date}`, driversToday);
+      for (const p of people) {
+        if (p.displaced) continue; // вытесненный в этот день свободен, тур ему не считается
+        push(p.employee_id, date, { tour_id: tour.id, tour_number: tour.tour_number, entry_id: p.entry_id, kind: p.kind });
+      }
+      const driverVehicle = driversToday.map((id) => vehicleByDriver.get(id)).find(Boolean);
+      const fleet = driverVehicle ?? (stamm && !ownerGone ? vehicleByDriver.get(stamm.id) : undefined) ?? vehicleByTour.get(tour.id);
+      return { tour_id: tour.id, date, kind, people, stamm_absent: stammAbsent, interns: [], fleet_number: fleet?.fleet_number ?? null };
+    });
+    tourRows.push({ tour, stamm_name: stamm?.full_name ?? null, cells });
+  }
+
+  // Стажёры: запись «едет с» привязывает к человеку; на доске туров — бейдж у его тура.
+  const internCells = new Map<string, PersonCell["with"]>(); // intern|date
+  for (const date of days) {
+    for (const e of internsByDate.get(date) ?? []) {
+      if (!e.with_employee_id) continue;
+      const withEmp = empById.get(e.with_employee_id);
+      const withAbsent = absenceOn(absences, e.with_employee_id, date);
+      const withGone = withEmp ? isGone(withEmp, date) : true;
+      internCells.set(`${e.employee_id}|${date}`, {
+        employee_id: e.with_employee_id,
+        name: name(e.with_employee_id),
+        entry_id: e.id,
+        absent: withAbsent,
+        gone: withGone,
+        moved: !withEmp,
+      });
+      // Водитель выпал — стажёр без водителя; запись остаётся в клетке, чтобы её было чем убрать.
+      if (withAbsent || withGone) continue;
+      for (const row of tourRows) {
+        const cell = row.cells.find((c) => c.date === date);
+        if (cell && cell.people.some((p) => p.employee_id === e.with_employee_id && !p.absent && !p.gone)) {
+          cell.interns.push({ employee_id: e.employee_id, name: name(e.employee_id), entry_id: e.id, with_employee_id: e.with_employee_id });
+        }
+      }
+    }
+  }
+
+  // Люди: водители локации, группы FLEX / стажёры / отсутствуют / остальные.
+  const people: PersonRow[] = [];
+  for (const emp of employees) {
+    if (!emp.is_driver || emp.archived_at) continue;
+    const intern = isIntern(emp, input.today);
+    const cells: PersonCell[] = days.map((date) => {
+      const gone = isGone(emp, date);
+      const abs = absenceOn(absences, emp.id, date);
+      const tours = toursOfPersonDay.get(`${emp.id}|${date}`) ?? [];
+      if (gone) return { employee_id: emp.id, date, kind: "gone", tours, absence: null, with: null };
+      if (notStarted(emp, date)) return { employee_id: emp.id, date, kind: "not_started", tours: [], absence: null, with: null };
+      if (abs) return { employee_id: emp.id, date, kind: "absent", tours, absence: abs, with: null };
+      if (isIntern(emp, date)) {
+        const w = internCells.get(`${emp.id}|${date}`) ?? null;
+        const withLive = Boolean(w && !w.absent && !w.gone);
+        return { employee_id: emp.id, date, kind: withLive ? "intern_ok" : "intern_none", tours, absence: null, with: w };
+      }
+      return { employee_id: emp.id, date, kind: tours.length ? "tour" : "free", tours, absence: null, with: null };
+    });
+    if (cells.every((c) => c.kind === "gone")) continue;
+    const absentAll = cells.every((c) => c.kind === "absent" || c.kind === "gone");
+    const group: PersonGroup = emp.is_flex ? "flex" : intern ? "intern" : absentAll ? "absent" : "driver";
+    people.push({ employee: emp, group, cells });
+  }
+  const order: Record<PersonGroup, number> = { flex: 0, intern: 1, absent: 2, driver: 3 };
+  people.sort((a, b) => order[a.group] - order[b.group] || a.employee.full_name.localeCompare(b.employee.full_name));
+
+  const counters: DayCounters[] = days.map((date) => ({
+    date,
+    holes: tourRows.filter((r) => r.cells.find((c) => c.date === date)?.kind === "hole").length,
+    interns_without: people.filter((p) => p.cells.find((c) => c.date === date)?.kind === "intern_none").length,
+    flex_open: tourRows.filter((r) => r.cells.find((c) => c.date === date)?.kind === "flex").length,
+  }));
+
+  return { days, tours: tourRows, people, counters, no_owner_tours: noOwnerTours };
+}
+
+/** Кого можно поставить на тур в эти дни, с пометкой занятости. */
+export interface Candidate {
+  employee_id: string;
+  name: string;
+  is_flex: boolean;
+  intern: boolean;
+  /** По дням: свободен / на турах (номера) / отсутствует. */
+  days: { date: string; free: boolean; tours: string[]; absent: boolean }[];
+}
+
+export function candidatesFor(board: Board, dates: string[], excludeTourId: string | null): Candidate[] {
+  const out: Candidate[] = [];
+  for (const row of board.people) {
+    const cells = row.cells.filter((c) => dates.includes(c.date));
+    if (!cells.length) continue;
+    if (cells.some((c) => c.kind === "gone" || c.kind === "not_started")) continue;
+    const intern = row.group === "intern";
+    const days = cells.map((c) => ({
+      date: c.date,
+      free: c.kind === "free",
+      tours: c.tours.filter((t) => t.tour_id !== excludeTourId).map((t) => t.tour_number),
+      absent: c.kind === "absent",
+    }));
+    if (days.every((d) => d.absent)) continue;
+    out.push({ employee_id: row.employee.id, name: row.employee.full_name, is_flex: row.employee.is_flex, intern, days });
+  }
+  // FLEX первыми, потом полностью свободные, потом занятые; стажёры в конце (их не ставят, только «едет с»).
+  const score = (c: Candidate) =>
+    (c.intern ? 100 : 0) + (c.is_flex ? 0 : 10) + (c.days.every((d) => d.free) ? 0 : 5) + (c.days.some((d) => d.absent) ? 20 : 0);
+  return out.sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name));
+}

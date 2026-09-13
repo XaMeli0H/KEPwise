@@ -11,8 +11,8 @@ import { ComingSoonItem } from "@/components/ui/coming-soon-item";
 import { ToolsInstallItem } from "@/components/tools/install-item";
 
 // Пятая вкладка — «Инструменты». Плоский список без секций (решение 12.09):
-// инвентаризация, отпуска, Tagesgeschäft (Claims + UHB + Auto Check-up одним
-// входом, 13.09), инструктажи, страховки, Marktzugang, «Arbeitszeit & Lohn» (учёт
+// инвентаризация, календарь, Tagesgeschäft (Claims + UHB + Auto Check-up одним
+// входом, 13.09), Compliance requirements (Datenschutz + Jahresunterweisung, 13.09), инструктажи, страховки, Marktzugang, «Arbeitszeit & Lohn» (учёт
 // времени + Mindestlohn одним входом). Внизу — «Система»: настройки, команда,
 // ответственные, импорт, платформа, установка, выход.
 export default async function ToolsPage() {
@@ -41,17 +41,11 @@ export default async function ToolsPage() {
       />
       {canSchedule && <HubLink href="/scheduling" icon="calendar" title={t(locale, "calendarNav")} />}
       <HubLink href="/daily" icon="package" title={t(locale, "toolsDaily")} desc={t(locale, "toolsDailyDesc")} />
-      <ComingSoonItem
+      <HubLink
+        href="/compliance-management"
         icon="lock"
-        title={t(locale, "toolsDatenschutz")}
-        desc={t(locale, "toolsDatenschutzDesc")}
-        {...soon}
-      />
-      <ComingSoonItem
-        icon="bulb"
-        title={t(locale, "toolsAnnualTraining")}
-        desc={t(locale, "toolsAnnualTrainingDesc")}
-        {...soon}
+        title={t(locale, "toolsComplianceMgmt")}
+        desc={t(locale, "toolsComplianceMgmtDesc")}
       />
       {canInsurance && <HubLink href="/insurance" icon="shield" title={t(locale, "insTitle")} />}
       {canCompliance && <HubLink href="/marktzugang" icon="list" title={t(locale, "marktzugang")} />}

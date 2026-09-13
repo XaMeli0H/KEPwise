@@ -10,13 +10,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { tFormat } from "@/lib/i18n/messages";
-import { splitPaidUnpaid, workdaysInclusive } from "@/lib/scheduling/vacation";
+import { splitPaidUnpaid, workdaysInclusive, type VacationWeek } from "@/lib/scheduling/vacation";
 
 export function LeaveSplitHint({
   remainingById,
+  week,
 }: {
   /** Остаток отпуска по сотрудникам; null — лимит не задан, делить нечего. */
   remainingById: Record<string, number | null>;
+  /** Какие дни списываются (134): пн–пт или пн–сб. */
+  week?: VacationWeek;
 }) {
   const { locale } = useI18n();
   const box = useRef<HTMLDivElement>(null);
@@ -32,8 +35,8 @@ export function LeaveSplitHint({
       const value = (name: string) => String(data.get(name) ?? "");
       // Неоплачиваемый отпуск и «прочее» делить не на что.
       if (value("leave_type") !== "vacation") return setSplit(null);
-      // Будни, как и остаток: две недели отпуска — это 10 дней, а не 14.
-      const days = workdaysInclusive(value("starts_on"), value("ends_on"));
+      // Рабочие дни компании, как и остаток: две недели — 10 или 12 дней, а не 14.
+      const days = workdaysInclusive(value("starts_on"), value("ends_on"), week);
       setSplit(splitPaidUnpaid(days, remainingById[value("employee_id")] ?? null));
     };
     form.addEventListener("input", read);
@@ -42,7 +45,7 @@ export function LeaveSplitHint({
       form.removeEventListener("input", read);
       form.removeEventListener("change", read);
     };
-  }, [remainingById]);
+  }, [remainingById, week]);
 
   // Обёртка рендерится всегда: по ней эффект и находит форму. Если прятать её
   // целиком, ссылки не будет и подсказка не появится никогда.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { companyIdOf, depotsFor, resolveActiveOrg } from "./active-org";
+import { companyIdOf, depotLabel, depotsFor, resolveActiveOrg } from "./active-org";
 
 const m = (org: string, at: string) => ({ organization_id: org, created_at: at });
 const HEAD = { id: "head", name: "GLS Pilot", parent_id: null };
@@ -50,5 +50,18 @@ describe("companyIdOf / depotsFor", () => {
 
   it("другая компания в список не попадает, даже при членстве", () => {
     expect(depotsFor([HEAD, OTHER], [m("head", "2026-01-01"), m("other", "2026-01-02")], "head").map((d) => d.id)).toEqual(["head"]);
+  });
+});
+
+describe("depotLabel — имя основной локации (133)", () => {
+  it("основная без своего имени подписана как «Основная», с именем — своим", () => {
+    const [head] = depotsFor([HEAD], [m("head", "2026-01-01")], "head");
+    expect(head.name).toBe("");
+    expect(depotLabel(head, "Основная")).toBe("Основная");
+    const [named] = depotsFor([{ ...HEAD, location_name: "Depot Nord" }], [m("head", "2026-01-01")], "head");
+    expect(depotLabel(named, "Основная")).toBe("Depot Nord");
+  });
+  it("дочерняя локация всегда под своим именем", () => {
+    expect(depotLabel({ name: "Depot Süd", isHead: false }, "Основная")).toBe("Depot Süd");
   });
 });

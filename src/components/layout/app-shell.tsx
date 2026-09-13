@@ -1,7 +1,7 @@
 "use client";
 
 import { DepotSwitcher } from "@/components/layout/depot-switcher";
-import type { DepotInfo } from "@/lib/auth/active-org";
+import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
 import Link, { useLinkStatus } from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -10,6 +10,8 @@ import { clearActiveOrg, startSupportSession, endSupportSession } from "@/lib/ac
 import { shouldRenewSupport } from "@/lib/platform/support-request";
 import { AccessReasonDialog } from "@/components/platform/access-reason-dialog";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
+import { KepwiseLogo } from "@/components/brand/kepwise-logo";
+import { FitText } from "@/components/layout/fit-text";
 
 // Минут до конца support-сессии (округление вверх; 0 — сессии нет/истекла).
 function minutesLeft(iso?: string | null): number {
@@ -62,6 +64,7 @@ export function AppShell({
   feedbackCount = 0,
   bell = null,
   depots = [],
+  companyName = null,
 }: {
   children: React.ReactNode;
   canEmployees?: boolean;
@@ -81,6 +84,8 @@ export function AppShell({
   bell?: React.ReactNode;
   /** Депо человека внутри компании (127); переключатель — только если их больше одного. */
   depots?: DepotInfo[];
+  /** Название компании над переключателем локаций (в «Инструментах»). */
+  companyName?: string | null;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -157,26 +162,81 @@ export function AppShell({
   // клиентского интерфейса нет, пока он не «зашёл в компанию» (13.09).
   const cabinetOnly = isPlatformAdmin && !activeOrgId;
 
+  // Переход между вкладками (13.09): содержимое въезжает со стороны новой
+  // вкладки, а синяя подложка в нижнем меню переезжает, а не перескакивает.
+  // Индекс активной вкладки считаем один раз на рендер; направление — по
+  // сравнению с предыдущим индексом (ref, чтобы не перерисовывать лишний раз).
+  const cabinetTabs = [
+    { href: "/platform", label: t("platform"), icon: "globe" as AppIconName, active: !pathname.startsWith("/platform/stats") },
+    { href: "/platform/stats", label: t("statsTitle"), icon: "clock" as AppIconName, active: pathname.startsWith("/platform/stats") && !pathname.startsWith("/platform/stats/load") },
+    { href: "/platform/stats/load", label: t("statsLoad"), icon: "gauge" as AppIconName, active: pathname.startsWith("/platform/stats/load") },
+  ];
+  const tabCount = cabinetOnly ? cabinetTabs.length : modules.length + 1;
+  const activeIndex = cabinetOnly
+    ? Math.max(0, cabinetTabs.findIndex((c) => c.active))
+    : (() => {
+        const i = modules.findIndex((m) => m.match.some((p) => pathname.startsWith(p)));
+        return i === -1 ? modules.length : i;
+      })();
+  // Предыдущий индекс — состоянием, обновляемым прямо в рендере (штатный
+  // приём React для производного состояния): направление известно в том же
+  // рендере, где сменился путь, и анимация стартует без лишнего кадра.
+  const [prevIndex, setPrevIndex] = useState(activeIndex);
+  const [direction, setDirection] = useState(0);
+  // Смена вкладки показывает логотип по центру (~0,6 с), затем содержимое
+  // въезжает. Локально страницы приходят мгновенно, и без этого переход не
+  // виден вовсе (просьба владельца 13.09).
+  const [switching, setSwitching] = useState(false);
+  if (prevIndex !== activeIndex) {
+    setDirection(activeIndex > prevIndex ? 1 : -1);
+    setPrevIndex(activeIndex);
+    setSwitching(true);
+  }
+  useEffect(() => {
+    if (!switching) return;
+    const timer = setTimeout(() => setSwitching(false), 600);
+    return () => clearTimeout(timer);
+  }, [switching, activeIndex]);
+  // Ключ секции: смена вкладки перемонтирует обёртку и запускает анимацию входа;
+  // переходы внутри вкладки (список → карточка) её не трогают.
+  const sectionKey = cabinetOnly ? String(activeIndex) : `${activeIndex}`;
+
   // «Инструменты» подсвечиваются на своих страницах и на всём, что не накрыто
   // основными вкладками (настройки, платформа, график и т.д.).
   const toolsActive = !modules.some((m) => m.match.some((p) => pathname.startsWith(p)));
 
+  // Шапка: компания и текущая локация (только когда локаций больше одной —
+  // с одной подпись «Основная» ничего не говорит). В кабинете без компании — нет.
+  const activeDepot = depots.find((d) => d.id === activeOrgId) ?? null;
+  const headerCompany = cabinetOnly ? null : companyName;
+  const headerLocation = depots.length > 1 && activeDepot ? depotLabel(activeDepot, t("depotHead")) : null;
+
   const tabBase =
     "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-medium leading-tight transition-transform duration-100 active:scale-90";
-  const tabActive = "bg-accent/15 text-accent";
+  const tabActiveText = "text-accent";
   const tabIdle = "text-muted-foreground hover:bg-background";
 
   return (
     <div className="app-root mx-auto flex h-dvh w-full max-w-lg flex-col overflow-hidden bg-background">
       <header className="app-header z-10 shrink-0 border-b border-border bg-card/95 px-4 py-3 backdrop-blur">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
+        {/* С компанией шапка — сетка из трёх колонок с РАВНЫМИ краями
+            (minmax(0,1fr)): середина стоит по центру экрана, а не по центру
+            свободного места. На подстраницах слева ещё кнопка «назад», поэтому
+            логотип меньше и без лозунга, а середина уже (просьба владельца 13.09). */}
+        <div
+          className={
+            headerCompany
+              ? `grid items-center gap-1 ${canGoBack ? "grid-cols-[minmax(0,1fr)_36%_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)_38%_minmax(0,1fr)]"}`
+              : "flex items-center justify-between gap-2"
+          }
+        >
+          <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
             {canGoBack && (
               <button
                 type="button"
                 onClick={() => router.back()}
                 aria-label={t("back")}
-                className="-ml-1 flex size-9 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-muted"
+                className="-ml-1.5 flex size-8 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-muted"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="size-5">
                   <path d="M15 6l-6 6 6 6" />
@@ -184,17 +244,45 @@ export function AppShell({
               </button>
             )}
             <div className="min-w-0">
-              <p className="truncate text-lg font-semibold text-foreground">{t("appName")}</p>
-              <p className="truncate text-xs text-muted-foreground">{t("tagline")}</p>
+              <KepwiseLogo size={headerCompany && canGoBack ? 18 : 22} />
+              {/* Рядом с названием компании лозунг в два ряда, чтобы названию
+                  хватило места; на подстраницах с «назад» его нет. */}
+              {!(headerCompany && canGoBack) && (
+                <p className={headerCompany ? "mt-0.5 text-[10px] leading-tight text-muted-foreground" : "mt-0.5 text-xs leading-tight text-muted-foreground"}>
+                  {/* Лозунг двумя строками без точек: «Умная логистика / Лучший контроль» (просьба владельца 13.09). */}
+                  {t("tagline")
+                    .split(/\.\s*/)
+                    .filter(Boolean)
+                    .map((line, i) => (
+                      <span key={i} className="block whitespace-nowrap">{line}</span>
+                    ))}
+                </p>
+              )}
             </div>
           </div>
+          {/* Компания человека и локация, в которой он сейчас; длинное имя
+              обрезается многоточием. */}
+          {headerCompany && (
+            <div className="min-w-0 text-center">
+              {/* Название всегда целиком: по месту — крупнее, где тесно — мельче и в две строки, а не обрезается (решение 13.09). */}
+              <FitText text={headerCompany} max={17} min={11} className="font-semibold leading-tight text-foreground" />
+              {headerLocation && (
+                <p className="mt-0.5 truncate text-xs leading-tight text-muted-foreground">{headerLocation}</p>
+              )}
+            </div>
+          )}
           {/* Колокольчик приходит из layout готовым серверным элементом под
               Suspense: число на нём считается ПОСЛЕ отдачи страницы, а не до. */}
-          {bell}
+          <div className={headerCompany ? "flex justify-end" : "contents"}>{bell}</div>
         </div>
       </header>
 
-      {activeOrgId && depots.length > 1 && <DepotSwitcher depots={depots} activeId={activeOrgId} />}
+      {/* Переключатель локаций — только в «Инструментах» (просьба владельца 13.09). */}
+      {pathname === "/tools" && activeOrgId && depots.length > 1 && (
+        <div className="shrink-0 px-4 pt-3">
+          <DepotSwitcher depots={depots} activeId={activeOrgId} companyName={companyName} />
+        </div>
+      )}
 
       {isPlatformAdmin && activeOrgName && (
         <div
@@ -283,24 +371,29 @@ export function AppShell({
       <main
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
-        className="flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-20"
+        className="relative flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-20"
       >
-        {children}
+        {switching && (
+          <div className="tab-switch-overlay absolute inset-0 z-20 flex items-center justify-center bg-background" aria-hidden="true">
+            <KepwiseLogo size={28} animate="once" className="kw-fast" />
+          </div>
+        )}
+        {/* Ключ только по вкладке: перемонтирование после оверлея давало вспышку.
+            Пока идёт логотип, анимация въезда стоит на первом кадре (tab-wait)
+            и стартует, когда оверлей исчезает. */}
+        <div key={sectionKey} className={`tab-enter ${direction > 0 ? "from-right" : direction < 0 ? "from-left" : ""} ${switching ? "tab-wait" : ""}`}>
+          {children}
+        </div>
       </main>
 
       {cabinetOnly ? (
         // Вкладки кабинета: «Платформа» и «Активность». Клиентских вкладок
         // здесь нет — они появляются после «Зайти в компанию».
         <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          <div className="flex gap-0.5">
-            {(
-              [
-                { href: "/platform", label: t("platform"), icon: "globe" as AppIconName, active: !pathname.startsWith("/platform/stats") },
-                { href: "/platform/stats", label: t("statsTitle"), icon: "clock" as AppIconName, active: pathname.startsWith("/platform/stats") && !pathname.startsWith("/platform/stats/load") },
-                { href: "/platform/stats/load", label: t("statsLoad"), icon: "gauge" as AppIconName, active: pathname.startsWith("/platform/stats/load") },
-              ] as const
-            ).map((item) => (
-              <Link key={item.href} href={item.href} className={`${tabBase} ${item.active ? tabActive : tabIdle}`}>
+          <div className="relative flex gap-0.5">
+            <TabPill count={tabCount} index={activeIndex} />
+            {cabinetTabs.map((item) => (
+              <Link key={item.href} href={item.href} className={`${tabBase} ${item.active ? tabActiveText : tabIdle}`}>
                 <TabPending />
                 {item.href === "/platform" && feedbackCount > 0 && (
                   <span className="absolute right-1 top-0.5 min-w-[1rem] rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white">
@@ -315,14 +408,15 @@ export function AppShell({
         </nav>
       ) : (
       <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <div className="flex gap-0.5">
+        <div className="relative flex gap-0.5">
+          <TabPill count={tabCount} index={activeIndex} />
           {modules.map((item) => {
             const active = item.match.some((p) => pathname.startsWith(p));
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`${tabBase} ${active ? tabActive : tabIdle}`}
+                className={`${tabBase} ${active ? tabActiveText : tabIdle}`}
               >
                 <TabPending />
                 <AppIcon name={item.icon} className="size-5" />
@@ -332,7 +426,7 @@ export function AppShell({
           })}
           <Link
             href="/tools"
-            className={`${tabBase} ${toolsActive ? tabActive : tabIdle}`}
+            className={`${tabBase} ${toolsActive ? tabActiveText : tabIdle}`}
           >
             <TabPending />
             {feedbackCount > 0 && (
@@ -347,5 +441,20 @@ export function AppShell({
       </nav>
       )}
     </div>
+  );
+}
+
+
+/**
+ * Синяя подложка под активной вкладкой. Вкладки равной ширины (flex-1), поэтому
+ * ширина — 1/count, а позиция — translateX(index·100%); переезд — transition.
+ */
+function TabPill({ count, index }: { count: number; index: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="tab-pill pointer-events-none absolute inset-y-0 left-0 rounded-xl bg-accent/15"
+      style={{ width: `calc((100% - ${(count - 1) * 0.125}rem) / ${count})`, transform: `translateX(calc(${index} * (100% + 0.125rem)))` }}
+    />
   );
 }

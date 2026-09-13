@@ -1,0 +1,109 @@
+"use client";
+
+// Перемещение машины или сотрудника в другую локацию компании (132).
+// Открывается из меню «⋯» карточки (последний пункт: редкое действие),
+// адрес `?move=1`; панель снизу через портал, как у Tourenplanung.
+// Подтверждение словами: что уедет вместе с объектом и что оборвётся.
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { createPortal } from "react-dom";
+import { moveEmployeeToLocation, moveVehicleToLocation } from "@/lib/actions/depots";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { useI18n } from "@/lib/i18n/context";
+import { tFormat } from "@/lib/i18n/messages";
+import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
+
+export function MoveToLocation({
+  kind,
+  id,
+  name,
+  currentId,
+  locations,
+  basePath,
+}: {
+  kind: "vehicle" | "employee";
+  id: string;
+  name: string;
+  currentId: string;
+  locations: DepotInfo[];
+  /** Куда вернуться после закрытия — карточка без `?move=1`. */
+  basePath: string;
+}) {
+  const { t, tError, locale } = useI18n();
+  const [target, setTarget] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  const others = locations.filter((l) => l.id !== currentId);
+  const current = locations.find((l) => l.id === currentId);
+  const label = (l: DepotInfo) => depotLabel(l, t("depotHead"));
+  const close = () => router.replace(basePath);
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60" onClick={close} role="dialog" aria-modal="true">
+      <div
+        className="w-full max-w-lg rounded-t-3xl border border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,.6)]"
+        style={{ background: "var(--card)" }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-border" />
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-base font-semibold">{t("locMoveTo")}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {name} · {t("locCurrent")}: {current ? label(current) : "—"}
+            </p>
+          </div>
+          <button type="button" onClick={close} aria-label={t("cancel")} className="-mr-1 -mt-1 flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted">✕</button>
+        </div>
+        <p className="mt-3 text-xs text-muted-foreground">{t(kind === "vehicle" ? "locMoveVehicleHint" : "locMoveEmployeeHint")}</p>
+        {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <select
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm"
+            aria-label={t("locMoveTo")}
+          >
+            <option value="">{t("locMoveTo")}</option>
+            {others.map((l) => (
+              <option key={l.id} value={l.id}>{label(l)}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={!target || pending}
+            onClick={() => {
+              const to = others.find((l) => l.id === target);
+              if (!to) return;
+              if (!window.confirm(tFormat(locale, "locMoveConfirm", { name, location: label(to) }))) return;
+              setError(null);
+              start(async () => {
+                try {
+                  if (kind === "vehicle") await moveVehicleToLocation(id, target);
+                  else await moveEmployeeToLocation(id, target);
+                  router.replace(basePath);
+                  router.refresh();
+                } catch (e) {
+                  setError(tError(errorCode(e)));
+                }
+              });
+            }}
+            className="min-h-11 shrink-0 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+          >
+            {t("locMove")}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

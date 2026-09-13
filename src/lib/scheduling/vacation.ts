@@ -1,7 +1,9 @@
 // src/lib/scheduling/vacation.ts
 // Остаток годового отпуска. Чистая логика, без I/O. ISO-строки YYYY-MM-DD
 // сравниваются лексикографически корректно.
-import type { LeaveStatus, LeaveType } from "@/types/database";
+import type { LeaveStatus, LeaveType, VacationWeek } from "@/types/database";
+
+export type { VacationWeek };
 
 export interface VacationLeaveLite {
   leave_type: LeaveType;
@@ -20,21 +22,24 @@ export function leaveDays(fromIso: string, toIso: string): number {
  * считается только по будням — суббота и воскресенье и так выходные, списывать
  * их из отпуска значило воровать у человека два дня на каждую неделю.
  * Праздники не вычитаются: земли разные, а просили только про выходные.
- * Если лимит в договоре в Werktage (пн–сб), в карточку вписывают Arbeitstage.
+ * Компании с рабочей субботой (договор в Werktage) включают в настройках
+ * `mon_sat` (134) — тогда суббота тоже списывается.
  */
-export function workdaysInclusive(fromIso: string, toIso: string): number {
+export function workdaysInclusive(fromIso: string, toIso: string, week: VacationWeek = "mon_fri"): number {
   const from = Date.parse(`${fromIso}T00:00:00Z`);
   const to = Date.parse(`${toIso}T00:00:00Z`);
   if (Number.isNaN(from) || Number.isNaN(to) || to < from) return 0;
   let n = 0;
   for (let t = from; t <= to; t += 86_400_000) {
     const dow = new Date(t).getUTCDay(); // 0 = вс, 6 = сб
-    if (dow !== 0 && dow !== 6) n++;
+    if (dow === 0) continue;
+    if (dow === 6 && week !== "mon_sat") continue;
+    n++;
   }
   return n;
 }
 
-/** Дни отпуска = будни. Отдельное имя, чтобы больничные не перепутать с отпуском. */
+/** Дни отпуска = рабочие дни компании. Отдельное имя, чтобы больничные не перепутать с отпуском. */
 export const vacationDays = workdaysInclusive;
 
 function daysInclusive(fromIso: string, toIso: string): number {
@@ -53,7 +58,7 @@ function daysInclusive(fromIso: string, toIso: string): number {
 export function vacationDaysUsed(
   leaves: VacationLeaveLite[],
   year: number,
-  opts?: { countStatuses?: LeaveStatus[] },
+  opts?: { countStatuses?: LeaveStatus[]; week?: VacationWeek },
 ): number {
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
@@ -64,7 +69,7 @@ export function vacationDaysUsed(
     const start = l.starts_on < yearStart ? yearStart : l.starts_on;
     const end = l.ends_on > yearEnd ? yearEnd : l.ends_on;
     if (start > end) continue; // нет пересечения с этим годом
-    used += workdaysInclusive(start, end);
+    used += workdaysInclusive(start, end, opts?.week);
   }
   return used;
 }
@@ -120,6 +125,8 @@ export function proratedEntitlement(
 
 export interface VacationOpts {
   countStatuses?: LeaveStatus[];
+  /** Настройка компании (134): какие дни списываются. По умолчанию пн–пт. */
+  week?: VacationWeek;
   employedSince?: string | null;
   /**
    * Начало первого рабочего контракта — три разных значения:

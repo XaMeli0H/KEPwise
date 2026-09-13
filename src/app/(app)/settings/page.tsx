@@ -12,6 +12,7 @@ import { ThemeSwitcher } from "@/components/layout/theme-switcher";
 import { StyleSwitcher } from "@/components/layout/style-switcher";
 import { InspectionIntervalForm } from "@/components/settings/inspection-interval-form";
 import { TimezoneForm } from "@/components/settings/timezone-form";
+import { VacationWeekForm } from "@/components/settings/vacation-week-form";
 import { OrgNameForm } from "@/components/settings/org-name-form";
 import { SupportSection } from "@/components/settings/support-section";
 import { AvvAcceptForm } from "@/components/settings/avv-accept-form";
@@ -170,6 +171,13 @@ export default async function SettingsPage() {
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium">{t(locale, "timezone")}</p>
           <TimezoneForm value={session.organization.timezone ?? "Europe/Berlin"} />
+        </section>
+      )}
+      {isAdmin(session) && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-1 text-sm font-medium">{t(locale, "vacationWeek")}</p>
+          <p className="mb-2 text-xs text-muted-foreground">{t(locale, "vacationWeekHint")}</p>
+          <VacationWeekForm value={session.company?.vacation_week ?? session.organization.vacation_week ?? "mon_fri"} />
         </section>
       )}
       {isAdmin(session) && (

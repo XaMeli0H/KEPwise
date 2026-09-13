@@ -22,7 +22,7 @@ export default async function StatsLoadPage({
   const sp = await searchParams;
   const days = sp.days === "7" ? 7 : 1;
   const [pages, health, db] = await Promise.all([getPerfPages(days), getHealth(24), getDbStats()]);
-  const unit = locale === "ru" ? "мс" : "ms";
+  const unit = t(locale, "unitMs");
   const ms = (v: number | null | undefined) => (v == null ? "—" : `${v.toLocaleString(locale)} ${unit}`);
   const pct = (v: number) => `${(v * 100).toFixed(1)} %`;
   const card = "rounded-2xl bg-card px-4 py-2 shadow-sm divide-y divide-border";
@@ -56,7 +56,7 @@ export default async function StatsLoadPage({
                 href={`/platform/stats/load?days=${d}`}
                 className={`min-h-9 rounded-full px-3 py-1.5 text-sm ${days === d ? "bg-accent text-accent-foreground" : "border border-border"}`}
               >
-                {d === 1 ? "24 h" : t(locale, "statsPeriod7")}
+                {d === 1 ? t(locale, "statsPeriod24h") : t(locale, "statsPeriod7")}
               </a>
             ))}
           </div>
@@ -196,7 +196,7 @@ export default async function StatsLoadPage({
                 crons: CRONS_USED,
               };
               const used = measured[l.key];
-              const fmt = (v: number) => (l.unit === "bytes" ? formatBytes(v, locale) : l.unit === "hours" ? `${v} h` : v.toLocaleString(locale));
+              const fmt = (v: number) => (l.unit === "bytes" ? formatBytes(v, locale) : l.unit === "hours" ? `${v} ${t(locale, "unitHours")}` : v.toLocaleString(locale));
               if (l.measured && used != null) {
                 const adviceKey = { db_bytes: "loadAdviceDb", storage_bytes: "loadAdviceStorage", connections: "loadAdviceConnections", crons: "loadAdviceCrons" }[l.key];
                 return <Meter key={l.key} label={t(locale, l.labelKey)} used={used} limit={limit} usedText={fmt(used)} limitText={fmt(limit)} advice={adviceKey ? t(locale, adviceKey) : undefined} />;

@@ -88,7 +88,12 @@ export async function addEmployeeFormAction(
           [],
           orgYear,
           // Практика без контракта — начисление 0 (contractSince: null), как в карточке.
-          { employedSince: employedSince || null, prorated, contractSince: employedSince || (internshipStartedOn ? null : undefined) },
+          {
+            week: session.company?.vacation_week ?? session.organization!.vacation_week,
+            employedSince: employedSince || null,
+            prorated,
+            contractSince: employedSince || (internshipStartedOn ? null : undefined),
+          },
         ),
       )
     : 0;

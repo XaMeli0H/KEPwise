@@ -1,6 +1,7 @@
 // Карточка сотрудника: одна лента отпусков и больничных вместо двух разрозненных.
 // Серверный компонент — состояния тут нет, только чтение.
 import { absenceYears, type Absence, type AbsenceKind } from "@/lib/personnel/absence-history";
+import type { VacationWeek } from "@/lib/scheduling/vacation";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 
 const KIND_KEY: Record<AbsenceKind, string> = {
@@ -22,11 +23,14 @@ const KIND_BADGE: Record<AbsenceKind, string> = {
 export function AbsenceHistorySection({
   history,
   locale,
+  week,
 }: {
   history: Absence[];
   locale: Locale;
+  /** Дни отпуска по настройке компании (134). */
+  week?: VacationWeek;
 }) {
-  const years = absenceYears(history);
+  const years = absenceYears(history, week);
 
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">

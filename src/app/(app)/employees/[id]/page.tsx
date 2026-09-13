@@ -5,7 +5,7 @@ import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AppIcon } from "@/components/ui/app-icon";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
 import { archiveEmployee, restoreEmployee } from "@/lib/actions/personnel";
 import { setEmployeeDetails } from "@/lib/actions/employees";
 import { EmployeePhotoForm } from "@/components/personnel/employee-photo-form";
@@ -24,6 +24,7 @@ import { FocusScreen } from "@/components/ui/focus-screen";
 import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
 import { AbsenceHistorySection } from "@/components/personnel/absence-history-section";
+import { MoveToLocation } from "@/components/locations/move-to-location";
 import { HandoverHistorySection } from "@/components/fleet/handover-history-section";
 import { getHandoverHistory } from "@/lib/fleet/handover-history";
 import { absenceHistory } from "@/lib/personnel/absence-history";
@@ -70,7 +71,7 @@ export default async function EmployeeDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ edit?: string; add?: string; type?: string }>;
+  searchParams: Promise<{ edit?: string; add?: string; type?: string; move?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -83,6 +84,9 @@ export default async function EmployeeDetailPage({
     hasModuleAccess(session, "fleet");
   if (!canAccess) redirect(homePath(session));
   const canEdit = canEditModule(session, "hr") || canEditModule(session, "fleet");
+  // Перемещение между локациями (132): владелец/админ компании, локаций больше одной.
+  // Под read-only подпиской переезд закрыт, как и любая запись (панель по ?move=1 тоже).
+  const canMove = isAdmin(session) && canWrite(session) && session.depots.length > 1;
   // § 2a — HR/compliance-артефакт: fleet-редактор без hr журнал не видит (RLS)
   // и фиксировать вручение не может — секцию ему не показываем вовсе.
   // sick_leaves: RLS пишет только hr|scheduling (fleet видит, кто на больничном,
@@ -236,11 +240,15 @@ export default async function EmployeeDetailPage({
   const leavesThisYear = (vacationLeaves as VacationLeaveLite[] | null) ?? [];
   // Отпуска и больничные одной лентой: вопрос у руководителя один — сколько
   // человека не было и почему.
+  // Какие дни списываются — настройка компании (134), одна на все локации.
+  const week = session.company?.vacation_week ?? session.organization.vacation_week;
   const absences = absenceHistory(
     (vacationLeaves as { id: string; leave_type: string; starts_on: string; ends_on: string }[] | null) ?? [],
     (sickLeaves as SickLeave[] | null) ?? [],
+    week,
   );
   const vacationOpts = {
+    week,
     employedSince: e.employed_since,
     // Три состояния (см. vacationBase): контракт есть — от него; практика без
     // контракта — не начисляем вовсе; ни того ни другого — как раньше.
@@ -275,6 +283,7 @@ export default async function EmployeeDetailPage({
     const balance = balanceRaw && balanceRaw !== shownRaw ? parseNumber(balanceRaw) : null;
     const adjustment = balance != null
       ? adjustmentForBalance(balance, entitlement, leavesThisYear, year, {
+          week,
           employedSince: String(formData.get("employed_since") ?? "").trim() || null,
           contractSince: vacationBase({
             employed_since: String(formData.get("employed_since") ?? "").trim() || null,
@@ -631,7 +640,7 @@ export default async function EmployeeDetailPage({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-end gap-2">
-        {canEdit && <EmployeeActionsMenu employeeId={id} canAddSickLeave={canEditSickLeave} />}
+        {canEdit && <EmployeeActionsMenu employeeId={id} canAddSickLeave={canEditSickLeave} canMove={canMove} />}
       </div>
 
 
@@ -672,6 +681,11 @@ export default async function EmployeeDetailPage({
 
         {e.notes && <p className="mt-3 whitespace-pre-line text-sm text-muted-foreground">{e.notes}</p>}
       </section>
+
+      {/* Перемещение в другую локацию (132) — из меню «⋯», адрес ?move=1. */}
+      {canMove && sp.move === "1" && (
+        <MoveToLocation kind="employee" id={id} name={e.full_name} currentId={session.organization!.id} locations={session.depots} basePath={`/employees/${id}`} />
+      )}
 
       {canEditModule(session, "fleet") && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
@@ -714,7 +728,7 @@ export default async function EmployeeDetailPage({
       />
 
       <div className="mb-4">
-        <AbsenceHistorySection history={absences} locale={locale} />
+        <AbsenceHistorySection history={absences} locale={locale} week={week} />
         <HandoverHistorySection rows={handovers} locale={locale} show="vehicle" />
       </div>
 

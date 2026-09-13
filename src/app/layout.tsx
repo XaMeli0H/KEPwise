@@ -47,6 +47,15 @@ export const metadata: Metadata = {
     statusBarStyle: "default",
     title: "KEPwise",
   },
+  // Иконки поставки 13.09 (public/icons): SVG-favicon для браузеров, PNG — запас.
+  icons: {
+    icon: [
+      { url: "/icons/favicon.svg", type: "image/svg+xml" },
+      { url: "/icons/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/icons/favicon-16.png", sizes: "16x16", type: "image/png" },
+    ],
+    apple: [{ url: "/icons/apple-touch-icon-180.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 // Граф сущностей для поисковиков и AI-поиска. Без адреса/реквизитов —
@@ -84,7 +93,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0f172a",
+  themeColor: "#0f1b35",
 };
 
 export default async function RootLayout({

@@ -9,6 +9,7 @@ import { redirect } from "next/navigation";
 import { Input, Label } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { getMaHeadcount, getMaSubcontractors } from "@/lib/marktzugang/query";
 import { addMaSubcontractor, archiveMaSubcontractor } from "@/lib/actions/marktzugang";
@@ -32,7 +33,7 @@ export default async function MaSubcontractorsPage() {
   // администратору «обратись к администратору».
   const canEdit = canEditModule(session, "compliance");
   const orgId = session.organization.id;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIn(session.organization.timezone);
 
   const [subcontractors, headcount] = await Promise.all([
     getMaSubcontractors(orgId),

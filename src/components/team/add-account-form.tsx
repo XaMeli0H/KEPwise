@@ -8,7 +8,7 @@ import { type ModuleAccess, type ModuleLevel } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 import { reportActionError } from "@/lib/i18n/action-errors";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
-import type { DepotInfo } from "@/lib/auth/active-org";
+import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
 
 export function AddAccountForm({
   viewerIsOwner,
@@ -110,7 +110,7 @@ export function AddAccountForm({
                       setDepotIds((prev) => (e.target.checked ? [...new Set([...prev, d.id])] : prev.filter((x) => x !== d.id)))
                     }
                   />
-                  {d.name}
+                  {depotLabel(d, t("depotHead"))}
                 </label>
               ))}
             </div>

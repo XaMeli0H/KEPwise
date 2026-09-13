@@ -1,15 +1,13 @@
-// src/lib/marktzugang/readiness.ts — индекс готовности по § 6 PostG. No I/O.
+// src/lib/marktzugang/readiness.ts — индекс готовности Marktzugang: регистрация в
+// Anbieterverzeichnis + 32 документа листа заказчика + профиль + занятые. No I/O.
 import { MA_DOCUMENT_TYPES } from "@/types/database";
 import type { MaDocumentType, MaRegistrationStatus } from "@/types/database";
-import { latestByType, nachweisStatus } from "./nachweise";
+import { isDocRequired, latestByType, nachweisStatus } from "./nachweise";
 import type { NachweisStatus } from "./nachweise";
-import { exemptionRoute, isDocRequired } from "./exemptions";
-import type { ExemptionRoute } from "./exemptions";
 
 export type ReadinessInput = {
-  /** Статус свежайшей записи каждого типа с учётом маршрута освобождения. */
+  /** Статус свежайшей записи каждой из 32 позиций листа заказчика. */
   nachweise: Record<MaDocumentType, NachweisStatus>;
-  route: ExemptionRoute;
   registration: { status: MaRegistrationStatus; provisionalUntil: string | null };
   unknownEmployees: number;
   /** Rechtsform + адрес (street, plz, ort) + Ansprechpartner + ≥1 Auftraggeber. */
@@ -40,7 +38,14 @@ export type ReadinessSourceData = {
   unknownCount: number;
   nachweiseData: {
     /** Все записи организации, свежие первыми (issued_on desc, created_at desc). */
-    documents: { doc_type: MaDocumentType; issued_on: string; valid_until: string | null }[];
+    documents: {
+      doc_type: MaDocumentType;
+      issued_on: string;
+      valid_until: string | null;
+      state?: "provided" | "not_applicable";
+      /** Нужен latestByType: документ, загруженный позже отметки «Nicht zutreffend», её вытесняет. */
+      created_at: string;
+    }[];
     gueterkraftRequired: boolean;
   };
   profile: {
@@ -62,7 +67,6 @@ export type ReadinessSourceData = {
 export function buildReadinessInput(src: ReadinessSourceData): ReadinessInput {
   const { nachweiseData, profile, today } = src;
 
-  const route = exemptionRoute(nachweiseData.documents, today);
   // Заявление уже подано, только если профиль есть и его статус сдвинулся с
   // «не подано» — bnetza-справка (подтверждение из ведомства) становится
   // обязательной лишь после этого момента.
@@ -71,7 +75,7 @@ export function buildReadinessInput(src: ReadinessSourceData): ReadinessInput {
   const latestDocs = latestByType(nachweiseData.documents);
   const nachweise = {} as ReadinessInput["nachweise"];
   for (const docType of MA_DOCUMENT_TYPES) {
-    const required = isDocRequired(docType, route, {
+    const required = isDocRequired(docType, {
       gueterkraftRequired: nachweiseData.gueterkraftRequired,
       registrationStarted,
     });
@@ -98,7 +102,6 @@ export function buildReadinessInput(src: ReadinessSourceData): ReadinessInput {
 
   return {
     nachweise,
-    route,
     registration,
     unknownEmployees: src.unknownCount,
     profileComplete,

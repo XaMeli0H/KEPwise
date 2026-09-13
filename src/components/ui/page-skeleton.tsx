@@ -1,15 +1,12 @@
-// Shared loading skeleton for route segments. Rendered by each section's
-// loading.tsx so navigation shows an instant frame instead of a blank wait
-// while the server component streams in.
-export function PageSkeleton({ rows = 6 }: { rows?: number }) {
+// Экран ожидания для загрузки раздела (loading.tsx каждой вкладки): логотип
+// по центру экрана переливается, пока страница едет с сервера. Решение 13.09:
+// вместо серых плашек — один знак по центру, как на входе.
+import { KepwiseLogo } from "@/components/brand/kepwise-logo";
+
+export function PageSkeleton() {
   return (
-    <div className="space-y-4" aria-hidden="true">
-      <div className="shimmer h-7 w-40 animate-pulse rounded-lg bg-card" />
-      <div className="space-y-3">
-        {Array.from({ length: rows }).map((_, i) => (
-          <div key={i} className="shimmer h-24 animate-pulse rounded-2xl bg-card" />
-        ))}
-      </div>
+    <div className="flex min-h-[60vh] items-center justify-center" aria-hidden="true">
+      <KepwiseLogo size={28} animate="loop" />
     </div>
   );
 }

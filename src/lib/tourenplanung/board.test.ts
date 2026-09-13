@@ -1,0 +1,275 @@
+import { describe, expect, it } from "vitest";
+import { buildBoard, candidatesFor, type BoardEmployee, type BoardInput, type BoardTour } from "./board";
+import { tourSegments, personSegments } from "./segments";
+import { buildSheet } from "./sheet";
+import { addDays, defaultWeek, isoWeekNumber, mondayOf, resolveDay, resolveWeek, weekDays, weekday } from "./week";
+import type { TourPlanEntry } from "@/types/database";
+
+// Неделя 14–19.09.2026: понедельник 14-е, четверг 17-е.
+const MON = "2026-09-14";
+const DAYS6 = weekDays(MON, "mon_sat");
+const DAYS5 = weekDays(MON, "mon_fri");
+
+const emp = (id: string, over: Partial<BoardEmployee> = {}): BoardEmployee => ({
+  id,
+  full_name: id,
+  is_driver: true,
+  is_flex: false,
+  employed_since: "2024-01-01",
+  internship_started_on: null,
+  employed_until: null,
+  archived_at: null,
+  ...over,
+});
+const tour = (id: string, num: string, stamm: string | null, over: Partial<BoardTour> = {}): BoardTour => ({
+  id, tour_number: num, zone: null, is_active: true, assigned_employee_id: stamm, ...over,
+});
+let seq = 0;
+const entry = (over: Partial<TourPlanEntry> & { plan_date: string; employee_id: string; kind: TourPlanEntry["kind"] }): TourPlanEntry => ({
+  id: `e${++seq}`,
+  organization_id: "org",
+  tour_id: null,
+  with_employee_id: null,
+  created_by: null,
+  created_at: "2026-09-13T10:00:00Z",
+  removed_by: null,
+  removed_at: null,
+  ...over,
+});
+
+function input(over: Partial<BoardInput> = {}): BoardInput {
+  return { days: DAYS6, today: "2026-09-17", tours: [], employees: [], vehicles: [], absences: [], entries: [], ...over };
+}
+
+describe("week", () => {
+  it("понедельник недели, дни по настройке компании, KW", () => {
+    expect(mondayOf("2026-09-17")).toBe(MON);
+    expect(mondayOf("2026-09-20")).toBe(MON); // воскресенье — ещё та же неделя
+    expect(mondayOf(MON)).toBe(MON);
+    expect(DAYS5).toHaveLength(5);
+    expect(DAYS6[5]).toBe("2026-09-19");
+    expect(weekday("2026-09-19")).toBe(6);
+    expect(isoWeekNumber("2026-09-17")).toBe(38);
+    expect(isoWeekNumber("2026-01-01")).toBe(1);
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+  });
+  it("параметры адреса: мусор → сегодняшняя неделя, день только внутри недели", () => {
+    expect(resolveWeek("2026-09-19", "2026-09-01")).toBe(MON);
+    expect(resolveWeek("мусор", "2026-09-17")).toBe(MON);
+    // Воскресенье 13.09: рабочие дни прошли — по умолчанию следующая неделя; суббота у пн–сб ещё эта.
+    expect(defaultWeek("2026-09-13")).toBe(MON);
+    expect(defaultWeek("2026-09-12")).toBe(MON);
+    expect(defaultWeek("2026-09-12", "mon_sat")).toBe("2026-09-07");
+    expect(resolveWeek(undefined, "2026-09-13")).toBe(MON);
+    expect(resolveWeek(undefined, "2026-09-17")).toBe(MON);
+    expect(resolveDay("2026-09-18", DAYS6, "2026-09-17")).toBe("2026-09-18");
+    expect(resolveDay("2026-10-01", DAYS6, "2026-09-17")).toBe("2026-09-17");
+    expect(resolveDay(undefined, DAYS6, "2026-10-01")).toBe(MON);
+  });
+});
+
+describe("buildBoard — пусто", () => {
+  it("без туров — доска пустая, счётчики нули", () => {
+    const b = buildBoard(input());
+    expect(b.tours).toEqual([]);
+    expect(b.counters.every((c) => c.holes === 0 && c.flex_open === 0)).toBe(true);
+  });
+  it("импорт: 36 туров без ответственного — все flex, не дыры; машина из vehicles.tour_id", () => {
+    const tours = Array.from({ length: 36 }, (_, i) => tour(`t${i}`, String(6400 + i), null));
+    const b = buildBoard(input({ tours, vehicles: [{ id: "v1", fleet_number: "#12", assigned_employee_id: null, tour_id: "t0" }] }));
+    expect(b.no_owner_tours).toBe(36);
+    expect(b.counters[0].holes).toBe(0);
+    expect(b.counters[0].flex_open).toBe(36);
+    expect(b.tours[0].cells[0].kind).toBe("flex");
+    expect(b.tours[0].cells[0].fleet_number).toBe("#12");
+  });
+  it("офис и не вышедший в «Людях» не появляются; стажёр без записи — без водителя", () => {
+    const employees = [
+      emp("office", { is_driver: false }),
+      emp("future", { employed_since: "2026-10-01" }),
+      emp("intern", { employed_since: null, internship_started_on: "2026-09-01" }),
+    ];
+    const b = buildBoard(input({ employees }));
+    expect(b.people.map((p) => p.employee.id)).toEqual(["intern", "future"]);
+    expect(b.people[0].group).toBe("intern");
+    expect(b.people[0].cells[0].kind).toBe("intern_none");
+    expect(b.people[1].cells[0].kind).toBe("not_started");
+    expect(b.counters[0].interns_without).toBe(1);
+    expect(candidatesFor(b, [DAYS6[0]], null).map((c) => c.employee_id)).toEqual(["intern"]);
+  });
+});
+
+describe("buildBoard — отсутствия и замены", () => {
+  const employees = [emp("krauter"), emp("diaconu", { is_flex: true }), emp("krol", { is_flex: true }), emp("sivodin")];
+  const tours = [tour("t6431", "6431", "krauter"), tour("t6455", "6455", null), tour("t6404", "6404", "sivodin")];
+  const absences = [{ employee_id: "krauter", starts_on: "2026-09-17", ends_on: "2026-09-25", reason: "vacation" as const }];
+
+  it("отпуск с четверга: Пн–Ср Stammfahrer, Чт–Сб дыра с причиной; счётчик по дням", () => {
+    const b = buildBoard(input({ tours, employees, absences }));
+    const row = b.tours.find((r) => r.tour.id === "t6431")!;
+    expect(row.cells.map((c) => c.kind)).toEqual(["stamm", "stamm", "stamm", "hole", "hole", "hole"]);
+    expect(row.cells[3].stamm_absent?.absence.reason).toBe("vacation");
+    expect(b.counters.map((c) => c.holes)).toEqual([0, 0, 0, 1, 1, 1]);
+    expect(tourSegments(row.cells).map((s) => [s.from, s.span, s.cell.kind])).toEqual([[0, 3, "stamm"], [3, 3, "hole"]]);
+  });
+
+  it("замена Чт–Сб закрывает дыру; человек на flex-туре — planned; Stammfahrer занят у себя", () => {
+    const entries = [
+      ...["2026-09-17", "2026-09-18", "2026-09-19"].map((d) => entry({ plan_date: d, employee_id: "diaconu", kind: "replacement", tour_id: "t6431" })),
+      entry({ plan_date: "2026-09-17", employee_id: "krol", kind: "flex", tour_id: "t6455" }),
+    ];
+    const b = buildBoard(input({ tours, employees, absences, entries }));
+    const row = b.tours.find((r) => r.tour.id === "t6431")!;
+    expect(row.cells[3].kind).toBe("planned");
+    expect(row.cells[3].people.map((p) => p.name)).toEqual(["diaconu"]);
+    expect(row.cells[3].stamm_absent?.name).toBe("krauter"); // подпись «за Krauter»
+    expect(b.counters[3].holes).toBe(0);
+    expect(b.tours.find((r) => r.tour.id === "t6455")!.cells[3].kind).toBe("planned");
+    const diaconu = b.people.find((p) => p.employee.id === "diaconu")!;
+    expect(diaconu.group).toBe("flex");
+    expect(diaconu.cells[3].kind).toBe("tour");
+    expect(diaconu.cells[0].kind).toBe("free");
+    // кандидаты на Пт: FLEX свободный первым, занятый flex с пометкой, Stammfahrer чужого тура — занят
+    const cands = candidatesFor(b, ["2026-09-18"], "t6455");
+    expect(cands[0].employee_id).toBe("krol"); // свободен в Пт
+    expect(cands.find((c) => c.employee_id === "diaconu")!.days[0].tours).toEqual(["6431"]);
+    expect(cands.find((c) => c.employee_id === "sivodin")!.days[0].tours).toEqual(["6404"]);
+    expect(cands.find((c) => c.employee_id === "krauter")).toBeUndefined(); // отсутствует все дни
+  });
+
+  it("замена на присутствующего Stammfahrer вытесняет его на день: он свободен, тур закрыт заменой", () => {
+    const emps = [emp("a"), emp("b")];
+    const t1 = tour("t1", "1", "a");
+    const t2 = tour("t2", "2", null);
+    const b = buildBoard(input({ tours: [t1, t2], employees: emps, entries: [entry({ plan_date: DAYS6[0], employee_id: "b", kind: "replacement", tour_id: "t1" })] }));
+    const cell = b.tours.find((r) => r.tour.id === "t1")!.cells[0];
+    expect(cell.kind).toBe("planned");
+    expect(cell.people.find((p) => p.kind === "stamm")?.displaced).toBe(true);
+    expect(cell.people.filter((p) => !p.displaced).map((p) => p.employee_id)).toEqual(["b"]);
+    expect(b.counters[0].holes).toBe(0);
+    const a = b.people.find((p) => p.employee.id === "a")!;
+    expect(a.cells[0].kind).toBe("free"); // вытеснен — свободен для других туров
+    expect(a.cells[1].kind).toBe("tour");
+    expect(candidatesFor(b, [DAYS6[0]], "t2").find((c) => c.employee_id === "a")!.days[0].free).toBe(true);
+  });
+
+  it("ошибся: замена стоит, но человек заболел в среду — клетка снова дыра, запись зачёркнута", () => {
+    const entries = DAYS6.map((d) => entry({ plan_date: d, employee_id: "krol", kind: "replacement", tour_id: "t6431" }));
+    const abs = [
+      ...absences,
+      { employee_id: "krol", starts_on: "2026-09-16", ends_on: null, reason: "sick" as const },
+    ];
+    const b = buildBoard(input({ tours, employees, absences: abs, entries }));
+    const row = b.tours.find((r) => r.tour.id === "t6431")!;
+    expect(row.cells[3].kind).toBe("hole");
+    expect(row.cells[3].people[0]).toMatchObject({ name: "krol", absent: { reason: "sick" } });
+    // Пн–Вт Krol здоров, Stammfahrer на месте: живая замена вытесняет его на день (решение 13.09)
+    expect(row.cells[0].kind).toBe("planned");
+    expect(row.cells[0].people.map((p) => `${p.name}${p.displaced ? "*" : ""}`)).toEqual(["krauter*", "krol"]);
+    // отменённая запись не считается
+    const removed = entries.map((e) => ({ ...e, removed_at: "2026-09-16T08:00:00Z" }));
+    const b2 = buildBoard(input({ tours, employees, absences: abs, entries: removed }));
+    expect(b2.tours.find((r) => r.tour.id === "t6431")!.cells[3].people).toEqual([]);
+  });
+
+  it("стажёр едет с водителем: бейдж у тура; водитель заболел — стажёр без водителя", () => {
+    const employees2 = [...employees, emp("rusu", { employed_since: null, internship_started_on: "2026-09-01" })];
+    const entries = DAYS6.map((d) => entry({ plan_date: d, employee_id: "rusu", kind: "intern", with_employee_id: "sivodin" }));
+    const abs = [{ employee_id: "sivodin", starts_on: "2026-09-18", ends_on: "2026-09-18", reason: "sick" as const }];
+    const b = buildBoard(input({ tours, employees: employees2, absences: abs, entries }));
+    const t6404 = b.tours.find((r) => r.tour.id === "t6404")!;
+    expect(t6404.cells[0].interns.map((i) => i.name)).toEqual(["rusu"]);
+    expect(t6404.cells[4].kind).toBe("hole");
+    expect(t6404.cells[4].interns).toEqual([]);
+    const rusu = b.people.find((p) => p.employee.id === "rusu")!;
+    expect(rusu.cells[0].kind).toBe("intern_ok");
+    expect(rusu.cells[4].kind).toBe("intern_none");
+    expect(b.counters[4].interns_without).toBe(1);
+    expect(personSegments(rusu.cells).map((s) => s.span)).toEqual([4, 1, 1]);
+    // Запись при выпавшем водителе не пропадает: клетка знает, с кем и почему нельзя — есть чем убрать.
+    expect(rusu.cells[4].with).toMatchObject({ employee_id: "sivodin", entry_id: entries[4].id, absent: { reason: "sick" }, gone: false, moved: false });
+    expect(rusu.cells[0].with).toMatchObject({ employee_id: "sivodin", absent: null, gone: false });
+    // На листе стажёр «mit sivodin» — по живому дню, а не по первой попавшейся записи.
+    expect(buildSheet(b).pools.interns).toEqual([{ name: "rusu", with: "sivodin" }]);
+  });
+
+  it("стажёр едет с тем, кого нет в локации (переехал): без водителя, запись видна как moved", () => {
+    const employees2 = [...employees, emp("rusu", { employed_since: null, internship_started_on: "2026-09-01" })];
+    const entries = [entry({ plan_date: DAYS6[0], employee_id: "rusu", kind: "intern", with_employee_id: "somebody-else" })];
+    const b = buildBoard(input({ tours, employees: employees2, entries }));
+    const rusu = b.people.find((p) => p.employee.id === "rusu")!;
+    expect(rusu.cells[0].kind).toBe("intern_none");
+    expect(rusu.cells[0].with).toMatchObject({ employee_id: "somebody-else", entry_id: entries[0].id, absent: null, gone: true, moved: true });
+    expect(b.tours.every((r) => r.cells[0].interns.length === 0)).toBe(true);
+    expect(b.counters[0].interns_without).toBe(1);
+    expect(buildSheet(b).pools.interns).toEqual([{ name: "rusu", with: null }]);
+  });
+
+  it("замена из другой локации (employee_id не среди сотрудников): дыра остаётся дырой, запись — moved", () => {
+    const entries = ["2026-09-17", "2026-09-18"].map((d) => entry({ plan_date: d, employee_id: "moved-away", kind: "replacement", tour_id: "t6431" }));
+    const b = buildBoard(input({ tours, employees, absences, entries }));
+    const row = b.tours.find((r) => r.tour.id === "t6431")!;
+    expect(row.cells[3].kind).toBe("hole");
+    expect(row.cells[3].people[0]).toMatchObject({ employee_id: "moved-away", name: "—", gone: true, moved: true, absent: null });
+    expect(b.counters.map((c) => c.holes)).toEqual([0, 0, 0, 1, 1, 1]);
+    // На flex-туре такая запись тоже не закрывает тур.
+    const b2 = buildBoard(input({ tours, employees, entries: [entry({ plan_date: DAYS6[0], employee_id: "moved-away", kind: "flex", tour_id: "t6455" })] }));
+    expect(b2.tours.find((r) => r.tour.id === "t6455")!.cells[0].kind).toBe("flex");
+    expect(b2.counters[0].flex_open).toBe(1);
+    // Живая запись помечена явно: не moved, не gone.
+    expect(b.tours.find((r) => r.tour.id === "t6404")!.cells[0].people[0]).toMatchObject({ gone: false, moved: false });
+  });
+});
+
+describe("buildBoard — через время", () => {
+  it("уволенный Stammfahrer — тур без ответственного, не дыра; в «Людях» его нет", () => {
+    const employees = [emp("gone", { employed_until: "2026-09-10" }), emp("arch", { archived_at: "2026-09-01T00:00:00Z" })];
+    const tours = [tour("t1", "6402", "gone"), tour("t2", "6403", "arch")];
+    const b = buildBoard(input({ tours, employees }));
+    expect(b.tours.map((r) => r.cells[0].kind)).toEqual(["no_owner", "no_owner"]);
+    expect(b.counters[0].holes).toBe(0);
+    expect(b.no_owner_tours).toBe(2);
+    expect(b.people).toEqual([]);
+  });
+  it("ушедший в середине недели: до даты ухода — на месте, после — тур без хозяина; его запись на будущее — gone", () => {
+    const employees = [emp("leaving", { employed_until: "2026-09-16" }), emp("krol", { is_flex: true })];
+    const tours = [tour("t1", "6402", "leaving"), tour("t2", "6455", null)];
+    const entries = [entry({ plan_date: "2026-09-18", employee_id: "leaving", kind: "flex", tour_id: "t2" })];
+    const b = buildBoard(input({ tours, employees, entries }));
+    expect(b.tours[0].cells.map((c) => c.kind)).toEqual(["stamm", "stamm", "stamm", "no_owner", "no_owner", "no_owner"]);
+    expect(b.tours[1].cells[4].kind).toBe("flex");
+    expect(b.tours[1].cells[4].people[0].gone).toBe(true);
+  });
+  it("открытый больничный — дыра до конца недели", () => {
+    const b = buildBoard(input({
+      tours: [tour("t1", "6402", "a")],
+      employees: [emp("a")],
+      absences: [{ employee_id: "a", starts_on: "2026-08-01", ends_on: null, reason: "sick" }],
+    }));
+    expect(b.tours[0].cells.every((c) => c.kind === "hole")).toBe(true);
+  });
+});
+
+describe("buildSheet — лист на стену", () => {
+  it("Stammfahrer красный с днями, Ersatz с днями, Start ab — первый день замены, пулы", () => {
+    const employees = [emp("krauter"), emp("diaconu", { is_flex: true }), emp("krol", { is_flex: true }), emp("rusu", { employed_since: null, internship_started_on: "2026-09-01" })];
+    const tours = [tour("t6431", "6431", "krauter"), tour("t6455", "6455", null)];
+    const absences = [{ employee_id: "krauter", starts_on: "2026-09-17", ends_on: "2026-09-25", reason: "vacation" as const }];
+    const entries = [
+      ...["2026-09-17", "2026-09-18", "2026-09-19"].map((d) => entry({ plan_date: d, employee_id: "diaconu", kind: "replacement", tour_id: "t6431" })),
+      entry({ plan_date: "2026-09-14", employee_id: "krol", kind: "flex", tour_id: "t6455" }),
+      entry({ plan_date: "2026-09-14", employee_id: "rusu", kind: "intern", with_employee_id: "krol" }),
+    ];
+    const sheet = buildSheet(buildBoard(input({ tours, employees, absences, entries })));
+    const r = sheet.rows.find((x) => x.tour_number === "6431")!;
+    expect(r.absent_days).toEqual([3, 4, 5]);
+    expect(r.ersatz).toEqual([{ name: "diaconu", days: [3, 4, 5], kind: "replacement", struck: false }]);
+    expect(r.start_ab).toBe(3);
+    const f = sheet.rows.find((x) => x.tour_number === "6455")!;
+    expect(f.no_owner).toBe(true);
+    expect(f.interns).toEqual(["rusu"]);
+    expect(sheet.pools.absent).toEqual([{ name: "krauter", reason: "vacation", days: [3, 4, 5] }]);
+    expect(sheet.pools.flex.find((p) => p.name === "krol")!.free_days).toEqual([1, 2, 3, 4, 5]);
+    expect(sheet.pools.interns).toEqual([{ name: "rusu", with: "krol" }]);
+  });
+});

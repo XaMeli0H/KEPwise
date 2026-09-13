@@ -9,7 +9,6 @@ import { WhatsNewBanner } from "@/components/layout/whats-new-banner";
 import { shouldShowWhatsNew } from "@/lib/whats-new";
 import { AnniversaryBanner } from "@/components/personnel/anniversary-banner";
 import { anniversaryPeople, birthdayPeople, todayIso } from "@/lib/personnel/celebrations";
-import { RouteProgress } from "@/components/layout/route-progress";
 import { CanEditProvider } from "@/lib/auth/can-edit";
 import { I18nProvider } from "@/lib/i18n/context";
 import { resolveLocale, messagesFor } from "@/lib/i18n/messages";
@@ -176,6 +175,7 @@ export default async function AppLayout({
         supportAccessEnabled={session.company?.support_access_enabled ?? session.organization?.support_access_enabled ?? false}
         supportReasonPrefill={lastEnterReason}
         depots={session.depots}
+        companyName={session.company?.name ?? session.organization?.name ?? null}
         feedbackCount={feedbackCount}
         bell={
           // Ожидающий запрос доступа — это уведомление: +1 к бейджу, чтобы
@@ -204,7 +204,6 @@ export default async function AppLayout({
       </AppShell>
       {/* Кабинет без компании — установка PWA не предлагается: это не рабочее место водителя. */}
       {!(session.isPlatformAdmin && !session.organization) && <InstallPrompt />}
-      <RouteProgress />
       {/* Статистика активности (130): платформенные аккаунты и режим поддержки не считаем. */}
       <ActivityTracker enabled={!session.isPlatformAdmin && Boolean(session.organization)} />
       {assistantOn && <AssistantWidget userKey={session.userId.slice(0, 8)} />}

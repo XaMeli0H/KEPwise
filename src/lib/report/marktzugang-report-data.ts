@@ -1,12 +1,10 @@
-// src/lib/report/marktzugang-report-data.ts — I/O-композер печатной шпаргалки § 6 PostG:
-// (orgId, orgName, today) → MarktzugangReportData. Пять секций строго по § 6 (Abs. 1,
-// Abs. 2 S. 2 ×2, Abs. 2 S. 1 + Abs. 3, Abs. 4 + Registrierung). Статус/срок каждой
-// справки считается тем же кодом, что и readiness.ts (exemptionRoute, isDocRequired,
-// nachweisStatus) — цифры шпаргалки и страницы /marktzugang обязаны совпадать.
+// src/lib/report/marktzugang-report-data.ts — I/O-композер печатной шпаргалки Marktzugang:
+// (orgId, orgName, today) → MarktzugangReportData. Пять секций: Stammdaten, парк,
+// занятые, 32 документа листа заказчика, регистрация в Anbieterverzeichnis.
+// Статус/срок каждого документа считается тем же кодом, что и readiness.ts
+// (isDocRequired, nachweisStatus) — цифры шпаргалки и страницы /marktzugang обязаны совпадать.
 import type { Headcounts } from "@/lib/marktzugang/headcount";
-import { exemptionRoute, isDocRequired } from "@/lib/marktzugang/exemptions";
-import type { ExemptionRoute } from "@/lib/marktzugang/exemptions";
-import { latestByType, nachweisStatus, nachweisValidUntil } from "@/lib/marktzugang/nachweise";
+import { isDocRequired, latestByType, nachweisStatus, nachweisValidUntil } from "@/lib/marktzugang/nachweise";
 import type { NachweisStatus } from "@/lib/marktzugang/nachweise";
 import { getMaHeadcount, getMaNachweise, getMaProfile, getMarktzugangSummary } from "@/lib/marktzugang/query";
 import type { MarktzugangSummary } from "@/lib/marktzugang/query";
@@ -27,9 +25,8 @@ export type MarktzugangReportData = {
   profile: MaCompanyProfile | null;
   vehicles: MarktzugangSummary["vehicles"];
   headcount: { counts: Headcounts; unknownCount: number; total: number };
-  /** Одна строка на тип справки, в порядке MA_DOCUMENT_TYPES (bnetza первым). */
+  /** Одна строка на позицию листа, в порядке бумаги (MA_DOCUMENT_TYPES). */
   documents: MarktzugangReportDoc[];
-  exemptionRoute: ExemptionRoute;
 };
 
 export async function buildMarktzugangReport(
@@ -44,7 +41,6 @@ export async function buildMarktzugangReport(
     getMaNachweise(orgId),
   ]);
 
-  const route = exemptionRoute(nachweiseData.documents, today);
   // Заявление уже подано, только если профиль есть и его статус сдвинулся с
   // «не подано» — как в readiness.ts (buildReadinessInput), иначе bnetza-справка
   // молча становится обязательной до подачи заявления.
@@ -52,7 +48,7 @@ export async function buildMarktzugangReport(
 
   const latestDocs = latestByType(nachweiseData.documents);
   const documents: MarktzugangReportDoc[] = MA_DOCUMENT_TYPES.map((docType) => {
-    const required = isDocRequired(docType, route, {
+    const required = isDocRequired(docType, {
       gueterkraftRequired: nachweiseData.gueterkraftRequired,
       registrationStarted,
     });
@@ -75,6 +71,5 @@ export async function buildMarktzugangReport(
     vehicles: summary.vehicles,
     headcount: { counts: headcountData.counts, unknownCount: headcountData.unknownCount, total },
     documents,
-    exemptionRoute: route,
   };
 }

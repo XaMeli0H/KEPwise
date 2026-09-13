@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { addLeave, deleteLeave } from "@/lib/actions/scheduling";
 import { LeaveEmployeeFilter } from "./leave-employee-filter";
 import { LeaveSplitHint } from "./leave-split-hint";
+import type { VacationWeek } from "@/lib/scheduling/vacation";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
@@ -23,6 +24,7 @@ export function LeaveManager({
   showList = true,
   filterEmployeeId = "",
   canEdit = true,
+  vacationWeek,
 }: {
   /** `remaining` — остаток отпуска на сегодня; null, если лимит не задан. */
   employees: { id: string; full_name: string; remaining?: number | null }[];
@@ -34,6 +36,8 @@ export function LeaveManager({
   showList?: boolean;
   filterEmployeeId?: string;
   canEdit?: boolean;
+  /** Какие дни списываются из отпуска — настройка компании (134). */
+  vacationWeek?: VacationWeek;
 }) {
   const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
 
@@ -165,6 +169,7 @@ export function LeaveManager({
         </div>
         <LeaveSplitHint
           remainingById={Object.fromEntries(employees.map((e) => [e.id, e.remaining ?? null]))}
+          week={vacationWeek}
         />
         <SubmitButton className="w-full">
           {t(locale, "save")}

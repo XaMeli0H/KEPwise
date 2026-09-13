@@ -1,11 +1,12 @@
 "use client";
 
-// Список депо компании: счётчики, создание, переименование дочерних,
-// переход в депо. Головная не переименовывается отсюда (её имя — имя компании).
+// Список локаций компании: счётчики, создание, переименование (у основной —
+// своё имя локации, 133; имя фирмы остаётся в настройках компании), переход.
 import { useState, useTransition } from "react";
 import { createDepot, renameDepot, switchDepot } from "@/lib/actions/depots";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
+import { depotLabel } from "@/lib/auth/active-org";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,7 +52,10 @@ export function DepotsForm({ depots, activeId }: { depots: DepotRow[]; activeId:
                 {renameId === d.id ? (
                   <Input
                     autoFocus
+                    // У основной поле показывает своё имя (сырое): пусто =
+                    // «Основная» подсказкой, и стереть имя — вернуть умолчание.
                     defaultValue={d.name}
+                    placeholder={d.isHead ? t("depotHead") : t("depotName")}
                     disabled={pending}
                     className="min-h-9 text-sm"
                     onKeyDown={(e) => {
@@ -64,13 +68,14 @@ export function DepotsForm({ depots, activeId }: { depots: DepotRow[]; activeId:
                     onBlur={(e) => {
                       const name = e.target.value.trim();
                       setRenameId(null);
-                      if (name && name !== d.name) run(() => renameDepot({ id: d.id, name }));
+                      // Пустое имя у основной — тоже изменение (возврат к «Основная»).
+                      if (name !== d.name && (name || d.isHead)) run(() => renameDepot({ id: d.id, name }));
                     }}
                   />
                 ) : (
                   <p className="truncate text-sm font-semibold">
-                    {d.name}
-                    {d.isHead && (
+                    {depotLabel(d, t("depotHead"))}
+                    {d.isHead && d.name && (
                       <span className="ml-2 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-accent">
                         {t("depotHead")}
                       </span>
@@ -79,22 +84,17 @@ export function DepotsForm({ depots, activeId }: { depots: DepotRow[]; activeId:
                   </p>
                 )}
                 <p className="mt-0.5 text-xs text-muted-foreground">{counts(d)}</p>
-                {d.isHead && depots.length > 1 && (
-                  <p className="mt-1 text-[11px] text-muted-foreground">{t("depotHeadRenameHint")}</p>
-                )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                {!d.isHead && (
-                  <button
-                    type="button"
-                    aria-label={t("depotRename")}
-                    disabled={pending}
-                    onClick={() => setRenameId(d.id)}
-                    className="rounded-lg p-2 text-muted-foreground hover:bg-muted"
-                  >
-                    <AppIcon name="pencil" className="size-4.5" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  aria-label={t("depotRename")}
+                  disabled={pending}
+                  onClick={() => setRenameId(d.id)}
+                  className="rounded-lg p-2 text-muted-foreground hover:bg-muted"
+                >
+                  <AppIcon name="pencil" className="size-4.5" />
+                </button>
                 {d.id !== activeId && (
                   <button
                     type="button"

@@ -251,49 +251,84 @@ html[data-inapp-browser] [data-landing-header] {
 }
 @keyframes shimmer-sweep { to { transform: translateX(100%); } }
 
-/* Прогресс-полоска маршрута (route-progress.tsx): мягкое проявление,
-   плавный проезд до 100% при финише и нежное затухание — без резких скачков. */
-.route-progress {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2.5px;
-  z-index: 90;
-  pointer-events: none;
-}
-.route-progress > span {
-  display: block;
-  height: 100%;
-  width: 0;
-  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, white));
-  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 80%, transparent);
-  border-radius: 0 99px 99px 0;
-  opacity: 0;
-}
-.route-progress.running > span {
-  opacity: 1;
-  transition: opacity 0.25s ease;
-  animation: route-progress-grow 10s cubic-bezier(0.1, 0.4, 0.2, 1) both;
-}
-.route-progress.done > span {
-  animation: route-progress-finish 1.05s both;
-}
-@keyframes route-progress-grow {
-  0% { width: 0; }
-  15% { width: 38%; }
-  45% { width: 72%; }
-  100% { width: 92%; }
-}
-/* Финиш: плавный проезд до 100% на полной яркости, затем мягкое затухание. */
-@keyframes route-progress-finish {
-  0% { width: 0; opacity: 1; animation-timing-function: cubic-bezier(0.3, 0.7, 0.3, 1); }
-  55% { width: 100%; opacity: 1; animation-timing-function: ease; }
-  100% { width: 100%; opacity: 0; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .page-in, .stagger > * { animation-duration: 0.01s; animation-delay: 0s !important; }
   .shimmer::after { animation: none; }
-  .route-progress { display: none; }
+}
+
+/* ── Логотип KEPwise (kepwise-logo/NEW, 13.09) ─────────────────────────────
+   Порт веб-компонента <kepwise-logo>: знак + надпись, анимации once/loop.
+   font-size элемента = высота надписи; знак 1.4em. */
+.kw-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  font-family: var(--font-geist-sans), "Geist", system-ui, sans-serif;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  --kw-b: #2563eb;
+}
+.kw-logo.kw-auto { --kw-kep: var(--foreground); --kw-wise: var(--muted-foreground); --kw-k: var(--foreground); }
+.kw-logo.kw-dark { --kw-kep: #ffffff; --kw-wise: #94a3b8; --kw-k: #ffffff; }
+.kw-logo.kw-light { --kw-kep: #0f172a; --kw-wise: #64748b; --kw-k: #0f172a; }
+.kw-mark { width: 1.4em; height: 1.4em; overflow: visible; flex: none; }
+.kw-wm { display: inline-flex; align-items: baseline; }
+.kw-kep { font-weight: 800; color: var(--kw-kep); }
+.kw-wise { font-weight: 600; color: var(--kw-wise); }
+.kw-l { display: inline-block; }
+.kw-wdot { display: inline-block; width: 0.25em; height: 0.25em; margin-left: 0.14em; background: var(--kw-b); border-radius: 50%; }
+.kw-stem, .kw-arms { fill: var(--kw-k); }
+.kw-mdot { fill: var(--kw-b); }
+.kw-arms { transform-origin: 170px 256px; }
+.kw-mdot { transform-origin: 392px 144px; }
+.kw-anim-once .kw-arms { animation: kw-arms 2.2s cubic-bezier(0.3, 0, 0.2, 1) both; }
+.kw-anim-once .kw-mdot { animation: kw-mdot 2.2s cubic-bezier(0.3, 0, 0.2, 1) both; }
+.kw-anim-once .kw-l { animation: kw-letter 2.2s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(0.62s + var(--i) * 0.05s); }
+.kw-anim-once .kw-wdot { animation: kw-wdot 2.2s cubic-bezier(0.3, 0, 0.2, 1) both; }
+.kw-anim-loop .kw-arms { animation: kw-arms-l 3.2s cubic-bezier(0.3, 0, 0.2, 1) infinite both; }
+.kw-anim-loop .kw-mdot { animation: kw-mdot-l 3.2s cubic-bezier(0.3, 0, 0.2, 1) infinite both; }
+.kw-anim-loop .kw-l { animation: kw-letter-l 3.2s cubic-bezier(0.2, 0.8, 0.2, 1) infinite both; animation-delay: calc(0.9s + var(--i) * 0.07s); }
+.kw-anim-loop .kw-wdot { animation: kw-wdot-l 3.2s cubic-bezier(0.3, 0, 0.2, 1) infinite both; }
+/* Только надпись (без знака, NEW2 13.09): буквы стартуют сразу, точка своим ритмом. */
+.kw-nomark.kw-anim-once .kw-l { animation-delay: calc(var(--i) * 0.06s); }
+.kw-nomark.kw-anim-once .kw-wdot { animation: kw-wdot-w 1.4s cubic-bezier(0.3, 0, 0.2, 1) both; }
+.kw-nomark.kw-anim-loop .kw-l { animation-delay: calc(var(--i) * 0.07s); }
+.kw-nomark.kw-anim-loop .kw-wdot { animation: kw-wdot-wl 3.2s cubic-bezier(0.3, 0, 0.2, 1) infinite both; }
+@media (prefers-reduced-motion: reduce) {
+  .kw-arms, .kw-mdot, .kw-l, .kw-wdot { animation: none !important; }
+}
+@keyframes kw-arms { 0% { transform: translateX(70px); opacity: 0; } 32%, 100% { transform: none; opacity: 1; } }
+@keyframes kw-mdot { 0%, 28% { transform: scale(0); } 42% { transform: scale(1.18); } 50%, 100% { transform: scale(1); } }
+@keyframes kw-letter { 0% { opacity: 0; transform: translateY(0.25em); } 18%, 100% { opacity: 1; transform: none; } }
+@keyframes kw-wdot { 0%, 60% { transform: scale(0); } 72% { transform: scale(1.4); } 80%, 100% { transform: scale(1); } }
+@keyframes kw-arms-l { 0% { transform: translateX(70px); opacity: 0; } 22%, 88% { transform: none; opacity: 1; } 100% { transform: translateX(70px); opacity: 0; } }
+@keyframes kw-mdot-l { 0%, 20% { transform: scale(0); } 30% { transform: scale(1.18); } 36%, 88% { transform: scale(1); } 100% { transform: scale(0); } }
+@keyframes kw-letter-l { 0% { opacity: 0; transform: translateY(0.25em); } 9%, 78% { opacity: 1; transform: none; } 88%, 100% { opacity: 0; transform: translateY(-0.15em); } }
+@keyframes kw-wdot-w { 0%, 40% { transform: scale(0); } 60% { transform: scale(1.4); } 72%, 100% { transform: scale(1); } }
+@keyframes kw-wdot-wl { 0%, 18% { transform: scale(0); } 27% { transform: scale(1.4); } 34%, 80% { transform: scale(1); } 88%, 100% { transform: scale(0); } }
+@keyframes kw-wdot-l { 0%, 44% { transform: scale(0); } 52% { transform: scale(1.4); } 58%, 80% { transform: scale(1); } 88%, 100% { transform: scale(0); } }
+
+
+/* ── Переход между вкладками (13.09) ───────────────────────────────────────
+   Содержимое въезжает со стороны новой вкладки; подложка меню переезжает. */
+.tab-enter { animation: tab-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.tab-enter.from-right { animation-name: tab-in-right; }
+.tab-enter.from-left { animation-name: tab-in-left; }
+.tab-enter.tab-wait { animation-play-state: paused; }
+.tab-pill { transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes tab-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes tab-in-right { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+@keyframes tab-in-left { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .tab-enter { animation: none; }
+  .tab-pill { transition: none; }
+}
+/* Быстрый вариант анимации надписи — для перехода между вкладками (0,6 с). */
+.kw-logo.kw-fast .kw-l, .kw-logo.kw-fast .kw-wdot { animation-duration: 0.8s; }
+.kw-logo.kw-nomark.kw-fast.kw-anim-once .kw-l { animation-delay: calc(var(--i) * 0.035s); }
+.tab-switch-overlay { animation: overlay-out 0.6s ease both; }
+@keyframes overlay-out { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .tab-switch-overlay { display: none; }
 }

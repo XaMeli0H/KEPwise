@@ -18,13 +18,21 @@ export interface OrgLite {
   id: string;
   name: string;
   parent_id: string | null;
+  /** Имя основной локации (133); у дочерних не используется. */
+  location_name?: string | null;
 }
 
 export interface DepotInfo {
   id: string;
+  /** Имя локации. У основной — location_name (133), пусто → «Основная» (см. depotLabel). */
   name: string;
   /** Головная организация = компания = первое депо. */
   isHead: boolean;
+}
+
+/** Подпись локации для интерфейса: основная без своего имени — «Основная». */
+export function depotLabel(d: Pick<DepotInfo, "name" | "isHead">, headLabel: string): string {
+  return d.isHead && !d.name ? headLabel : d.name;
 }
 
 /** Организация из cookie, если человек её член; иначе первое членство. */
@@ -55,6 +63,10 @@ export function depotsFor(orgs: OrgLite[], memberships: MembershipLite[], compan
   const mine = new Set(memberships.map((m) => m.organization_id));
   return orgs
     .filter((o) => mine.has(o.id) && companyIdOf(o) === companyId)
-    .map((o) => ({ id: o.id, name: o.name, isHead: o.parent_id === null }))
+    .map((o) => ({
+      id: o.id,
+      name: o.parent_id === null ? (o.location_name ?? "") : o.name,
+      isHead: o.parent_id === null,
+    }))
     .sort((a, b) => (a.isHead === b.isHead ? a.name.localeCompare(b.name) : a.isHead ? -1 : 1));
 }

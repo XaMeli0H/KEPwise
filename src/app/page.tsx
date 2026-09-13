@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 import { cookies, headers } from "next/headers";
 import type { Metadata } from "next";
 import { getSessionContext } from "@/lib/auth/session";
@@ -97,8 +98,8 @@ export default async function HomePage() {
         className="sticky top-0 z-40 border-b border-white/10 bg-[#0f1b35]/80 backdrop-blur-md"
       >
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6">
-          <Link href="/" className="text-lg font-bold tracking-tight">
-            KEPwise
+          <Link href="/" aria-label="KEPwise">
+            <KepwiseLogo size={20} theme="dark" />
           </Link>
           <nav className="flex items-center gap-1.5 sm:gap-3">
             <LangSwitcher current={locale} />
@@ -229,7 +230,7 @@ export default async function HomePage() {
           </Reveal>
         </section>
 
-        {/* Marktzugang (§ 6 PostG) — единственная секция про обязанность
+        {/* Marktzugang (§ 6 PostG + лист заказчика) — единственная секция про обязанность
             перед государством. Тёмная: держит ритм light/dark. */}
         <section id="marktzugang" className="bg-[#0f1b35] py-16 text-white sm:py-20">
           <Reveal className="mx-auto max-w-6xl px-4 sm:px-6">
@@ -808,7 +809,7 @@ export default async function HomePage() {
         {/* Футер */}
         <footer className="border-t border-slate-200 bg-white">
           <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm text-slate-500 sm:flex-row sm:px-6">
-            <p className="font-semibold text-slate-700">KEPwise</p>
+            <KepwiseLogo size={18} theme="light" />
             <nav className="flex flex-wrap justify-center gap-x-5 gap-y-2">
               <Link href="/impressum" className="hover:text-slate-900">
                 {t.footer.imprint}

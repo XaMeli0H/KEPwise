@@ -214,13 +214,16 @@ export const DATASETS: Dataset[] = [
   {
     name: "ai.marktzugang",
     module: "compliance",
-    purpose: "Регистрация в Anbieterverzeichnis BNetzA и справки (Nachweise) со сроками.",
+    purpose: "Регистрация в Anbieterverzeichnis BNetzA и документы листа заказчика (32 позиции) со сроками.",
     columns:
       "bnetza_status text (not_submitted|submitted|provisional|registered|rejected), bnetza_stammnummer text, " +
       "bnetza_applied_on date, bnetza_registered_on date, bnetza_provisional_until date, " +
-      "doc_type text (gewerbeanmeldung|schuldnerverzeichnis|finanzamt|gemeindesteueramt|" +
-      "erklaerung_strafverfahren|fuehrungszeugnis|gueterkraft_lizenz|zuverlaessigkeitsnachweis|bnetza), " +
-      "label text, issued_on date, valid_until date, days_left int",
+      "doc_type text (позиция листа: briefbogen|sanktionsliste|internetcheck|auftraggeber|beteiligungen|mitarbeiter_fahrzeuge|" +
+      "gewerbeanmeldung|bonitaet|bnetza|bnetza_kontrolle|guekg_erlaubnis|eu_lizenz|balm_kontrolle|handelsregister|" +
+      "gesellschafterliste|bg_mitgliedschaft|gzr|fuehrungszeugnis|vorsteuerabzug|ubb_bg|ihk|betriebshaftpflicht|" +
+      "verkehrshaftpflicht|kfz_haftpflicht|pq|gefahrgut_beauftragter|gg_bestellung|finanzamt_unbedenklichkeit|" +
+      "krankenkasse_unbedenklichkeit|steuerberater|arbeitsschutz_koordinator|sv_nummer_ssr), " +
+      "state text (provided|not_applicable — «gibts nicht»), label text, issued_on date, valid_until date, days_left int",
   },
 ];
 

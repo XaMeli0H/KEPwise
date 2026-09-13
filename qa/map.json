@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-13T14:27:15.799Z",
+  "generatedAt": "2026-09-13T20:09:05.379Z",
   "routes": [
     {
       "route": "/cards",
@@ -89,11 +89,19 @@
       "redirects": true
     },
     {
+      "route": "/compliance-management",
+      "file": "src/app/(app)/compliance-management/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
       "route": "/daily",
       "file": "src/app/(app)/daily/page.tsx",
       "params": [],
       "modules": [
         "claims",
+        "scheduling",
         "inspection",
         "fleet"
       ],
@@ -117,7 +125,8 @@
       "file": "src/app/(app)/employees/[id]/page.tsx",
       "params": [
         "edit",
-        "add"
+        "add",
+        "move"
       ],
       "modules": [
         "hr",
@@ -154,7 +163,8 @@
         "edit",
         "breakdown",
         "tab",
-        "rtab"
+        "rtab",
+        "move"
       ],
       "modules": [
         "fleet",
@@ -485,6 +495,17 @@
         "fuel",
         "compliance",
         "insurance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/tourenplanung",
+      "file": "src/app/(app)/tourenplanung/page.tsx",
+      "params": [],
+      "modules": [
+        "scheduling",
+        "fleet",
+        "hr"
       ],
       "redirects": true
     },
@@ -970,6 +991,18 @@
       "tables": [],
       "ops": [],
       "guard": "requirePlatformRole",
+      "helper": false
+    },
+    {
+      "name": "clearPlanEntries",
+      "file": "tourenplanung.ts",
+      "tables": [
+        "tour_plan_entries"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requirePlanEdit",
       "helper": false
     },
     {
@@ -1638,6 +1671,18 @@
       "helper": false
     },
     {
+      "name": "markMaNotApplicable",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_documents"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireComplianceAccess",
+      "helper": false
+    },
+    {
       "name": "markNotificationRead",
       "file": "fleet.ts",
       "tables": [
@@ -1650,6 +1695,14 @@
       "helper": false
     },
     {
+      "name": "moveEmployeeToLocation",
+      "file": "depots.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
+      "helper": false
+    },
+    {
       "name": "moveOnboardingItem",
       "file": "onboarding.ts",
       "tables": [
@@ -1659,6 +1712,14 @@
         "update"
       ],
       "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "moveVehicleToLocation",
+      "file": "depots.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
       "helper": false
     },
     {
@@ -1713,6 +1774,18 @@
         "update"
       ],
       "guard": "requireEmployeeAccess",
+      "helper": false
+    },
+    {
+      "name": "removePlanEntries",
+      "file": "tourenplanung.ts",
+      "tables": [
+        "tour_plan_entries"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requirePlanEdit",
       "helper": false
     },
     {
@@ -2288,6 +2361,18 @@
       "helper": false
     },
     {
+      "name": "setOrgVacationWeek",
+      "file": "organization.ts",
+      "tables": [
+        "organizations"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "setOwnerEmail",
       "file": "platform.ts",
       "tables": [
@@ -2295,6 +2380,19 @@
       ],
       "ops": [],
       "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setPlanEntries",
+      "file": "tourenplanung.ts",
+      "tables": [
+        "tour_plan_entries"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requirePlanEdit",
       "helper": false
     },
     {
@@ -2952,6 +3050,11 @@
       "rls": true
     },
     {
+      "name": "tour_plan_entries",
+      "migration": "20260913220000_135_tour_plan_entries.sql",
+      "rls": true
+    },
+    {
       "name": "tours",
       "migration": "20260614140000_011_scheduling.sql",
       "rls": true
@@ -3368,6 +3471,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/fleet/make-normalize.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fleet/note-backfill.ts",
       "tested": false
     },
@@ -3573,10 +3680,6 @@
     },
     {
       "file": "src/lib/marktzugang/calc.ts",
-      "tested": true
-    },
-    {
-      "file": "src/lib/marktzugang/exemptions.ts",
       "tested": true
     },
     {
@@ -3812,6 +3915,30 @@
       "tested": false
     },
     {
+      "file": "src/lib/tourenplanung/board.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/tourenplanung/format.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/tourenplanung/load.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/tourenplanung/segments.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/tourenplanung/sheet.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/tourenplanung/week.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/tours/query.ts",
       "tested": false
     },
@@ -3846,6 +3973,8 @@
       "auth.ts:changeOwnEmail",
       "auth.ts:changeOwnPassword",
       "auth.ts:establishInviteSession",
+      "depots.ts:moveEmployeeToLocation",
+      "depots.ts:moveVehicleToLocation",
       "organization.ts:rejectSupportRequest",
       "auth.ts:requestPasswordReset",
       "auth.ts:setInitialPassword",
@@ -3932,6 +4061,10 @@
       "src/lib/telematics/stub.ts",
       "src/lib/telematics/sync-server.ts",
       "src/lib/telematics/types.ts",
+      "src/lib/tourenplanung/load.ts",
+      "src/lib/tourenplanung/segments.ts",
+      "src/lib/tourenplanung/sheet.ts",
+      "src/lib/tourenplanung/week.ts",
       "src/lib/tours/query.ts",
       "src/lib/tours/resolve.ts",
       "src/lib/vehicle-tasks/query.ts",
@@ -3950,6 +4083,7 @@
       "profiles",
       "subscription_events",
       "subscriptions",
+      "tour_plan_entries",
       "vehicle_damage_repair_items",
       "vehicle_damage_repairs",
       "vehicle_odometer_entries",

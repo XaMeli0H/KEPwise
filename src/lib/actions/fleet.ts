@@ -9,6 +9,7 @@ import { resolvePostalZone } from "@/lib/fleet/geozone";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
+import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import type {
   VehicleStatus,
   VehicleType,
@@ -183,8 +184,11 @@ export async function createVehicle(
     geoZone = await resolvePostalZone(input.postal_code);
   }
 
+  // Марка и модель к принятому виду: «MB Sprinter» → Mercedes-Benz / Sprinter,
+  // иначе логотип не находится, а справочник плодит дубли.
+  const mm = normalizeMakeModel(input.make, input.model);
   // new_tour_* — не колонки БД, в insert не попадают; тур — через resolveTourColumns.
-  const cols: Partial<VehicleFormInput> = { ...input };
+  const cols: Partial<VehicleFormInput> = { ...input, make: mm.make, model: mm.model };
   delete cols.new_tour_number;
   delete cols.tour_id;
   delete cols.gls_tour_number;
@@ -205,7 +209,7 @@ export async function createVehicle(
   // Марка и модель, заведённые руками, тоже пополняют общий справочник —
   // подсказки в шаблоне импорта растут от любого способа ввода.
   await recordVehicleCatalog(supabase, session.organization!.id, [
-    { make: input.make, model: input.model },
+    { make: mm.make, model: mm.model },
   ]);
   if (input.assigned_employee_id) {
     await syncVehicleAssignment(
@@ -246,6 +250,11 @@ export async function updateVehicle(
   // одометр. Форма/апдейт машины больше не трогает assigned_employee_id —
   // сервер игнорирует это поле независимо от того, что прислал клиент.
   const cols: Partial<VehicleFormInput> = { ...input };
+  if (input.make !== undefined || input.model !== undefined) {
+    const mm = normalizeMakeModel(input.make, input.model);
+    cols.make = mm.make;
+    cols.model = mm.model;
+  }
   delete cols.new_tour_number;
   delete cols.tour_id;
   delete cols.gls_tour_number;

@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 
 export function LoginSubmit({
   label,
@@ -49,8 +50,16 @@ export function LoginSubmit({
   }, [gated]);
 
   return (
-    <Button type="submit" className="w-full" loading={pending} disabled={pending || !ready}>
-      {ready ? label : waiting}
-    </Button>
+    <div className="space-y-3">
+      {/* Пока идёт вход — знак крутится: человек видит, что его пускают, а не что зависло. */}
+      {pending && (
+        <div className="flex justify-center py-1" aria-hidden="true">
+          <KepwiseLogo size={22} animate="loop" />
+        </div>
+      )}
+      <Button type="submit" className="w-full" loading={pending} disabled={pending || !ready}>
+        {ready ? label : waiting}
+      </Button>
+    </div>
   );
 }

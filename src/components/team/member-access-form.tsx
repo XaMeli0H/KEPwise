@@ -16,7 +16,7 @@ import { errorCode, reportActionError } from "@/lib/i18n/action-errors";
 import { CredentialField } from "@/components/settings/credential-field";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import type { DepotInfo } from "@/lib/auth/active-org";
+import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
 
 export function MemberAccessForm({
   member,
@@ -110,7 +110,7 @@ export function MemberAccessForm({
                     checked={mine.includes(d.id)}
                     onChange={(e) => toggleDepot(d.id, e.target.checked)}
                   />
-                  {d.name}
+                  {depotLabel(d, t("depotHead"))}
                 </label>
               ))}
             </div>

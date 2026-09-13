@@ -18,6 +18,8 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "inviteRateLimited",
   "emailSendFailed",
   "forbidden",
+  "errSameLocation",
+  "errOtherCompany",
   "ownerEmailRequired",
   "ownerLinkFailed",
   "error",

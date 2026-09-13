@@ -1,4 +1,4 @@
-// src/app/(app)/marktzugang/page.tsx — Marktzugang: «Центр готовности» (§§ 4–6 PostG).
+// src/app/(app)/marktzugang/page.tsx — Marktzugang: «Центр готовности» (§ 4 PostG + лист заказчика).
 // Сверху — статус регистрации в Anbieterverzeichnis Bundesnetzagentur (главное на
 // экране: без записи в реестре почтовые услуги запрещены, § 4 PostG). Ниже — кольцо
 // готовности + «Требует действий» (ampel-задачи) + «Разделы» со статусами + компактная
@@ -10,8 +10,8 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { ReadinessRing } from "@/components/marktzugang/readiness-ring";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { formatDate } from "@/lib/i18n/datetime";
-import { MA_DOC_NAME_KEY } from "@/lib/marktzugang/nachweise";
+import { formatDate, todayIn } from "@/lib/i18n/datetime";
+import { nachweisTitle } from "@/lib/marktzugang/nachweise";
 import {
   getMaHeadcount,
   getMarktzugangSummary,
@@ -45,7 +45,7 @@ export default async function MarktzugangPage() {
   if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const orgId = session.organization.id;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIn(session.organization.timezone);
 
   const [summary, headcount, nachweiseData, profile] = await Promise.all([
     getMarktzugangSummary(orgId),
@@ -66,7 +66,7 @@ export default async function MarktzugangPage() {
 
   function taskText(task: ReadinessTask): string {
     return tFormat(locale, task.labelKey, {
-      name: task.docType ? t(locale, MA_DOC_NAME_KEY[task.docType]) : "",
+      name: task.docType ? nachweisTitle(task.docType) : "",
       count: task.count ?? 0,
     });
   }

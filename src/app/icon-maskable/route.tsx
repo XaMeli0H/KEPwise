@@ -6,7 +6,7 @@ import { IconMark } from "@/lib/pwa/icon";
 export const revalidate = 86400;
 
 export function GET() {
-  return new ImageResponse(<IconMark size={512} glyphScale={0.38} />, {
+  return new ImageResponse(<IconMark size={512} glyphScale={0.6} />, {
     width: 512,
     height: 512,
   });

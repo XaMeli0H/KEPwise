@@ -9,10 +9,13 @@ import { AppIcon } from "@/components/ui/app-icon";
 export function EmployeeActionsMenu({
   employeeId,
   canAddSickLeave = true,
+  canMove = false,
 }: {
   employeeId: string;
   /** sick_leaves пишут только hr|scheduling — fleet-редактору пункт не показываем. */
   canAddSickLeave?: boolean;
+  /** Перемещение в другую локацию (132): владелец/админ, локаций больше одной. Последним — редкое действие. */
+  canMove?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -44,6 +47,11 @@ export function EmployeeActionsMenu({
             {canAddSickLeave && (
               <Link href={`${base}?add=sick`} className={item} onClick={() => setOpen(false)}>
                 <AppIcon name="thermometer" className="size-4.5 shrink-0" /> {t("addSickLeave")}
+              </Link>
+            )}
+            {canMove && (
+              <Link href={`${base}?move=1`} className={`${item} border-t border-border`} onClick={() => setOpen(false)}>
+                <AppIcon name="grid" className="size-4.5 shrink-0" /> {t("locMoveTo")}
               </Link>
             )}
           </div>

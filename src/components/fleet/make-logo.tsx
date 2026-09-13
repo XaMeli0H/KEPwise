@@ -3,9 +3,16 @@
 // car-logos-dataset). Рендерятся на белом чипе, чтобы логотип читался на любой
 // теме. Для марок без логотипа — буквенная монограмма.
 
-/** Нормализация названия марки в slug. */
+import { canonicalMake, splitMake } from "@/lib/fleet/make-normalize";
+
+/**
+ * Нормализация названия марки в slug. Сначала общий нормализатор: «MB Sprinter»,
+ * «VW T6», «MAN TGE» — это марка с моделью в одном поле, и логотип должен
+ * найтись без правки данных (миграция 136 чинит уже заведённое, но новое
+ * написание может прийти снова).
+ */
 export function makeSlug(make: string | null | undefined): string {
-  const raw = (make ?? "").toLowerCase().trim();
+  const raw = (canonicalMake(make) ?? splitMake(make ?? "").make ?? "").toLowerCase().trim();
   if (!raw) return "";
   if (raw.includes("mercedes")) return "mercedes";
   if (raw.includes("volkswagen") || raw === "vw") return "vw";

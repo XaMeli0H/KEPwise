@@ -302,8 +302,8 @@ const de: LandingCopy = {
     text: "Das Postgesetz von 2024 verlangt von jedem Postdienstleister die Eintragung im Anbieterverzeichnis — Subunternehmer eingeschlossen. Wer nicht eingetragen ist, darf nicht fahren und riskiert ein Bußgeld bis 500 000 €.",
     bullets: [
       "Sie sehen jederzeit, wo Ihr Antrag steht und was noch fehlt",
-      "Neun Nachweise, jeder mit seiner Frist — KEPwise erinnert vorher",
-      "Zwei Befreiungswege nach § 6: der passende schaltet sechs Nachweise ab",
+      "32 Unterlagen für GLS und DPD, jede mit ihrer Frist — KEPwise erinnert vorher",
+      "Jede Position mit Status: vorhanden, fehlt, läuft ab, nicht zutreffend",
       "Eine Druckhilfe führt Sie durch das Online-Formular der BNetzA",
     ],
     shotReadiness: "Bereitschafts-Center",
@@ -311,7 +311,7 @@ const de: LandingCopy = {
     deadline: "Ohne Eintragung darf nur noch bis 31.03.2027 gefahren werden — und das nur, wenn der Antrag gestellt und angenommen ist.",
   },
   midCta: {
-    text: "Noch nicht im Anbieterverzeichnis? Schreiben Sie uns — wir gehen die neun Nachweise mit Ihnen durch.",
+    text: "Noch nicht im Anbieterverzeichnis? Schreiben Sie uns — wir gehen die 32 Unterlagen mit Ihnen durch.",
     cta: "Per WhatsApp fragen",
   },
   telematics: {
@@ -593,8 +593,8 @@ const ru: LandingCopy = {
     text: "Postgesetz 2024 требует, чтобы каждый поставщик почтовых услуг был внесён в Anbieterverzeichnis — субподрядчики тоже. Кто не внесён, работать не вправе и рискует штрафом до 500 000 €.",
     bullets: [
       "В любой момент видно, на какой стадии заявление и чего не хватает",
-      "Девять справок, у каждой свой срок — KEPwise напомнит заранее",
-      "Два маршрута освобождения по § 6: подходящий гасит шесть справок",
+      "32 документа для GLS и DPD, у каждого свой срок — KEPwise напомнит заранее",
+      "У каждой позиции статус: есть, нет, истекает, не применимо",
       "Печатная шпаргалка проведёт вас по онлайн-форме BNetzA",
     ],
     shotReadiness: "Центр готовности",
@@ -602,7 +602,7 @@ const ru: LandingCopy = {
     deadline: "Без записи в реестре работать можно только до 31.03.2027 — и то лишь если заявление подано и принято к рассмотрению.",
   },
   midCta: {
-    text: "Ещё не в Anbieterverzeichnis? Напишите — пройдём девять справок вместе.",
+    text: "Ещё не в Anbieterverzeichnis? Напишите — пройдём 32 документа вместе.",
     cta: "Спросить в WhatsApp",
   },
   telematics: {
@@ -884,8 +884,8 @@ const ro: LandingCopy = {
     text: "Postgesetz 2024 cere fiecărui furnizor de servicii poștale înscrierea în Anbieterverzeichnis — subcontractorii inclus. Cine nu e înscris nu are voie să circule și riscă o amendă de până la 500 000 €.",
     bullets: [
       "Vedeți oricând în ce stadiu e cererea și ce mai lipsește",
-      "Nouă dovezi, fiecare cu termenul ei — KEPwise vă amintește din timp",
-      "Două căi de scutire conform § 6: cea potrivită stinge șase dovezi",
+      "32 de documente pentru GLS și DPD, fiecare cu termenul lui — KEPwise vă amintește din timp",
+      "Fiecare poziție cu status: există, lipsește, expiră, nu se aplică",
       "O fișă tipăribilă vă conduce prin formularul online al BNetzA",
     ],
     shotReadiness: "Centrul de pregătire",
@@ -893,7 +893,7 @@ const ro: LandingCopy = {
     deadline: "Fără înscriere se poate circula doar până la 31.03.2027 — și doar dacă cererea a fost depusă și acceptată.",
   },
   midCta: {
-    text: "Încă nu sunteți în Anbieterverzeichnis? Scrieți-ne — parcurgem împreună cele nouă dovezi.",
+    text: "Încă nu sunteți în Anbieterverzeichnis? Scrieți-ne — parcurgem împreună cele 32 de documente.",
     cta: "Întrebați pe WhatsApp",
   },
   telematics: {
@@ -1174,8 +1174,8 @@ const en: LandingCopy = {
     text: "The 2024 Postgesetz requires every postal service provider to be entered in the Anbieterverzeichnis — subcontractors included. Anyone not registered may not operate and risks a fine of up to €500,000.",
     bullets: [
       "You see at any time where your application stands and what is still missing",
-      "Nine certificates, each with its own deadline — KEPwise reminds you in advance",
-      "Two exemption routes under § 6: the right one switches off six certificates",
+      "32 documents for GLS and DPD, each with its own deadline — KEPwise reminds you in advance",
+      "Every item with a status: present, missing, expiring, not applicable",
       "A printable crib sheet walks you through the BNetzA online form",
     ],
     shotReadiness: "Readiness centre",
@@ -1183,7 +1183,7 @@ const en: LandingCopy = {
     deadline: "Without the entry you may only operate until 31 March 2027 — and only if the application has been filed and accepted.",
   },
   midCta: {
-    text: "Not in the Anbieterverzeichnis yet? Write to us — we will go through the nine certificates with you.",
+    text: "Not in the Anbieterverzeichnis yet? Write to us — we will go through the 32 documents with you.",
     cta: "Ask on WhatsApp",
   },
   telematics: {
@@ -1464,8 +1464,8 @@ const tr: LandingCopy = {
     text: "2024 tarihli Postgesetz her posta hizmeti sağlayıcısının Anbieterverzeichnis'e kaydını şart koşuyor — taşeronlar dâhil. Kayıtlı olmayan çalışamaz ve 500.000 €'ya kadar para cezası riski taşır.",
     bullets: [
       "Başvurunuzun hangi aşamada olduğunu ve neyin eksik kaldığını her an görürsünüz",
-      "Dokuz belge, her birinin kendi süresi — KEPwise önceden hatırlatır",
-      "§ 6'ya göre iki muafiyet yolu: uygun olanı altı belgeyi devre dışı bırakır",
+      "GLS ve DPD için 32 belge, her birinin kendi süresi — KEPwise önceden hatırlatır",
+      "Her kalemde durum: var, yok, süresi doluyor, uygulanmaz",
       "Yazdırılabilir bir kılavuz sizi BNetzA'nın çevrim içi formundan geçirir",
     ],
     shotReadiness: "Hazırlık merkezi",
@@ -1473,7 +1473,7 @@ const tr: LandingCopy = {
     deadline: "Kayıt olmadan yalnızca 31.03.2027'ye kadar çalışılabilir — o da başvuru verilmiş ve kabul edilmişse.",
   },
   midCta: {
-    text: "Henüz Anbieterverzeichnis'te değil misiniz? Yazın — dokuz belgeyi birlikte geçelim.",
+    text: "Henüz Anbieterverzeichnis'te değil misiniz? Yazın — 32 belgeyi birlikte geçelim.",
     cta: "WhatsApp'tan sorun",
   },
   telematics: {
@@ -1754,8 +1754,8 @@ const pl: LandingCopy = {
     text: "Postgesetz z 2024 r. wymaga od każdego operatora pocztowego wpisu do Anbieterverzeichnis — podwykonawców również. Kto nie jest wpisany, nie może pracować i ryzykuje karę do 500 000 €.",
     bullets: [
       "W każdej chwili widzicie, na jakim etapie jest wniosek i czego brakuje",
-      "Dziewięć zaświadczeń, każde ze swoim terminem — KEPwise przypomni wcześniej",
-      "Dwie drogi zwolnienia wg § 6: właściwa wygasza sześć zaświadczeń",
+      "32 dokumenty dla GLS i DPD, każdy ze swoim terminem — KEPwise przypomni wcześniej",
+      "Każda pozycja ze statusem: jest, brak, wygasa, nie dotyczy",
       "Ściąga do druku przeprowadzi was przez formularz online BNetzA",
     ],
     shotReadiness: "Centrum gotowości",
@@ -1763,7 +1763,7 @@ const pl: LandingCopy = {
     deadline: "Bez wpisu wolno jeździć tylko do 31.03.2027 — i to wyłącznie, gdy wniosek złożono i przyjęto.",
   },
   midCta: {
-    text: "Jeszcze nie ma was w Anbieterverzeichnis? Napiszcie — przejdziemy przez dziewięć zaświadczeń razem.",
+    text: "Jeszcze nie ma was w Anbieterverzeichnis? Napiszcie — przejdziemy przez 32 dokumenty razem.",
     cta: "Zapytaj na WhatsAppie",
   },
   telematics: {

@@ -34,7 +34,7 @@ export interface OnboardingItemRow extends OnboardingItemDef {
   title: string;
   sortOrder: number;
   isDefault: boolean;
-  /** Колонка чек-листа: `field` — оперативная, `office` — операционная (12.09). */
+  /** Колонка чек-листа: `field` — «Административные» (Ausweis, сканер, тур; переименована 13.09), `office` — «Операционные». */
   group: OnboardingGroup;
 }
 

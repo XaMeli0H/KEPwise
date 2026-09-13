@@ -68,6 +68,24 @@ export interface Tour {
   updated_at: string;
 }
 
+export type TourPlanKind = "replacement" | "flex" | "intern";
+
+/** Запись Tourenplanung (135): кого поставили на тур в день, или с кем едет стажёр. */
+export interface TourPlanEntry {
+  id: string;
+  organization_id: string;
+  plan_date: string;
+  /** null только у kind = intern. */
+  tour_id: string | null;
+  employee_id: string;
+  kind: TourPlanKind;
+  with_employee_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  removed_by: string | null;
+  removed_at: string | null;
+}
+
 export interface Leave {
   id: string;
   organization_id: string;
@@ -199,6 +217,8 @@ export interface InsuranceFile {
   created_at: string;
 }
 
+export type VacationWeek = "mon_fri" | "mon_sat";
+
 export interface Organization {
   id: string;
   name: string;
@@ -209,6 +229,8 @@ export interface Organization {
   ai_token_limit: number;
   inspection_interval_months: number;
   timezone: string;
+  /** Дни отпуска списываются: пн–пт или пн–сб (134). */
+  vacation_week: VacationWeek;
   damage_report_email: string | null;
   support_access_enabled: boolean;
   support_consent_at: string | null;
@@ -217,6 +239,8 @@ export interface Organization {
   avv_accepted_ip: string | null;
   /** Головная организация (компания) для депо; null — сама компания (127). */
   parent_id: string | null;
+  /** Имя основной локации у компании (133); у депо не используется. Пусто → «Основная». */
+  location_name: string | null;
   created_at: string;
 }
 
@@ -226,6 +250,8 @@ export interface CompanyInfo {
   name: string;
   avv_accepted_at: string | null;
   support_access_enabled: boolean;
+  /** Дни отпуска пн–пт / пн–сб (134): настройка компании, одна на все локации. */
+  vacation_week: VacationWeek;
 }
 
 export interface Profile {
@@ -939,28 +965,32 @@ export interface SessionContext {
 
 // ===== Marktzugang (Postgesetz §§ 4–6, Anbieterverzeichnis Bundesnetzagentur) =====
 
+/**
+ * Документы Marktzugang (137): 32 позиции листа заказчика «Dokument /
+ * Unterlagen — Unternehmer» (GLS/DPD) в его порядке. Правила и названия —
+ * src/lib/marktzugang/nachweise.ts.
+ */
 export type MaDocumentType =
-  | "gewerbeanmeldung"
-  | "schuldnerverzeichnis"
-  | "finanzamt"
-  | "gemeindesteueramt"
-  | "erklaerung_strafverfahren"
-  | "fuehrungszeugnis"
-  | "gueterkraft_lizenz"
-  | "zuverlaessigkeitsnachweis"
-  | "bnetza";
+  | "briefbogen" | "sanktionsliste" | "internetcheck" | "auftraggeber" | "beteiligungen"
+  | "mitarbeiter_fahrzeuge" | "gewerbeanmeldung" | "bonitaet" | "bnetza" | "bnetza_kontrolle"
+  | "guekg_erlaubnis" | "eu_lizenz" | "balm_kontrolle" | "handelsregister"
+  | "gesellschafterliste" | "bg_mitgliedschaft" | "gzr" | "fuehrungszeugnis" | "vorsteuerabzug"
+  | "ubb_bg" | "ihk" | "betriebshaftpflicht" | "verkehrshaftpflicht" | "kfz_haftpflicht" | "pq"
+  | "gefahrgut_beauftragter" | "gg_bestellung" | "finanzamt_unbedenklichkeit"
+  | "krankenkasse_unbedenklichkeit" | "steuerberater" | "arbeitsschutz_koordinator" | "sv_nummer_ssr";
 
+/** Порядок бумаги: 1–14 договор и ad-hoc, 15–32 только договор. */
 export const MA_DOCUMENT_TYPES: MaDocumentType[] = [
-  "bnetza",
-  "gewerbeanmeldung",
-  "schuldnerverzeichnis",
-  "finanzamt",
-  "gemeindesteueramt",
-  "erklaerung_strafverfahren",
-  "fuehrungszeugnis",
-  "gueterkraft_lizenz",
-  "zuverlaessigkeitsnachweis",
+  "briefbogen", "sanktionsliste", "internetcheck", "auftraggeber", "beteiligungen",
+  "mitarbeiter_fahrzeuge", "gewerbeanmeldung", "bonitaet", "bnetza", "bnetza_kontrolle",
+  "guekg_erlaubnis", "eu_lizenz", "balm_kontrolle", "handelsregister",
+  "gesellschafterliste", "bg_mitgliedschaft", "gzr", "fuehrungszeugnis", "vorsteuerabzug",
+  "ubb_bg", "ihk", "betriebshaftpflicht", "verkehrshaftpflicht", "kfz_haftpflicht", "pq",
+  "gefahrgut_beauftragter", "gg_bestellung", "finanzamt_unbedenklichkeit",
+  "krankenkasse_unbedenklichkeit", "steuerberater", "arbeitsschutz_koordinator", "sv_nummer_ssr",
 ];
+
+export type MaDocumentState = "provided" | "not_applicable";
 
 export type MaRegistrationStatus =
   | "not_submitted"
@@ -1010,6 +1040,8 @@ export interface MaDocument {
   id: string;
   organization_id: string;
   doc_type: MaDocumentType;
+  /** provided — есть; not_applicable — «gibts nicht», позиция закрыта без файла (137). */
+  state: MaDocumentState;
   label: string;
   issued_on: string;
   valid_until: string | null;

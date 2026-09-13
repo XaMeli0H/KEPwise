@@ -1,5 +1,5 @@
 // src/lib/report/marktzugang-report-html.test.ts — smoke-тесты печатной шпаргалки
-// § 6 PostG. Заменяет pqkep-report-html.test.ts: одна печатная страница вместо пяти,
+// Marktzugang. Заменяет pqkep-report-html.test.ts: одна печатная страница вместо пяти,
 // структура секций строго по § 6 (см. marktzugang-report-html.ts), фикстура — руками,
 // без I/O.
 import { describe, expect, it } from "vitest";
@@ -56,45 +56,25 @@ const sample: MarktzugangReportData = {
     total: 23,
   },
   documents: [
-    { docType: "bnetza", label: "", issuedOn: null, validUntil: null, status: "missing" },
+    { docType: "briefbogen", label: "", issuedOn: "2020-03-01", validUntil: null, status: "ok" },
     { docType: "gewerbeanmeldung", label: "", issuedOn: "2020-03-01", validUntil: null, status: "ok" },
-    { docType: "schuldnerverzeichnis", label: "", issuedOn: null, validUntil: null, status: "not_required" },
-    { docType: "finanzamt", label: "", issuedOn: "2026-06-28", validUntil: "2027-06-28", status: "ok" },
-    { docType: "gemeindesteueramt", label: "", issuedOn: null, validUntil: null, status: "not_required" },
-    {
-      docType: "erklaerung_strafverfahren",
-      label: "",
-      issuedOn: "2026-01-15",
-      validUntil: null,
-      status: "ok",
-    },
-    { docType: "fuehrungszeugnis", label: "", issuedOn: null, validUntil: null, status: "not_required" },
-    {
-      docType: "gueterkraft_lizenz",
-      label: "",
-      issuedOn: "2024-04-01",
-      validUntil: "2027-03-31",
-      status: "ok",
-    },
-    {
-      docType: "zuverlaessigkeitsnachweis",
-      label: "",
-      issuedOn: "2026-01-10",
-      validUntil: "2027-01-10",
-      status: "ok",
-    },
+    { docType: "bnetza", label: "", issuedOn: null, validUntil: null, status: "missing" },
+    { docType: "guekg_erlaubnis", label: "", issuedOn: "2024-04-01", validUntil: "2027-03-31", status: "ok" },
+    { docType: "gefahrgut_beauftragter", label: "", issuedOn: null, validUntil: null, status: "not_required" },
+    { docType: "pq", label: "TÜV Rheinland", issuedOn: "2026-01-10", validUntil: "2027-01-10", status: "ok" },
+    { docType: "handelsregister", label: "", issuedOn: "2026-06-28", validUntil: "2027-06-28", status: "ok" },
+    { docType: "finanzamt_unbedenklichkeit", label: "", issuedOn: "2026-06-28", validUntil: "2026-12-28", status: "ok" },
   ],
-  exemptionRoute: "zuverlaessigkeit",
 };
 
 describe("renderMarktzugangReportHtml", () => {
   const html = renderMarktzugangReportHtml(sample, "de");
 
-  it("содержит все пять секций § 6", () => {
+  it("содержит все пять секций: Stammdaten, парк, занятые, документы, регистрация", () => {
     expect(html).toContain("§ 6 Abs. 1");
     expect(html).toContain("§ 6 Abs. 2 S. 2");
-    expect(html).toContain("§ 6 Abs. 3");
-    expect(html).toContain("§ 6 Abs. 4");
+    expect(html).toContain("Dokument / Unterlagen");
+    expect(html).toContain("§ 4 PostG");
     expect(html).toContain("Stammnummer");
   });
 
@@ -141,17 +121,10 @@ describe("renderMarktzugangReportHtml", () => {
     expect(html).toContain("01.03.2020");
   });
 
-  it("маршрут освобождения § 6 Abs. 4 присутствует", () => {
-    expect(html).toContain("Zuverlässigkeitsnachweis");
-  });
-
-  it("маршрут освобождения активен — оговорка о неподтверждённом признании BNetzA присутствует, как на экране", () => {
-    expect(html).toContain("Anerkennung durch die Bundesnetzagentur vorab klären");
-  });
-
-  it("маршрута нет — оговорки о признании BNetzA не печатается", () => {
-    const none = renderMarktzugangReportHtml({ ...sample, exemptionRoute: "none" }, "de");
-    expect(none).not.toContain("Anerkennung durch die Bundesnetzagentur vorab klären");
+  it("документы идут с номером листа и немецким названием, метка — в скобках", () => {
+    expect(html).toContain("11. Erlaubnisurkunde GüKG");
+    expect(html).toContain("25. PQ (TÜV Rheinland)");
+    expect(html).toContain("28.06.2026");
   });
 
   it("регистрация: Stammnummer и даты из профиля", () => {
@@ -166,10 +139,10 @@ describe("renderMarktzugangReportHtml", () => {
     expect(emptyHtml).toContain("—");
   });
 
-  it("рендерит на другой локали без ошибок и сохраняет секции § 6", () => {
+  it("рендерит на другой локали без ошибок и сохраняет секции", () => {
     const ru = renderMarktzugangReportHtml(sample, "ru");
     expect(ru).toContain("§ 6 Abs. 1");
-    expect(ru).toContain("§ 6 Abs. 4");
+    expect(ru).toContain("§ 4 PostG");
     expect(ru).toContain("Stammnummer");
   });
 });

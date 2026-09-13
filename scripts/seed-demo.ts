@@ -944,19 +944,29 @@ async function main() {
     if (!hasMaDocs?.length) {
       // label и valid_until заданы у КАЖДОЙ строки: PostgREST строит колонки
       // пачки по объединению ключей и подставил бы NULL вместо DB-default.
+      // Лист заказчика (137): для кадра лендинга — почти всё закрыто, пара
+      // сроков на подходе, одна «не применимо». Ключи — из nachweise.ts (NACHWEIS_RULES).
+      const maRow = (doc_type: string, days: number, over: Record<string, unknown> = {}) => ({
+        organization_id: orgId, doc_type, state: "provided", label: "", issued_on: dayISO(days), valid_until: null, note: "", ...over,
+      });
       const { error: maErr } = await supabase.from("ma_documents").insert([
-        { organization_id: orgId, doc_type: "bnetza", label: "Eingangsbestätigung BNetzA", issued_on: dayISO(-150), valid_until: null },
-        { organization_id: orgId, doc_type: "gewerbeanmeldung", label: "", issued_on: dayISO(-300), valid_until: null },
-        { organization_id: orgId, doc_type: "schuldnerverzeichnis", label: "", issued_on: dayISO(-340), valid_until: null },
-        { organization_id: orgId, doc_type: "finanzamt", label: "", issued_on: dayISO(-400), valid_until: null },
-        { organization_id: orgId, doc_type: "gemeindesteueramt", label: "", issued_on: dayISO(-30), valid_until: null },
-        { organization_id: orgId, doc_type: "erklaerung_strafverfahren", label: "", issued_on: dayISO(-50), valid_until: null },
-        { organization_id: orgId, doc_type: "fuehrungszeugnis", label: "", issued_on: dayISO(-80), valid_until: null },
-        { organization_id: orgId, doc_type: "gueterkraft_lizenz", label: "", issued_on: dayISO(-700), valid_until: dayISO(-30) },
-        { organization_id: orgId, doc_type: "zuverlaessigkeitsnachweis", label: "TÜV Rheinland", issued_on: dayISO(-30), valid_until: null },
+        maRow("briefbogen", -400), maRow("sanktionsliste", -20), maRow("internetcheck", -340),
+        maRow("mitarbeiter_fahrzeuge", -10, { note: "12 Fahrer, 14 Fahrzeuge" }),
+        maRow("beteiligungen", -10, { state: "not_applicable", note: "gibts nicht" }),
+        maRow("gewerbeanmeldung", -900), maRow("bonitaet", -100),
+        maRow("bnetza", -150, { label: "Eingangsbestätigung BNetzA" }), maRow("bnetza_kontrolle", -30),
+        maRow("guekg_erlaubnis", -700, { valid_until: dayISO(500) }), maRow("eu_lizenz", -700, { valid_until: dayISO(500) }),
+        maRow("balm_kontrolle", -40), maRow("handelsregister", -100), maRow("gesellschafterliste", -900),
+        maRow("bg_mitgliedschaft", -60), maRow("gzr", -90), maRow("fuehrungszeugnis", -80), maRow("vorsteuerabzug", -300),
+        maRow("ubb_bg", -70), maRow("ihk", -120), maRow("betriebshaftpflicht", -200, { valid_until: dayISO(25) }),
+        maRow("verkehrshaftpflicht", -200, { valid_until: dayISO(300) }), maRow("kfz_haftpflicht", -200, { valid_until: dayISO(300) }),
+        maRow("pq", -30, { label: "TÜV Rheinland", valid_until: dayISO(335) }),
+        maRow("gefahrgut_beauftragter", -10, { state: "not_applicable", note: "kein Gefahrgut" }),
+        maRow("finanzamt_unbedenklichkeit", -40), maRow("krankenkasse_unbedenklichkeit", -40), maRow("steuerberater", -60),
+        maRow("arbeitsschutz_koordinator", -10, { note: "M. Ionescu / A. Stan" }),
       ]);
       if (maErr) throw maErr;
-      console.log("Seeded Marktzugang profile and 9 documents");
+      console.log("Seeded Marktzugang profile and documents");
     }
   }
 

@@ -7,6 +7,7 @@ import { signIn } from "@/lib/actions/auth";
 import { getSessionContext } from "@/lib/auth/session";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { LoginSubmit } from "@/components/auth/login-submit";
+import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Input, Label } from "@/components/ui/input";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
@@ -60,8 +61,10 @@ export default async function LoginPage({
   return (
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
       <div className="rounded-3xl bg-card p-6 shadow-sm">
-        <h1 className="text-2xl font-semibold text-foreground">{t(locale, "appName")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t(locale, "tagline")}</p>
+        <h1 className="sr-only">{t(locale, "appName")}</h1>
+        {/* Логотип проигрывает анимацию один раз при открытии формы (поставка 13.09). */}
+        <KepwiseLogo size={36} animate="once" />
+        <p className="mt-2 text-sm text-muted-foreground">{t(locale, "tagline")}</p>
 
         {params.error && (
           <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">

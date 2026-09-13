@@ -13,6 +13,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { assertCanWrite, getSessionContext, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
+import { recordAuditEvent } from "@/lib/audit/log";
 import { explainDbError } from "./explain-error";
 
 const ACTIVE_ORG_COOKIE = "kepwise-active-org";
@@ -56,19 +57,89 @@ export async function createDepot(input: { name: string }): Promise<{ id: string
 export async function renameDepot(input: { id: string; name: string }) {
   const session = await requireCompanyAdmin();
   const name = input.name.trim().slice(0, 80);
-  if (!name) throw new ActionError("depotNameRequired");
-  // Головная не переименовывается отсюда: её имя — имя компании в актах и
-  // письмах, оно меняется в настройках компании.
   const depot = session.depots.find((d) => d.id === input.id);
-  if (!depot || depot.isHead) throw new ActionError("Forbidden");
+  if (!depot) throw new ActionError("Forbidden");
+  // Дочерней без имени не бывает; у основной пустое имя = вернуться к «Основная».
+  if (!depot.isHead && !name) throw new ActionError("depotNameRequired");
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("organizations")
-    .update({ name })
-    .eq("id", input.id)
-    .eq("parent_id", session.company!.id)
-    .select("id");
+  // Основная — это строка компании, и её name идёт в акты и письма; имя
+  // локации у неё отдельное (location_name, 133). Дочерняя — просто name.
+  const { data, error } = depot.isHead
+    ? await supabase.from("organizations").update({ location_name: name || null }).eq("id", session.company!.id).select("id")
+    : await supabase
+        .from("organizations")
+        .update({ name })
+        .eq("id", input.id)
+        .eq("parent_id", session.company!.id)
+        .select("id");
   if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("errNoRightsHere");
   revalidatePath("/", "layout");
+}
+
+// ── Перемещение между локациями (132) ────────────────────────────────────────
+// Владелец или админ компании; обе локации в одной компании — проверяет сама
+// функция базы. После переезда открываем карточку уже в новой локации: cookie
+// активной локации переключается на целевую.
+function moveErrorCode(message: string): string {
+  if (message.includes("same_location")) return "errSameLocation";
+  if (message.includes("other_company")) return "errOtherCompany";
+  if (message.includes("not_found")) return "notFound";
+  if (message.includes("forbidden")) return "Forbidden";
+  return explainDbError({ message } as { message: string });
+}
+
+/**
+ * Что изменилось при переезде — ответ функции базы (132). Ключи зависят от
+ * сущности: у машины fleet_number/fleet_number_changed/driver_unassigned, у
+ * сотрудника code_cleared/vehicles_unassigned/cards_released; новые ключи
+ * (fleet_number_before, plan_entries_removed) доедут сюда без правок кода.
+ */
+export type MoveResult = { from?: string; to?: string } & Record<string, unknown>;
+
+async function moveTo(
+  rpc: "move_vehicle_to_location" | "move_employee_to_location",
+  param: string,
+  id: string,
+  targetId: string,
+): Promise<MoveResult> {
+  const session = await requireCompanyAdmin();
+  if (!session.depots.some((d) => d.id === targetId)) throw new ActionError("Forbidden");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc(rpc, { [param]: id, p_target: targetId });
+  if (error) throw new ActionError(moveErrorCode(error.message));
+  const result: MoveResult = data && typeof data === "object" && !Array.isArray(data) ? (data as MoveResult) : {};
+  // След в журнале ОБЕИХ локаций: из старой запись «уехала», в новой — «приехала»,
+  // с тем, что при этом порвалось (номер парка, водитель, табельный, карты).
+  // Владелец и админы компании — члены всех её локаций (127), поэтому RLS
+  // audit_log (actor = auth.uid(), член организации) пропускает обе записи.
+  const from = typeof result.from === "string" ? result.from : session.organization!.id;
+  const entityType = rpc === "move_vehicle_to_location" ? "vehicle" : "employee";
+  await Promise.all(
+    [...new Set([from, targetId])].map((organizationId) =>
+      recordAuditEvent({
+        organizationId,
+        actorId: session.userId,
+        entityType,
+        entityId: id,
+        action: "moved_location",
+        payload: result,
+      }),
+    ),
+  );
+  const store = await cookies();
+  store.set(ACTIVE_ORG_COOKIE, targetId, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 400 });
+  // Без redirect: клиент делает router.refresh(), и та же карточка открывается
+  // уже в новой локации (cookie переключён). redirect из action внутри
+  // try/catch клиента выглядел как «Ошибка».
+  revalidatePath("/", "layout");
+  return result;
+}
+
+export async function moveVehicleToLocation(vehicleId: string, targetId: string): Promise<MoveResult> {
+  return moveTo("move_vehicle_to_location", "p_vehicle", vehicleId, targetId);
+}
+
+export async function moveEmployeeToLocation(employeeId: string, targetId: string): Promise<MoveResult> {
+  return moveTo("move_employee_to_location", "p_employee", employeeId, targetId);
 }

@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { detectKind, extract } from "@/lib/import/extract";
 import { parseTemplateWorkbook, type TemplateParse } from "@/lib/import/template-parse";
 import { applyCatalogSpelling, listVehicleCatalog } from "@/lib/import/catalog";
+import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { clearableColumns, pruneCleared } from "@/lib/import/clearing";
 import { analyze, importConfigured } from "@/lib/import/ai";
 import { getUsageStatus } from "@/lib/ai/usage-server";
@@ -290,7 +291,14 @@ export async function POST(req: Request) {
     template.result.vehicles = applyCatalogSpelling(
       template.result.vehicles,
       await listVehicleCatalog(supabase),
-    );
+    ).map((v) => {
+      // Та же нормализация, что при записи (vehicleValues / importVehiclesSection):
+      // «MB Sprinter» в предпросмотре уже как Mercedes-Benz + Sprinter.
+      const mm = normalizeMakeModel(v.make, v.model);
+      const make = v.make ? mm.make : v.make;
+      const model = mm.model || v.model;
+      return make === v.make && model === v.model ? v : { ...v, make, model };
+    });
     const existing = await loadExisting(supabase, orgId);
     const result = markMissing(markDuplicates(template.result, existing));
     // Только после разметки дублей известно, какой record_id признан своим.

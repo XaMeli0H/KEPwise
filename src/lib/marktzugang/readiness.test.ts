@@ -13,7 +13,6 @@ function allDocs(status: NachweisStatus): ReadinessInput["nachweise"] {
 function input(patch: Partial<ReadinessInput> = {}): ReadinessInput {
   return {
     nachweise: allDocs("ok"),
-    route: "none",
     registration: { status: "registered", provisionalUntil: null },
     unknownEmployees: 0,
     profileComplete: true,
@@ -104,7 +103,7 @@ describe("computeReadiness", () => {
   it("красные задачи идут первыми", () => {
     const r = computeReadiness(
       input({
-        nachweise: { ...allDocs("ok"), finanzamt: "expired" },
+        nachweise: { ...allDocs("ok"), finanzamt_unbedenklichkeit: "expired" },
         unknownEmployees: 2,
       }),
     );
@@ -114,36 +113,59 @@ describe("computeReadiness", () => {
 });
 
 describe("buildReadinessInput", () => {
-  it("маршрут освобождения гасит шесть справок Abs. 2-3", () => {
-    const result = buildReadinessInput(
-      {
-        unknownCount: 0,
-        nachweiseData: {
-          documents: [
-            { doc_type: "gueterkraft_lizenz", issued_on: "2024-01-01", valid_until: "2029-01-01" },
-          ],
-          gueterkraftRequired: true,
-        },
-        profile: {
-          legal_form: "GmbH",
-          street: "Hauptstr. 1",
-          postal_code: "50667",
-          city: "Köln",
-          contact_name: "M. Ivanov",
-          clients: ["GLS"],
-          bnetza_status: "registered",
-          bnetza_provisional_until: null,
-        },
-        today: TODAY,
-      },
-    );
-    expect(result.route).toBe("gueterkraft");
-    expect(result.nachweise.finanzamt).toBe("not_required");
-    expect(result.nachweise.fuehrungszeugnis).toBe("not_required");
-    expect(result.nachweise.gueterkraft_lizenz).toBe("ok");
+  const profile = {
+    legal_form: "GmbH",
+    street: "Hauptstr. 1",
+    postal_code: "50667",
+    city: "Köln",
+    contact_name: "M. Ivanov",
+    clients: ["GLS"],
+    bnetza_status: "registered" as const,
+    bnetza_provisional_until: null,
+  };
+
+  it("лицензии GüKG/EU и контроль BALM нужны только при авто >3,5 т; остальное — всегда", () => {
+    const result = buildReadinessInput({
+      unknownCount: 0,
+      nachweiseData: { documents: [], gueterkraftRequired: false },
+      profile,
+      today: TODAY,
+    });
+    expect(result.nachweise.guekg_erlaubnis).toBe("not_required");
+    expect(result.nachweise.eu_lizenz).toBe("not_required");
+    expect(result.nachweise.balm_kontrolle).toBe("not_required");
+    expect(result.nachweise.gewerbeanmeldung).toBe("missing");
+    expect(result.nachweise.gefahrgut_beauftragter).toBe("missing");
   });
 
-  it("без профиля считает его незаполненным и заявление неподанным", () => {
+  it("с тяжёлым парком лицензия обязательна и считается по своему сроку", () => {
+    const result = buildReadinessInput({
+      unknownCount: 0,
+      nachweiseData: {
+        documents: [{ doc_type: "guekg_erlaubnis", issued_on: "2024-01-01", valid_until: "2029-01-01", created_at: "2024-01-01T00:00:00+00:00" }],
+        gueterkraftRequired: true,
+      },
+      profile,
+      today: TODAY,
+    });
+    expect(result.nachweise.guekg_erlaubnis).toBe("ok");
+    expect(result.nachweise.eu_lizenz).toBe("missing");
+  });
+
+  it("«gibts nicht» закрывает позицию без файла — not_required", () => {
+    const result = buildReadinessInput({
+      unknownCount: 0,
+      nachweiseData: {
+        documents: [{ doc_type: "gefahrgut_beauftragter", issued_on: TODAY, valid_until: null, state: "not_applicable", created_at: `${TODAY}T00:00:00+00:00` }],
+        gueterkraftRequired: false,
+      },
+      profile,
+      today: TODAY,
+    });
+    expect(result.nachweise.gefahrgut_beauftragter).toBe("not_required");
+  });
+
+  it("без профиля считает его незаполненным, заявление неподанным, BNetzA-позиции не требует", () => {
     const result = buildReadinessInput(
       {
         unknownCount: 0,
@@ -154,7 +176,8 @@ describe("buildReadinessInput", () => {
     );
     expect(result.profileComplete).toBe(false);
     expect(result.registration.status).toBe("not_submitted");
-    expect(result.route).toBe("none");
+    expect(result.nachweise.bnetza).toBe("not_required");
+    expect(result.nachweise.bnetza_kontrolle).toBe("not_required");
   });
 });
 
