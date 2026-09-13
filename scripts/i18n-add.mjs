@@ -30,7 +30,11 @@ if (new RegExp(`\\n\\s+${key}:\\s`).test(s)) {
 LOCALES.forEach((loc, i) => {
   const anchor = new RegExp(`(\\n  ${loc}: \\{\\n)`);
   if (!anchor.test(s)) throw new Error(`Locale block not found: ${loc}`);
-  s = s.replace(anchor, `$1    ${key}: ${JSON.stringify(vals[i])},\n`);
+  // Функция вместо строки-шаблона: в значении могут быть «$'», «$&», «$1» —
+  // String.replace трактует их как ссылки на совпадение (13.09: турецкое
+  // «10 $'dan» вставило хвост файла в строку).
+  const line = `    ${key}: ${JSON.stringify(vals[i])},\n`;
+  s = s.replace(anchor, (_m, g1) => `${g1}${line}`);
 });
 
 writeFileSync(path, s);

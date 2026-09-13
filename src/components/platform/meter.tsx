@@ -12,6 +12,7 @@ export function Meter({
   limit,
   usedText,
   limitText,
+  advice,
 }: {
   label: React.ReactNode;
   hint?: React.ReactNode;
@@ -19,6 +20,8 @@ export function Meter({
   limit: number;
   usedText: string;
   limitText: string;
+  /** Что сделать, чтобы поднять лимит или снять нагрузку; показывается в жёлтой и красной зоне. */
+  advice?: string;
 }) {
   const level: Level = used == null ? "ok" : usageLevel(used, limit);
   const width = used == null || limit <= 0 ? 0 : Math.min(100, Math.round((used / limit) * 100));
@@ -37,6 +40,9 @@ export function Meter({
       <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
         <div className={`h-full rounded-full ${BAR[level]}`} style={{ width: `${width}%` }} />
       </div>
+      {advice && level !== "ok" && (
+        <p className={`mt-1.5 text-xs ${TEXT[level]}`}>{advice}</p>
+      )}
     </div>
   );
 }

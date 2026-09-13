@@ -2,8 +2,8 @@
 
 // Трекер активности в оболочке (спек 2026-09-13-admin-domain-analytics-design,
 // «Сбор»): просмотры при смене пути, клики через один слушатель на document,
-// пинг присутствия раз в минуту, пока вкладка видима. Пачка событий уходит раз
-// в 10 с и при уходе со страницы (sendBeacon). Ничего не читаем из полей форм —
+// пинг присутствия раз в три минуты, пока вкладка видима, — с ним же уходят
+// события и замеры; при уходе со страницы — sendBeacon. Ничего не читаем из полей форм —
 // имя события строит clickName по правилам приватности (src/lib/activity/names).
 // Монтируется только для обычных аккаунтов с организацией: enabled=false — тишина.
 import { useEffect, useRef, useState } from "react";
@@ -12,8 +12,11 @@ import { clickName, clicksAllowed, deviceOf, pathPattern, type ActivityDevice } 
 import { createQueue, type ActivityEvent } from "@/lib/activity/queue";
 
 const ENDPOINT = "/api/track";
-const FLUSH_MS = 10_000;
-const PRESENCE_MS = 60_000;
+// Цена сбора — вызовы функций Vercel и CPU (Hobby: 1 млн вызовов и 4 ч CPU в
+// месяц). Поэтому один запрос раз в три минуты уносит и присутствие, и события,
+// и замеры; отдельного таймера для событий нет, при уходе — sendBeacon.
+// «Онлайн» на экране = пинг моложе пяти минут (activity_online, 131).
+const PRESENCE_MS = 180_000;
 
 interface PerfSample {
   path: string;
@@ -102,11 +105,6 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
       const perf = perfQueue.drain();
       return perf.length ? perf : undefined;
     };
-    const flush = () => {
-      const events = pending();
-      const perf = pendingPerf();
-      if (events || perf) send({ events, perf }, false);
-    };
     const ping = () => {
       if (document.visibilityState !== "visible") return;
       send({ presence: presence(), events: pending(), perf: pendingPerf() }, false);
@@ -139,13 +137,11 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
     };
 
     ping();
-    const flushTimer = setInterval(flush, FLUSH_MS);
     const pingTimer = setInterval(ping, PRESENCE_MS);
     document.addEventListener("click", onClick, true);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", leave);
     return () => {
-      clearInterval(flushTimer);
       clearInterval(pingTimer);
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("visibilitychange", onVisibility);

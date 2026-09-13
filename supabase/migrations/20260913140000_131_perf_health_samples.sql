@@ -92,6 +92,22 @@ language sql stable security definer set search_path = public as $$
    order by 1;
 $$;
 
+-- «Сейчас онлайн»: пинг раз в три минуты (цена вызовов Vercel), окно — пять минут.
+create or replace function public.activity_online()
+returns table (user_id uuid, full_name text, organization_id uuid, organization_name text,
+               company_id uuid, company_name text, path text, device text, last_seen_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select p.user_id, coalesce(pr.full_name, '') as full_name, p.organization_id, o.name, p.company_id, c.name,
+         p.path, p.device, p.last_seen_at
+    from public.presence p
+    join public.organizations o on o.id = p.organization_id
+    join public.organizations c on c.id = p.company_id
+    left join public.profiles pr on pr.id = p.user_id
+   where public.is_platform_admin()
+     and p.last_seen_at > now() - interval '5 minutes'
+   order by p.last_seen_at desc;
+$$;
+
 -- Здоровье: круг функция→база за p_hours часов и последний прогон крона.
 create or replace function public.health_summary(p_hours integer)
 returns jsonb

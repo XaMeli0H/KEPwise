@@ -73,11 +73,12 @@ export default async function StatsLoadPage({
                 <Meter
                   key={`${r.path}:${r.device}`}
                   label={key ? t(locale, key) : r.path}
-                  hint={`${r.path} · ${t(locale, r.device === "phone" ? "statsDevicePhone" : "statsDeviceDesktop")} · ${r.samples}`}
+                  hint={`${r.path} · ${t(locale, r.device === "phone" ? "statsDevicePhone" : "statsDeviceDesktop")} · ${t(locale, "loadSamples").toLowerCase()}: ${r.samples}`}
                   used={r.p95_nav}
                   limit={NORMS.navMs}
                   usedText={ms(r.p95_nav)}
                   limitText={ms(NORMS.navMs)}
+                  advice={t(locale, "loadAdviceNav")}
                 />
               );
             })}
@@ -96,6 +97,7 @@ export default async function StatsLoadPage({
             limit={PLANS[0].limits.find((l) => l.key === "db_bytes")!.value}
             usedText={db.db_bytes != null ? formatBytes(db.db_bytes, locale) : "—"}
             limitText={formatBytes(PLANS[0].limits.find((l) => l.key === "db_bytes")!.value, locale)}
+            advice={t(locale, "loadAdviceDb")}
           />
           <Meter
             label={t(locale, "loadStorage")}
@@ -104,6 +106,7 @@ export default async function StatsLoadPage({
             limit={PLANS[0].limits.find((l) => l.key === "storage_bytes")!.value}
             usedText={db.storage_bytes != null ? formatBytes(db.storage_bytes, locale) : "—"}
             limitText={formatBytes(PLANS[0].limits.find((l) => l.key === "storage_bytes")!.value, locale)}
+            advice={t(locale, "loadAdviceStorage")}
           />
           <Meter
             label={t(locale, "loadConnections")}
@@ -111,6 +114,7 @@ export default async function StatsLoadPage({
             limit={db.max_connections ?? 0}
             usedText={db.connections != null ? String(db.connections) : "—"}
             limitText={db.max_connections != null ? String(db.max_connections) : "—"}
+            advice={t(locale, "loadAdviceConnections")}
           />
           <Meter
             label={t(locale, "loadCacheMiss")}
@@ -119,6 +123,7 @@ export default async function StatsLoadPage({
             limit={NORMS.cacheMiss}
             usedText={cacheMiss != null ? pct(cacheMiss) : "—"}
             limitText={pct(NORMS.cacheMiss)}
+            advice={t(locale, "loadAdviceCache")}
           />
         </div>
         {(db.slow?.length ?? 0) > 0 && (
@@ -157,6 +162,7 @@ export default async function StatsLoadPage({
             limit={NORMS.dbRoundtripMs}
             usedText={ms(health.db?.p95_ms)}
             limitText={ms(NORMS.dbRoundtripMs)}
+            advice={t(locale, "loadAdviceRoundtrip")}
           />
           <div className="flex items-baseline justify-between gap-3 py-2 text-sm">
             <span>{t(locale, "loadCronLast")}</span>
@@ -193,7 +199,8 @@ export default async function StatsLoadPage({
               const used = measured[l.key];
               const fmt = (v: number) => (l.unit === "bytes" ? formatBytes(v, locale) : l.unit === "hours" ? `${v} h` : v.toLocaleString(locale));
               if (l.measured && used != null) {
-                return <Meter key={l.key} label={t(locale, l.labelKey)} used={used} limit={limit} usedText={fmt(used)} limitText={fmt(limit)} />;
+                const adviceKey = { db_bytes: "loadAdviceDb", storage_bytes: "loadAdviceStorage", connections: "loadAdviceConnections", crons: "loadAdviceCrons" }[l.key];
+                return <Meter key={l.key} label={t(locale, l.labelKey)} used={used} limit={limit} usedText={fmt(used)} limitText={fmt(limit)} advice={adviceKey ? t(locale, adviceKey) : undefined} />;
               }
               return (
                 <div key={l.key} className="flex items-baseline justify-between gap-3 py-2 text-sm">
