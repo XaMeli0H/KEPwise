@@ -7,6 +7,7 @@ describe("retentionCutoffs", () => {
     expect(retentionCutoffs(now)).toEqual({
       events: "2026-06-15T03:00:00.000Z",
       presence: "2026-08-14T03:00:00.000Z",
+      samples: "2026-08-14T03:00:00.000Z",
     });
   });
 });

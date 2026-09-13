@@ -12,6 +12,8 @@ import type { ActivityEvent, ActivityKind } from "./queue";
 
 export const TRACK_LIMITS = {
   events: 50,
+  perf: 10,
+  perfMaxMs: 120_000,
   name: 80,
   path: 160,
   metaBytes: 500,
@@ -20,9 +22,24 @@ export const TRACK_LIMITS = {
 const KINDS: readonly ActivityKind[] = ["view", "click", "action"];
 const DEVICES: readonly ActivityDevice[] = ["phone", "desktop"];
 
+export interface PerfSample {
+  path: string;
+  device: ActivityDevice;
+  ttfb_ms: number | null;
+  lcp_ms: number | null;
+  nav_ms: number;
+}
+
 export interface TrackBody {
   presence: { path: string; device: ActivityDevice } | null;
   events: ActivityEvent[];
+  /** Замеры скорости (131): TTFB/LCP при полной загрузке, длительность перехода внутри. */
+  perf: PerfSample[];
+}
+
+function msOf(v: unknown): number | null {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > TRACK_LIMITS.perfMaxMs) return null;
+  return Math.round(v);
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -70,7 +87,42 @@ export function parseTrackBody(raw: unknown): TrackBody | null {
       events.push({ kind: kind as ActivityKind, name, path, device, meta: metaOf(item.meta) });
     }
   }
-  return { presence, events };
+  const perf: PerfSample[] = [];
+  if (Array.isArray(raw.perf)) {
+    for (const item of raw.perf.slice(0, TRACK_LIMITS.perf)) {
+      if (!isRecord(item)) continue;
+      const path = pathOf(item.path);
+      const nav = msOf(item.nav_ms);
+      if (!path || !isDevice(item.device) || nav == null) continue;
+      perf.push({ path, device: item.device, ttfb_ms: msOf(item.ttfb_ms), lcp_ms: msOf(item.lcp_ms), nav_ms: nav });
+    }
+  }
+  return { presence, events, perf };
+}
+
+/** Проба «функция → база» (131): каждый двадцатый запрос, сервисным клиентом, никогда не кидает. */
+export async function recordDbRoundtrip(durationMs: number, ok: boolean, sampleEvery = 20): Promise<void> {
+  if (Math.floor(Math.random() * sampleEvery) !== 0) return;
+  try {
+    const { error } = await createAdminClient()
+      .from("health_samples")
+      .insert({ kind: "db_roundtrip", ok, duration_ms: Math.max(0, Math.round(durationMs)), detail: {} });
+    if (error) console.error("[activity] health sample failed:", error.message);
+  } catch (e) {
+    console.error("[activity] health sample failed:", e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** Результат ночного крона в журнал здоровья (131). */
+export async function recordCronRun(ok: boolean, durationMs: number, detail: Record<string, unknown>): Promise<void> {
+  try {
+    const { error } = await createAdminClient()
+      .from("health_samples")
+      .insert({ kind: "cron", ok, duration_ms: Math.max(0, Math.round(durationMs)), detail });
+    if (error) console.error("[activity] cron sample failed:", error.message);
+  } catch (e) {
+    console.error("[activity] cron sample failed:", e instanceof Error ? e.message : String(e));
+  }
 }
 
 export type ActionResult = "ok" | `error:${string}`;

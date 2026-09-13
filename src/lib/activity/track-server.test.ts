@@ -13,7 +13,7 @@ describe("parseTrackBody", () => {
   it("не объект — null; пустой объект — ничего", () => {
     expect(parseTrackBody("x")).toBeNull();
     expect(parseTrackBody([])).toBeNull();
-    expect(parseTrackBody({})).toEqual({ presence: null, events: [] });
+    expect(parseTrackBody({})).toEqual({ presence: null, events: [], perf: [] });
   });
   it("присутствие — путь и устройство; иное отбрасывается", () => {
     expect(parseTrackBody({ presence: { path: "/fleet", device: "phone" } })?.presence).toEqual({ path: "/fleet", device: "phone" });
@@ -46,5 +46,25 @@ describe("errorResult", () => {
     expect(errorResult('duplicate key value violates unique constraint "fuel_cards_number"')).toBe("error:db");
     expect(errorResult("Key (number)=(482941) already exists")).toBe("error:db");
     expect(errorResult(undefined)).toBe("error:db");
+  });
+});
+
+describe("parseTrackBody: perf", () => {
+  it("принимает до 10 замеров, отбрасывает мусор и отрицательные", () => {
+    const body = parseTrackBody({
+      perf: [
+        { path: "/fleet", device: "phone", ttfb_ms: 120.4, lcp_ms: 800, nav_ms: 950 },
+        { path: "/fleet", device: "desktop", nav_ms: -1 },
+        { path: "/fleet", device: "desktop", ttfb_ms: "fast", nav_ms: 300 },
+        { path: "/fleet", device: "tv", nav_ms: 300 },
+      ],
+    });
+    expect(body?.perf).toEqual([
+      { path: "/fleet", device: "phone", ttfb_ms: 120, lcp_ms: 800, nav_ms: 950 },
+      { path: "/fleet", device: "desktop", ttfb_ms: null, lcp_ms: null, nav_ms: 300 },
+    ]);
+  });
+  it("без perf — пустой список", () => {
+    expect(parseTrackBody({})?.perf).toEqual([]);
   });
 });

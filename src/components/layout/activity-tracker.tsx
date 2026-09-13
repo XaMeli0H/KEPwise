@@ -15,9 +15,28 @@ const ENDPOINT = "/api/track";
 const FLUSH_MS = 10_000;
 const PRESENCE_MS = 60_000;
 
+interface PerfSample {
+  path: string;
+  device: ActivityDevice;
+  ttfb_ms: number | null;
+  lcp_ms: number | null;
+  nav_ms: number;
+}
+
 interface TrackBody {
   presence?: { path: string; device: ActivityDevice };
   events?: ActivityEvent[];
+  perf?: PerfSample[];
+}
+
+/** Полная загрузка: TTFB и время до DOMContentLoaded из Navigation Timing. */
+function fullLoadSample(path: string, lcpMs: number | null): PerfSample | null {
+  const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  if (!nav) return null;
+  const ttfb = Math.round(nav.responseStart);
+  const done = Math.round(nav.domContentLoadedEventEnd || nav.responseEnd);
+  if (!(done > 0)) return null;
+  return { path, device: currentDevice(), ttfb_ms: ttfb > 0 ? ttfb : null, lcp_ms: lcpMs, nav_ms: done };
 }
 
 function currentDevice(): ActivityDevice {
@@ -41,8 +60,14 @@ function send(body: TrackBody, beacon: boolean) {
 export function ActivityTracker({ enabled }: { enabled: boolean }) {
   const pathname = usePathname();
   const [queue] = useState(() => createQueue<ActivityEvent>());
+  const [perfQueue] = useState(() => createQueue<PerfSample>(10));
   // Текущий путь для слушателя кликов и пинга — без пересоздания слушателей.
   const pathRef = useRef("/");
+  // Скорость (131): момент клика по ссылке → смена пути = переход внутри
+  // приложения; первая смена пути после загрузки — сама загрузка (TTFB/LCP).
+  const clickAtRef = useRef<number | null>(null);
+  const lcpRef = useRef<number | null>(null);
+  const firstPathRef = useRef(true);
 
   // Смена пути = просмотр раздела.
   useEffect(() => {
@@ -50,7 +75,21 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
     pathRef.current = pathname;
     const p = pathPattern(pathname);
     queue.push({ kind: "view", name: p, path: p, device: currentDevice() });
-  }, [enabled, pathname, queue]);
+    if (firstPathRef.current) {
+      firstPathRef.current = false;
+      // LCP приходит чуть позже DOMContentLoaded — даём ему секунду.
+      const t = setTimeout(() => {
+        const sample = fullLoadSample(p, lcpRef.current);
+        if (sample) perfQueue.push(sample);
+      }, 1000);
+      return () => clearTimeout(t);
+    }
+    if (clickAtRef.current != null) {
+      const navMs = Math.round(performance.now() - clickAtRef.current);
+      clickAtRef.current = null;
+      if (navMs >= 0 && navMs < 120_000) perfQueue.push({ path: p, device: currentDevice(), ttfb_ms: null, lcp_ms: null, nav_ms: navMs });
+    }
+  }, [enabled, pathname, queue, perfQueue]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -59,20 +98,40 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
       const events = queue.drain();
       return events.length ? events : undefined;
     };
+    const pendingPerf = () => {
+      const perf = perfQueue.drain();
+      return perf.length ? perf : undefined;
+    };
     const flush = () => {
       const events = pending();
-      if (events) send({ events }, false);
+      const perf = pendingPerf();
+      if (events || perf) send({ events, perf }, false);
     };
     const ping = () => {
       if (document.visibilityState !== "visible") return;
-      send({ presence: presence(), events: pending() }, false);
+      send({ presence: presence(), events: pending(), perf: pendingPerf() }, false);
     };
-    const leave = () => send({ presence: presence(), events: pending() }, true);
+    const leave = () => send({ presence: presence(), events: pending(), perf: pendingPerf() }, true);
+    // LCP: последнее значение наблюдателя — оно и есть «до отрисовки».
+    let lcpObserver: PerformanceObserver | null = null;
+    try {
+      lcpObserver = new PerformanceObserver((list) => {
+        const last = list.getEntries().at(-1);
+        if (last) lcpRef.current = Math.round(last.startTime);
+      });
+      lcpObserver.observe({ type: "largest-contentful-paint", buffered: true });
+    } catch {
+      lcpObserver = null;
+    }
     const onVisibility = () => {
       if (document.visibilityState === "hidden") leave();
     };
     const onClick = (e: MouseEvent) => {
       const el = e.target instanceof Element ? e.target : null;
+      // Переход по внутренней ссылке: засекаем, смена пути закроет замер.
+      const link = el?.closest("a[href]");
+      const href = link?.getAttribute("href") ?? "";
+      clickAtRef.current = href.startsWith("/") ? performance.now() : null;
       if (!el || !clicksAllowed(pathRef.current)) return;
       const name = clickName(el);
       if (!name) return;
@@ -91,8 +150,9 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", leave);
+      lcpObserver?.disconnect();
     };
-  }, [enabled, queue]);
+  }, [enabled, queue, perfQueue]);
 
   return null;
 }

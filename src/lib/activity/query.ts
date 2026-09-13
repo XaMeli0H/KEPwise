@@ -115,3 +115,72 @@ export async function getPersonDay(userId: string, dayIso: string): Promise<Usag
   if (error) console.error("[activity/query] person day:", error.message);
   return data;
 }
+
+// ── Нагрузка (131) ──────────────────────────────────────────────────────────
+
+export interface PerfPageRow {
+  path: string;
+  device: ActivityDevice;
+  samples: number;
+  p50_ttfb: number | null;
+  p95_ttfb: number | null;
+  p50_lcp: number | null;
+  p95_lcp: number | null;
+  p50_nav: number | null;
+  p95_nav: number | null;
+}
+
+export interface PerfHourRow {
+  hour_start: string;
+  samples: number;
+  p50_nav: number | null;
+  p95_nav: number | null;
+  p95_ttfb: number | null;
+}
+
+export interface HealthSummary {
+  db: { samples: number; p50_ms: number | null; p95_ms: number | null; failures: number } | null;
+  cron: { ok: boolean; duration_ms: number; detail: Record<string, unknown>; created_at: string } | null;
+}
+
+export interface DbStats {
+  db_bytes?: number;
+  connections?: number;
+  max_connections?: number;
+  cache_hit?: number | null;
+  storage_bytes?: number;
+  storage_files?: number;
+  tables?: { name: string; bytes: number }[];
+  slow?: { query: string; calls: number; mean_ms: number; total_ms: number }[];
+  measured_at?: string;
+  error?: string;
+}
+
+export async function getPerfPages(days: number): Promise<PerfPageRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("perf_pages", { p_days: days });
+  if (error) { console.error("[activity/query] perf pages:", error.message); return []; }
+  return ((data ?? []) as PerfPageRow[]).map((r) => ({ ...r, samples: Number(r.samples) }));
+}
+
+export async function getPerfHours(hours: number): Promise<PerfHourRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("perf_hours", { p_hours: hours });
+  if (error) { console.error("[activity/query] perf hours:", error.message); return []; }
+  return ((data ?? []) as PerfHourRow[]).map((r) => ({ ...r, samples: Number(r.samples) }));
+}
+
+export async function getHealth(hours: number): Promise<HealthSummary> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("health_summary", { p_hours: hours });
+  if (error) { console.error("[activity/query] health:", error.message); return { db: null, cron: null }; }
+  const j = (data ?? {}) as Partial<HealthSummary>;
+  return { db: j.db ?? null, cron: j.cron ?? null };
+}
+
+export async function getDbStats(): Promise<DbStats> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_db_stats");
+  if (error) { console.error("[activity/query] db stats:", error.message); return { error: error.message }; }
+  return (data ?? {}) as DbStats;
+}

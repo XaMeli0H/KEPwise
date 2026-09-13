@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-13T13:16:06.885Z",
+  "generatedAt": "2026-09-13T13:54:57.545Z",
   "routes": [
     {
       "route": "/cards",
@@ -401,6 +401,15 @@
       "route": "/platform/stats/companies",
       "file": "src/app/(app)/platform/stats/companies/page.tsx",
       "params": [],
+      "modules": [],
+      "redirects": false
+    },
+    {
+      "route": "/platform/stats/load",
+      "file": "src/app/(app)/platform/stats/load/page.tsx",
+      "params": [
+        "days"
+      ],
       "modules": [],
       "redirects": false
     },
@@ -1473,7 +1482,7 @@
         "insert",
         "update"
       ],
-      "guard": "requirePlatform",
+      "guard": "requirePlatformRole",
       "helper": false
     },
     {
@@ -1776,11 +1785,9 @@
     {
       "name": "replaceFuelCard",
       "file": "cards.ts",
-      "tables": [
-        "signatures"
-      ],
+      "tables": [],
       "ops": [],
-      "guard": "requireFuelAccess",
+      "guard": "getSessionContext",
       "helper": false
     },
     {
@@ -2431,7 +2438,7 @@
         "organizations"
       ],
       "ops": [],
-      "guard": "requirePlatform",
+      "guard": "requirePlatformRole",
       "helper": false
     },
     {
@@ -2760,6 +2767,11 @@
       "rls": true
     },
     {
+      "name": "health_samples",
+      "migration": "20260913140000_131_perf_health_samples.sql",
+      "rls": true
+    },
+    {
       "name": "import_row_snapshots",
       "migration": "20260910160000_106_import_archive.sql",
       "rls": true
@@ -2817,6 +2829,11 @@
     {
       "name": "organizations",
       "migration": "20250607160000_001_organizations_and_auth.sql",
+      "rls": true
+    },
+    {
+      "name": "perf_samples",
+      "migration": "20260913140000_131_perf_health_samples.sql",
       "rls": true
     },
     {
@@ -3200,6 +3217,10 @@
     },
     {
       "file": "src/lib/auth/home.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/auth/login-rate-limit.ts",
       "tested": true
     },
     {
@@ -3644,6 +3665,10 @@
     },
     {
       "file": "src/lib/personnel/sick-leave.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/platform/limits.ts",
       "tested": true
     },
     {

@@ -7,7 +7,7 @@
 // равно 204: сбор статистики не должен ломать работу.
 import { getSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
-import { parseTrackBody } from "@/lib/activity/track-server";
+import { parseTrackBody, recordDbRoundtrip } from "@/lib/activity/track-server";
 
 const noContent = () => new Response(null, { status: 204 });
 
@@ -35,7 +35,9 @@ export async function POST(req: Request) {
     const supabase = await createClient();
     if (body.presence) {
       // Без .select(): читать presence может только платформа, а upsert с
-      // returning=minimal политики чтения не требует.
+      // returning=minimal политики чтения не требует. Время этого upsert — проба
+      // круга «функция → база» под живой нагрузкой (131).
+      const t0 = Date.now();
       const { error } = await supabase.from("presence").upsert(
         {
           user_id,
@@ -48,6 +50,20 @@ export async function POST(req: Request) {
         { onConflict: "user_id" },
       );
       if (error) console.error("[activity] presence upsert failed:", error.message);
+      await recordDbRoundtrip(Date.now() - t0, !error);
+    }
+    if (body.perf.length) {
+      const rows = body.perf.map((p) => ({
+        organization_id,
+        company_id,
+        path: p.path,
+        device: p.device,
+        ttfb_ms: p.ttfb_ms,
+        lcp_ms: p.lcp_ms,
+        nav_ms: p.nav_ms,
+      }));
+      const { error } = await supabase.from("perf_samples").insert(rows);
+      if (error) console.error("[activity] perf insert failed:", error.message);
     }
     if (body.events.length) {
       // Один INSERT на пачку: у всех строк ОДИН набор ключей (PostgREST

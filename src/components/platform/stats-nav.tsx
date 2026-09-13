@@ -4,11 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 
-const TABS: [href: string, key: "statsOnline" | "statsCompanies" | "statsPeople" | "statsButtons"][] = [
+const TABS: [href: string, key: "statsOnline" | "statsCompanies" | "statsPeople" | "statsButtons" | "statsLoad"][] = [
   ["/platform/stats", "statsOnline"],
   ["/platform/stats/companies", "statsCompanies"],
   ["/platform/stats/people", "statsPeople"],
   ["/platform/stats/buttons", "statsButtons"],
+  ["/platform/stats/load", "statsLoad"],
 ];
 
 /** Вкладки статистики: онлайн, компании, человек, кнопки. */
