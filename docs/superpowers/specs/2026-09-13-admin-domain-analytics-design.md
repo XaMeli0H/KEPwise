@@ -80,7 +80,7 @@ PWA: `manifest.start_url = /fleet` с кукой активной организ
 **`presence`** — одна строка на аккаунт (`user_id` первичный ключ, on delete
 cascade): `organization_id` (депо, on delete cascade), `company_id` (головная,
 on delete cascade), `last_seen_at`, `path`, `device` (`phone` | `desktop`),
-`updated_at`. «Онлайн» = `last_seen_at` моложе пяти минут (пинг раз в три: цена — вызовы функций Vercel). История не хранится.
+`updated_at`. «Онлайн» = `last_seen_at` моложе 15 минут (пинг раз в десять: цена — вызовы функций Vercel). История не хранится.
 
 **`usage_events`** — растущая таблица:
 `id`, `organization_id` (депо, on delete cascade: снесли депо — снесли его

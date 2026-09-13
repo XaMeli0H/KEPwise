@@ -92,8 +92,8 @@ export function groupByHour(events: UsageEvent[], tz = STATS_TZ): HourGroup[] {
   return [...groups.entries()].map(([hour, list]) => ({ hour, events: list }));
 }
 
-/** Онлайн = пинг моложе пяти минут (пинг раз в три); дублирует порог activity_online (131). */
-export const ONLINE_WINDOW_MS = 5 * 60_000;
+/** Онлайн = пинг моложе 15 минут (пинг раз в десять); дублирует порог activity_online (131). */
+export const ONLINE_WINDOW_MS = 15 * 60_000;
 
 export function isOnline(lastSeenAt: string, now = new Date()): boolean {
   return now.getTime() - new Date(lastSeenAt).getTime() < ONLINE_WINDOW_MS;

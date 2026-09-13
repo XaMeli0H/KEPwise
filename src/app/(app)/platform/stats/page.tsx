@@ -17,10 +17,12 @@ export default async function StatsOnlinePage() {
 
   return (
     <div className="space-y-4">
-      <OnlineRefresh />
-      <div>
-        <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "statsTitle")}</h1>
-        <p className="text-sm text-muted-foreground">{t(locale, "statsBerlinNote")}</p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "statsTitle")}</h1>
+          <p className="text-sm text-muted-foreground">{t(locale, "statsBerlinNote")}</p>
+        </div>
+        <OnlineRefresh />
       </div>
       <StatsNav />
 

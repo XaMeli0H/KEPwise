@@ -92,7 +92,7 @@ language sql stable security definer set search_path = public as $$
    order by 1;
 $$;
 
--- «Сейчас онлайн»: пинг раз в три минуты (цена вызовов Vercel), окно — пять минут.
+-- «Сейчас онлайн»: пинг раз в десять минут (цена вызовов Vercel), окно — 15 минут.
 create or replace function public.activity_online()
 returns table (user_id uuid, full_name text, organization_id uuid, organization_name text,
                company_id uuid, company_name text, path text, device text, last_seen_at timestamptz)
@@ -104,7 +104,7 @@ language sql stable security definer set search_path = public as $$
     join public.organizations c on c.id = p.company_id
     left join public.profiles pr on pr.id = p.user_id
    where public.is_platform_admin()
-     and p.last_seen_at > now() - interval '5 minutes'
+     and p.last_seen_at > now() - interval '15 minutes'
    order by p.last_seen_at desc;
 $$;
 

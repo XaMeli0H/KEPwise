@@ -50,9 +50,9 @@ describe("groupByHour", () => {
 });
 
 describe("isOnline", () => {
-  it("пять минут — граница", () => {
+  it("пятнадцать минут — граница", () => {
     const now = new Date("2026-09-13T10:00:00Z");
-    expect(isOnline("2026-09-13T09:55:30Z", now)).toBe(true);
-    expect(isOnline("2026-09-13T09:54:59Z", now)).toBe(false);
+    expect(isOnline("2026-09-13T09:45:30Z", now)).toBe(true);
+    expect(isOnline("2026-09-13T09:44:59Z", now)).toBe(false);
   });
 });
