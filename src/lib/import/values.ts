@@ -255,6 +255,10 @@ export function coerceCell(col: TemplateColumn, raw: Raw): Coerced {
   if (isEmpty(raw)) return {};
   switch (col.type) {
     case "text":
+      // Google Sheets превращает «15.07.2026» в заметке в дату; String(Date)
+      // писал в базу «Wed Jul 15 2026 00:00:00 GMT+0000 (…)». Дата в текстовой
+      // колонке — это дата словами: 2026-07-15.
+      if (raw instanceof Date) return { value: canonicalText(col.key, raw.toISOString().slice(0, 10)) };
       return { value: canonicalText(col.key, String(raw).trim()) };
     case "number": {
       const n = parseNumber(raw);

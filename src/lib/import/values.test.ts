@@ -54,6 +54,11 @@ describe("parseBool", () => {
 });
 
 describe("coerceCell", () => {
+  it("дата в текстовой колонке становится датой словами, а не String(Date)", () => {
+    const col = { key: "note", labelKey: "note", type: "text" } as never;
+    expect(coerceCell(col, new Date(Date.UTC(2026, 6, 15)))).toEqual({ value: "2026-07-15" });
+  });
+
   it("takes a value the way the server would take it", () => {
     expect(coerceCell(column("vehicles", "current_odometer"), "187.430")).toEqual({ value: 187430 });
     expect(coerceCell(column("vehicles", "tuv_until"), "15.03.2027")).toEqual({
