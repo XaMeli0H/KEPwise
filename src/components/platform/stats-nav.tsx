@@ -4,15 +4,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 
-const TABS: [href: string, key: "statsOnline" | "statsCompanies" | "statsPeople" | "statsButtons" | "statsLoad"][] = [
-  ["/platform/stats", "statsOnline"],
+// Два раздела вместо пяти (решение владельца 13.09): «Люди» — онлайн, пик,
+// аккаунты; «Компании» — активность по компаниям и кнопки. Лента человека за
+// день (/platform/stats/people) — не вкладка, а переход по имени.
+const TABS: [href: string, key: "statsPeopleTab" | "statsCompanies"][] = [
+  ["/platform/stats", "statsPeopleTab"],
   ["/platform/stats/companies", "statsCompanies"],
-  ["/platform/stats/people", "statsPeople"],
-  ["/platform/stats/buttons", "statsButtons"],
-  ["/platform/stats/load", "statsLoad"],
 ];
 
-/** Вкладки статистики: онлайн, компании, человек, кнопки. */
 export function StatsNav() {
   const { t } = useI18n();
   const pathname = usePathname();

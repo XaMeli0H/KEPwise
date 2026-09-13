@@ -296,7 +296,8 @@ export function AppShell({
             {(
               [
                 { href: "/platform", label: t("platform"), icon: "globe" as AppIconName, active: !pathname.startsWith("/platform/stats") },
-                { href: "/platform/stats", label: t("statsTitle"), icon: "clock" as AppIconName, active: pathname.startsWith("/platform/stats") },
+                { href: "/platform/stats", label: t("statsTitle"), icon: "clock" as AppIconName, active: pathname.startsWith("/platform/stats") && !pathname.startsWith("/platform/stats/load") },
+                { href: "/platform/stats/load", label: t("statsLoad"), icon: "gauge" as AppIconName, active: pathname.startsWith("/platform/stats/load") },
               ] as const
             ).map((item) => (
               <Link key={item.href} href={item.href} className={`${tabBase} ${item.active ? tabActive : tabIdle}`}>

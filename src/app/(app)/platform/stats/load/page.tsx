@@ -4,7 +4,6 @@ import { pathLabelKey } from "@/lib/activity/aggregate";
 import { CRONS_USED, LIMITS_VERIFIED_ON, NORMS, PLANS, formatBytes } from "@/lib/platform/limits";
 import { formatDateTime } from "@/lib/i18n/datetime";
 import { t, tFormat } from "@/lib/i18n/messages";
-import { StatsNav } from "@/components/platform/stats-nav";
 import { OnlineRefresh } from "@/components/platform/online-refresh";
 import { Meter } from "@/components/platform/meter";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -33,7 +32,7 @@ export default async function StatsLoadPage({
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "statsTitle")}</h1>
+          <h1 className="text-xl font-semibold"><AppIcon name="gauge" className="inline size-5 -translate-y-px" /> {t(locale, "statsLoad")}</h1>
           <p className="text-sm text-muted-foreground">
             {t(locale, "statsBerlinNote")}{" "}
             <span className="text-xs">
@@ -45,7 +44,6 @@ export default async function StatsLoadPage({
         {/* Сами раз в десять минут + «Обновить сейчас» (решение владельца 13.09). */}
         <OnlineRefresh />
       </div>
-      <StatsNav />
 
       {/* Скорость: p95 перехода по страницам против нормы 1,5 с */}
       <section className="space-y-2">

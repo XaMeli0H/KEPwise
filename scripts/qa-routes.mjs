@@ -163,7 +163,7 @@ if (ADMIN_BASE) {
   PASSES.push({
     org: "GLS Pilot", email: "admin@kepwise.local", label: "платформа на админском хосте",
     base: ADMIN_BASE,
-    only: ["/platform", "/platform/stats", "/platform/stats/companies", "/platform/stats/people", "/platform/stats/buttons"],
+    only: ["/platform", "/platform/stats", "/platform/stats/companies", "/platform/stats/people", "/platform/stats/load"],
   });
 }
 

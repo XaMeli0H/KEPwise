@@ -41,8 +41,32 @@ create table public.health_samples (
 comment on table public.health_samples is 'Круг функция→база под нагрузкой и прогоны крона (131). 30 дней.';
 create index health_samples_kind_created_idx on public.health_samples (kind, created_at desc);
 
+-- След присутствия: одна строка на пинг (раз в 10 минут). Из него — пик онлайна
+-- по дням и время в приложении по аккаунтам. 30 дней, как замеры.
+create table public.presence_samples (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  company_id uuid not null references public.organizations (id) on delete cascade,
+  device text not null default 'desktop' check (device in ('phone', 'desktop')),
+  seen_at timestamptz not null default now()
+);
+comment on table public.presence_samples is 'Пинги присутствия (131): пик онлайна и время в приложении. 30 дней.';
+create index presence_samples_seen_idx on public.presence_samples (seen_at desc);
+create index presence_samples_user_seen_idx on public.presence_samples (user_id, seen_at desc);
+create index presence_samples_org_idx on public.presence_samples (organization_id);
+
 alter table public.perf_samples enable row level security;
 alter table public.health_samples enable row level security;
+alter table public.presence_samples enable row level security;
+
+create policy "presence_samples insert own" on public.presence_samples for insert to authenticated
+  with check (user_id = auth.uid() and organization_id in (select public.member_org_ids_direct()));
+create policy "presence_samples platform reads" on public.presence_samples for select to authenticated
+  using (public.is_platform_admin());
+create policy "presence_samples platform deletes" on public.presence_samples for delete to authenticated
+  using (public.is_platform_admin());
+grant select, insert, delete on public.presence_samples to authenticated;
 
 create policy "perf_samples insert own" on public.perf_samples for insert to authenticated
   with check (organization_id in (select public.member_org_ids_direct()));
@@ -106,6 +130,55 @@ language sql stable security definer set search_path = public as $$
    where public.is_platform_admin()
      and p.last_seen_at > now() - interval '15 minutes'
    order by p.last_seen_at desc;
+$$;
+
+-- Пик онлайна по дням (Берлин): больше всего разных людей в одном 10-минутном окне.
+create or replace function public.activity_peaks(p_days integer)
+returns table (day date, peak integer, at_slot timestamptz)
+language sql stable security definer set search_path = public as $$
+  with slots as (
+    select date_trunc('day', s.seen_at at time zone 'Europe/Berlin')::date as day,
+           to_timestamp(floor(extract(epoch from s.seen_at) / 600) * 600) as slot,
+           count(distinct s.user_id)::int as n
+      from public.presence_samples s
+     where public.is_platform_admin()
+       and s.seen_at >= now() - make_interval(days => greatest(p_days, 1))
+     group by 1, 2
+  )
+  select distinct on (day) day, n, slot
+    from slots
+   order by day desc, n desc, slot asc;
+$$;
+
+-- Аккаунты: последний вход (auth), последняя активность, время в приложении.
+create or replace function public.activity_accounts(p_days integer)
+returns table (user_id uuid, full_name text, email text, company_id uuid, company_name text,
+               last_sign_in_at timestamptz, last_seen_at timestamptz, active_minutes integer, days_active integer)
+language sql stable security definer set search_path = public as $$
+  with members as (
+    select distinct on (m.user_id) m.user_id, coalesce(c.id, o.id) as company_id, coalesce(c.name, o.name) as company_name
+      from public.organization_members m
+      join public.organizations o on o.id = m.organization_id
+      left join public.organizations c on c.id = o.parent_id
+     where m.is_active
+     order by m.user_id, m.created_at
+  ),
+  pings as (
+    select s.user_id, max(s.seen_at) as last_seen_at, count(*)::int * 10 as active_minutes,
+           count(distinct (s.seen_at at time zone 'Europe/Berlin')::date)::int as days_active
+      from public.presence_samples s
+     where s.seen_at >= now() - make_interval(days => greatest(p_days, 1))
+     group by s.user_id
+  )
+  select mb.user_id, coalesce(pr.full_name, ''), u.email::text, mb.company_id, mb.company_name,
+         u.last_sign_in_at, p.last_seen_at, coalesce(p.active_minutes, 0), coalesce(p.days_active, 0)
+    from members mb
+    join auth.users u on u.id = mb.user_id
+    left join public.profiles pr on pr.id = mb.user_id
+    left join pings p on p.user_id = mb.user_id
+   where public.is_platform_admin()
+     and not exists (select 1 from public.platform_admins pa where pa.user_id = mb.user_id)
+   order by p.last_seen_at desc nulls last, u.last_sign_in_at desc nulls last;
 $$;
 
 -- Здоровье: круг функция→база за p_hours часов и последний прогон крона.
@@ -176,6 +249,10 @@ exception when others then
 end;
 $$;
 
+revoke all on function public.activity_peaks(integer) from public, anon;
+revoke all on function public.activity_accounts(integer) from public, anon;
+grant execute on function public.activity_peaks(integer) to authenticated;
+grant execute on function public.activity_accounts(integer) to authenticated;
 revoke all on function public.perf_pages(integer) from public, anon;
 revoke all on function public.perf_hours(integer) from public, anon;
 revoke all on function public.health_summary(integer) from public, anon;

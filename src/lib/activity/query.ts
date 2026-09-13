@@ -184,3 +184,23 @@ export async function getDbStats(): Promise<DbStats> {
   if (error) { console.error("[activity/query] db stats:", error.message); return { error: error.message }; }
   return (data ?? {}) as DbStats;
 }
+
+export interface PeakRow { day: string; peak: number; at_slot: string }
+export interface AccountRow {
+  user_id: string; full_name: string; email: string; company_id: string; company_name: string;
+  last_sign_in_at: string | null; last_seen_at: string | null; active_minutes: number; days_active: number;
+}
+
+export async function getPeaks(days: number): Promise<PeakRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("activity_peaks", { p_days: days });
+  if (error) { console.error("[activity/query] peaks:", error.message); return []; }
+  return (data ?? []) as PeakRow[];
+}
+
+export async function getAccounts(days: number): Promise<AccountRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("activity_accounts", { p_days: days });
+  if (error) { console.error("[activity/query] accounts:", error.message); return []; }
+  return (data ?? []) as AccountRow[];
+}

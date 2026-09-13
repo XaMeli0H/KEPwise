@@ -32,13 +32,14 @@ export interface ActivitySweepResult {
   presence: number;
   perf: number;
   health: number;
+  pings: number;
   errors: string[];
 }
 
 export async function sweepActivity(now = new Date()): Promise<ActivitySweepResult> {
   const supabase = createAdminClient();
   const cut = retentionCutoffs(now);
-  const result: ActivitySweepResult = { events: 0, presence: 0, perf: 0, health: 0, errors: [] };
+  const result: ActivitySweepResult = { events: 0, presence: 0, perf: 0, health: 0, pings: 0, errors: [] };
 
   for (let i = 0; i < MAX_BATCHES; i++) {
     const { data: batch, error: selErr } = await supabase
@@ -66,19 +67,22 @@ export async function sweepActivity(now = new Date()): Promise<ActivitySweepResu
   else result.presence = stale?.length ?? 0;
 
   // Замеры (131): таблицы небольшие, диапазон по дате без списка id.
-  for (const table of ["perf_samples", "health_samples"] as const) {
+  for (const table of ["perf_samples", "health_samples", "presence_samples"] as const) {
     let total = 0;
     for (let i = 0; i < MAX_BATCHES; i++) {
-      const { data: batch, error: selErr } = await supabase.from(table).select("id").lt("created_at", cut.samples).limit(SWEEP_BATCH);
+      const tsCol = table === "presence_samples" ? "seen_at" : "created_at";
+      const { data: batch, error: selErr } = await supabase.from(table).select("id").lt(tsCol, cut.samples).limit(SWEEP_BATCH);
       if (selErr) { result.errors.push(selErr.message); break; }
-      const ids = (batch ?? []).map((r) => r.id as string);
+      const ids = (batch ?? []).map((r) => r.id as string | number);
       if (!ids.length) break;
       const { data: gone, error: delErr } = await supabase.from(table).delete().in("id", ids).select("id");
       if (delErr) { result.errors.push(delErr.message); break; }
       total += gone?.length ?? 0;
       if (ids.length < SWEEP_BATCH) break;
     }
-    if (table === "perf_samples") result.perf = total; else result.health = total;
+    if (table === "perf_samples") result.perf = total;
+    else if (table === "health_samples") result.health = total;
+    else result.pings = total;
   }
 
   return result;

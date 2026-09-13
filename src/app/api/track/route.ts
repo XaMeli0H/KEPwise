@@ -51,6 +51,14 @@ export async function POST(req: Request) {
       );
       if (error) console.error("[activity] presence upsert failed:", error.message);
       await recordDbRoundtrip(Date.now() - t0, !error);
+      // След пинга — для пика онлайна и времени в приложении (131).
+      const { error: sErr } = await supabase.from("presence_samples").insert({
+        user_id,
+        organization_id,
+        company_id,
+        device: body.presence.device,
+      });
+      if (sErr) console.error("[activity] presence sample failed:", sErr.message);
     }
     if (body.perf.length) {
       const rows = body.perf.map((p) => ({

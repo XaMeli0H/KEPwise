@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-13T13:54:57.545Z",
+  "generatedAt": "2026-09-13T14:27:15.799Z",
   "routes": [
     {
       "route": "/cards",
@@ -384,13 +384,6 @@
     {
       "route": "/platform/stats",
       "file": "src/app/(app)/platform/stats/page.tsx",
-      "params": [],
-      "modules": [],
-      "redirects": false
-    },
-    {
-      "route": "/platform/stats/buttons",
-      "file": "src/app/(app)/platform/stats/buttons/page.tsx",
       "params": [
         "days"
       ],
@@ -400,7 +393,9 @@
     {
       "route": "/platform/stats/companies",
       "file": "src/app/(app)/platform/stats/companies/page.tsx",
-      "params": [],
+      "params": [
+        "days"
+      ],
       "modules": [],
       "redirects": false
     },
@@ -2909,6 +2904,11 @@
     {
       "name": "presence",
       "migration": "20260913120000_130_presence_usage_events.sql",
+      "rls": true
+    },
+    {
+      "name": "presence_samples",
+      "migration": "20260913140000_131_perf_health_samples.sql",
       "rls": true
     },
     {
