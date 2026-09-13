@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    loadLive: "Live · alle 30 s",
     loadCacheMiss: "Cache-Fehlgriffe",
     loadOf: "von",
     loadNotMeasured: "nicht gemessen",
@@ -1699,6 +1700,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    loadLive: "Live · раз в 30 с",
     loadCacheMiss: "Промахи кэша",
     loadOf: "из",
     loadNotMeasured: "не меряем",
@@ -3349,6 +3351,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    loadLive: "Live · la 30 s",
     loadCacheMiss: "Ratări cache",
     loadOf: "din",
     loadNotMeasured: "nemăsurat",
@@ -4999,6 +5002,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    loadLive: "Live · every 30 s",
     loadCacheMiss: "Cache misses",
     loadOf: "of",
     loadNotMeasured: "not measured",
@@ -6649,6 +6653,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    loadLive: "Canlı · 30 sn'de bir",
     loadCacheMiss: "Önbellek kaçırma",
     loadOf: "/",
     loadNotMeasured: "ölçülmüyor",
@@ -8299,6 +8304,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    loadLive: "Na żywo · co 30 s",
     loadCacheMiss: "Chybienia cache",
     loadOf: "z",
     loadNotMeasured: "nie mierzone",

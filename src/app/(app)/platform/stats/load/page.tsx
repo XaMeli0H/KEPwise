@@ -5,6 +5,7 @@ import { CRONS_USED, LIMITS_VERIFIED_ON, NORMS, PLANS, formatBytes } from "@/lib
 import { formatDateTime } from "@/lib/i18n/datetime";
 import { t, tFormat } from "@/lib/i18n/messages";
 import { StatsNav } from "@/components/platform/stats-nav";
+import { OnlineRefresh } from "@/components/platform/online-refresh";
 import { Meter } from "@/components/platform/meter";
 import { AppIcon } from "@/components/ui/app-icon";
 
@@ -30,9 +31,18 @@ export default async function StatsLoadPage({
 
   return (
     <div className="space-y-4">
+      {/* Live: страница перечитывает цифры раз в 30 с, пока вкладка видима. */}
+      <OnlineRefresh />
       <div>
         <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "statsTitle")}</h1>
-        <p className="text-sm text-muted-foreground">{t(locale, "statsBerlinNote")}</p>
+        <p className="text-sm text-muted-foreground">
+          {t(locale, "statsBerlinNote")}{" "}
+          <span className="inline-flex items-center gap-1 text-success">
+            <span className="inline-block size-2 animate-pulse rounded-full bg-success" aria-hidden />
+            {t(locale, "loadLive")}
+            {db.measured_at && ` · ${formatDateTime(db.measured_at, "Europe/Berlin", locale)}`}
+          </span>
+        </p>
       </div>
       <StatsNav />
 
