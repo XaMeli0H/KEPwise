@@ -39,7 +39,13 @@ description: Заметка «Что нового» и запись в CHANGELOG
      и добавить в `WHATS_NEW_ITEMS`; меньше — убрать ключ из всех локалей и
      из `WHATS_NEW_ITEMS` (тест ловит сирот).
 4. **`WHATS_NEW_VERSION`** в `src/lib/whats-new.ts` = версия из журнала.
-5. `npx vitest run src/lib/whats-new.test.ts src/lib/i18n` — зелёное, дальше `/ship`.
+5. **Справочник ассистента** `src/lib/assistant/app-guide.ts` — перечитать под этот
+   релиз. Заметка говорит человеку, ЧТО поменялось; справочник отвечает ему потом,
+   КАК это работает. Новый экран уронит сторож `app-guide.test.ts` сам, а
+   изменившееся правило (сроки, ограничения, где что заполняется, переименование
+   раздела) машина не увидит — это шаг для человека. Правило — в `AGENTS.md`.
+6. `npx vitest run src/lib/whats-new.test.ts src/lib/assistant src/lib/i18n` —
+   зелёное, дальше `/ship`.
 
 ## Как писать пункт
 

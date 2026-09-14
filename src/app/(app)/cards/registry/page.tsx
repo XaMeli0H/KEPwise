@@ -138,7 +138,9 @@ export default async function CardsRegistryPage({
           node: <CardLine card={c} locale={locale} today={today} />,
         }))}
         placeholder={t(locale, "search")}
-        empty={t(locale, "fcNoCards")}
+        // «Карт пока нет» — только без фильтра: под чипом список пуст по другой
+        // причине. Значение по умолчанию — "all", поэтому сравниваем явно.
+        empty={filter === "all" ? t(locale, "fcNoCards") : t(locale, "fcNoCardsForFilter")}
         noResults={t(locale, "nothingFound")}
       />
 

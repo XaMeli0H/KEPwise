@@ -230,6 +230,55 @@ export default async function HomePage() {
           </Reveal>
         </section>
 
+        {/* Tourenplanung — ответ на ПЕРВУЮ жалобу страницы («Кто завтра на туре
+            27?»), поэтому стоит сразу за болями, а не через шесть экранов.
+            Три снимка вместо одного: неделя, день и лист на стену — это три
+            разных ответа трём разным людям (диспетчер, владелец, доска в цехе).
+            Белая секция: следующая за ней Marktzugang — тёмная, две тёмные
+            подряд сбили бы ритм light/dark. */}
+        <section id="tourenplanung" className="bg-white py-16 ring-1 ring-slate-200 sm:py-20">
+          <Reveal className="mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="mx-auto max-w-3xl text-center">
+              <span className="mb-3 inline-block rounded-full bg-blue-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-[#1d4ed8]">
+                ▦ {t.tourplan.badge}
+              </span>
+              <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 [text-wrap:balance] sm:text-4xl">
+                {t.tourplan.title}
+              </h2>
+              <p className="mx-auto mt-3 max-w-[60ch] text-slate-500">{t.tourplan.text}</p>
+            </div>
+            <ul className="mx-auto mt-9 grid max-w-4xl gap-x-10 gap-y-2.5 sm:grid-cols-2">
+              {t.tourplan.bullets.map((b) => (
+                <li key={b} className="flex items-start gap-3 text-slate-600">
+                  <span
+                    aria-hidden
+                    className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-500"
+                  />
+                  {b}
+                </li>
+              ))}
+            </ul>
+            <div className="mt-12 grid gap-8 sm:grid-cols-3">
+              {[
+                { file: "tourenplanung.png", caption: t.tourplan.shotBoard },
+                { file: "tourenplanung-day.png", caption: t.tourplan.shotDay },
+                { file: "tourenplanung-sheet.png", caption: t.tourplan.shotSheet },
+              ].map((s) => (
+                <figure key={s.file} className="mx-auto w-[230px] sm:w-full sm:max-w-[250px]">
+                  <PhoneFrame
+                    src={shot(s.file)}
+                    alt={s.caption}
+                    sizes="(min-width: 640px) 250px, 230px"
+                  />
+                  <figcaption className="mt-2.5 text-center text-xs font-semibold text-slate-500">
+                    {s.caption}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          </Reveal>
+        </section>
+
         {/* Marktzugang (§ 6 PostG + лист заказчика) — единственная секция про обязанность
             перед государством. Тёмная: держит ритм light/dark. */}
         <section id="marktzugang" className="bg-[#0f1b35] py-16 text-white sm:py-20">

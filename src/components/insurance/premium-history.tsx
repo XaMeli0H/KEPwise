@@ -8,6 +8,7 @@ import { premiumPerYear } from "@/lib/insurance/coverage";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { t, type Locale } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
 import type { InsurancePremium } from "@/types/database";
 
 const PERIOD_KEY: Record<InsurancePremium["period"], string> = {
@@ -55,7 +56,7 @@ export function PremiumHistory({
                 <span className="min-w-0">
                   <span className="font-medium">{euro(r.amount)}</span>{" "}
                   <span className="text-xs text-muted-foreground">
-                    {t(locale, PERIOD_KEY[r.period])} · {t(locale, "insPremiumFrom")} {r.valid_from}
+                    {t(locale, PERIOD_KEY[r.period])} · {t(locale, "insPremiumFrom")} {formatDate(r.valid_from, null, locale)}
                   </span>
                   {r.note && (
                     <span className="block truncate text-xs text-muted-foreground">{r.note}</span>

@@ -54,8 +54,11 @@ export default async function MaDocumentsPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">{t(locale, "maDocumentsTitle")}</h1>
+        {/* Это выход к обзору модуля, а не отмена действия: «Abbrechen» на
+            списке документов спрашивает «отменить что?» — и попадает на снимок
+            лендинга именно в таком виде. */}
         <Link href="/marktzugang" className="text-xs text-muted-foreground hover:underline">
-          ✕ {t(locale, "cancel")}
+          ← {t(locale, "back")}
         </Link>
       </div>
 

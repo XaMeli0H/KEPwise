@@ -10,13 +10,19 @@ export interface MemberInfo {
   userId: string;
   isOwner: boolean;
   fullName: string;
+  /**
+   * Права по модулям. Нужны экрану «Ответственные»: назначить можно кого угодно,
+   * но человек без права на область её данных не видит — и напоминания уходят
+   * владельцу, а не ему (см. visibleReminders).
+   */
+  moduleAccess: Record<string, string> | null;
 }
 
 export async function getMembers(orgId: string): Promise<MemberInfo[]> {
   const supabase = await createClient();
   const { data: members } = await supabase
     .from("organization_members")
-    .select("id, user_id, is_owner")
+    .select("id, user_id, is_owner, module_access")
     .eq("organization_id", orgId)
     .eq("is_active", true);
 
@@ -34,6 +40,7 @@ export async function getMembers(orgId: string): Promise<MemberInfo[]> {
       userId: m.user_id as string,
       isOwner: Boolean(m.is_owner),
       fullName: (nameById.get(m.user_id) as string) || "",
+      moduleAccess: (m.module_access as Record<string, string> | null) ?? null,
     }))
     .sort((a, b) => (a.fullName || a.userId).localeCompare(b.fullName || b.userId));
 }

@@ -14,6 +14,8 @@ import { resolve } from "path";
 import { createHmac } from "node:crypto";
 import sharp from "sharp";
 import { WHATS_NEW_VERSION } from "../src/lib/whats-new";
+import { defaultWeek } from "../src/lib/tourenplanung/week";
+import { todayIn } from "../src/lib/i18n/datetime";
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env.local");
@@ -44,8 +46,11 @@ const DEMO_ORG_NAME = "Demo Transport GmbH";
 const DEMO_EMAIL = process.env.DEMO_EMAIL ?? "demo@kepwise.local";
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD ?? "kepwise-demo";
 
-// 12 водителей: румынские / турецкие / польские / русские имена — как в реальном
-// составе KEP-субподрядчика.
+// 15 водителей: румынские / турецкие / польские / русские имена — как в реальном
+// составе KEP-субподрядчика. Первые 12 — Stammfahrer туров T1…T12, последние
+// трое (F-13…F-15) — FLEX: своей машины нет, ездят там, где пропуск. Третий
+// FLEX намеренно не занят: экран дня должен отвечать на вопрос «кто свободен
+// именно в эти дни» — с пустым списком свободных это обещание не проверить.
 const DRIVERS = [
   "Mihai Ionescu",      // ro
   "Andrei Popa",        // ro
@@ -59,13 +64,37 @@ const DRIVERS = [
   "Dmitri Sokolov",     // ru
   "Sergej Volkov",      // ru
   "Alexej Orlov",       // ru
+  "Ionuț Stan",         // ro — FLEX
+  "Kamil Zieliński",    // pl — FLEX
+  "Lucian Marin",       // ro — FLEX
 ];
 
-// 8 фургонов. Здоровье считается от км до сервиса (calcHealthStatus):
-// red ≤ 500, yellow ≤ 2000. kmLeft задаёт статус на дашборде.
-// Для продающих скриншотов данные «солнечные»: без красных статусов и
-// просроченных документов — только пара мягких жёлтых «скоро сервис»
-// (демонстрация проактивных напоминаний, не тревоги).
+// Сколько первых водителей получают свой тур и свою машину (остальные — FLEX).
+// Все двенадцать туров с ответственным намеренно: тур без Stammfahrer вешает
+// поверх доски серую подсказку «назначьте в карточке» — на снимке лендинга она
+// съедает четверть кадра и читается как недоделка, а не как помощь.
+const STAMM_COUNT = 12;
+
+// Стажёр: практика идёт, договора ещё нет — он ездит ВТОРЫМ с водителем, и
+// доска Tourenplanung показывает «с кем едет». Без него в демо нет ни одного
+// человека в процессе приёма, а это половина работы кадровика.
+const INTERN_NAME = "Nicolae Radu";
+
+// Штат вне кабины. Без него компания на экране — четырнадцать водителей и
+// никого, кто выписывает акт, чинит и считает: «Verfügbar 14» читается как
+// склад людей, а не как фирма.
+const OFFICE: Array<{ name: string; role: "dispatcher" | "mechanic" | "accountant" }> = [
+  { name: "Katharina Beck", role: "dispatcher" },
+  { name: "Stefan Richter", role: "mechanic" },
+  { name: "Olena Kravets", role: "accountant" },
+];
+
+// 12 фургонов — размер, на котором продукт продаётся («ab 5 Fahrzeugen», а
+// реальный субподрядчик GLS держит 10–40). Здоровье считается от км до сервиса
+// (calcHealthStatus): red ≤ 500, yellow ≤ 2000. kmLeft задаёт статус на дашборде.
+// Данные «рабочие», а не «идеальные»: одна машина свободна, одна в мастерской,
+// две ждут сервиса — на экране это фирма в работе, а не выставочный зал. Ничего
+// просроченного и красного при этом нет.
 // fleet_number выдаёт БД сама (миграция 063, триггер) — в insert не задаём,
 // стабильный идентификатор для скриптов — plate_number.
 const VANS: Array<{
@@ -76,23 +105,25 @@ const VANS: Array<{
   fuel: "diesel" | "electric";
   kmLeft: number;
   tuvInDays: number;
+  status: "active" | "at_base" | "in_maintenance";
 }> = [
-  { fleet: "D-01", make: "Mercedes-Benz", model: "Sprinter",      year: 2022, fuel: "diesel",   kmLeft: 9800,  tuvInDays: 420 },
-  { fleet: "D-02", make: "Ford",          model: "Transit",       year: 2021, fuel: "diesel",   kmLeft: 1800,  tuvInDays: 300 },
-  { fleet: "D-03", make: "Volkswagen",    model: "Crafter",       year: 2019, fuel: "diesel",   kmLeft: 6200,  tuvInDays: 240 },
-  { fleet: "D-04", make: "Fiat",          model: "Ducato",        year: 2023, fuel: "diesel",   kmLeft: 12400, tuvInDays: 540 },
-  { fleet: "D-05", make: "Renault",       model: "Master",        year: 2020, fuel: "diesel",   kmLeft: 1200,  tuvInDays: 40 },
-  { fleet: "D-06", make: "Mercedes-Benz", model: "eSprinter",     year: 2024, fuel: "electric", kmLeft: 7600,  tuvInDays: 610 },
-  { fleet: "D-07", make: "Ford",          model: "Transit",       year: 2022, fuel: "diesel",   kmLeft: 5400,  tuvInDays: 380 },
-  { fleet: "D-08", make: "Volkswagen",    model: "Crafter",       year: 2021, fuel: "diesel",   kmLeft: 4100,  tuvInDays: 260 },
+  { fleet: "D-01", make: "Mercedes-Benz", model: "Sprinter",  year: 2022, fuel: "diesel",   kmLeft: 9800,  tuvInDays: 420, status: "active" },
+  { fleet: "D-02", make: "Ford",          model: "Transit",   year: 2021, fuel: "diesel",   kmLeft: 1800,  tuvInDays: 300, status: "active" },
+  { fleet: "D-03", make: "Volkswagen",    model: "Crafter",   year: 2019, fuel: "diesel",   kmLeft: 6200,  tuvInDays: 240, status: "active" },
+  { fleet: "D-04", make: "Fiat",          model: "Ducato",    year: 2023, fuel: "diesel",   kmLeft: 12400, tuvInDays: 540, status: "in_maintenance" },
+  { fleet: "D-05", make: "Renault",       model: "Master",    year: 2020, fuel: "diesel",   kmLeft: 1200,  tuvInDays: 40,  status: "active" },
+  { fleet: "D-06", make: "Mercedes-Benz", model: "eSprinter", year: 2024, fuel: "electric", kmLeft: 7600,  tuvInDays: 610, status: "active" },
+  { fleet: "D-07", make: "Ford",          model: "Transit",   year: 2022, fuel: "diesel",   kmLeft: 5400,  tuvInDays: 380, status: "active" },
+  { fleet: "D-08", make: "Volkswagen",    model: "Crafter",   year: 2021, fuel: "diesel",   kmLeft: 4100,  tuvInDays: 260, status: "active" },
+  { fleet: "D-09", make: "Opel",          model: "Movano",    year: 2023, fuel: "diesel",   kmLeft: 8700,  tuvInDays: 470, status: "active" },
+  { fleet: "D-10", make: "Peugeot",       model: "Boxer",     year: 2022, fuel: "diesel",   kmLeft: 3300,  tuvInDays: 350, status: "active" },
+  { fleet: "D-11", make: "Citroën",       model: "Jumper",    year: 2021, fuel: "diesel",   kmLeft: 1500,  tuvInDays: 190, status: "active" },
+  { fleet: "D-12", make: "Mercedes-Benz", model: "eSprinter", year: 2025, fuel: "electric", kmLeft: 13900, tuvInDays: 690, status: "at_base" },
 ];
 
 const today = new Date();
 const plusDays = (n: number) =>
   new Date(today.getTime() + n * 86400000).toISOString().slice(0, 10);
-// Понедельник текущей недели (для заполнения календаря отпусков «на этой неделе»).
-const mondayOffset = -(((today.getDay() + 6) % 7));
-const weekDay = (n: number) => plusDays(mondayOffset + n);
 // Первое число месяца со сдвигом (0 — текущий, -1 — прошлый …) без TZ-сюрпризов.
 const monthStart = (offset: number) => {
   const d = new Date(today.getFullYear(), today.getMonth() + offset, 15);
@@ -154,12 +185,23 @@ async function main() {
   } else {
     const { data, error } = await supabase
       .from("organizations")
-      .insert({ name: DEMO_ORG_NAME, vehicle_limit: 15, carrier: "GLS" })
+      .insert({ name: DEMO_ORG_NAME, vehicle_limit: 20, carrier: "GLS" })
       .select("id")
       .single();
     if (error) throw error;
     orgId = data.id;
     console.log("Created organization:", orgId);
+  }
+
+  // Имя основной локации (133): в шапке читается «компания → локация», и
+  // переключатель локаций в «Инструментах» показывает не «Основная», а адрес
+  // площадки. Ставим всегда — организация из прошлого сева тоже должна его иметь.
+  {
+    const { error } = await supabase
+      .from("organizations")
+      .update({ location_name: "Berlin-Spandau", vehicle_limit: 20 })
+      .eq("id", orgId);
+    if (error) throw error;
   }
 
   // --- Демо-юзер (владелец) ---
@@ -233,13 +275,21 @@ async function main() {
   // --- Аккаунты команды с разными правами: наглядный экран «Команда и права»
   // (Ciprian — только автопарк, Petru — только персонал, Ana — только
   // рекламации) — тот же пример показывает секция безопасности лендинга.
+  // Аккаунты — это те же люди, что в «Сотрудниках» (диспетчер, мастер,
+  // бухгалтер), а не абстрактные «Mitarbeiter 1..3»: экран прав должен читаться
+  // как расстановка людей по областям, и ровно это обещает лендинг.
   const TEAM_ACCOUNTS = [
-    { email: "ciprian.demo@kepwise.local", name: "Ciprian K.", modules: { fleet: "edit", maintenance: "edit", inspection: "edit" } },
-    { email: "petru.demo@kepwise.local", name: "Petru M.", modules: { scheduling: "edit", hr: "edit" } },
-    { email: "ana.demo@kepwise.local", name: "Ana S.", modules: { claims: "edit" } },
+    { email: "katharina.demo@kepwise.local", name: "Katharina Beck", modules: { scheduling: "edit", hr: "edit" } },
+    { email: "stefan.demo@kepwise.local", name: "Stefan Richter", modules: { fleet: "edit", maintenance: "edit", inspection: "edit" } },
+    { email: "olena.demo@kepwise.local", name: "Olena Kravets", modules: { fuel: "edit", insurance: "edit", compliance: "edit" } },
+    { email: "ana.demo@kepwise.local", name: "Ana Stan", modules: { claims: "view" } },
   ];
+  // id аккаунтов нужны ниже — раздать области ответственности (напоминания
+  // уходят ответственному, а не всем подряд).
+  const teamUserIds = new Map<string, string>();
   for (const acc of TEAM_ACCOUNTS) {
     const accId = await ensureUser(acc.email, DEMO_PASSWORD, acc.name);
+    teamUserIds.set(acc.email, accId);
     await supabase.from("profiles").upsert({ id: accId, full_name: acc.name, locale: "de" });
     await supabase.from("organization_members").upsert(
       {
@@ -254,6 +304,22 @@ async function main() {
   }
   console.log("Team accounts ready:", TEAM_ACCOUNTS.map((a) => a.name).join(", "));
 
+  // Связка «сотрудник ↔ аккаунт»: у диспетчера, мастера и бухгалтера в карточке
+  // виден вход в приложение — иначе штат и команда выглядят как два разных мира.
+  const linkAccounts = async () => {
+    const { data: staff } = await supabase
+      .from("employees")
+      .select("id, full_name")
+      .eq("organization_id", orgId);
+    for (const acc of TEAM_ACCOUNTS) {
+      const person = staff?.find((e) => e.full_name === acc.name);
+      const uid = teamUserIds.get(acc.email);
+      if (person && uid) {
+        await supabase.from("employees").update({ user_id: uid }).eq("id", person.id);
+      }
+    }
+  };
+
   // --- Сотрудники ---
   const { count: employeeCount } = await supabase
     .from("employees")
@@ -264,21 +330,91 @@ async function main() {
     // Дни рождения: у F-08 (Marek Nowak) — через 3 дня, попадает в окно
     // напоминания «скоро ДР» (7 дней) — живой пример уведомления.
     const soonBirthday = `1991-${plusDays(3).slice(5)}`;
-    const birthYears = [1985, 1990, 1978, 1993, 1988, 1996, 1982, 1991, 1987, 1979, 1994, 1999];
-    const birthDays = ["01-14", "02-21", "04-03", "05-27", "08-09", "09-16", "10-30", "", "11-22", "12-05", "01-28", "03-08"];
-    const { error } = await supabase.from("employees").insert(
-      DRIVERS.map((name, i) => ({
+    const birthYears = [1985, 1990, 1978, 1993, 1988, 1996, 1982, 1991, 1987, 1979, 1994, 1999, 1986, 1992, 1984, 1997, 1981, 1995, 1989];
+    const birthDays = ["01-14", "02-21", "04-03", "05-27", "08-09", "09-16", "10-30", "", "11-22", "12-05", "01-28", "03-08", "06-11", "07-19", "02-02", "09-29", "04-17", "11-08", "06-24"];
+    const LICENCE = ["RO", "RO", "RO", "TR", "TR", "TR", "PL", "PL", "PL", "DE", "DE", "DE", "RO", "PL", "RO", "RO", "DE", "DE", "UA"];
+    const KASSEN = ["AOK Nordost", "TK", "Barmer", "DAK-Gesundheit", "IKK classic", "AOK Nordost"];
+
+    // Кадровые номера: формат настоящий (Steuer-ID 11 цифр, SV-номер по маске,
+    // IBAN с контрольной суммой mod-97) — иначе карточка сотрудника на
+    // скриншоте показывает поля, которые сама же считает ошибочными.
+    const taxId = (i: number) => String(23_456_789_012 + i * 1_111).padStart(11, "0").slice(0, 11);
+    const svNumber = (i: number, birth: string, name: string) =>
+      `${String(12 + (i % 8)).padStart(2, "0")}${birth.slice(8, 10)}${birth.slice(5, 7)}${birth.slice(2, 4)}${name.slice(-1).toUpperCase().replace(/[^A-Z]/, "M")}${String(100 + i).slice(0, 3)}`;
+    // DE-IBAN: 8 цифр BLZ + 10 цифр счёта, контрольные цифры считаются mod-97.
+    const ibanDe = (blz: string, konto: string) => {
+      const body = `${blz}${konto}131400`; // DE00 → «DE» = 1314, «00» = 00
+      let rem = 0;
+      for (const ch of body) rem = (rem * 10 + Number(ch)) % 97;
+      return `DE${String(98 - rem).padStart(2, "0")}${blz}${konto}`;
+    };
+
+    const person = (
+      name: string,
+      i: number,
+      over: Record<string, unknown>,
+    ) => {
+      const birth = `${birthYears[i] ?? 1990}-${birthDays[i] || "05-05"}`;
+      return {
         organization_id: orgId,
         full_name: name,
-        employee_code: `F-${String(i + 1).padStart(2, "0")}`,
+        employee_code: null as string | null,
         job_role: "driver",
         employment_type: "full_time",
-        employed_since: plusDays(-(400 - i * 30)),
-        birth_date: i === 7 ? soonBirthday : `${birthYears[i]}-${birthDays[i]}`,
-      })),
+        employed_since: null as string | null,
+        internship_started_on: null as string | null,
+        birth_date: birth,
+        is_flex: false,
+        phone: `+49 170 ${String(2_400_100 + i * 137).slice(0, 7)}`,
+        address: `${["Hansastr.", "Lindenweg", "Am Speicher", "Gartenstr.", "Ruhlebener Str."][i % 5]} ${4 + i}, 1${String(2345 + i * 7).slice(0, 4)} Berlin`,
+        tax_id: taxId(i),
+        social_security_number: svNumber(i, birth, name),
+        health_insurance: KASSEN[i % KASSEN.length],
+        iban: ibanDe(String(10_010_010 + i * 11), String(2_400_000_000 + i * 137_711)),
+        children_count: i % 3,
+        licence_categories: i % 4 === 0 ? ["B", "C1"] : ["B"],
+        licence_country: LICENCE[i] ?? "DE",
+        vacation_days_per_year: 28,
+        vacation_prorated: true,
+        ...over,
+      };
+    };
+
+    // Водители и стажёр — один набор колонок: PostgREST строит пакетный INSERT
+    // по объединению ключей и подставил бы NULL вместо умолчания там, где ключа
+    // в строке нет (AGENTS.md, «тихие отказы»). Офис вставляем отдельно.
+    const drivers = DRIVERS.map((name, i) =>
+      person(name, i, {
+        employee_code: `F-${String(i + 1).padStart(2, "0")}`,
+        employed_since: plusDays(-(1000 - i * 60)),
+        // FLEX — двое последних: своей машины нет, ездят там, где дыра.
+        is_flex: i >= STAMM_COUNT,
+        ...(i === 7 ? { birth_date: soonBirthday } : {}),
+      }),
     );
+
+    const intern = person(INTERN_NAME, DRIVERS.length, {
+      employee_code: `F-${String(DRIVERS.length + 1).padStart(2, "0")}`,
+      // Практика идёт, договора нет: в стаж и отпуск не считается (119).
+      internship_started_on: plusDays(-12),
+    });
+
+    const { error } = await supabase.from("employees").insert([...drivers, intern]);
     if (error) throw error;
-    console.log("Inserted", DRIVERS.length, "employees");
+
+    const { error: officeErr } = await supabase.from("employees").insert(
+      OFFICE.map((o, i) =>
+        person(o.name, DRIVERS.length + 1 + i, {
+          employee_code: `B-${String(i + 1).padStart(2, "0")}`,
+          job_role: o.role,
+          employed_since: plusDays(-(1400 - i * 200)),
+          licence_categories: [],
+          licence_country: "DE",
+        }),
+      ),
+    );
+    if (officeErr) throw officeErr;
+    console.log("Inserted", DRIVERS.length + 1 + OFFICE.length, `employees (${DRIVERS.length} Fahrer, 1 Praktikant, ${OFFICE.length} Büro)`);
   }
 
   const { data: employees } = await supabase
@@ -288,34 +424,35 @@ async function main() {
     .order("employee_code");
   const emp = (code: string) => employees?.find((e) => e.employee_code === code);
 
-  // Онбординг: у «старых» водителей (F-01..F-11) пройден полностью — иначе
-  // страница сотрудников кричит «онбординг не завершён (12)». Новичок F-12
-  // (Alexej Orlov) — наполовину (4 из 8).
-  // Ключи чеклиста — src/lib/personnel/onboarding.ts (ONBOARDING_ITEMS).
-  for (const e of employees ?? []) {
-    const isNewcomer = e.employee_code === "F-12";
-    const base = {
-      contract: plusDays(-9),
-      id: plusDays(-9),
-      clothing: plusDays(-6),
-      scanner: plusDays(-3),
-    };
-    const { error } = await supabase
-      .from("employees")
-      .update({
-        onboarding: isNewcomer
-          ? base
-          : {
-              ...base,
-              training: plusDays(-5),
-              vehicle: plusDays(-4),
-              card: plusDays(-3),
-              tour: plusDays(-2),
-            },
-      })
-      .eq("id", e.id);
-    if (error) throw error;
+  // Онбординг: пункты чек-листа с 125 живут в `onboarding_items` этой
+  // организации (13 штук по листу компании), а не в коде — поэтому берём их из
+  // базы. Заполнить восьмёрку старых ключей мало: карточка считает от живого
+  // списка, и весь штат висел «Einstellung unvollständig (12)».
+  //
+  // У всех, кто работает, пройдено полностью; у стажёра (последний F-код) —
+  // первые пять пунктов: он в процессе приёма, и именно это должно быть видно.
+  {
+    const { data: items } = await supabase
+      .from("onboarding_items")
+      .select("key, sort_order")
+      .eq("organization_id", orgId)
+      .eq("is_active", true)
+      .order("sort_order");
+    const keys = (items ?? []).map((r) => r.key as string);
+    const internCode = `F-${String(DRIVERS.length + 1).padStart(2, "0")}`;
+    for (const e of employees ?? []) {
+      const isNewcomer = e.employee_code === internCode;
+      const mine = isNewcomer ? keys.slice(0, 5) : keys;
+      const onboarding = Object.fromEntries(
+        mine.map((k, i) => [k, { at: new Date(Date.now() - (14 - i) * 86400000).toISOString(), by: userId }]),
+      );
+      const { error } = await supabase.from("employees").update({ onboarding }).eq("id", e.id);
+      if (error) throw error;
+    }
+    console.log("Onboarding filled:", keys.length, "items per employee");
   }
+
+  await linkAccounts();
 
   // --- Автомобили ---
   const { count: vehicleCount } = await supabase
@@ -339,9 +476,13 @@ async function main() {
           current_odometer: odometer,
           last_service_odometer: odometer - (interval - v.kmLeft),
           service_interval_km: interval,
-          status: i % 3 === 0 ? "at_base" : "active",
+          status: v.status,
           avg_fuel_consumption: v.fuel === "electric" ? null : 9.3 + (i % 4) * 0.5,
-          assigned_employee_id: emp(`F-${String(i + 1).padStart(2, "0")}`)?.id ?? null,
+          // Последняя машина — подменная: закреплённого водителя нет, и именно
+          // это делает её «свободной» на дашборде (stage.ts решает по водителю,
+          // а не по статусу). Без неё счётчик «Frei» показывал ноль.
+          assigned_employee_id:
+            i < VANS.length - 1 ? (emp(`F-${String(i + 1).padStart(2, "0")}`)?.id ?? null) : null,
           gls_tour_number: `T${i + 1}`,
           postal_code: `${10115 + i * 111}`,
           geo_zone: i % 2 === 0 ? "Berlin" : "Brandenburg",
@@ -404,19 +545,57 @@ async function main() {
     .eq("organization_id", orgId);
 
   if (!empDocCount && employees?.length) {
-    const { error } = await supabase.from("employee_documents").insert(
-      employees.map((e) => ({
+    // Один договор на человека — это ещё не кадровая папка: на карточке водителя
+    // должно лежать то, что реально спрашивают при проверке — договор и
+    // Führerschein со сроком. У стажёра договора нет: он в приёме, и пусть это
+    // будет видно, а не спрятано.
+    const internCode = `F-${String(DRIVERS.length + 1).padStart(2, "0")}`;
+    const rows = employees.flatMap((e, i) => {
+      const isIntern = e.employee_code === internCode;
+      const isDriver = (e.employee_code ?? "").startsWith("F-");
+      const doc = (over: Record<string, unknown>) => ({
         organization_id: orgId,
         employee_id: e.id,
         doc_type: "contract",
-        expires_on: e.employee_code === "F-04" ? plusDays(45) : null,
-      })),
-    );
+        provider: "",
+        number: "",
+        issued_on: null as string | null,
+        expires_on: null as string | null,
+        ...over,
+      });
+      return [
+        ...(isIntern
+          ? []
+          : [
+              doc({
+                doc_type: "contract",
+                number: `AV-${2400 + i}`,
+                issued_on: plusDays(-(900 - i * 50)),
+                // У F-04 договор срочный — мягкая жёлтая строка «скоро продлить».
+                expires_on: e.employee_code === "F-04" ? plusDays(45) : null,
+              }),
+            ]),
+        ...(isDriver
+          ? [
+              doc({
+                doc_type: "drivers_license",
+                provider: "Fahrerlaubnisbehörde Berlin",
+                number: `B${String(940_112 + i * 37)}`,
+                issued_on: plusDays(-(1500 - i * 40)),
+                // У F-06 истекает через три недели: пример срока, который
+                // замечают вовремя, а не на проверке BALM.
+                expires_on: e.employee_code === "F-06" ? plusDays(21) : plusDays(400 + i * 90),
+              }),
+            ]
+          : []),
+      ];
+    });
+    const { error } = await supabase.from("employee_documents").insert(rows);
     if (error) throw error;
-    console.log("Inserted contract documents for all drivers");
+    console.log("Inserted", rows.length, "employee documents (Vertrag + Führerschein)");
   }
 
-  // --- Туры: T1..T8, водитель — якорь (assigned_employee_id) ---
+  // --- Туры: T1..T12, водитель — якорь (assigned_employee_id) ---
   const { count: tourCount } = await supabase
     .from("tours")
     .select("*", { count: "exact", head: true })
@@ -429,9 +608,10 @@ async function main() {
         vehicles.map((v, i) => ({
           organization_id: orgId,
           tour_number: v.gls_tour_number ?? `T${i + 1}`,
-          zone: i % 2 === 0 ? "Berlin Mitte" : "Brandenburg Süd",
+          zone: ["Berlin Mitte", "Brandenburg Süd", "Berlin Spandau", "Potsdam Nord"][i % 4],
+          // Последний тур — без ответственного: его закрывают FLEX по очереди.
           assigned_employee_id:
-            emp(`F-${String(i + 1).padStart(2, "0")}`)?.id ?? null,
+            i < STAMM_COUNT ? (emp(`F-${String(i + 1).padStart(2, "0")}`)?.id ?? null) : null,
         })),
       )
       .select("id, tour_number");
@@ -451,20 +631,47 @@ async function main() {
     console.log("Inserted", insertedTours?.length ?? 0, "tours and linked vehicles");
   }
 
-  // --- Календарь текущей недели: отпуска + один больничный ---
+  // --- Отсутствия: отпуска и больничные вокруг планируемой недели ----------
+  //
+  // Неделя, которую открывает Tourenplanung, — не всегда текущая: в выходные
+  // доска сама показывает следующую (defaultWeek). Всё, что должно попасть в
+  // кадр, считаем от ЭТОГО понедельника, иначе снимок, сделанный в субботу,
+  // выходит пустым.
+  // Считаем ТОЙ ЖЕ функцией, что и продукт, и по поясу компании. Своя
+  // арифметика здесь смешивала локальный день недели с UTC-датой: при севе
+  // между полуночью и двумя ночи по Берлину понедельник выпадал на
+  // воскресенье, план съезжал на день, а пятничная колонка оставалась пустой.
+  const planMonday = defaultWeek(todayIn("Europe/Berlin"));
+  /** День планируемой недели: 0 = понедельник. Отрицательные — прошлые недели. */
+  const planDay = (n: number) =>
+    new Date(Date.parse(`${planMonday}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
   const { count: leaveCount } = await supabase
     .from("leaves")
     .select("*", { count: "exact", head: true })
     .eq("organization_id", orgId);
 
   if (!leaveCount) {
+    // Календарь должен выглядеть как год компании, а не как две строки:
+    // прошедшие отпуска, текущий, согласованные и ещё не согласованные.
     const leaves = [
-      // Piotr: вся текущая неделя.
-      { code: "F-07", from: weekDay(0), to: weekDay(4) },
-      // Dmitri: со среды до вторника следующей недели.
-      { code: "F-10", from: weekDay(2), to: weekDay(8) },
-      // Mihai: следующая неделя (видно в месячном календаре).
-      { code: "F-01", from: weekDay(7), to: weekDay(11) },
+      // Piotr (T7): вся планируемая неделя — дыра, которую закрывает FLEX.
+      { code: "F-07", from: planDay(0), to: planDay(4), status: "approved" },
+      // Dmitri (T10): со среды следующей недели — соседняя неделя тоже живая.
+      { code: "F-10", from: planDay(9), to: planDay(13), status: "approved" },
+      // Mihai (T1): через две недели.
+      { code: "F-01", from: planDay(14), to: planDay(18), status: "approved" },
+      // Mehmet (T5): заявка ещё не согласована — состояние «planned».
+      { code: "F-05", from: planDay(21), to: planDay(25), status: "planned" },
+      // Офис тоже ходит в отпуск. Один из них — прямо сейчас: иначе счётчик
+      // «Urlaub» на экране сотрудников показывает ноль (отпуска начинаются с
+      // понедельника), а на туры это не влияет — у офиса их нет.
+      { code: "B-01", from: planDay(7), to: planDay(9), status: "approved" },
+      { code: "B-03", from: planDay(-4), to: planDay(1), status: "approved" },
+      // Прошедшие — чтобы годовой план и остаток отпуска не были нулевыми.
+      { code: "F-09", from: planDay(-19), to: planDay(-15), status: "approved" },
+      { code: "F-02", from: planDay(-47), to: planDay(-38), status: "approved" },
+      { code: "F-11", from: planDay(-89), to: planDay(-80), status: "approved" },
     ]
       .map((l) => {
         const e = emp(l.code);
@@ -475,7 +682,7 @@ async function main() {
               leave_type: "vacation" as const,
               starts_on: l.from,
               ends_on: l.to,
-              status: "approved" as const,
+              status: l.status as "approved" | "planned",
             }
           : null;
       })
@@ -486,18 +693,91 @@ async function main() {
       if (error) throw error;
     }
 
-    const sickEmp = emp("F-05");
-    if (sickEmp) {
-      const { error } = await supabase.from("sick_leaves").insert({
-        organization_id: orgId,
-        employee_id: sickEmp.id,
-        starts_on: plusDays(-1),
-        ends_on: plusDays(2),
-        note: "",
-      });
+    // Больничный Vasile (T3) с кануна понедельника по среду: понедельник и
+    // среду закрывает FLEX, вторник остаётся пропуском — ровно то, ради чего
+    // доску и открывают. Один красный день на неделе читается как находка;
+    // открытый больничный без конца давал четыре подряд и читался как развал.
+    const sick = [
+      { code: "F-03", from: planDay(-1), to: planDay(2) },
+      // Закрытый больничный в прошлом: в истории отсутствий есть что показать.
+      { code: "F-06", from: planDay(-12), to: planDay(-9) },
+    ]
+      .map((s) => {
+        const e = emp(s.code);
+        return e
+          ? {
+              organization_id: orgId,
+              employee_id: e.id,
+              starts_on: s.from,
+              ends_on: s.to,
+              note: "",
+            }
+          : null;
+      })
+      .filter((row): row is NonNullable<typeof row> => row !== null);
+    if (sick.length) {
+      const { error } = await supabase.from("sick_leaves").insert(sick);
       if (error) throw error;
     }
-    console.log("Inserted current-week leaves and one sick leave");
+    console.log("Inserted", leaves.length, "leaves and", sick.length, "sick leaves around", planMonday);
+  }
+
+  // --- Tourenplanung (135): замены, flex-тур и стажёр на планируемой неделе --
+  //
+  // Доска считается из карточек; руками ставятся только эти записи. Кадр должен
+  // показать ВСЕ четыре состояния клетки сразу: Stammfahrer на месте, замена
+  // (синим), дыра (красным) и flex-тур (пунктиром), плюс стажёра «едет с».
+  {
+    const { count: planCount } = await supabase
+      .from("tour_plan_entries")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!planCount) {
+      const { data: planTours } = await supabase
+        .from("tours")
+        .select("id, tour_number")
+        .eq("organization_id", orgId);
+      const tour = (n: string) => planTours?.find((t) => t.tour_number === n)?.id ?? null;
+      const internCode = `F-${String(DRIVERS.length + 1).padStart(2, "0")}`;
+
+      const rows = [
+        // Отпуск Piotr (T7) на всю неделю закрывает FLEX Ionuț (F-13).
+        ...[0, 1, 2, 3, 4].map((d) => ({
+          plan_date: planDay(d),
+          tour_id: tour("T7"),
+          employee_id: emp("F-13")?.id ?? null,
+          kind: "replacement",
+          with_employee_id: null as string | null,
+        })),
+        // Больничный Vasile (T3) до среды: понедельник и среду закрывает FLEX
+        // Kamil (F-14), вторник осознанно оставлен пустым — красная клетка и
+        // счётчик «1 offen» рядом с четырьмя зелёными.
+        ...[0, 2].map((d) => ({
+          plan_date: planDay(d),
+          tour_id: tour("T3"),
+          employee_id: emp("F-14")?.id ?? null,
+          kind: "replacement",
+          with_employee_id: null as string | null,
+        })),
+        // Стажёр ездит вторым с Mihai (T1) всю неделю: три дня из пяти
+        // оставляли на доске жёлтое «стажёр без водителя» за четверг и пятницу.
+        ...[0, 1, 2, 3, 4].map((d) => ({
+          plan_date: planDay(d),
+          tour_id: null as string | null,
+          employee_id: emp(internCode)?.id ?? null,
+          kind: "intern",
+          with_employee_id: emp("F-01")?.id ?? null,
+        })),
+      ].filter((r) => r.employee_id && (r.kind === "intern" || r.tour_id));
+
+      if (rows.length) {
+        const { error } = await supabase
+          .from("tour_plan_entries")
+          .insert(rows.map((r) => ({ organization_id: orgId, ...r, created_by: userId })));
+        if (error) throw error;
+      }
+      console.log("Tourenplanung:", rows.length, "Planzeilen für die Woche ab", planMonday);
+    }
   }
 
   // --- Топливо: 3 месяца по 4 дизельным фургонам, тренд к экономии (зелёный) ---
@@ -507,31 +787,40 @@ async function main() {
     .eq("organization_id", orgId);
 
   if (!fuelCount && vehicles?.length) {
-    const dieselPlates = ["B-DT 2001", "B-DT 2002", "B-DT 2004", "B-DT 2007"];
+    // Все дизельные машины и полгода истории: по четырём машинам за три месяца
+    // график расхода — две точки и обрыв, а обещание «увидите перерасход в
+    // месяце, а не в счёте» держится только на длинном ряде.
     const { data: fuelVans } = await supabase
       .from("vehicles")
       .select("id, plate_number, current_odometer")
       .eq("organization_id", orgId)
-      .in("plate_number", dieselPlates);
+      .eq("fuel_type", "diesel")
+      .order("plate_number");
 
+    const MONTHS = [-5, -4, -3, -2, -1, 0];
     const entries = (fuelVans ?? []).flatMap((v, vi) => {
-      const monthlyKm = 2400 + vi * 150;
-      // Расход месяц-к-месяцу чуть снижается — на дашборде зелёная динамика.
-      const rates = [9.8 - vi * 0.2, 9.6 - vi * 0.2, 9.4 - vi * 0.2];
-      return [-2, -1, 0].map((offset, mi) => ({
-        organization_id: orgId,
-        vehicle_id: v.id,
-        period_month: monthStart(offset),
-        odometer: v.current_odometer - (2 - mi) * monthlyKm,
-        liters: Math.round(monthlyKm * rates[mi]) / 100,
-        recorded_by: userId,
-        comment: "",
-      }));
+      const monthlyKm = 2200 + ((vi * 137) % 700);
+      // Расход месяц к месяцу медленно снижается — на дашборде зелёная
+      // динамика; у одной машины (vi === 3) наоборот растёт: именно её и должен
+      // показать экран «Mehrverbrauch».
+      const drift = vi === 3 ? 0.12 : -0.08;
+      return MONTHS.map((offset, mi) => {
+        const rate = 9.2 + (vi % 4) * 0.35 + drift * (mi - MONTHS.length + 1);
+        return {
+          organization_id: orgId,
+          vehicle_id: v.id,
+          period_month: monthStart(offset),
+          odometer: v.current_odometer - (MONTHS.length - 1 - mi) * monthlyKm,
+          liters: Math.round(monthlyKm * rate) / 100,
+          recorded_by: userId,
+          comment: "",
+        };
+      });
     });
     if (entries.length) {
       const { error } = await supabase.from("fuel_entries").insert(entries);
       if (error) throw error;
-      console.log("Inserted", entries.length, "fuel entries (improving trend)");
+      console.log("Inserted", entries.length, "fuel entries (6 Monate, ein Ausreißer)");
     }
   }
 
@@ -773,21 +1062,39 @@ async function main() {
     .eq("organization_id", orgId);
 
   if (!taskCount && vehicles?.length) {
-    const tuvVan = vehicles.find((v) => v.plate_number === "B-DT 2005");
-    if (tuvVan) {
-      const { error } = await supabase.from("vehicle_tasks").insert({
-        organization_id: orgId,
-        vehicle_id: tuvVan.id,
-        title: "TÜV-Termin vereinbaren",
-        description: "",
-        task_type: "inspection_prep",
-        status: "open",
-        due_date: plusDays(10),
-        created_by: userId,
-      });
-      if (error) throw error;
-      console.log("Inserted 1 open vehicle task (TÜV appointment)");
-    }
+    // Одна задача на весь парк — это не «список дел», а случайность: карточка
+    // машины показывала «Keine Aufgaben» у одиннадцати из двенадцати. Здесь —
+    // обычная неделя мастерской: что-то назначено, что-то уже сделано.
+    const byPlate = (p: string) => vehicles.find((v) => v.plate_number === p)?.id ?? null;
+    const TASKS = [
+      { plate: "B-DT 2005", title: "TÜV-Termin vereinbaren", type: "inspection_prep", due: 10, status: "open" },
+      { plate: "B-DT 2001", title: "Winterreifen einlagern", type: "tires", due: 21, status: "open" },
+      { plate: "B-DT 2001", title: "Innenreinigung nach Fahrerwechsel", type: "cleaning", due: 4, status: "open" },
+      { plate: "B-DT 2003", title: "Kopie Zulassung ins Fahrzeug legen", type: "document", due: 6, status: "open" },
+      { plate: "B-DT 2009", title: "Reifenwechsel Sommer → Winter", type: "tires", due: 30, status: "open" },
+      { plate: "B-DT 2002", title: "Scheibenwischer erneuern", type: "other", due: -6, status: "done" },
+      { plate: "B-DT 2007", title: "Dachträger demontieren", type: "other", due: -14, status: "done" },
+    ];
+    const rows = TASKS.map((t) => {
+      const vehicleId = byPlate(t.plate);
+      return vehicleId
+        ? {
+            organization_id: orgId,
+            vehicle_id: vehicleId,
+            title: t.title,
+            description: "",
+            task_type: t.type,
+            status: t.status,
+            due_date: plusDays(t.due),
+            created_by: userId,
+            done_at: t.status === "done" ? new Date(Date.now() + t.due * 86400000).toISOString() : null,
+            done_by: t.status === "done" ? userId : null,
+          }
+        : null;
+    }).filter((r): r is NonNullable<typeof r> => r !== null);
+    const { error } = await supabase.from("vehicle_tasks").insert(rows);
+    if (error) throw error;
+    console.log("Inserted", rows.length, "vehicle tasks (5 offen, 2 erledigt)");
   }
 
   // --- Фото сотрудников (как в облачной версии): randomuser.me → WebP 400×400
@@ -951,7 +1258,7 @@ async function main() {
       });
       const { error: maErr } = await supabase.from("ma_documents").insert([
         maRow("briefbogen", -400), maRow("sanktionsliste", -20), maRow("internetcheck", -340),
-        maRow("mitarbeiter_fahrzeuge", -10, { note: "12 Fahrer, 14 Fahrzeuge" }),
+        maRow("mitarbeiter_fahrzeuge", -10, { note: "14 Fahrer, 12 Fahrzeuge" }),
         maRow("beteiligungen", -10, { state: "not_applicable", note: "gibts nicht" }),
         maRow("gewerbeanmeldung", -900), maRow("bonitaet", -100),
         maRow("bnetza", -150, { label: "Eingangsbestätigung BNetzA" }), maRow("bnetza_kontrolle", -30),
@@ -962,8 +1269,13 @@ async function main() {
         maRow("verkehrshaftpflicht", -200, { valid_until: dayISO(300) }), maRow("kfz_haftpflicht", -200, { valid_until: dayISO(300) }),
         maRow("pq", -30, { label: "TÜV Rheinland", valid_until: dayISO(335) }),
         maRow("gefahrgut_beauftragter", -10, { state: "not_applicable", note: "kein Gefahrgut" }),
+        maRow("gg_bestellung", -10, { state: "not_applicable", note: "kein Gefahrgut" }),
         maRow("finanzamt_unbedenklichkeit", -40), maRow("krankenkasse_unbedenklichkeit", -40), maRow("steuerberater", -60),
-        maRow("arbeitsschutz_koordinator", -10, { note: "M. Ionescu / A. Stan" }),
+        maRow("arbeitsschutz_koordinator", -10, { note: "M. Ionescu / K. Beck" }),
+        maRow("sv_nummer_ssr", -25),
+        // № 4 «Infos zu anderen Auftraggebern» намеренно НЕ заводим: одна
+        // открытая позиция показывает, ради чего экран нужен. Всё красное —
+        // это уже не демонстрация, а паника.
       ]);
       if (maErr) throw maErr;
       console.log("Seeded Marktzugang profile and documents");
@@ -1090,14 +1402,25 @@ async function main() {
       // Состояния подобраны так, чтобы на одном экране были видны все случаи:
       // карты на руках, одна истекает на днях, одна просрочена, одна
       // заблокирована, одна свободная на базе.
+      // Карта у каждого водителя со своей машиной плюс две про запас. Лимит
+      // подобран по реальному месячному расходу: в норму укладываются все,
+      // кроме F-04 — той самой машины, у которой расход растёт (fuel_entries).
+      // Один перерасход на тринадцать карт читается как находка, а список из
+      // сплошного красного — как сломанная настройка.
       const CARDS = [
-        { card_number: "7008 4412 0001", valid_until: dayISO(500), holder: holder("F-01"), status: "active", pin: "4417", norm: 9.5, limit: 200 },
-        { card_number: "7008 4412 0002", valid_until: dayISO(430), holder: holder("F-02"), status: "active", pin: "8123", norm: 9.8, limit: 160 },
-        { card_number: "7008 4412 0003", valid_until: dayISO(365), holder: holder("F-03"), status: "active", pin: null, norm: 10.2, limit: 220 },
-        { card_number: "7008 4412 0004", valid_until: dayISO(18), holder: holder("F-04"), status: "active", pin: "2290", norm: 9.0, limit: 180 },
-        { card_number: "7008 4412 0005", valid_until: dayISO(-9), holder: holder("F-05"), status: "active", pin: null, norm: 9.4, limit: 200 },
-        { card_number: "7008 4412 0006", valid_until: dayISO(280), holder: null, status: "blocked", pin: null, norm: null, limit: null },
-        { card_number: "7008 4412 0007", valid_until: dayISO(600), holder: null, status: "active", pin: "5561", norm: null, limit: null },
+        { card_number: "7008 4412 0001", valid_until: dayISO(500), holder: holder("F-01"), status: "active", pin: "4417", norm: 9.5, limit: 320 },
+        { card_number: "7008 4412 0002", valid_until: dayISO(430), holder: holder("F-02"), status: "active", pin: "8123", norm: 9.8, limit: 320 },
+        { card_number: "7008 4412 0003", valid_until: dayISO(365), holder: holder("F-03"), status: "active", pin: null, norm: 10.2, limit: 320 },
+        { card_number: "7008 4412 0004", valid_until: dayISO(18), holder: holder("F-04"), status: "active", pin: "2290", norm: 9.0, limit: 230 },
+        { card_number: "7008 4412 0005", valid_until: dayISO(-9), holder: holder("F-05"), status: "active", pin: null, norm: 9.4, limit: 320 },
+        { card_number: "7008 4412 0006", valid_until: dayISO(520), holder: holder("F-06"), status: "active", pin: "1908", norm: 9.6, limit: 320 },
+        { card_number: "7008 4412 0007", valid_until: dayISO(610), holder: holder("F-07"), status: "active", pin: null, norm: 9.3, limit: 320 },
+        { card_number: "7008 4412 0008", valid_until: dayISO(455), holder: holder("F-08"), status: "active", pin: "7734", norm: 9.9, limit: 320 },
+        { card_number: "7008 4412 0009", valid_until: dayISO(390), holder: holder("F-09"), status: "active", pin: null, norm: 9.7, limit: 320 },
+        { card_number: "7008 4412 0010", valid_until: dayISO(540), holder: holder("F-10"), status: "active", pin: "3312", norm: 9.4, limit: 320 },
+        { card_number: "7008 4412 0011", valid_until: dayISO(480), holder: holder("F-11"), status: "active", pin: null, norm: 9.5, limit: 320 },
+        { card_number: "7008 4412 0012", valid_until: dayISO(280), holder: null, status: "blocked", pin: null, norm: null, limit: null },
+        { card_number: "7008 4412 0013", valid_until: dayISO(600), holder: null, status: "active", pin: "5561", norm: null, limit: null },
       ];
       const { data: cards, error: cardsErr } = await supabase
         .from("fuel_cards")
@@ -1355,6 +1678,203 @@ async function main() {
         if (mapErr) throw mapErr;
       }
       console.log("Seeded telematics connection and vehicle mapping");
+    }
+  }
+
+  // --- Ответственные за области ----------------------------------------
+  //
+  // Лендинг обещает «каждая область — свой ответственный, напоминания уходят
+  // ему, а не всем». Пока `org_responsibilities` пуста, экран напоминаний сам
+  // это опровергает: «ответственные не назначены — напоминания получает
+  // владелец». Раздаём восемь областей четырём аккаунтам команды.
+  {
+    const { count: respCount } = await supabase
+      .from("org_responsibilities")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!respCount) {
+      const { data: members } = await supabase
+        .from("organization_members")
+        .select("id, user_id")
+        .eq("organization_id", orgId);
+      const memberOf = (email: string) => {
+        const uid = teamUserIds.get(email);
+        return members?.find((m) => m.user_id === uid)?.id ?? null;
+      };
+      // Автопарк и Marktzugang владелец держит на себе — так в маленькой фирме
+      // и бывает. Раздать ВСЕ девять областей значило бы забрать у него ленту
+      // напоминаний целиком: маршрутизация отдаёт их ответственным, и колокольчик
+      // на всех кадрах лендинга оставался бы пустым рядом с «3 Wartung fällig».
+      const MAP: Array<[string, string | null]> = [
+        ["inspection", memberOf("stefan.demo@kepwise.local")],
+        ["maintenance", memberOf("stefan.demo@kepwise.local")],
+        ["claims", memberOf("ana.demo@kepwise.local")],
+        ["hr", memberOf("katharina.demo@kepwise.local")],
+        ["scheduling", memberOf("katharina.demo@kepwise.local")],
+        ["fuel", memberOf("olena.demo@kepwise.local")],
+        // Страховки — своя область с 139: полисы открывает отдельное право, и
+        // ответственный за них должен его иметь, иначе сроки уйдут владельцу.
+        ["insurance", memberOf("olena.demo@kepwise.local")],
+      ];
+      const rows = MAP.filter(([, m]) => m).map(([category, member_id]) => ({
+        organization_id: orgId,
+        category,
+        member_id: member_id as string,
+      }));
+      if (rows.length) {
+        const { error } = await supabase.from("org_responsibilities").insert(rows);
+        if (error) throw error;
+        console.log("Assigned", rows.length, "responsibility areas");
+      }
+    }
+  }
+
+  // --- История пробега: откуда берутся цифры -----------------------------
+  //
+  // Обещание телематики («километры приходят от машины, их никто не вбивает»)
+  // проверяется на карточке машины: там должна лежать лента показаний с
+  // источником. Пустая история делает из обещания слова.
+  {
+    const { count: odoCount } = await supabase
+      .from("vehicle_odometer_entries")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!odoCount) {
+      const { data: odoVans } = await supabase
+        .from("vehicles")
+        .select("id, current_odometer")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .order("plate_number");
+      const rows = (odoVans ?? []).flatMap((v, vi) => {
+        const step = 2200 + ((vi * 137) % 700);
+        return [5, 4, 3, 2, 1, 0].map((back) => ({
+          organization_id: orgId,
+          vehicle_id: v.id,
+          odometer: (v.current_odometer as number) - back * step,
+          recorded_at: new Date(Date.now() - back * 30 * 86400000).toISOString(),
+          // Раз в квартал показание снимает человек при передаче, остальное
+          // приезжает ночным синком — ровно так это выглядит у живой фирмы.
+          source: back % 3 === 0 ? "manual" : "telematics",
+          recorded_by: back % 3 === 0 ? userId : null,
+          comment: "",
+        }));
+      });
+      if (rows.length) {
+        const { error } = await supabase.from("vehicle_odometer_entries").insert(rows);
+        if (error) throw error;
+        console.log("Inserted", rows.length, "odometer readings (telematics + manual)");
+      }
+    }
+  }
+
+  // --- Вторая локация: «Potsdam» -----------------------------------------
+  //
+  // Локации (127–133) — заметная часть релиза, но увидеть их можно только там,
+  // где площадок больше одной: переключатель в «Инструментах» и подпись
+  // локации в шапке появляются со второй. Площадка нарочно маленькая: главная
+  // остаётся той, где смотрят все остальные экраны.
+  {
+    const { data: existing } = await supabase
+      .from("organizations")
+      .select("id")
+      .eq("parent_id", orgId)
+      .eq("name", "Potsdam")
+      .maybeSingle();
+    if (!existing) {
+      const { data: dep, error: depErr } = await supabase
+        .from("organizations")
+        .insert({ name: "Potsdam", parent_id: orgId, timezone: "Europe/Berlin", vehicle_limit: 10, carrier: "GLS" })
+        .select("id")
+        .single();
+      if (depErr) throw depErr;
+      const depotId = dep.id as string;
+
+      // Владелец и админы компании попадают на площадку сами (как в create_depot).
+      const { data: heads } = await supabase
+        .from("organization_members")
+        .select("user_id, module_access, is_owner, is_active, ai_model")
+        .eq("organization_id", orgId);
+      // Владелец, админы компании и диспетчер: у неё туры обеих площадок, и
+      // на экране прав должно быть видно, что доступ к локациям — разный.
+      const dispatcherId = teamUserIds.get("katharina.demo@kepwise.local");
+      const rows = (heads ?? [])
+        .filter(
+          (m) =>
+            m.is_owner ||
+            (m.module_access as { admin?: string })?.admin === "edit" ||
+            m.user_id === dispatcherId,
+        )
+        .map((m) => ({ ...m, organization_id: depotId }));
+      if (rows.length) {
+        const { error } = await supabase
+          .from("organization_members")
+          .upsert(rows, { onConflict: "organization_id,user_id" });
+        if (error) throw error;
+      }
+
+      const { data: depotEmployees, error: empErr } = await supabase
+        .from("employees")
+        .insert(
+          ["Adrian Toma", "Lukas Fischer", "Yusuf Aydın"].map((name, i) => ({
+            organization_id: depotId,
+            full_name: name,
+            employee_code: `P-${String(i + 1).padStart(2, "0")}`,
+            job_role: "driver",
+            employment_type: "full_time",
+            employed_since: plusDays(-(600 - i * 90)),
+            birth_date: `${1988 + i}-0${3 + i}-1${i}`,
+            vacation_days_per_year: 28,
+            vacation_prorated: true,
+          })),
+        )
+        .select("id, employee_code");
+      if (empErr) throw empErr;
+
+      const { data: depotVans, error: vErr } = await supabase
+        .from("vehicles")
+        .insert(
+          [0, 1, 2].map((i) => ({
+            organization_id: depotId,
+            plate_number: `P-DT ${3001 + i}`,
+            vehicle_type: "van",
+            make: ["Ford", "Mercedes-Benz", "Fiat"][i],
+            model: ["Transit", "Sprinter", "Ducato"][i],
+            year: 2021 + i,
+            fuel_type: "diesel",
+            current_odometer: 61000 + i * 7400,
+            last_service_odometer: 52000 + i * 7400,
+            service_interval_km: 15000,
+            status: "active",
+            assigned_employee_id: depotEmployees?.[i]?.id ?? null,
+            gls_tour_number: `P${i + 1}`,
+            geo_zone: "Potsdam",
+            has_scanner: true,
+            has_fire_extinguisher: true,
+            has_cargo_net: true,
+            has_blaue_mappe: true,
+          })),
+        )
+        .select("id, gls_tour_number");
+      if (vErr) throw vErr;
+
+      const { data: depotTours, error: tErr } = await supabase
+        .from("tours")
+        .insert(
+          [0, 1, 2].map((i) => ({
+            organization_id: depotId,
+            tour_number: `P${i + 1}`,
+            zone: "Potsdam",
+            assigned_employee_id: depotEmployees?.[i]?.id ?? null,
+          })),
+        )
+        .select("id, tour_number");
+      if (tErr) throw tErr;
+      for (const v of depotVans ?? []) {
+        const tourId = depotTours?.find((t) => t.tour_number === v.gls_tour_number)?.id;
+        if (tourId) await supabase.from("vehicles").update({ tour_id: tourId }).eq("id", v.id);
+      }
+      console.log("Created location «Potsdam» with 3 vehicles, 3 drivers and 3 tours");
     }
   }
 

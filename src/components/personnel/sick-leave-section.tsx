@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { addSickLeave, endSickLeave } from "@/lib/actions/personnel";
 import { sickLeaveStats } from "@/lib/personnel/sick-leave";
-import { todayIn } from "@/lib/i18n/datetime";
+import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { SickLeaveRowActions } from "@/components/personnel/sick-leave-row-actions";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
@@ -66,9 +66,9 @@ export function SickLeaveSection({
           <li key={leave.id} className="rounded-xl border border-border p-3 text-sm">
             <div className="flex items-center justify-between gap-2">
             <span>
-              {t(locale, "sickFrom")} {leave.starts_on}{" "}
+              {t(locale, "sickFrom")} {formatDate(leave.starts_on, null, locale)}{" "}
               {leave.ends_on
-                ? `${t(locale, "sickUntil")} ${leave.ends_on}`
+                ? `${t(locale, "sickUntil")} ${formatDate(leave.ends_on, null, locale)}`
                 : `(${t(locale, "ongoing")})`}
             </span>
             {canEdit && !leave.ends_on && (

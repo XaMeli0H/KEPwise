@@ -9,6 +9,10 @@
 // Правильный способ — `todayIn(tz)` из `src/lib/i18n/datetime.ts`: он берёт
 // часовой пояс организации.
 //
+// Скрипты (`scripts/`) сторож тоже смотрит: их дата уезжает на лендинг — съёмка
+// скриншотов в ночь с пятницы на субботу брала неделю на семь дней раньше, чем
+// показывает продукт, и кадр Tourenplanung выходил пустым.
+//
 // Мест со старым способом сейчас много, и переписать их все разом — отдельная
 // работа. Поэтому сторож не требует нуля: он фиксирует ДОЛГ в
 // `qa/utc-date-debt.txt` и следит, чтобы он не рос. Новый файл с UTC-датой
@@ -22,7 +26,7 @@ const PATTERN = "new Date().toISOString().slice(0, 10)";
 
 function filesWithUtcDate(): string[] {
   const out = execSync(
-    `grep -rln --include=*.ts --include=*.tsx -F ${JSON.stringify(PATTERN)} src || true`,
+    `grep -rln --include=*.ts --include=*.tsx -F ${JSON.stringify(PATTERN)} src scripts || true`,
     { encoding: "utf8" },
   );
   return out

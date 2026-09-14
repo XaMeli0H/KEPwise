@@ -84,9 +84,14 @@ export default async function InspectionRecordPage({
         )}
       </section>
 
-      {history.length > 0 && (
-        <section className="rounded-2xl bg-card p-4 shadow-sm">
-          <p className="mb-3 text-sm font-semibold">{t(locale, "inspectionHistory")}</p>
+      {/* Раздел показываем всегда: человек приходит сюда с вопросом «когда эту
+          машину смотрели в последний раз», и у машины без проверок исчезал сам
+          заголовок — ответ «ни разу» приходилось домысливать. */}
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <p className="mb-3 text-sm font-semibold">{t(locale, "inspectionHistory")}</p>
+        {history.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t(locale, "inspectionNever")}</p>
+        ) : (
           <ul className="space-y-2">
             {history.map((h) => {
               const present = INSPECTION_EQUIPMENT.filter((k) => h.equipment?.[k]).length;
@@ -139,8 +144,8 @@ export default async function InspectionRecordPage({
               );
             })}
           </ul>
-        </section>
-      )}
+        )}
+      </section>
     </div>
   );
 }

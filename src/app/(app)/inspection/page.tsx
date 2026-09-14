@@ -3,6 +3,7 @@ import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
 import { getInspectionOverview } from "@/lib/inspection/query";
 
 export default async function InspectionPage() {
@@ -46,7 +47,9 @@ export default async function InspectionPage() {
               <p className="truncate text-xs text-muted-foreground">
                 № {r.fleetNumber}
                 {r.driverName ? ` · ${r.driverName}` : ""}
-                {r.lastInspectedOn ? ` · ${t(locale, "inspectionLast")}: ${r.lastInspectedOn}` : ` · ${t(locale, "inspectionNever")}`}
+                {r.lastInspectedOn
+                  ? ` · ${t(locale, "inspectionLast")}: ${formatDate(r.lastInspectedOn, null, locale)}`
+                  : ` · ${t(locale, "inspectionNever")}`}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-2 text-xs">

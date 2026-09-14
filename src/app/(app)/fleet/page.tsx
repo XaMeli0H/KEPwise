@@ -275,7 +275,13 @@ export default async function FleetPage({
       <FleetSearchList
         cards={cards}
         placeholder={t(locale, "search")}
-        empty={t(locale, "noVehicles")}
+        // «Машин пока нет» — только когда их правда нет. Под фильтром список
+        // пуст по другой причине, и прежний текст читался как «парк пропал».
+        empty={
+          stageFilter || electricOnly
+            ? t(locale, "noVehiclesForFilter")
+            : t(locale, "noVehicles")
+        }
         noResults={t(locale, "nothingFound")}
       />
 

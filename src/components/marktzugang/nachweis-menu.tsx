@@ -14,6 +14,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { addMaDocument, deleteMaDocument, markMaNotApplicable } from "@/lib/actions/marktzugang";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
+import { formatDate } from "@/lib/i18n/datetime";
 import { downloadUrl } from "@/lib/marktzugang/files";
 import type { MaDocumentType } from "@/types/database";
 
@@ -54,7 +55,7 @@ export function NachweisMenu({
   /** Все записи типа, свежайшая первой (latest: true). */
   entries: NachweisEntry[];
 }) {
-  const { t, tError } = useI18n();
+  const { t, tError, locale } = useI18n();
   const router = useRouter();
   // Меню — порталом в body с фиксированной позицией от кнопки: в стиле glass
   // у .bg-card стоит backdrop-filter, карточка становится контекстом наложения,
@@ -223,8 +224,8 @@ export function NachweisMenu({
                         <div className="min-w-0">
                           {c.latest && <p className="text-[11px] font-medium text-accent">{t("maLatestEntry")}</p>}
                           <p className="truncate text-xs">
-                            {c.issued_on}
-                            {c.valid_until ? ` → ${c.valid_until}` : ""}
+                            {formatDate(c.issued_on, null, locale)}
+                            {c.valid_until ? ` → ${formatDate(c.valid_until, null, locale)}` : ""}
                             {c.notApplicable ? ` · ${t("maMarkNa")}` : ""}
                           </p>
                           {c.note && <p className="truncate text-xs text-muted-foreground">{c.note}</p>}
@@ -241,7 +242,7 @@ export function NachweisMenu({
                               type="button"
                               disabled={pending}
                               onClick={() => {
-                                if (!window.confirm(`${t("maDocDelete")}: ${c.issued_on}?`)) return;
+                                if (!window.confirm(`${t("maDocDelete")}: ${formatDate(c.issued_on, null, locale)}?`)) return;
                                 run(() => deleteMaDocument({ id: c.id }));
                               }}
                               className="text-xs text-muted-foreground hover:text-red-600"

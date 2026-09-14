@@ -185,7 +185,14 @@ export default async function TeamSettingsPage() {
                 )}
                 {session.depots.length > 1 && (
                   <span className="text-xs text-muted-foreground">
-                    · {tFormat(locale, "depotInCount", { count: String(member.depotIds.length) })}
+                    {/* Единица — отдельной строкой: «an 1 Standorten» / «в 1
+                        локациях» читается как недоделанный шаблон. Форм две:
+                        для реальных чисел локаций (<20) этого хватает всем
+                        шести языкам. */}
+                    ·{" "}
+                    {member.depotIds.length === 1
+                      ? t(locale, "depotInCountOne")
+                      : tFormat(locale, "depotInCount", { count: String(member.depotIds.length) })}
                   </span>
                 )}
                 {linkedEmployee && (

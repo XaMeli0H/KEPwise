@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin, canWrite } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { insuranceKindInfo } from "@/lib/insurance/kinds";
@@ -28,6 +29,9 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
   if (!isAdmin(session) && !hasModuleAccess(session, "insurance")) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);
+  // Даты человеческим форматом: в списке полисов они уже такие, и карточка
+  // того же полиса не должна показывать сырой ISO.
+  const tz = session.organization.timezone;
   // Без `isAdmin ||`: canEditModule уже включает админа И гейт подписки. С обходом
   // кнопки оставались активными в режиме только чтения, а отказ гарда говорил
   // администратору «обратись к администратору».
@@ -105,9 +109,9 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
       ? [{ label: t(locale, "insRequiredCoverage"), value: euro(p.required_coverage) }]
       : []),
     ...(p.deductible != null ? [{ label: t(locale, "deductible"), value: euro(p.deductible) }] : []),
-    ...(p.starts_on ? [{ label: t(locale, "insStartsOn"), value: p.starts_on }] : []),
-    ...(p.expires_on ? [{ label: t(locale, "expiresOn"), value: p.expires_on }] : []),
-    ...(p.main_due_on ? [{ label: t(locale, "insMainDue"), value: p.main_due_on }] : []),
+    ...(p.starts_on ? [{ label: t(locale, "insStartsOn"), value: formatDate(p.starts_on, tz, locale) }] : []),
+    ...(p.expires_on ? [{ label: t(locale, "expiresOn"), value: formatDate(p.expires_on, tz, locale) }] : []),
+    ...(p.main_due_on ? [{ label: t(locale, "insMainDue"), value: formatDate(p.main_due_on, tz, locale) }] : []),
     ...(p.notice_months != null
       ? [{ label: t(locale, "insNoticeMonths"), value: String(p.notice_months) }]
       : []),

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { insuranceKindInfo } from "@/lib/insurance/kinds";
 import { t, type Locale } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
 import type { InsurancePolicy } from "@/types/database";
 
 const STATUS_KEY: Record<InsurancePolicy["status"], string> = {
@@ -61,7 +62,7 @@ export function PolicyRow({
 
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         {policy.coverage_amount != null && <span>{euro(policy.coverage_amount)}</span>}
-        {policy.expires_on && <span>→ {policy.expires_on}</span>}
+        {policy.expires_on && <span>→ {formatDate(policy.expires_on, null, locale)}</span>}
         {short && (
           <span className="rounded-full bg-warning/15 px-2 py-0.5 text-warning">
             {t(locale, "insCoverageShort")}

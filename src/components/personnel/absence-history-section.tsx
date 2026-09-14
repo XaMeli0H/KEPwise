@@ -3,6 +3,7 @@
 import { absenceYears, type Absence, type AbsenceKind } from "@/lib/personnel/absence-history";
 import type { VacationWeek } from "@/lib/scheduling/vacation";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
 
 const KIND_KEY: Record<AbsenceKind, string> = {
   vacation: "vacation",
@@ -65,7 +66,9 @@ export function AbsenceHistorySection({
                           {t(locale, KIND_KEY[a.kind])}
                         </span>
                         <span className="truncate text-muted-foreground">
-                          {a.ends_on ? `${a.starts_on} — ${a.ends_on}` : a.starts_on}
+                          {a.ends_on
+                            ? `${formatDate(a.starts_on, null, locale)} — ${formatDate(a.ends_on, null, locale)}`
+                            : formatDate(a.starts_on, null, locale)}
                         </span>
                       </span>
                       <span className="shrink-0 text-xs text-muted-foreground">

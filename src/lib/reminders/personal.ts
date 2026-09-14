@@ -1,7 +1,7 @@
 // Персональные напоминания зрителя: общий сборщик для страницы /reminders и
 // бейджа на колокольчике в шапке — чтобы цифра всегда совпадала со страницей.
 import { createClient } from "@/lib/supabase/server";
-import { getReminders, visibleReminders, type Reminder } from "./query";
+import { getReminders, visibleReminders, type Reminder, type RoutingMember } from "./query";
 import { getResponsibilities } from "@/lib/responsibilities/query";
 
 type SessionLike = {
@@ -21,18 +21,26 @@ export async function routedReminders(
   if (!session.organization) return { reminders: [], has2fa: true, responsiblesCount: 0 };
   const orgId = session.organization.id;
   const supabase = await createClient();
-  const [allReminders, responsibilities, { data: ownerRow }, { data: factors }] =
+  // Участники нужны маршрутизации целиком: у ответственного без права на модуль
+  // напоминание надо вернуть владельцу (visibleReminders). Одним запросом вместо
+  // двух — владелец находится в этом же списке.
+  const [allReminders, responsibilities, { data: memberRows }, { data: factors }] =
     await Promise.all([
       getReminders(orgId),
       getResponsibilities(orgId),
       supabase
         .from("organization_members")
-        .select("id")
-        .eq("organization_id", orgId)
-        .eq("is_owner", true)
-        .maybeSingle(),
+        .select("id, is_owner, is_active, module_access")
+        .eq("organization_id", orgId),
       supabase.auth.mfa.listFactors(),
     ]);
+  const members: RoutingMember[] = (memberRows ?? []).map((m) => ({
+    id: m.id as string,
+    is_owner: Boolean(m.is_owner),
+    is_active: Boolean(m.is_active),
+    module_access: (m.module_access as Record<string, string> | null) ?? null,
+  }));
+  const ownerRow = members.find((m) => m.is_owner) ?? null;
 
   const reminders = session.isPlatformAdmin
     ? allReminders
@@ -40,6 +48,7 @@ export async function routedReminders(
         responsibilities,
         viewerMemberId: session.membership?.id ?? null,
         ownerMemberId: ownerRow?.id ?? null,
+        members,
       });
   const has2fa = (factors?.totp ?? []).some((f) => f.status === "verified");
   // Депо без ответственных: всё уходит владельцу, и админ депо видит пустую

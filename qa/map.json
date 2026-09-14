@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-13T20:09:05.379Z",
+  "generatedAt": "2026-09-14T11:19:49.258Z",
   "routes": [
     {
       "route": "/cards",
@@ -3244,7 +3244,7 @@
     },
     {
       "file": "src/lib/assistant/app-guide.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/assistant/chat-types.ts",
@@ -3986,7 +3986,6 @@
       "src/lib/activity/query.ts",
       "src/lib/ai/damage-vision.ts",
       "src/lib/ai/usage-server.ts",
-      "src/lib/assistant/app-guide.ts",
       "src/lib/assistant/chat-types.ts",
       "src/lib/assistant/execute.ts",
       "src/lib/assistant/model.ts",

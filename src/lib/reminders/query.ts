@@ -113,17 +113,23 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   task: "fleet",
   document: "fleet",
   birthday: "hr",
-  inspection: "inspection",
+  inspection: "fleet",
   compliance: "compliance",
-  damage: "fleet",
+  // Осмотр повреждений — ответственному за повреждения, а срок проверки машины
+  // — за парк. До 14.09 было наоборот: категория подписана «Повреждения», а
+  // получала напоминания о Fahrzeugkontrolle (решение владельца — чинить маршрут).
+  damage: "inspection",
   card: "fuel",
-  stock: "fleet",
-  warranty: "fleet",
-  uvv: "fleet",
-  // Полисы уходят ответственному за парк: большинство из них — Kfz, и цена
-  // ошибки его: машина без действующей страховки не выедет. Полисы на фирму
-  // редки, и владелец видит их как запасной адресат.
-  insurance: "fleet",
+  // Склад, гарантия и UVV читаются правом «мастерская» — им и адресуем.
+  // Пока они уходили «Автопарку», их не видел никто: у ответственного за парк
+  // нет доступа к таблицам мастерской, а у мастера напоминание отфильтровывалось.
+  stock: "maintenance",
+  warranty: "maintenance",
+  uvv: "maintenance",
+  // Полисы открывает отдельное право «Страховки» — и ответственный за них
+  // теперь отдельный (миграция 139). Раньше они уходили ответственному за парк,
+  // который этих строк не видит, то есть не приходили никому.
+  insurance: "insurance",
   // Приём на работу — кадровое дело; поимённые пункты уходят своим адресатам
   // через `Reminder.memberId`, а всё остальное (конец стажировки, решение по
   // человеку) — кадровику.
@@ -151,9 +157,45 @@ function maCycleDetail(docType: MaDocumentType): string {
   return t("de", MA_CYCLE_KEY[NACHWEIS_RULES[docType].cycle]);
 }
 
+/** Участник для маршрутизации: нужен только флаг владельца и права по модулям. */
+export interface RoutingMember {
+  id: string;
+  is_owner: boolean;
+  is_active: boolean;
+  module_access: Record<string, string> | null;
+}
+
+/**
+ * Может ли этот человек вообще увидеть строки своей области.
+ *
+ * Категория ответственности называется так же, как ключ модуля («fleet»,
+ * «maintenance», «insurance»…), поэтому правило простое: ответственный за
+ * область X обязан иметь модуль X. Проверка повторяет hasModuleAccess из
+ * session.ts — владелец и админ компании видят всё.
+ */
+export function responsibleCanRead(
+  member: RoutingMember | undefined,
+  category: ResponsibilityCategory,
+): boolean {
+  if (!member) return false;
+  // Отключённый участник: права в строке остались, но RLS ему ничего не отдаёт
+  // (member_org_ids требует is_active), а ответственность за ним числится —
+  // напоминания категории пропадали у всех. Отключён — значит читать не может.
+  if (!member.is_active) return false;
+  if (member.is_owner || member.module_access?.admin === "edit") return true;
+  const level = member.module_access?.[category];
+  return level === "view" || level === "edit";
+}
+
 /**
  * Оставить уведомления, адресованные конкретному человеку: ответственный за категорию
  * (из настроек), а если ответственного нет — владелец компании. Чистая логика.
+ *
+ * Если у назначенного ответственного НЕТ права на модуль этой области, строки он
+ * не видит вовсе (их не отдаёт база) — и напоминание не рождается ни у кого, а
+ * владельцу оно уже не адресовано, потому что ответственный назначен. Такое
+ * напоминание возвращаем владельцу: именно это и обещал комментарий у маршрута
+ * полисов, но код этого не делал. Прогон QA 14.09.
  */
 export function visibleReminders(
   reminders: Reminder[],
@@ -161,16 +203,27 @@ export function visibleReminders(
     responsibilities: Pick<OrgResponsibility, "category" | "member_id">[];
     viewerMemberId: string | null;
     ownerMemberId: string | null;
+    /** Участники организации; пусто — проверка прав пропускается (как было). */
+    members?: RoutingMember[];
   },
 ): Reminder[] {
   if (!opts.viewerMemberId) return [];
+  const byId = new Map((opts.members ?? []).map((m) => [m.id, m]));
   return reminders.filter((r) => {
     // Поимённый адресат сильнее категории: если напоминание завели на кладовщика,
     // кадровику оно не нужно, даже если категория его.
     if (r.memberId != null) return r.memberId === opts.viewerMemberId;
     const category = REMINDER_RESPONSIBILITY[r.category];
     if (!category) return false;
-    const responsible = resolveResponsible(category, opts.responsibilities, opts.ownerMemberId);
+    let responsible = resolveResponsible(category, opts.responsibilities, opts.ownerMemberId);
+    if (
+      responsible != null &&
+      responsible !== opts.ownerMemberId &&
+      byId.size > 0 &&
+      !responsibleCanRead(byId.get(responsible), category)
+    ) {
+      responsible = opts.ownerMemberId;
+    }
     return responsible != null && responsible === opts.viewerMemberId;
   });
 }

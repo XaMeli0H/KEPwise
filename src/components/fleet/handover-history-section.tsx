@@ -4,6 +4,7 @@
 // машины: повторять то, что и так написано в заголовке карточки, незачем.
 import Link from "next/link";
 import { t, type Locale } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
 import type { HandoverHistoryRow } from "@/lib/fleet/handover-history";
 
 export function HandoverHistorySection({
@@ -42,8 +43,11 @@ export function HandoverHistorySection({
                   </span>
                 </span>
                 <span className="shrink-0 text-right text-xs text-muted-foreground">
-                  <span className="block">{r.date}</span>
-                  <span className="block">{r.odometerKm.toLocaleString(locale)} км</span>
+                  <span className="block">{formatDate(r.date, null, locale)}</span>
+                  {/* Единица — из словаря: «км» кириллицей стояло во всех шести языках. */}
+                  <span className="block">
+                    {r.odometerKm.toLocaleString(locale)} {t(locale, "km")}
+                  </span>
                 </span>
               </Link>
             </li>

@@ -22,6 +22,8 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from "fs";
 import { resolve } from "path";
 import { createHmac } from "node:crypto";
 import { LOCALES, t, type Locale } from "../src/lib/i18n/messages";
+import { addDays, defaultWeek } from "../src/lib/tourenplanung/week";
+import { todayIn } from "../src/lib/i18n/datetime";
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env.local");
@@ -108,7 +110,7 @@ interface Shot {
 async function resolveShots(): Promise<Shot[]> {
   const { data: org } = await supabase
     .from("organizations")
-    .select("id")
+    .select("id, timezone, vacation_week")
     .eq("name", DEMO_ORG_NAME)
     .maybeSingle();
   if (!org) {
@@ -159,6 +161,35 @@ async function resolveShots(): Promise<Shot[]> {
 
   // Продающий набор: показываем весь функционал, ничего тревожного не
   // раскрываем — все страницы в состоянии «как есть» сверху.
+  // День с незакрытым туром считаем ровно так же, как продукт: по поясу
+  // организации и по её рабочей неделе. UTC-дата здесь давала расхождение на
+  // целую неделю в ночь с пятницы на субботу (до двух ночи по Берлину UTC ещё
+  // пятница), и кадр Tourenplanung уезжал на лендинг пустым.
+  const planWeek = defaultWeek(
+    todayIn(org.timezone as string | null),
+    (org.vacation_week as "mon_fri" | "mon_sat" | null) ?? "mon_fri",
+  );
+  const openDay = addDays(planWeek, 1);
+
+  // Сид расставляет замены относительно ТОЙ ЖЕ недели. Засеяли на прошлой
+  // неделе, снимаем на этой — доска пустая, а скрипт этого не заметит: экран
+  // отрисуется, кадр получится, на лендинг уедет пустая сетка. Проверяем.
+  const { count: planCount } = await supabase
+    .from("tour_plan_entries")
+    .select("*", { count: "exact", head: true })
+    .eq("organization_id", org.id)
+    .gte("plan_date", planWeek)
+    .lte("plan_date", addDays(planWeek, 4))
+    .is("removed_at", null);
+  if (!planCount) {
+    throw new Error(
+      `В демо-организации нет записей плана туров на неделю с ${planWeek} — ` +
+        "кадры Tourenplanung вышли бы пустыми. Сид идемпотентен и поверх старых " +
+        "записей ничего не допишет — нужен полный пересев:\n" +
+        "  npm run db:reset && docker restart supabase_kong_kepwise && npm run seed && npm run seed:demo",
+    );
+  }
+
   return [
     { route: "/fleet", filename: "fleet-dashboard.png" },
     { route: `/fleet/${heroVan.id}`, filename: "vehicle-card.png" },
@@ -167,6 +198,11 @@ async function resolveShots(): Promise<Shot[]> {
     // Открытый ИИ-ассистент с welcome-подсказками — секция ИИ лендинга.
     { route: "/fleet", filename: "assistant.png", clickKey: "assistTitle", settleMs: 4000 },
     // Ремонты живут вкладкой в карточке авто (/maintenance — редирект в /fleet).
+    // Tourenplanung (135) — три ответа трём людям: неделя диспетчеру, день
+    // тому, кто закрывает пропуск, лист на стену — в цех.
+    { route: "/tourenplanung", filename: "tourenplanung.png" },
+    { route: `/tourenplanung?view=day&date=${openDay}`, filename: "tourenplanung-day.png" },
+    { route: "/tourenplanung?view=sheet", filename: "tourenplanung-sheet.png" },
     // Marktzugang (§ 6 PostG) — центр готовности и реестр Nachweise.
     { route: "/marktzugang", filename: "marktzugang.png" },
     { route: "/marktzugang/documents", filename: "marktzugang-documents.png" },

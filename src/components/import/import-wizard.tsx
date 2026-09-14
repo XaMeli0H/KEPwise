@@ -650,6 +650,15 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
             );
           })}
 
+          {/* Откат живёт только у загрузок по нашему шаблону: ИИ-разбор не заводит
+              запись в журнале, и снимков строк у него нет. Человек должен узнать
+              это ДО записи, а не когда придёт отменять. */}
+          {selectedCount > 0 && result.source !== "template" && (
+            <p className="rounded-2xl bg-warning/10 p-3 text-xs text-warning">
+              {t("importNoRollback")}
+            </p>
+          )}
+
           {selectedCount > 0 && (
             <Button onClick={onImport} disabled={pending} className="w-full">
               {pending

@@ -1,12 +1,14 @@
 // src/components/scheduling/leave-manager.tsx
 import { redirect } from "next/navigation";
-import { addLeave, deleteLeave } from "@/lib/actions/scheduling";
+import { addLeave } from "@/lib/actions/scheduling";
+import { LeaveDeleteButton } from "./leave-delete-button";
 import { LeaveEmployeeFilter } from "./leave-employee-filter";
 import { LeaveSplitHint } from "./leave-split-hint";
 import type { VacationWeek } from "@/lib/scheduling/vacation";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
 import type { Leave, LeaveType } from "@/types/database";
 
 const TYPE_KEY: Record<LeaveType, string> = {
@@ -68,26 +70,13 @@ export function LeaveManager({
       <div>
         <p className="font-medium">{nameById.get(l.employee_id) ?? l.employee_id}</p>
         <p className="text-xs text-muted-foreground">
-          {t(locale, TYPE_KEY[l.leave_type])} · {l.starts_on} – {l.ends_on} ·{" "}
+          {t(locale, TYPE_KEY[l.leave_type])} · {formatDate(l.starts_on, null, locale)} – {formatDate(l.ends_on, null, locale)} ·{" "}
           {t(locale, l.status === "approved" ? "statusApproved" : "statusPlanned")}
         </p>
       </div>
       {canEdit && (
         <div className="flex items-center gap-2">
-          <form
-            action={async () => {
-              "use server";
-              await deleteLeave({ id: l.id });
-            }}
-          >
-            <button
-              type="submit"
-              className="text-xs text-muted-foreground hover:text-red-600"
-              aria-label={t(locale, "delete")}
-            >
-              ✕
-            </button>
-          </form>
+          <LeaveDeleteButton id={l.id} />
         </div>
       )}
     </li>

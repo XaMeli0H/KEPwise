@@ -17,10 +17,18 @@ import { WORKSHOP_ITEM_CATEGORIES } from "@/types/database";
 
 export function StockSections({
   items,
+  emptyLabelKey = "wsNoItems",
   vehicles,
   canEdit,
 }: {
   items: StockItemRow[];
+  /**
+   * Что писать, когда список пуст: под фильтром по модели — свой текст.
+   * Тип — союз литералов, а не `string`: сторож `keys-exist` видит только
+   * буквальные ключи в `t("…")`, и опечатка в пропе прошла бы мимо него —
+   * человек увидел бы сырой ключ вместо текста.
+   */
+  emptyLabelKey?: "wsNoItems" | "wsNoItemsForModel";
   vehicles: VehicleOption[];
   canEdit: boolean;
 }) {
@@ -35,7 +43,7 @@ export function StockSections({
   if (items.length === 0) {
     return (
       <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
-        {t("wsNoItems")}
+        {t(emptyLabelKey)}
       </p>
     );
   }

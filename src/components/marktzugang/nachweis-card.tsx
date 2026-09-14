@@ -4,6 +4,7 @@
 // датами, заметкой и файлом; история записей; «Nicht zutreffend»), — в меню «⋯»
 // (NachweisMenu). Серверный компонент: подписанные ссылки считаются здесь.
 import { t, type Locale } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
 import { downloadUrl, displayFileName } from "@/lib/marktzugang/files";
 import {
   NACHWEIS_RULES,
@@ -68,6 +69,11 @@ export function NachweisCard({
   const latest = latestByType(entries).get(docType) ?? null;
   const cardStatus = nachweisStatus(latest, today, required);
   const validUntil = latest ? nachweisValidUntil(latest) : null;
+  // Сырой ISO («2026-08-24») в карточке документа читается как машинный вывод:
+  // немецкая бумага знает 24.08.2026. Пояс компании сюда не доезжает — у даты
+  // без времени он и не меняет день.
+  const issuedLabel = latest ? formatDate(latest.issued_on, null, locale) : "";
+  const validUntilLabel = validUntil ? formatDate(validUntil, null, locale) : "";
   const latestUrl = latest?.file_path ? signedUrls.get(latest.file_path) ?? null : null;
   const notApplicable = latest?.state === "not_applicable";
   // В историю уходят ВСЕ записи, свежайшая первой и с пометкой: удалить
@@ -122,14 +128,14 @@ export function NachweisCard({
           </p>
         ) : notApplicable ? (
           <p className="text-muted-foreground">
-            {t(locale, "maMarkNa")} · {latest.issued_on}
+            {t(locale, "maMarkNa")} · {issuedLabel}
             {latest.note ? ` · ${latest.note}` : ""}
           </p>
         ) : (
           <>
             <p className="min-w-0 truncate text-muted-foreground">
-              {t(locale, "maDocIssuedOn")}: {latest.issued_on}
-              {validUntil ? ` · ${t(locale, "maDocValidUntilLabel")}: ${validUntil}` : ""}
+              {t(locale, "maDocIssuedOn")}: {issuedLabel}
+              {validUntil ? ` · ${t(locale, "maDocValidUntilLabel")}: ${validUntilLabel}` : ""}
               {latest.note ? ` · ${latest.note}` : ""}
             </p>
             {latestUrl && (

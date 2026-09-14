@@ -37,7 +37,7 @@ import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
 import { formatLicenceCategories } from "@/lib/personnel/licence";
-import { formatDate, todayIn } from "@/lib/i18n/datetime";
+import { formatDate, formatDateTime, todayIn } from "@/lib/i18n/datetime";
 import { authorNames } from "@/lib/auth/authors";
 import { parseMark } from "@/lib/personnel/onboarding-marks";
 import { formatIban, formatSvNumber, formatTaxId, parsePersonalIds } from "@/lib/personnel/ids";
@@ -262,6 +262,8 @@ export default async function EmployeeDetailPage({
   });
   const age = ageYears(e.birth_date, today);
   const seniority = tenure(e.employed_since, today);
+  const birthDateLabel = formatDate(e.birth_date, session.organization.timezone, locale);
+  const employedSinceLabel = formatDate(e.employed_since, session.organization.timezone, locale);
 
   async function updateDetails(formData: FormData) {
     "use server";
@@ -350,19 +352,28 @@ export default async function EmployeeDetailPage({
     ...(e.phone ? [{ label: t(locale, "phone"), value: e.phone, copy: e.phone }] : []),
     // Возраст и стаж — в скобках, как просили («как в телеграме»): сокращения
     // по локали, без склонений. Стаж только от рабочего контракта.
+    // Даты — через formatDate: сырой ISO («1978-04-03») немец в карточке не
+    // читает, а на снимке лендинга это первое, за что цепляется глаз.
     ...(e.birth_date
       ? [{
           label: t(locale, "birthDate"),
-          value: age != null ? `${e.birth_date} (${tFormat(locale, "ageShort", { n: age })})` : e.birth_date,
+          value: age != null
+            ? `${birthDateLabel} (${tFormat(locale, "ageShort", { n: age })})`
+            : birthDateLabel,
         }]
       : []),
-    ...(e.internship_started_on ? [{ label: t(locale, "internshipStartedOn"), value: e.internship_started_on }] : []),
+    ...(e.internship_started_on
+      ? [{
+          label: t(locale, "internshipStartedOn"),
+          value: formatDate(e.internship_started_on, session.organization.timezone, locale),
+        }]
+      : []),
     ...(e.employed_since
       ? [{
           label: t(locale, "employedSince"),
           value: seniority
-            ? `${e.employed_since} (${tFormat(locale, "tenureShort", { y: seniority.years, m: seniority.months })})`
-            : e.employed_since,
+            ? `${employedSinceLabel} (${tFormat(locale, "tenureShort", { y: seniority.years, m: seniority.months })})`
+            : employedSinceLabel,
         }]
       : []),
     // Стажёр без контракта: «0 / 24» читалось бы как «всё отгулял».
@@ -624,14 +635,18 @@ export default async function EmployeeDetailPage({
     );
   }
 
-  // Подпись под галочкой: «Имя · дата». Старые отметки без автора — только дата.
+  // Подпись под галочкой: «Имя · дата, время». Время просили явно: по одной дате
+  // не отличить, кто отметил пункт при приёме, а кто задним числом вечером.
+  // Показываем строкой, а не подсказкой при наведении: на телефоне наведения нет.
+  // Старые отметки без автора — только дата; отметки-галочки без времени (до 107)
+  // не показывают ничего.
   const markLabels: Record<string, string> = {};
   for (const [key, value] of Object.entries((e.onboarding as Record<string, unknown>) ?? {})) {
     const mark = parseMark(value);
     if (!mark) continue;
     const parts = [
       mark.by ? markAuthors.get(mark.by) : null,
-      mark.at ? formatDate(mark.at, session.organization.timezone, locale) : null,
+      mark.at ? formatDateTime(mark.at, session.organization.timezone, locale) : null,
     ];
     const label = parts.filter(Boolean).join(" · ");
     if (label) markLabels[key] = label;

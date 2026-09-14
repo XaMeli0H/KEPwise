@@ -96,3 +96,96 @@ describe("visibleReminders — адресное напоминание", () => {
     expect(out).toHaveLength(1);
   });
 });
+
+describe("visibleReminders — ответственный без права на модуль", () => {
+  // Прогон QA 14.09: назначили ответственным за область человека, у которого нет
+  // права на её модуль. Строк он не видит — база их не отдаёт, — а владельцу
+  // напоминание уже не адресовано, потому что ответственный назначен. Итог:
+  // сроки полисов и UVV не видел никто. Теперь такое напоминание идёт владельцу.
+  const owner = { id: "owner", is_owner: true, is_active: true, module_access: {} };
+  const withRight = { id: "m-ins", is_owner: false, is_active: true, module_access: { insurance: "edit" } };
+  const withoutRight = { id: "m-ins", is_owner: false, is_active: true, module_access: { hr: "edit" } };
+  const admin = { id: "m-ins", is_owner: false, is_active: true, module_access: { admin: "edit" } };
+  const responsibilities = [{ category: "insurance" as const, member_id: "m-ins" }];
+
+  it("напоминание возвращается владельцу", () => {
+    const out = visibleReminders([r("insurance")], {
+      responsibilities,
+      viewerMemberId: "owner",
+      ownerMemberId: "owner",
+      members: [owner, withoutRight],
+    });
+    expect(out).toHaveLength(1);
+  });
+
+  it("и не показывается самому ответственному, который всё равно его не прочитает", () => {
+    const out = visibleReminders([r("insurance")], {
+      responsibilities,
+      viewerMemberId: "m-ins",
+      ownerMemberId: "owner",
+      members: [owner, withoutRight],
+    });
+    expect(out).toHaveLength(0);
+  });
+
+  it("с правом на модуль всё по-прежнему: видит ответственный, а не владелец", () => {
+    const opts = { responsibilities, ownerMemberId: "owner", members: [owner, withRight] };
+    expect(visibleReminders([r("insurance")], { ...opts, viewerMemberId: "m-ins" })).toHaveLength(1);
+    expect(visibleReminders([r("insurance")], { ...opts, viewerMemberId: "owner" })).toHaveLength(0);
+  });
+
+  it("админ компании считается имеющим доступ ко всем областям", () => {
+    const out = visibleReminders([r("insurance")], {
+      responsibilities,
+      viewerMemberId: "m-ins",
+      ownerMemberId: "owner",
+      members: [owner, admin],
+    });
+    expect(out).toHaveLength(1);
+  });
+
+  it("отключённого ответственного обходим: напоминание идёт владельцу", () => {
+    // Права в строке остаются, а RLS ему уже ничего не отдаёт: категория
+    // молча выпадала из ленты у всех (разбор безопасности 14.09).
+    const off = { id: "m-ins", is_owner: false, is_active: false, module_access: { insurance: "edit" } };
+    const opts = { responsibilities, ownerMemberId: "owner", members: [owner, off] };
+    expect(visibleReminders([r("insurance")], { ...opts, viewerMemberId: "owner" })).toHaveLength(1);
+    expect(visibleReminders([r("insurance")], { ...opts, viewerMemberId: "m-ins" })).toHaveLength(0);
+  });
+
+  it("без списка участников поведение прежнее — права не проверяются", () => {
+    const out = visibleReminders([r("insurance")], {
+      responsibilities,
+      viewerMemberId: "m-ins",
+      ownerMemberId: "owner",
+    });
+    expect(out).toHaveLength(1);
+  });
+});
+
+describe("маршруты напоминаний после разбора QA 14.09", () => {
+  // Склад, гарантия и UVV читаются правом «мастерская», а уходили «Автопарку»;
+  // повреждения и проверки машин стояли наоборот относительно подписей категорий.
+  const to = (category: Reminder["category"], respCategory: string) =>
+    visibleReminders([r(category)], {
+      responsibilities: [{ category: respCategory as "fleet", member_id: "m" }],
+      viewerMemberId: "m",
+      ownerMemberId: "owner",
+      members: [{ id: "m", is_owner: false, is_active: true, module_access: { [respCategory]: "edit" } }],
+    }).length;
+
+  it("склад, гарантия и UVV — ответственному за мастерскую", () => {
+    expect(to("stock", "maintenance")).toBe(1);
+    expect(to("warranty", "maintenance")).toBe(1);
+    expect(to("uvv", "maintenance")).toBe(1);
+  });
+
+  it("полисы — ответственному за страховки", () => {
+    expect(to("insurance", "insurance")).toBe(1);
+  });
+
+  it("повреждения — за повреждения, срок проверки машины — за парк", () => {
+    expect(to("damage", "inspection")).toBe(1);
+    expect(to("inspection", "fleet")).toBe(1);
+  });
+});

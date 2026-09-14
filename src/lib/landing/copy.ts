@@ -49,6 +49,21 @@ export interface LandingCopy {
     moreTitle: string;
     more: { icon: string; title: string; bullets: string[] }[];
   };
+  /**
+   * Tourenplanung — недельный план туров (135). Первая секция после болей:
+   * «Кто завтра на туре 27?» — первая жалоба на странице, и ответ должен
+   * стоять сразу за ней, а не через шесть экранов.
+   */
+  tourplan: {
+    badge: string;
+    title: string;
+    text: string;
+    bullets: string[];
+    /** Подписи под тремя телефонами: доска недели, день, лист на стену. */
+    shotBoard: string;
+    shotDay: string;
+    shotSheet: string;
+  };
   /** Кнопка посреди страницы: от первого экрана до подвала её иначе нет вовсе. */
   midCta: { text: string; cta: string };
   /** Ответ на «у меня уже Excel» — возражение, которое иначе не закрыто. */
@@ -153,7 +168,7 @@ const de: LandingCopy = {
   meta: {
     title: "KEPwise — Fuhrpark, Fahrer und Touren in einer App",
     description:
-      "Die App für Subunternehmer in der Paketlogistik: Fuhrpark, Personal, Werkstatt, Tankkarten, Versicherungen und die Eintragung bei der Bundesnetzagentur — mobil und in 6 Sprachen.",
+      "Die App für Subunternehmer in der Paketlogistik: Wochenplan der Touren, Fuhrpark, Personal, Werkstatt, Tankkarten, Versicherungen und die Eintragung bei der Bundesnetzagentur — mobil, mehrere Standorte, 6 Sprachen.",
   },
   header: { login: "Login", app: "Zur App", cta: "30 Tage testen" },
   hero: {
@@ -162,7 +177,7 @@ const de: LandingCopy = {
     title2: "Keinen ",
     title2Accent: "Papierstapel.",
     subtitle:
-      "Fahrer, Fahrzeuge, Werkstatt, Tankkarten, Versicherungen und die Fristen, die Ihnen sonst niemand abnimmt — alles an einer Stelle. Ohne Zettel, ohne Excel, ohne 20 Anrufe am Tag.",
+      "Der Wochenplan der Touren, Fahrer, Fahrzeuge, Werkstatt, Tankkarten, Versicherungen und die Fristen, die Ihnen sonst niemand abnimmt — alles an einer Stelle. Ohne Zettel, ohne Excel, ohne 20 Anrufe am Tag.",
     cta: "30 Tage testen",
     ctaNote: "Vertrag ab dem ersten Tag, in den ersten 30 Tagen kostenfrei beendbar. Ab 5 Fahrzeugen.",
     ctaWhatsApp: "Kurz per WhatsApp fragen",
@@ -205,6 +220,7 @@ const de: LandingCopy = {
       "Die Datei kommt schon mit Ihren Daten — Lücken ergänzen, zurückladen, fertig",
       "Tippfehler fallen vor dem Speichern auf: IBAN, Steuer-ID und FIN werden geprüft",
       "Eigene Datei? PDF, Foto oder fremdes Excel liest die KI",
+      "Falsch geladen? Einen Upload unserer Vorlage nehmen Sie 30 Tage lang komplett zurück",
     ],
     shotCaption: "Datei ausfüllen — fertig",
   },
@@ -256,27 +272,54 @@ const de: LandingCopy = {
         icon: "calendar",
         title: "Nie wieder zwei Fahrer gleichzeitig im Urlaub",
         bullets: [
-          "Wer diese Woche fährt, steht auf einem Bildschirm",
-          "Urlaub wird eingetragen, nicht telefoniert",
-          "Krankmeldung um sechs: Vertretung sofort sichtbar",
+          "Wer diese und nächste Woche fehlt, steht oben auf dem Bildschirm",
+          "Resturlaub rechnet die App — Mo–Fr oder Mo–Sa, wie es bei Ihnen gilt",
+          "Krankmeldung um sechs: eingetragen, und der Wochenplan weiß es",
         ],
       },
       {
         icon: "users",
         title: "Der Neue ist Montag einsatzbereit",
         bullets: [
-          "Vom Vertrag bis zur Tour — nichts fehlt",
-          "Dokumente melden sich, bevor sie ablaufen",
-          "Jeder sieht, was noch offen ist",
+          "Einarbeitungsliste Ihrer Firma — 13 Punkte, jeder mit Datum und Namen",
+          "Praktikum und Vertrag sind zwei Daten: Urlaub zählt ab dem Vertrag",
+          "Sie sehen auf einen Blick, bei wem noch etwas fehlt",
         ],
       },
       {
         icon: "globe",
-        title: "Das Depot ruft an — Sie antworten in zehn Sekunden",
+        title: "Mehrere Standorte, eine Firma",
         bullets: [
-          "Wer heute welche Tour fährt, steht da",
-          "Vertretung in zwei Klicks",
-          "Der Plan lebt nicht mehr nur in Ihrem Kopf",
+          "Jeder Standort mit eigenen Fahrzeugen, Leuten und Karten — das Team bleibt gemeinsam",
+          "Fahrzeug oder Mitarbeiter umziehen: Dokumente, Protokolle und Historie fahren mit",
+          "Im Kopf der App steht, in welchem Standort Sie gerade sind",
+        ],
+      },
+      {
+        icon: "package",
+        title: "Reklamationen, die nicht im Chat verschwinden",
+        bullets: [
+          "Paketnummer, Fahrer, Tour, Wert — an einer Stelle statt in fünf WhatsApp-Gruppen",
+          "Status beim Auftraggeber und intern getrennt: Sie sehen, worauf noch jemand wartet",
+          "Vom Foto erfasst — die KI liest Nummer und Schaden selbst aus",
+        ],
+      },
+      {
+        icon: "inspection",
+        title: "Fahrzeugkontrolle mit Note und Unterschrift",
+        bullets: [
+          "Alle paar Monate durchs Auto: Ausstattung, Zustand, Kilometerstand",
+          "Warndreieck, Verbandkasten, Feuerlöscher — abgehakt statt erinnert",
+          "Bei der nächsten Prüfung liegt der Nachweis fertig da",
+        ],
+      },
+      {
+        icon: "bell",
+        title: "Erinnerungen landen beim Richtigen",
+        bullets: [
+          "Jeder Bereich hat seinen Verantwortlichen — er bekommt die Frist, nicht alle",
+          "HU, Versicherung, Führerschein, UVV: eine Liste statt zehn Kalender",
+          "Erledigt ist erledigt — die Zeile verschwindet, die Historie bleibt",
         ],
       },
     ],
@@ -309,6 +352,22 @@ const de: LandingCopy = {
     shotReadiness: "Bereitschafts-Center",
     shotDocuments: "Nachweis-Register",
     deadline: "Ohne Eintragung darf nur noch bis 31.03.2027 gefahren werden — und das nur, wenn der Antrag gestellt und angenommen ist.",
+  },
+  tourplan: {
+    badge: "Wochenplan",
+    title: "Der Wochenplan baut sich selbst — Sie setzen nur die Vertretung.",
+    text: "Stammfahrer, Fahrzeug, Urlaub, Krankmeldung, FLEX und Praktikanten stehen längst in den Karten. Die Tafel setzt die Woche daraus zusammen und zeigt sofort, welcher Tag noch offen ist.",
+    bullets: [
+      "Die Lücke sehen Sie am Montag — nicht Freitag früh um sechs",
+      "Zelle antippen: die App zeigt, wer genau an diesen Tagen frei ist",
+      "Urlaub und Krankmeldung kommen aus den Karten — der Plan kann nicht veralten",
+      "Vertretung eingesetzt? Der Stammfahrer ist für diesen Tag frei, nicht doppelt verplant",
+      "Vier Ansichten einer Woche: Touren, Fahrer, Tag — und die Wandliste zum Ausdrucken oder als Excel",
+      "Der Plan lebt nicht mehr nur in Ihrem Kopf: Sind Sie krank, läuft der Betrieb weiter",
+    ],
+    shotBoard: "Die Woche auf einen Blick",
+    shotDay: "Offen — und wer frei ist",
+    shotSheet: "Wandliste zum Ausdrucken",
   },
   midCta: {
     text: "Noch nicht im Anbieterverzeichnis? Schreiben Sie uns — wir gehen die 32 Unterlagen mit Ihnen durch.",
@@ -355,14 +414,13 @@ const de: LandingCopy = {
       rows: [
         { icon: "truck", area: "Fuhrpark", person: "Mitarbeiter 1" },
         { icon: "fuel", area: "Kraftstoff", person: "Mitarbeiter 2" },
-        { icon: "calendar", area: "Urlaub & Schichten", person: "Mitarbeiter 3" },
+        { icon: "calendar", area: "Urlaub", person: "Mitarbeiter 3" },
         { icon: "users", area: "Personal", person: "Mitarbeiter 4" },
-        { icon: "inspection", area: "Fahrzeugkontrolle (Übergabe)", person: "Mitarbeiter 5" },
-        { icon: "wrench", area: "Werkstatt & Lager", person: "Mitarbeiter 6" },
-        { icon: "card", area: "Tankkarten", person: "Mitarbeiter 7" },
+        { icon: "inspection", area: "Schäden", person: "Mitarbeiter 5" },
+        { icon: "wrench", area: "Reparatur", person: "Mitarbeiter 6" },
+        { icon: "package", area: "Reklamationen", person: "Mitarbeiter 7" },
         { icon: "shield", area: "Versicherungen", person: "Mitarbeiter 8" },
-        { icon: "package", area: "Reklamationen", person: "Mitarbeiter 9" },
-        { icon: "list", area: "Marktzugang", person: "Mitarbeiter 10" },
+        { icon: "list", area: "Marktzugang", person: "Mitarbeiter 9" },
       ],
       note: "Erinnerungen landen automatisch beim Richtigen — nicht bei allen.",
     },
@@ -444,7 +502,7 @@ const ru: LandingCopy = {
   meta: {
     title: "KEPwise — автопарк, водители и туры в одном приложении",
     description:
-      "Приложение для субподрядчиков посылочной логистики: автопарк, кадры, мастерская, топливные карты, страховки и внесение в реестр Bundesnetzagentur — с телефона, на 6 языках.",
+      "Приложение для субподрядчиков посылочной логистики: план туров на неделю, автопарк, кадры, мастерская, топливные карты, страховки и внесение в реестр Bundesnetzagentur — с телефона, несколько локаций, 6 языков.",
   },
   header: { login: "Войти", app: "В приложение", cta: "Тест 30 дней" },
   hero: {
@@ -453,7 +511,7 @@ const ru: LandingCopy = {
     title2: "А не ",
     title2Accent: "стопкой бумаг.",
     subtitle:
-      "Водители, машины, мастерская, топливные карты, страховки и сроки, о которых больше никто не помнит, — всё в одном месте. Без бумажек, без Excel, без 20 звонков в день.",
+      "План туров на неделю, водители, машины, мастерская, топливные карты, страховки и сроки, о которых больше никто не помнит, — всё в одном месте. Без бумажек, без Excel, без 20 звонков в день.",
     cta: "Тест 30 дней",
     ctaNote: "Договор с первого дня, в первые 30 дней расторжение бесплатно. От 5 машин.",
     ctaWhatsApp: "Спросить в WhatsApp",
@@ -496,6 +554,7 @@ const ru: LandingCopy = {
       "Файл приходит уже с вашими данными — дозаполнить, вернуть, готово",
       "Опечатки видны до сохранения: IBAN, Steuer-ID и FIN проверяются",
       "Свой файл? PDF, фото или чужой Excel прочитает ИИ",
+      "Загрузили не то? Заход по нашему шаблону откатывается целиком — 30 дней",
     ],
     shotCaption: "Заполнить файл — и всё",
   },
@@ -545,29 +604,56 @@ const ru: LandingCopy = {
     more: [
       {
         icon: "calendar",
-        title: "Больше никаких двух водителей в отпуске сразу",
+        title: "Больше никаких двух водителей в отпуске одновременно",
         bullets: [
-          "Кто на этой неделе за рулём — на одном экране",
-          "Отпуск вносится, а не выясняется по телефону",
-          "Больничный в шесть утра: замена видна сразу",
+          "Кого нет на этой и следующей неделе — вверху экрана",
+          "Остаток отпуска считает приложение: пн–пт или пн–сб, как принято у вас",
+          "Позвонил в шесть утра, что болеет: отметили — и план недели это знает",
         ],
       },
       {
         icon: "users",
-        title: "Новичок готов выйти в понедельник",
+        title: "Новичок готов к работе в понедельник",
         bullets: [
-          "От договора до тура — ничего не забыто",
-          "Документы напоминают о себе до того, как истекут",
-          "Каждый видит, что ещё не сделано",
+          "Лист приёма вашей фирмы — 13 пунктов, у каждого дата и кто отметил",
+          "Стажировка и договор — две разные даты: отпуск идёт от договора",
+          "Сразу видно, у кого чего не хватает",
         ],
       },
       {
         icon: "globe",
-        title: "Депо звонит — вы отвечаете за десять секунд",
+        title: "Несколько площадок, одна фирма",
         bullets: [
-          "Кто сегодня на каком туре — видно",
-          "Замена в два клика",
-          "План больше не живёт только в вашей голове",
+          "У каждой локации свои машины, люди и карты — команда общая",
+          "Переводите машину или человека: документы, акты и история едут с ними",
+          "В шапке приложения написано, в какой локации вы сейчас",
+        ],
+      },
+      {
+        icon: "package",
+        title: "Рекламации, которые не теряются в переписке",
+        bullets: [
+          "Номер посылки, водитель, тур, сумма — в одном месте, а не в пяти чатах",
+          "Статус у заказчика и внутренний — раздельно: видно, чего ещё ждут",
+          "Заводится с фотографии — ИИ сам вычитывает номер и повреждение",
+        ],
+      },
+      {
+        icon: "inspection",
+        title: "Проверка машины с оценкой и подписью",
+        bullets: [
+          "Раз в несколько месяцев по кругу: оснащение, состояние, пробег",
+          "Знак аварийной остановки, аптечка, огнетушитель — отмечены, а не «вроде были»",
+          "К следующей проверке подтверждение уже лежит готовым",
+        ],
+      },
+      {
+        icon: "bell",
+        title: "Напоминания приходят тому, кто отвечает",
+        bullets: [
+          "У каждой области свой ответственный — срок уходит ему, а не всем",
+          "HU, страховка, права, UVV: один список вместо десяти календарей",
+          "Сделано — строка ушла, история осталась",
         ],
       },
     ],
@@ -600,6 +686,22 @@ const ru: LandingCopy = {
     shotReadiness: "Центр готовности",
     shotDocuments: "Реестр справок",
     deadline: "Без записи в реестре работать можно только до 31.03.2027 — и то лишь если заявление подано и принято к рассмотрению.",
+  },
+  tourplan: {
+    badge: "План недели",
+    title: "План недели собирается сам — вы ставите только замену.",
+    text: "Основной водитель, машина, отпуск, больничный, FLEX и стажёры давно есть в карточках. Доска собирает из них неделю и сразу показывает, какой день ещё не закрыт.",
+    bullets: [
+      "Пропуск виден в понедельник, а не в пятницу в шесть утра",
+      "Нажали на клетку — приложение показывает, кто свободен именно в эти дни",
+      "Отпуск и больничный приходят из карточек — план не может устареть",
+      "Поставили замену? Основной водитель в этот день свободен, а не занят дважды",
+      "Четыре вида одной недели: туры, водители, день — и лист на стену, на печать или в Excel",
+      "План больше не живёт только у вас в голове: заболели — фирма работает дальше",
+    ],
+    shotBoard: "Неделя одним взглядом",
+    shotDay: "Не закрыто — и кто свободен",
+    shotSheet: "Лист на стену",
   },
   midCta: {
     text: "Ещё не в Anbieterverzeichnis? Напишите — пройдём 32 документа вместе.",
@@ -646,14 +748,13 @@ const ru: LandingCopy = {
       rows: [
         { icon: "truck", area: "Автопарк", person: "Сотрудник 1" },
         { icon: "fuel", area: "Топливо", person: "Сотрудник 2" },
-        { icon: "calendar", area: "Отпуска и смены", person: "Сотрудник 3" },
+        { icon: "calendar", area: "Отпуска", person: "Сотрудник 3" },
         { icon: "users", area: "Персонал", person: "Сотрудник 4" },
-        { icon: "inspection", area: "Fahrzeugkontrolle (передача)", person: "Сотрудник 5" },
-        { icon: "wrench", area: "Мастерская и склад", person: "Сотрудник 6" },
-        { icon: "card", area: "Топливные карты", person: "Сотрудник 7" },
+        { icon: "inspection", area: "Повреждения", person: "Сотрудник 5" },
+        { icon: "wrench", area: "Ремонт", person: "Сотрудник 6" },
+        { icon: "package", area: "Жалобы", person: "Сотрудник 7" },
         { icon: "shield", area: "Страховки", person: "Сотрудник 8" },
-        { icon: "package", area: "Рекламации", person: "Сотрудник 9" },
-        { icon: "list", area: "Marktzugang", person: "Сотрудник 10" },
+        { icon: "list", area: "Marktzugang", person: "Сотрудник 9" },
       ],
       note: "Напоминания приходят сразу нужному человеку — а не всем подряд.",
     },
@@ -735,7 +836,7 @@ const ro: LandingCopy = {
   meta: {
     title: "KEPwise — flotă, șoferi și tururi într-o singură aplicație",
     description:
-      "Aplicația pentru subcontractori în livrarea de colete: flotă, personal, atelier, carduri de carburant, asigurări și înscrierea la Bundesnetzagentur — mobil, în 6 limbi.",
+      "Aplicația pentru subcontractori în livrarea de colete: planul săptămânal al turelor, flotă, personal, atelier, carduri de carburant, asigurări și înscrierea la Bundesnetzagentur — mobil, mai multe locații, 6 limbi.",
   },
   header: { login: "Autentificare", app: "La aplicație", cta: "Test 30 de zile" },
   hero: {
@@ -744,7 +845,7 @@ const ro: LandingCopy = {
     title2: "Nu un ",
     title2Accent: "teanc de hârtii.",
     subtitle:
-      "Șoferi, vehicule, atelier, carduri de carburant, asigurări și termenele de care nu-și mai amintește nimeni — totul într-un singur loc. Fără hârtii, fără Excel, fără 20 de telefoane pe zi.",
+      "Planul săptămânal al turelor, șoferi, vehicule, atelier, carduri de carburant, asigurări și termenele de care nu-și mai amintește nimeni — totul într-un singur loc. Fără hârtii, fără Excel, fără 20 de telefoane pe zi.",
     cta: "Test 30 de zile",
     ctaNote: "Contractul curge din prima zi, în primele 30 de zile îl încheiați gratuit. De la 5 vehicule.",
     ctaWhatsApp: "Întrebați pe WhatsApp",
@@ -787,6 +888,7 @@ const ro: LandingCopy = {
       "Fișierul vine deja cu datele dvs. — completați, încărcați înapoi, gata",
       "Greșelile se văd înainte de salvare: IBAN, Steuer-ID și FIN sunt verificate",
       "Aveți fișierul dvs.? PDF, poză sau Excel străin le citește AI-ul",
+      "Ați încărcat greșit? O încărcare cu șablonul nostru se anulează integral — timp de 30 de zile",
     ],
     shotCaption: "Completați fișierul — gata",
   },
@@ -836,29 +938,56 @@ const ro: LandingCopy = {
     more: [
       {
         icon: "calendar",
-        title: "Niciodată doi șoferi în concediu în același timp",
+        title: "Niciodată doi șoferi în concediu în aceeași zi",
         bullets: [
-          "Cine conduce săptămâna asta — pe un singur ecran",
-          "Concediul se introduce, nu se discută la telefon",
-          "Concediu medical la șase: înlocuitorul se vede imediat",
+          "Cine lipsește săptămâna asta și cea viitoare — sus pe ecran",
+          "Restul de concediu îl calculează aplicația: Lu–Vi sau Lu–Sâ, cum e la dumneavoastră",
+          "A sunat la șase că e bolnav: l-ați trecut și planul săptămânii o știe",
         ],
       },
       {
         icon: "users",
-        title: "Noul angajat e gata luni dimineață",
+        title: "Noul angajat e gata de lucru luni",
         bullets: [
-          "De la contract la tur — nimic nu lipsește",
-          "Documentele se anunță înainte să expire",
-          "Toți văd ce mai e de făcut",
+          "Lista de integrare a firmei — 13 puncte, fiecare cu dată și cu cine a bifat",
+          "Practica și contractul sunt două date diferite: concediul curge de la contract",
+          "Se vede dintr-o privire cui îi mai lipsește ceva",
         ],
       },
       {
         icon: "globe",
-        title: "Sună depoul — răspundeți în zece secunde",
+        title: "Mai multe puncte de lucru, o singură firmă",
         bullets: [
-          "Cine merge azi pe ce tur — se vede",
-          "Înlocuire în două clicuri",
-          "Planul nu mai trăiește doar în capul dvs.",
+          "Fiecare locație cu vehiculele, oamenii și cardurile ei — echipa rămâne comună",
+          "Mutați un vehicul sau un om: documentele, procesele-verbale și istoricul merg cu el",
+          "În antetul aplicației scrie în ce locație sunteți acum",
+        ],
+      },
+      {
+        icon: "package",
+        title: "Reclamații care nu se pierd pe chat",
+        bullets: [
+          "Numărul coletului, șoferul, tura, valoarea — într-un singur loc, nu în cinci grupuri",
+          "Statusul la beneficiar și cel intern, separat: vedeți ce mai așteaptă cineva",
+          "Se introduce din fotografie — inteligența artificială citește singură numărul și dauna",
+        ],
+      },
+      {
+        icon: "inspection",
+        title: "Fahrzeugkontrolle cu notă și semnătură",
+        bullets: [
+          "O dată la câteva luni prin mașină: dotare, stare, kilometraj",
+          "Triunghi, trusă, stingător — bifate, nu „parcă erau”",
+          "La următorul control dovada e deja pregătită",
+        ],
+      },
+      {
+        icon: "bell",
+        title: "Mementourile ajung la cine răspunde",
+        bullets: [
+          "Fiecare domeniu are responsabilul lui — termenul îi ajunge lui, nu tuturor",
+          "HU, asigurare, permis, UVV: o listă în loc de zece calendare",
+          "Gata înseamnă gata — rândul dispare, istoricul rămâne",
         ],
       },
     ],
@@ -891,6 +1020,22 @@ const ro: LandingCopy = {
     shotReadiness: "Centrul de pregătire",
     shotDocuments: "Registrul dovezilor",
     deadline: "Fără înscriere se poate circula doar până la 31.03.2027 — și doar dacă cererea a fost depusă și acceptată.",
+  },
+  tourplan: {
+    badge: "Planul săptămânii",
+    title: "Planul săptămânal se construiește singur — puneți doar înlocuirea.",
+    text: "Șoferul titular, vehiculul, concediul, concediul medical, FLEX și practicanții sunt de mult în fișe. Tabla compune săptămâna din ele și arată imediat ce zi a rămas neacoperită.",
+    bullets: [
+      "Lipsa o vedeți luni — nu vineri la șase dimineața",
+      "Atingeți celula: aplicația arată cine e liber exact în acele zile",
+      "Concediul și concediul medical vin din fișe — planul nu poate rămâne vechi",
+      "Ați pus un înlocuitor? Titularul e liber în ziua aceea, nu programat de două ori",
+      "Patru vederi ale aceleiași săptămâni: ture, șoferi, zi — și lista de perete, la tipar sau în Excel",
+      "Planul nu mai stă doar în capul dumneavoastră: dacă sunteți bolnav, firma merge mai departe",
+    ],
+    shotBoard: "Săptămâna dintr-o privire",
+    shotDay: "Neacoperit — și cine e liber",
+    shotSheet: "Listă de perete, la tipar",
   },
   midCta: {
     text: "Încă nu sunteți în Anbieterverzeichnis? Scrieți-ne — parcurgem împreună cele 32 de documente.",
@@ -937,14 +1082,13 @@ const ro: LandingCopy = {
       rows: [
         { icon: "truck", area: "Flotă", person: "Angajat 1" },
         { icon: "fuel", area: "Combustibil", person: "Angajat 2" },
-        { icon: "calendar", area: "Concedii & schimburi", person: "Angajat 3" },
+        { icon: "calendar", area: "Concedii", person: "Angajat 3" },
         { icon: "users", area: "Personal", person: "Angajat 4" },
-        { icon: "inspection", area: "Fahrzeugkontrolle (predare)", person: "Angajat 5" },
-        { icon: "wrench", area: "Atelier & magazie", person: "Angajat 6" },
-        { icon: "card", area: "Carduri de carburant", person: "Angajat 7" },
+        { icon: "inspection", area: "Daune", person: "Angajat 5" },
+        { icon: "wrench", area: "Reparații", person: "Angajat 6" },
+        { icon: "package", area: "Reclamații", person: "Angajat 7" },
         { icon: "shield", area: "Asigurări", person: "Angajat 8" },
-        { icon: "package", area: "Reclamații", person: "Angajat 9" },
-        { icon: "list", area: "Marktzugang", person: "Angajat 10" },
+        { icon: "list", area: "Marktzugang", person: "Angajat 9" },
       ],
       note: "Memento-urile ajung direct la persoana potrivită — nu la toți.",
     },
@@ -1025,7 +1169,7 @@ const en: LandingCopy = {
   meta: {
     title: "KEPwise — fleet, drivers and tours in one app",
     description:
-      "The app for parcel-logistics subcontractors: fleet, staff, workshop, fuel cards, insurance and the Bundesnetzagentur registration — mobile, in 6 languages.",
+      "The app for parcel-logistics subcontractors: the weekly tour plan, fleet, staff, workshop, fuel cards, insurance and the Bundesnetzagentur registration — mobile, several locations, 6 languages.",
   },
   header: { login: "Log in", app: "Open the app", cta: "Try 30 days" },
   hero: {
@@ -1034,7 +1178,7 @@ const en: LandingCopy = {
     title2: "Not a ",
     title2Accent: "pile of paper.",
     subtitle:
-      "Drivers, vehicles, workshop, fuel cards, insurance and the deadlines nobody else remembers — all in one place. No paper, no Excel, no 20 phone calls a day.",
+      "The weekly tour plan, drivers, vehicles, workshop, fuel cards, insurance and the deadlines nobody else remembers — all in one place. No paper, no Excel, no 20 phone calls a day.",
     cta: "Try 30 days",
     ctaNote: "The contract runs from day one; in the first 30 days you end it free of charge. From 5 vehicles.",
     ctaWhatsApp: "Ask us on WhatsApp",
@@ -1077,6 +1221,7 @@ const en: LandingCopy = {
       "The file already carries your data — fill the gaps, upload it back, done",
       "Typos show up before saving: IBAN, Steuer-ID and FIN are checked",
       "Got your own file? A PDF, a photo or someone else's Excel is read by the AI",
+      "Loaded the wrong file? An upload of our template rolls back completely — for 30 days",
     ],
     shotCaption: "Fill in the file — done",
   },
@@ -1126,29 +1271,56 @@ const en: LandingCopy = {
     more: [
       {
         icon: "calendar",
-        title: "Never two drivers on holiday at once again",
+        title: "Never two drivers on leave at once again",
         bullets: [
-          "Who drives this week is on one screen",
-          "Holiday gets entered, not phoned around",
-          "Sick call at six: the cover is visible at once",
+          "Who is away this week and next is at the top of the screen",
+          "The app counts the remaining leave — Mon–Fri or Mon–Sat, as it works for you",
+          "A six-a.m. sick call: entered, and the weekly plan knows it",
         ],
       },
       {
         icon: "users",
         title: "The new driver is ready on Monday",
         bullets: [
-          "From contract to tour — nothing missing",
-          "Documents speak up before they expire",
-          "Everyone sees what is still open",
+          "Your firm's onboarding list — 13 items, each with a date and a name",
+          "Internship and contract are two dates: leave counts from the contract",
+          "You see at a glance who is still missing something",
         ],
       },
       {
         icon: "globe",
-        title: "The depot calls — you answer in ten seconds",
+        title: "Several locations, one company",
         bullets: [
-          "Who drives which tour today is right there",
-          "Cover arranged in two clicks",
-          "The plan no longer lives only in your head",
+          "Each location with its own vans, people and cards — the team stays shared",
+          "Move a van or a person: documents, protocols and history move too",
+          "The app header says which location you are in right now",
+        ],
+      },
+      {
+        icon: "package",
+        title: "Claims that do not vanish into a chat",
+        bullets: [
+          "Parcel number, driver, tour, value — in one place instead of five groups",
+          "Client status and internal status kept apart: you see what someone is still waiting for",
+          "Entered from a photo — the AI reads the number and the damage itself",
+        ],
+      },
+      {
+        icon: "inspection",
+        title: "Vehicle check with a score and a signature",
+        bullets: [
+          "Every few months around the van: equipment, condition, mileage",
+          "Warning triangle, first-aid kit, extinguisher — ticked off, not remembered",
+          "At the next inspection the proof is already there",
+        ],
+      },
+      {
+        icon: "bell",
+        title: "Reminders reach the person in charge",
+        bullets: [
+          "Every area has its owner — the deadline goes to them, not to everyone",
+          "HU, insurance, licence, UVV: one list instead of ten calendars",
+          "Done is done — the line goes, the history stays",
         ],
       },
     ],
@@ -1181,6 +1353,22 @@ const en: LandingCopy = {
     shotReadiness: "Readiness centre",
     shotDocuments: "Certificate register",
     deadline: "Without the entry you may only operate until 31 March 2027 — and only if the application has been filed and accepted.",
+  },
+  tourplan: {
+    badge: "Weekly plan",
+    title: "The weekly plan builds itself — you only set the cover.",
+    text: "Regular driver, van, leave, sick note, FLEX and interns are already in the records. The board puts the week together from them and shows at once which day is still open.",
+    bullets: [
+      "You see the gap on Monday — not at six on Friday morning",
+      "Tap a cell: the app shows who is free on exactly those days",
+      "Leave and sick notes come from the records — the plan cannot go stale",
+      "Put someone in? The regular driver is free that day, not booked twice",
+      "Four views of one week: tours, drivers, day — and the wall sheet to print or as Excel",
+      "The plan no longer lives only in your head: if you are ill, the business keeps running",
+    ],
+    shotBoard: "The week at a glance",
+    shotDay: "Open — and who is free",
+    shotSheet: "Wall sheet to print",
   },
   midCta: {
     text: "Not in the Anbieterverzeichnis yet? Write to us — we will go through the 32 documents with you.",
@@ -1227,14 +1415,13 @@ const en: LandingCopy = {
       rows: [
         { icon: "truck", area: "Fleet", person: "Employee 1" },
         { icon: "fuel", area: "Fuel", person: "Employee 2" },
-        { icon: "calendar", area: "Holidays & shifts", person: "Employee 3" },
-        { icon: "users", area: "Staff", person: "Employee 4" },
-        { icon: "inspection", area: "Fahrzeugkontrolle (handover)", person: "Employee 5" },
-        { icon: "wrench", area: "Workshop & stock", person: "Employee 6" },
-        { icon: "card", area: "Fuel cards", person: "Employee 7" },
+        { icon: "calendar", area: "Leave", person: "Employee 3" },
+        { icon: "users", area: "HR", person: "Employee 4" },
+        { icon: "inspection", area: "Damage", person: "Employee 5" },
+        { icon: "wrench", area: "Repairs", person: "Employee 6" },
+        { icon: "package", area: "Claims", person: "Employee 7" },
         { icon: "shield", area: "Insurance", person: "Employee 8" },
-        { icon: "package", area: "Complaints", person: "Employee 9" },
-        { icon: "list", area: "Marktzugang", person: "Employee 10" },
+        { icon: "list", area: "Marktzugang", person: "Employee 9" },
       ],
       note: "Reminders go straight to the right person — not to everyone.",
     },
@@ -1315,7 +1502,7 @@ const tr: LandingCopy = {
   meta: {
     title: "KEPwise — filo, sürücüler ve turlar tek uygulamada",
     description:
-      "Paket lojistiğindeki taşeronlar için uygulama: filo, personel, atölye, yakıt kartları, sigortalar ve Bundesnetzagentur kaydı — mobil ve 6 dilde.",
+      "Paket lojistiğindeki taşeronlar için uygulama: haftalık tur planı, filo, personel, atölye, yakıt kartları, sigortalar ve Bundesnetzagentur kaydı — mobil, birden fazla lokasyon, 6 dil.",
   },
   header: { login: "Giriş", app: "Uygulamaya git", cta: "30 gün deneyin" },
   hero: {
@@ -1324,7 +1511,7 @@ const tr: LandingCopy = {
     title2: "Bir ",
     title2Accent: "kâğıt yığını değil.",
     subtitle:
-      "Şoförler, araçlar, atölye, yakıt kartları, sigortalar ve kimsenin aklında tutmadığı süreler — hepsi tek yerde. Kâğıt yok, Excel yok, günde 20 telefon yok.",
+      "Haftalık tur planı, şoförler, araçlar, atölye, yakıt kartları, sigortalar ve kimsenin aklında tutmadığı süreler — hepsi tek yerde. Kâğıt yok, Excel yok, günde 20 telefon yok.",
     cta: "30 gün deneyin",
     ctaNote: "Sözleşme ilk günden işler, ilk 30 günde ücretsiz sonlandırırsınız. 5 araçtan itibaren.",
     ctaWhatsApp: "WhatsApp'tan sorun",
@@ -1367,6 +1554,7 @@ const tr: LandingCopy = {
       "Dosya verilerinizle birlikte gelir — boşlukları tamamlayın, geri yükleyin, bitti",
       "Yazım hataları kaydetmeden önce belli olur: IBAN, Steuer-ID ve FIN denetlenir",
       "Kendi dosyanız mı var? PDF, fotoğraf ya da yabancı Excel'i yapay zekâ okur",
+      "Yanlış mı yüklediniz? Bizim şablonumuzla yapılan yükleme tamamen geri alınır — 30 gün boyunca",
     ],
     shotCaption: "Dosyayı doldurun — bitti",
   },
@@ -1416,29 +1604,56 @@ const tr: LandingCopy = {
     more: [
       {
         icon: "calendar",
-        title: "Bir daha asla iki şoför aynı anda izinde olmaz",
+        title: "Bir daha aynı anda iki şoför izinde olmaz",
         bullets: [
-          "Bu hafta kimin direksiyonda olduğu tek ekranda",
-          "İzin girilir, telefonla kovalanmaz",
-          "Altıda rapor: yerine geçen anında görünür",
+          "Bu hafta ve gelecek hafta kim yok — ekranın en üstünde",
+          "Kalan izni uygulama hesaplar: Pzt–Cum ya da Pzt–Cmt, sizde nasılsa",
+          "Sabah altıda hasta diye aradı: işaretlediniz, haftalık plan bunu biliyor",
         ],
       },
       {
         icon: "users",
-        title: "Yeni gelen pazartesi hazır",
+        title: "Yeni gelen pazartesi işe hazır",
         bullets: [
-          "Sözleşmeden tura kadar — hiçbir şey eksik kalmaz",
-          "Belgeler süresi dolmadan haber verir",
-          "Herkes neyin açık kaldığını görür",
+          "Firmanızın işe alım listesi — 13 madde, her birinde tarih ve kimin işaretlediği",
+          "Staj ve sözleşme iki ayrı tarih: izin sözleşmeden itibaren işler",
+          "Kimde ne eksik olduğu tek bakışta görünür",
         ],
       },
       {
         icon: "globe",
-        title: "Depo arıyor — on saniyede yanıtlıyorsunuz",
+        title: "Birden fazla lokasyon, tek firma",
         bullets: [
-          "Bugün kimin hangi turda olduğu görünür",
-          "Yerine geçen iki tıkla",
-          "Plan artık yalnızca sizin kafanızda yaşamıyor",
+          "Her lokasyonun kendi araçları, insanları ve kartları var — ekip ortak kalır",
+          "Aracı ya da çalışanı taşıyın: belgeler, tutanaklar ve geçmiş onunla gider",
+          "Uygulamanın başlığında şu an hangi lokasyonda olduğunuz yazar",
+        ],
+      },
+      {
+        icon: "package",
+        title: "Sohbette kaybolmayan şikâyetler",
+        bullets: [
+          "Paket numarası, şoför, tur, tutar — beş grup yerine tek yerde",
+          "Müşteri tarafındaki ve iç durum ayrı: kimin neyi beklediği görünür",
+          "Fotoğraftan girilir — yapay zekâ numarayı ve hasarı kendi okur",
+        ],
+      },
+      {
+        icon: "inspection",
+        title: "Notlu ve imzalı Fahrzeugkontrolle",
+        bullets: [
+          "Birkaç ayda bir aracın çevresinde: donanım, durum, kilometre",
+          "Reflektör, ilk yardım çantası, yangın söndürücü — «vardı herhalde» değil, işaretli",
+          "Bir sonraki denetimde belge hazır duruyor",
+        ],
+      },
+      {
+        icon: "bell",
+        title: "Hatırlatmalar sorumlusuna gider",
+        bullets: [
+          "Her alanın sorumlusu var — süre herkese değil, ona gider",
+          "HU, sigorta, ehliyet, UVV: on takvim yerine tek liste",
+          "Yapıldıysa yapıldı — satır gider, geçmiş kalır",
         ],
       },
     ],
@@ -1471,6 +1686,22 @@ const tr: LandingCopy = {
     shotReadiness: "Hazırlık merkezi",
     shotDocuments: "Belge kaydı",
     deadline: "Kayıt olmadan yalnızca 31.03.2027'ye kadar çalışılabilir — o da başvuru verilmiş ve kabul edilmişse.",
+  },
+  tourplan: {
+    badge: "Haftalık plan",
+    title: "Haftalık plan kendini kurar — siz yalnızca yedeği koyarsınız.",
+    text: "Asıl şoför, araç, izin, rapor, FLEX ve stajyerler zaten kartlarda duruyor. Pano haftayı bunlardan kurar ve hangi günün hâlâ açık olduğunu hemen gösterir.",
+    bullets: [
+      "Boşluğu pazartesi görürsünüz — cuma sabahı altıda değil",
+      "Hücreye dokunun: uygulama tam o günlerde kimin boş olduğunu gösterir",
+      "İzin ve rapor kartlardan gelir — plan eskiyemez",
+      "Yedek koydunuz mu? Asıl şoför o gün boştur, iki kez planlanmaz",
+      "Aynı haftanın dört görünümü: turlar, şoförler, gün — ve duvar listesi, yazdırmak için ya da Excel olarak",
+      "Plan artık yalnızca sizin aklınızda değil: siz hastalansanız da işletme yürür",
+    ],
+    shotBoard: "Hafta tek bakışta",
+    shotDay: "Açık — ve kim boş",
+    shotSheet: "Yazdırılacak duvar listesi",
   },
   midCta: {
     text: "Henüz Anbieterverzeichnis'te değil misiniz? Yazın — 32 belgeyi birlikte geçelim.",
@@ -1517,14 +1748,13 @@ const tr: LandingCopy = {
       rows: [
         { icon: "truck", area: "Filo", person: "Çalışan 1" },
         { icon: "fuel", area: "Yakıt", person: "Çalışan 2" },
-        { icon: "calendar", area: "İzin & vardiya", person: "Çalışan 3" },
+        { icon: "calendar", area: "İzinler", person: "Çalışan 3" },
         { icon: "users", area: "Personel", person: "Çalışan 4" },
-        { icon: "inspection", area: "Fahrzeugkontrolle (devir)", person: "Çalışan 5" },
-        { icon: "wrench", area: "Atölye & depo", person: "Çalışan 6" },
-        { icon: "card", area: "Yakıt kartları", person: "Çalışan 7" },
+        { icon: "inspection", area: "Hasar", person: "Çalışan 5" },
+        { icon: "wrench", area: "Onarım", person: "Çalışan 6" },
+        { icon: "package", area: "Şikayetler", person: "Çalışan 7" },
         { icon: "shield", area: "Sigortalar", person: "Çalışan 8" },
-        { icon: "package", area: "Şikâyetler", person: "Çalışan 9" },
-        { icon: "list", area: "Marktzugang", person: "Çalışan 10" },
+        { icon: "list", area: "Marktzugang", person: "Çalışan 9" },
       ],
       note: "Hatırlatmalar doğrudan doğru kişiye gider — herkese değil.",
     },
@@ -1605,7 +1835,7 @@ const pl: LandingCopy = {
   meta: {
     title: "KEPwise — flota, kierowcy i trasy w jednej aplikacji",
     description:
-      "Aplikacja dla podwykonawców w logistyce paczkowej: flota, kadry, warsztat, karty paliwowe, ubezpieczenia i wpis do Bundesnetzagentur — mobilnie, w 6 językach.",
+      "Aplikacja dla podwykonawców w logistyce paczkowej: tygodniowy plan tras, flota, kadry, warsztat, karty paliwowe, ubezpieczenia i wpis do Bundesnetzagentur — mobilnie, kilka lokalizacji, 6 języków.",
   },
   header: { login: "Zaloguj się", app: "Do aplikacji", cta: "Test 30 dni" },
   hero: {
@@ -1614,7 +1844,7 @@ const pl: LandingCopy = {
     title2: "Nie ",
     title2Accent: "stos papierów.",
     subtitle:
-      "Kierowcy, pojazdy, warsztat, karty paliwowe, ubezpieczenia i terminy, o których nikt inny nie pamięta — wszystko w jednym miejscu. Bez papierków, bez Excela, bez 20 telefonów dziennie.",
+      "Tygodniowy plan tras, kierowcy, pojazdy, warsztat, karty paliwowe, ubezpieczenia i terminy, o których nikt inny nie pamięta — wszystko w jednym miejscu. Bez papierków, bez Excela, bez 20 telefonów dziennie.",
     cta: "Test 30 dni",
     ctaNote: "Umowa działa od pierwszego dnia, w pierwszych 30 dniach rozwiązujecie ją bezpłatnie. Od 5 pojazdów.",
     ctaWhatsApp: "Zapytaj na WhatsAppie",
@@ -1657,6 +1887,7 @@ const pl: LandingCopy = {
       "Plik przychodzi już z waszymi danymi — uzupełnić, wgrać z powrotem, gotowe",
       "Literówki widać przed zapisem: IBAN, Steuer-ID i FIN są sprawdzane",
       "Własny plik? PDF, zdjęcie albo obcy Excel przeczyta SI",
+      "Wgraliście nie to? Import z naszego szablonu cofa się w całości — przez 30 dni",
     ],
     shotCaption: "Wypełnić plik — gotowe",
   },
@@ -1708,27 +1939,54 @@ const pl: LandingCopy = {
         icon: "calendar",
         title: "Nigdy więcej dwóch kierowców na urlopie naraz",
         bullets: [
-          "Kto jeździ w tym tygodniu — na jednym ekranie",
-          "Urlop się wpisuje, a nie obdzwania",
-          "Zwolnienie o szóstej: zastępstwo widać od razu",
+          "Kogo nie ma w tym i przyszłym tygodniu — na górze ekranu",
+          "Resztę urlopu liczy aplikacja: pn–pt albo pn–sob, jak u was obowiązuje",
+          "Zadzwonił o szóstej, że choruje: wpisane, a plan tygodnia już o tym wie",
         ],
       },
       {
         icon: "users",
-        title: "Nowy jest gotowy w poniedziałek",
+        title: "Nowy jest gotowy do pracy w poniedziałek",
         bullets: [
-          "Od umowy do trasy — nic nie ginie",
-          "Dokumenty odzywają się, zanim stracą ważność",
-          "Każdy widzi, co jeszcze zostało",
+          "Lista przyjęcia waszej firmy — 13 punktów, każdy z datą i nazwiskiem",
+          "Praktyka i umowa to dwie różne daty: urlop liczy się od umowy",
+          "Od razu widać, komu czego brakuje",
         ],
       },
       {
         icon: "globe",
-        title: "Dzwoni depot — odpowiadacie w dziesięć sekund",
+        title: "Kilka lokalizacji, jedna firma",
         bullets: [
-          "Kto dziś na której trasie — widać",
-          "Zastępstwo w dwa kliknięcia",
-          "Plan nie żyje już tylko w waszej głowie",
+          "Każda lokalizacja ma swoje pojazdy, ludzi i karty — zespół pozostaje wspólny",
+          "Przenosicie pojazd albo człowieka: dokumenty, protokoły i historia jadą z nim",
+          "W nagłówku aplikacji widać, w której lokalizacji jesteście",
+        ],
+      },
+      {
+        icon: "package",
+        title: "Reklamacje, które nie giną w czacie",
+        bullets: [
+          "Numer paczki, kierowca, trasa, kwota — w jednym miejscu, nie w pięciu grupach",
+          "Status u zleceniodawcy i wewnętrzny osobno: widać, na co ktoś jeszcze czeka",
+          "Zakładane ze zdjęcia — sztuczna inteligencja sama odczytuje numer i uszkodzenie",
+        ],
+      },
+      {
+        icon: "inspection",
+        title: "Fahrzeugkontrolle z oceną i podpisem",
+        bullets: [
+          "Co kilka miesięcy dookoła auta: wyposażenie, stan, przebieg",
+          "Trójkąt, apteczka, gaśnica — odhaczone, a nie „chyba były”",
+          "Przy następnej kontroli dowód już leży gotowy",
+        ],
+      },
+      {
+        icon: "bell",
+        title: "Przypomnienia trafiają do odpowiedzialnego",
+        bullets: [
+          "Każdy obszar ma swojego opiekuna — termin idzie do niego, nie do wszystkich",
+          "HU, ubezpieczenie, prawo jazdy, UVV: jedna lista zamiast dziesięciu kalendarzy",
+          "Zrobione to zrobione — wiersz znika, historia zostaje",
         ],
       },
     ],
@@ -1761,6 +2019,22 @@ const pl: LandingCopy = {
     shotReadiness: "Centrum gotowości",
     shotDocuments: "Rejestr zaświadczeń",
     deadline: "Bez wpisu wolno jeździć tylko do 31.03.2027 — i to wyłącznie, gdy wniosek złożono i przyjęto.",
+  },
+  tourplan: {
+    badge: "Plan tygodnia",
+    title: "Plan tygodnia układa się sam — ustawiacie tylko zastępstwo.",
+    text: "Stały kierowca, pojazd, urlop, zwolnienie, FLEX i praktykanci są już w kartach. Tablica składa z nich tydzień i od razu pokazuje, który dzień jest wciąż otwarty.",
+    bullets: [
+      "Lukę widzicie w poniedziałek — nie w piątek o szóstej rano",
+      "Dotknięcie pola: aplikacja pokazuje, kto jest wolny dokładnie w te dni",
+      "Urlop i zwolnienie przychodzą z kart — plan nie może się zdezaktualizować",
+      "Wstawiliście zastępstwo? Stały kierowca jest tego dnia wolny, a nie zaplanowany dwa razy",
+      "Cztery widoki jednego tygodnia: trasy, kierowcy, dzień — i lista na ścianę, do druku lub jako Excel",
+      "Plan nie żyje już tylko w waszej głowie: gdy zachorujecie, firma pracuje dalej",
+    ],
+    shotBoard: "Tydzień na jednym ekranie",
+    shotDay: "Otwarte — i kto wolny",
+    shotSheet: "Lista na ścianę do druku",
   },
   midCta: {
     text: "Jeszcze nie ma was w Anbieterverzeichnis? Napiszcie — przejdziemy przez 32 dokumenty razem.",
@@ -1807,14 +2081,13 @@ const pl: LandingCopy = {
       rows: [
         { icon: "truck", area: "Flota", person: "Pracownik 1" },
         { icon: "fuel", area: "Paliwo", person: "Pracownik 2" },
-        { icon: "calendar", area: "Urlopy i zmiany", person: "Pracownik 3" },
+        { icon: "calendar", area: "Urlopy", person: "Pracownik 3" },
         { icon: "users", area: "Kadry", person: "Pracownik 4" },
-        { icon: "inspection", area: "Fahrzeugkontrolle (przekazanie)", person: "Pracownik 5" },
-        { icon: "wrench", area: "Warsztat i magazyn", person: "Pracownik 6" },
-        { icon: "card", area: "Karty paliwowe", person: "Pracownik 7" },
+        { icon: "inspection", area: "Uszkodzenia", person: "Pracownik 5" },
+        { icon: "wrench", area: "Naprawy", person: "Pracownik 6" },
+        { icon: "package", area: "Reklamacje", person: "Pracownik 7" },
         { icon: "shield", area: "Ubezpieczenia", person: "Pracownik 8" },
-        { icon: "package", area: "Reklamacje", person: "Pracownik 9" },
-        { icon: "list", area: "Marktzugang", person: "Pracownik 10" },
+        { icon: "list", area: "Marktzugang", person: "Pracownik 9" },
       ],
       note: "Przypomnienia trafiają prosto do właściwej osoby — nie do wszystkich.",
     },

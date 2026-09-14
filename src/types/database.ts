@@ -135,7 +135,10 @@ export type ResponsibilityCategory =
   | "hr"
   | "scheduling"
   | "fuel"
-  | "compliance";
+  | "compliance"
+  // Полисы открывает отдельное право `insurance` — значит и ответственный за них
+  // отдельный, иначе напоминание о Kündigungsfrist не видит никто (139).
+  | "insurance";
 
 export const RESPONSIBILITY_CATEGORIES: ResponsibilityCategory[] = [
   "fleet",
@@ -145,6 +148,7 @@ export const RESPONSIBILITY_CATEGORIES: ResponsibilityCategory[] = [
   "hr",
   "scheduling",
   "fuel",
+  "insurance",
   "compliance",
 ];
 

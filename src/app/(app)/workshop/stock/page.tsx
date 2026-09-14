@@ -94,7 +94,13 @@ export default async function WorkshopStockPage({
 
       <ModelFilter models={models} value={sp.model ?? ""} />
 
-      <StockSections items={visible} vehicles={vehicles} canEdit={canEdit} />
+      {/* Под фильтром по модели пустой список — это не «склад пуст». */}
+      <StockSections
+        items={visible}
+        vehicles={vehicles}
+        canEdit={canEdit}
+        emptyLabelKey={model ? "wsNoItemsForModel" : "wsNoItems"}
+      />
 
       {canEdit && !showArchived && (
         <Link
