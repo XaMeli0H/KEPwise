@@ -51,6 +51,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    docFileUploaded: "Datei hochgeladen",
     dismissalScanNotSaved: "Scan nicht gespeichert — füge ihn unter Dokumente manuell hinzu",
     dismissalScan: "Scan des Dokuments (optional)",
     dismissEmployee: "Mitarbeiter kündigen",
@@ -2223,6 +2224,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    docFileUploaded: "Файл загружен",
     dismissalScanNotSaved: "Скан не сохранился — добавь его в документах вручную",
     dismissalScan: "Скан документа (необязательно)",
     dismissEmployee: "Уволить сотрудника",
@@ -4395,6 +4397,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    docFileUploaded: "Fișier încărcat",
     dismissalScanNotSaved: "Scanarea nu s-a salvat — adaug-o manual la documente",
     dismissalScan: "Scanare document (opțional)",
     dismissEmployee: "Încetează contractul angajatului",
@@ -6567,6 +6570,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    docFileUploaded: "File uploaded",
     dismissalScanNotSaved: "Scan wasn't saved — add it under documents manually",
     dismissalScan: "Document scan (optional)",
     dismissEmployee: "Dismiss employee",
@@ -8739,6 +8743,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    docFileUploaded: "Dosya yüklendi",
     dismissalScanNotSaved: "Tarama kaydedilmedi — belgelere elle ekle",
     dismissalScan: "Belge taraması (isteğe bağlı)",
     dismissEmployee: "Çalışanın işine son ver",
@@ -10911,6 +10916,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    docFileUploaded: "Plik przesłany",
     dismissalScanNotSaved: "Skan się nie zapisał — dodaj go ręcznie w dokumentach",
     dismissalScan: "Skan dokumentu (opcjonalnie)",
     dismissEmployee: "Zwolnij pracownika",

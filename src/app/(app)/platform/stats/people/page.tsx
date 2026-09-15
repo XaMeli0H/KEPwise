@@ -1,6 +1,6 @@
 import { requirePlatformPage } from "@/lib/auth/platform-page";
 import { getCompanies, getPeopleOfCompany, getPersonDay, getUserDayOnline } from "@/lib/activity/query";
-import { formatOnlineMinutes, groupByHour, pathLabelKey, todayInStatsTz } from "@/lib/activity/aggregate";
+import { formatOnlineMinutes, groupByHour, isCalendarDay, pathLabelKey, todayInStatsTz } from "@/lib/activity/aggregate";
 import { describeEvent } from "@/lib/activity/event-labels";
 import { formatTime } from "@/lib/i18n/datetime";
 import { t, tFormat } from "@/lib/i18n/messages";
@@ -18,7 +18,8 @@ export default async function StatsPeoplePage({
   if (!gate.ok) return gate.screen;
   const { locale } = gate;
   const sp = await searchParams;
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(sp.day ?? "") ? sp.day! : todayInStatsTz();
+  // Строгий календарный день: 2026-08-32 проходил регулярку и уходил в запрос.
+  const day = isCalendarDay(sp.day) ? sp.day : todayInStatsTz();
   const companies = await getCompanies(30);
   const company = companies.find((c) => c.company_id === sp.company) ?? null;
   const people = company ? await getPeopleOfCompany(company.company_id) : [];

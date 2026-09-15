@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requirePlatformPage } from "@/lib/auth/platform-page";
 import { getAccounts, getAccountsDay, getOnline, getPeaks } from "@/lib/activity/query";
-import { formatOnlineMinutes, pathLabelKey, shiftDayIso, todayInStatsTz } from "@/lib/activity/aggregate";
+import { formatOnlineMinutes, isCalendarDay, pathLabelKey, shiftDayIso, todayInStatsTz } from "@/lib/activity/aggregate";
 import { SAMPLES_RETENTION_DAYS } from "@/lib/activity/sweep";
 import { formatDate, formatDateTime, formatTime } from "@/lib/i18n/datetime";
 import { t } from "@/lib/i18n/messages";
@@ -28,7 +28,7 @@ export default async function StatsPeoplePage({
   // уже нет. Некорректный или вышедший за окно день молча откатываем на сегодня,
   // а не показываем страницу с заведомо пустым результатом.
   const minDay = shiftDayIso(today, -(SAMPLES_RETENTION_DAYS - 1));
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(sp.day ?? "") && sp.day! >= minDay && sp.day! <= today ? sp.day! : today;
+  const day = isCalendarDay(sp.day) && sp.day >= minDay && sp.day <= today ? sp.day : today;
   const [online, peaks, accounts, dayOnline] = await Promise.all([
     getOnline(), getPeaks(7), getAccounts(days), getAccountsDay(day),
   ]);

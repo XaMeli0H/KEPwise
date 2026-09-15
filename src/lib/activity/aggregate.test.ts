@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   dayBounds, displayName, formatOnlineMinutes, groupByHour, isOnline, onlineByUser,
-  pathLabelKey, shiftDayIso, todayInStatsTz,
+  isCalendarDay, pathLabelKey, shiftDayIso, todayInStatsTz,
 } from "./aggregate";
 import type { UsageEvent } from "@/types/database";
 
@@ -133,5 +133,23 @@ describe("shiftDayIso", () => {
     expect(shiftDayIso("2026-09-15", -29)).toBe("2026-08-17");
     expect(shiftDayIso("2026-01-01", -1)).toBe("2025-12-31");
     expect(shiftDayIso("2026-09-15", 0)).toBe("2026-09-15");
+  });
+});
+
+describe("isCalendarDay", () => {
+  it("настоящий календарный день — да, лексически похожий несуществующий — нет", () => {
+    expect(isCalendarDay("2026-02-28")).toBe(true);
+    expect(isCalendarDay("2028-02-29")).toBe(true);
+    expect(isCalendarDay("2026-02-29")).toBe(false);
+    expect(isCalendarDay("2026-08-32")).toBe(false);
+    expect(isCalendarDay("2026-13-01")).toBe(false);
+    expect(isCalendarDay("2026-00-10")).toBe(false);
+  });
+
+  it("не формат ГГГГ-ММ-ДД или пусто — нет", () => {
+    expect(isCalendarDay("2026-8-1")).toBe(false);
+    expect(isCalendarDay("2026-08-01T00:00")).toBe(false);
+    expect(isCalendarDay("")).toBe(false);
+    expect(isCalendarDay(undefined)).toBe(false);
   });
 });

@@ -38,9 +38,16 @@ export function useDocumentUpload(orgId: string, employeeId: string, currentPath
     }
   };
 
-  /** Подсказка под полем: статус загрузки, ошибка или общая подсказка. */
-  const statusText = (idleHint: string) =>
-    state === "uploading" ? t("docFileUploading") : state === "done" ? t("docFileReady") : (error ?? idleHint);
+  /**
+   * Подсказка под полем: статус загрузки, ошибка или общая подсказка. `readyText` —
+   * когда «теперь сохрани» не к месту (при увольнении кнопка называется иначе).
+   */
+  const statusText = (idleHint: string, readyText?: string) =>
+    state === "uploading"
+      ? t("docFileUploading")
+      : state === "done"
+        ? (readyText ?? t("docFileReady"))
+        : (error ?? idleHint);
 
   return { path, state, error, onChange, statusText };
 }

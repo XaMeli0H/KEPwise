@@ -1,8 +1,7 @@
 // Строка employee_documents — одна сборка для ручного добавления документа и
 // для скана при увольнении. Чистая логика: без клиента базы и без сессии.
-import { t } from "@/lib/i18n/messages";
 import type { DocumentType, TerminationType } from "@/types/database";
-import { TERMINATION_KEY, isTerminationType } from "./termination";
+import { TERMINATION_DE_TERM, isTerminationType } from "./termination";
 
 export type EmployeeDocumentInput = {
   doc_type: DocumentType;
@@ -41,7 +40,7 @@ export function dismissalScanInput(
 ): EmployeeDocumentInput {
   return {
     doc_type: "other",
-    number: isTerminationType(type) ? t("de", TERMINATION_KEY[type]) : null,
+    number: isTerminationType(type) ? TERMINATION_DE_TERM[type] : null,
     issued_on: dismissedOn,
     file_path: filePath,
   };

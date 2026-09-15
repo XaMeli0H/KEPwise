@@ -82,7 +82,7 @@ export async function addEmployeeDocument(input: EmployeeDocumentInput & { emplo
     .single();
   if (error) {
     await trackAction(session, "addEmployeeDocument", "error:db");
-    throw new Error(error.message);
+    throw new ActionError(explainDbError(error));
   }
 
   await recordAuditEvent({

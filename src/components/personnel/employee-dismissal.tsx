@@ -50,7 +50,7 @@ export function EmployeeDismissal({
         type="button"
         variant="secondary"
         aria-expanded={open}
-        aria-controls="employee-dismissal-step"
+        aria-controls={open ? "employee-dismissal-step" : undefined}
         onClick={() => (open ? close() : setOpen(true))}
         className="w-full border border-danger/40 bg-transparent! text-danger!"
         hidden={open}
@@ -167,14 +167,14 @@ function DismissalStep({
           className={DOCUMENT_FILE_INPUT_CLASS}
         />
         <p className="mt-1 text-[11px] text-muted-foreground" aria-live="polite">
-          {upload.state === "error" ? <span className="text-danger">{upload.error}</span> : upload.statusText(t("docFileHint"))}
+          {upload.state === "error" ? <span className="text-danger">{upload.error}</span> : upload.statusText(t("docFileHint"), t("docFileUploaded"))}
         </p>
       </div>
 
       <p className="text-[11px] leading-snug text-muted-foreground">{t("terminateHint")}</p>
 
       {error && (
-        <p role="status" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}

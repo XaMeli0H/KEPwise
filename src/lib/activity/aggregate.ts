@@ -171,6 +171,19 @@ export function formatOnlineMinutes(min: number): string {
  * входной день уже готов заранее (`todayInStatsTz`), здесь только сдвиг даты
  * средствами `Date.UTC`, без обращения к часовому поясу и без «сейчас».
  */
+/**
+ * Строка — настоящий календарный день ГГГГ-ММ-ДД: 2026-08-32 и 2026-02-29 отпадают.
+ * Проверка — круг через Date.UTC: несуществующий день «переезжает» на следующий
+ * месяц, и y/m/d расходятся. Пояс не участвует — это разбор строки, не «сегодня».
+ */
+export function isCalendarDay(s: string | null | undefined): s is string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s ?? "");
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
 export function shiftDayIso(dayIso: string, deltaDays: number): string {
   const [y, m, d] = dayIso.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
