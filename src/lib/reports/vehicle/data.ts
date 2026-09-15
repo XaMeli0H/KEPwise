@@ -1,0 +1,81 @@
+// Сырые данные досье машины (спек § 6, § 8). Каждый тип строки — ровно колонки,
+// которые выбирает сборщик (collect-server.ts); nullability сверена с локальной
+// базой 15.09. Метки времени (timestamptz) — как пришли из базы: перевод в
+// календарный день компании делают построители разделов, не сборщик.
+import type { PersonRow } from "@/lib/reports/people";
+import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
+
+export type VehicleRow = {
+  id: string; organization_id: string; fleet_number: string; plate_number: string;
+  make: string; model: string; year: number | null; vin: string | null; current_odometer: number;
+  status: string; fuel_type: "diesel" | "petrol" | "electric"; assigned_employee_id: string | null;
+  is_archived: boolean; archived_at: string | null; created_at: string;
+};
+export type AssignmentRow = { id: string; employee_id: string; assigned_at: string; released_at: string | null; start_known: boolean };
+export type HandoverRow = {
+  id: string; from_employee_id: string | null; to_employee_id: string | null; odometer_km: number;
+  reason: string; reason_note: string | null; fuel_percent: number | null; submitted_at: string | null;
+};
+/** Подпись акта передачи или осмотра; parent_id — handover_id или inspection_id. */
+export type SignatureRow = { id: string; parent_id: string; role: string; signer_employee_id: string | null; signature_path: string; signed_at: string };
+export type HandoverPhotoRow = { id: string; handover_id: string; photo_path: string; note: string | null };
+export type DamageInspectionRow = { id: string; status: string; created_at: string; submitted_at: string | null };
+export type DamageMarkRow = {
+  id: string; inspection_id: string; view: string; zone_id: string; label: string; severity: string | null;
+  comment: string | null; photo_url: string | null; damage_type: string | null; mark_kind: string | null; points: unknown;
+};
+export type CompletionRow = {
+  inspection_id: string; fault: "ours" | "third_party" | "unknown"; culprit_employee_id: string | null;
+  other_party_name: string; other_party_plate: string; other_party_insurer: string; repair_cost_estimate: number | null;
+};
+export type DamageRepairRow = { id: string; repaired_at: string; actual_cost: number | null; note: string | null; mark_ids: string[] };
+export type OdometerRow = { odometer: number; recorded_at: string; source: "manual" | "telematics" | "handover" };
+export type RepairRow = {
+  id: string; occurred_on: string; description: string; status: string; labor_cost: number; odometer: number | null;
+  invoice_number: string; is_external: boolean; service_name: string;
+};
+export type RepairPartRow = { repair_id: string; name: string; cost: number };
+export type FuelRow = { period_month: string; odometer: number | null; liters: number };
+export type DocumentRow = { doc_type: string; number: string | null; issued_on: string | null; expires_on: string | null; file_path: string | null };
+export type PolicyRow = {
+  id: string; organization_id: string; scope: "company" | "fleet" | "vehicle"; vehicle_id: string | null; kind: string;
+  insurer: string; policy_number: string; starts_on: string | null; expires_on: string | null;
+  status: "active" | "cancelled" | "expired"; coverage_amount: number | null; deductible: number | null;
+};
+export type CheckRow = { inspected_on: string; odometer: number | null; condition: number | null; notes: string };
+export type StatusEventRow = { previous_status: string | null; new_status: string; event_type: string; created_at: string };
+/** Переезд между локациями: from/to — id организаций из ответа move_vehicle_to_location. */
+export type MoveRow = { created_at: string; from: string | null; to: string | null };
+
+export type VehicleDossierData = {
+  vehicle: VehicleRow;
+  company: { id: string; name: string; timezone: string };
+  /** id организации компании → имя локации (для переездов и полисов парка). */
+  locationNames: Map<string, string>;
+  people: PersonRow[];
+  assignments: AssignmentRow[];
+  handovers: HandoverRow[];
+  handoverSignatures: SignatureRow[];
+  handoverPhotos: HandoverPhotoRow[];
+  handoverHashes: { handover_id: string; report_html_sha256: string }[];
+  inspections: DamageInspectionRow[];
+  marks: DamageMarkRow[];
+  completions: CompletionRow[];
+  damageSignatures: SignatureRow[];
+  damageRepairs: DamageRepairRow[];
+  damageHashes: { inspection_id: string | null; sha256: string }[];
+  odometer: OdometerRow[];
+  repairs: RepairRow[];
+  repairParts: RepairPartRow[];
+  servicePlanItems: ServicePlanItem[];
+  servicePoints: VehicleServicePoint[];
+  fuel: FuelRow[];
+  /** Последний итог месяца до начала периода — для расхода первого месяца. */
+  fuelBefore: FuelRow | null;
+  documents: DocumentRow[];
+  policies: PolicyRow[];
+  checks: CheckRow[];
+  statusEvents: StatusEventRow[];
+  moves: MoveRow[];
+  importRolledBack: boolean;
+};

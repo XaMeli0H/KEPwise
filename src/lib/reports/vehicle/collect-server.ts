@@ -1,0 +1,171 @@
+// Сборщик досье машины (спек § 8). Сервисный ключ, ПОСЛЕ гарда canExportReports.
+// Граница — только здесь: RLS обойдён, и других защит у этих запросов нет.
+// - Машина ищется в разрешённых локациях (scope.orgIds) — первым запросом.
+// - Дочерние строки машины фильтруются по организации САМОЙ машины: переезд (132,
+//   150) переписывает organization_id у всех таблиц машины и у их дочерних таблиц,
+//   поэтому история машины целиком живёт в её текущей локации.
+// - Исключения: имена сотрудников, имена локаций, журнал переездов и снимки импорта —
+//   по организациям компании; регламент — по company_id; полисы парка — по
+//   разрешённым локациям (полис парка той локации, где машина числилась раньше).
+// Метки времени отдаются сырыми; период по timestamptz фильтруют построители.
+// Любая ошибка запроса — исключение: частичное досье выглядело бы целым.
+import { readAll } from "@/lib/supabase/paged";
+import type { createAdminClient } from "@/lib/supabase/admin";
+import type { PersonRow } from "@/lib/reports/people";
+import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
+import type { DossierParams } from "./params";
+import type {
+  AssignmentRow, CheckRow, CompletionRow, DamageInspectionRow, DamageMarkRow, DocumentRow, FuelRow,
+  HandoverPhotoRow, HandoverRow, MoveRow, OdometerRow, PolicyRow, RepairPartRow, RepairRow, SignatureRow,
+  StatusEventRow, VehicleDossierData, VehicleRow,
+} from "./data";
+
+export type AdminDb = ReturnType<typeof createAdminClient>;
+export type DossierScope = { orgIds: string[]; companyId: string };
+
+type Rows = { data: unknown[] | null; error: { message: string } | null };
+type Row = Record<string, unknown>;
+
+/** Две записи одного переезда (журнал обеих локаций) пишутся почти одновременно. */
+const MOVE_TWIN_MS = 10_000;
+
+export function dedupeMoves(rows: { created_at: string; payload: Row | null }[]): MoveRow[] {
+  const out: MoveRow[] = [];
+  const sorted = [...rows].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  for (const m of sorted) {
+    const from = typeof m.payload?.from === "string" ? m.payload.from : null;
+    const to = typeof m.payload?.to === "string" ? m.payload.to : null;
+    const prev = out[out.length - 1];
+    // Близнец — тот же маршрут в пределах секунд. Обратный переезд (to → from) —
+    // другой маршрут; повтор того же маршрута без обратного невозможен (same_location).
+    if (prev && prev.from === from && prev.to === to && Date.parse(m.created_at) - Date.parse(prev.created_at) < MOVE_TWIN_MS) continue;
+    out.push({ created_at: m.created_at, from, to });
+  }
+  return out;
+}
+
+export async function collectVehicleDossier(db: AdminDb, scope: DossierScope, params: DossierParams): Promise<VehicleDossierData | null> {
+  const { data: vehicle, error: vehicleError } = await db
+    .from("vehicles")
+    .select("id, organization_id, fleet_number, plate_number, make, model, year, vin, current_odometer, status, fuel_type, assigned_employee_id, is_archived, archived_at, created_at")
+    .eq("id", params.vehicleId)
+    .in("organization_id", scope.orgIds)
+    .maybeSingle();
+  if (vehicleError) throw new Error(`dossier: vehicles: ${vehicleError.message}`);
+  if (!vehicle) return null;
+  const org = vehicle.organization_id as string;
+  const vid = vehicle.id as string;
+  const page = (build: (from: number, to: number) => PromiseLike<Rows>) => readAll<unknown>(build);
+  const none: Promise<Rows> = Promise.resolve({ data: [], error: null });
+  const must = <T,>(table: string, r: Rows): T[] => {
+    if (r.error) throw new Error(`dossier: ${table}: ${r.error.message}`);
+    return (r.data ?? []) as T[];
+  };
+
+  // Первый круг: машина и компания. Организации компании — не растущая таблица.
+  const [companyOrgs, assignments, handovers, inspections, odometer, repairs, fuel, documents, policies, checks, statusEvents, points, dRepairs] = await Promise.all([
+    db.from("organizations").select("id, name, location_name, parent_id, timezone").or(`id.eq.${scope.companyId},parent_id.eq.${scope.companyId}`),
+    page((f, t) => db.from("vehicle_assignments").select("id, employee_id, assigned_at, released_at, start_known").eq("organization_id", org).eq("vehicle_id", vid).order("assigned_at").order("id").range(f, t)),
+    page((f, t) => db.from("vehicle_handovers").select("id, from_employee_id, to_employee_id, odometer_km, reason, reason_note, fuel_percent, submitted_at").eq("organization_id", org).eq("vehicle_id", vid).eq("status", "submitted").order("submitted_at").order("id").range(f, t)),
+    page((f, t) => db.from("vehicle_damage_inspections").select("id, status, created_at, submitted_at").eq("organization_id", org).eq("vehicle_id", vid).neq("status", "draft").order("created_at").order("id").range(f, t)),
+    page((f, t) => db.from("vehicle_odometer_entries").select("odometer, recorded_at, source").eq("organization_id", org).eq("vehicle_id", vid).order("recorded_at").order("id").range(f, t)),
+    page((f, t) => db.from("repairs").select("id, occurred_on, description, status, labor_cost, odometer, invoice_number, is_external, service_name").eq("organization_id", org).eq("vehicle_id", vid).order("occurred_on").order("id").range(f, t)),
+    page((f, t) => db.from("fuel_entries").select("period_month, odometer, liters").eq("organization_id", org).eq("vehicle_id", vid).order("period_month").order("id").range(f, t)),
+    page((f, t) => db.from("vehicle_documents").select("doc_type, number, issued_on, expires_on, file_path").eq("organization_id", org).eq("vehicle_id", vid).order("issued_on").order("id").range(f, t)),
+    // Полисы машины и полисы парка разрешённых локаций; какие из них относятся к
+    // машине по времени и локации — решает построитель раздела.
+    page((f, t) => db.from("insurance_policies").select("id, organization_id, scope, vehicle_id, kind, insurer, policy_number, starts_on, expires_on, status, coverage_amount, deductible").in("organization_id", scope.orgIds).or(`vehicle_id.eq.${vid},scope.eq.fleet`).order("starts_on").order("id").range(f, t)),
+    page((f, t) => db.from("vehicle_inspections").select("inspected_on, odometer, condition, notes").eq("organization_id", org).eq("vehicle_id", vid).order("inspected_on").order("id").range(f, t)),
+    page((f, t) => db.from("vehicle_status_events").select("previous_status, new_status, event_type, created_at").eq("organization_id", org).eq("vehicle_id", vid).order("created_at").order("id").range(f, t)),
+    // Регламент живёт на компании (143): точки машины — по company_id, у переезда не переносятся.
+    page((f, t) => db.from("vehicle_service_points").select("*").eq("company_id", scope.companyId).eq("vehicle_id", vid).order("item_id").range(f, t)),
+    page((f, t) => db.from("vehicle_damage_repairs").select("id, repaired_at, actual_cost, note").eq("organization_id", org).eq("vehicle_id", vid).order("repaired_at").order("id").range(f, t)),
+  ]);
+  const orgRows = must<Row>("organizations", companyOrgs);
+  const companyOrgIds = orgRows.map((o) => o.id as string);
+  const company = orgRows.find((o) => o.id === scope.companyId);
+  const handoverRows = must<HandoverRow>("vehicle_handovers", handovers);
+  const inspectionRows = must<DamageInspectionRow>("vehicle_damage_inspections", inspections);
+  const repairRows = must<RepairRow>("repairs", repairs);
+  const dRepairRows = must<Omit<VehicleDossierData["damageRepairs"][number], "mark_ids">>("vehicle_damage_repairs", dRepairs);
+  const hIds = handoverRows.map((h) => h.id);
+  const iIds = inspectionRows.map((i) => i.id);
+  const rIds = repairRows.map((r) => r.id);
+  const drIds = dRepairRows.map((r) => r.id);
+  // Без организаций компании фильтр `in.()` пуст — PostgREST ответил бы ошибкой разбора.
+  if (!companyOrgIds.includes(org)) companyOrgIds.push(org);
+
+  // Второй круг: дочерние строки по id родителей первого круга. Пустые id — без
+  // запроса (PostgREST на `in.()` отвечает ошибкой разбора).
+  const [hSigs, hPhotos, hHashes, marks, completions, dSigs, dHashes, items, parts, planItems, employees, fuelBefore, snaps, moves] = await Promise.all([
+    hIds.length ? page((f, t) => db.from("vehicle_handover_signatures").select("id, handover_id, role, signer_employee_id, signature_path, signed_at").eq("organization_id", org).in("handover_id", hIds).order("signed_at").order("id").range(f, t)) : none,
+    hIds.length ? page((f, t) => db.from("vehicle_handover_photos").select("id, handover_id, photo_path, note").eq("organization_id", org).in("handover_id", hIds).order("created_at").order("id").range(f, t)) : none,
+    hIds.length ? page((f, t) => db.from("vehicle_handover_report_hashes").select("handover_id, report_html_sha256").eq("organization_id", org).in("handover_id", hIds).order("created_at").order("id").range(f, t)) : none,
+    iIds.length ? page((f, t) => db.from("vehicle_damage_marks").select("id, inspection_id, view, zone_id, label, severity, comment, photo_url, damage_type, mark_kind, points").eq("organization_id", org).in("inspection_id", iIds).order("created_at").order("id").range(f, t)) : none,
+    iIds.length ? page((f, t) => db.from("vehicle_damage_inspection_completions").select("inspection_id, fault, culprit_employee_id, other_party_name, other_party_plate, other_party_insurer, repair_cost_estimate").eq("organization_id", org).in("inspection_id", iIds).order("created_at").order("id").range(f, t)) : none,
+    iIds.length ? page((f, t) => db.from("vehicle_damage_signatures").select("id, inspection_id, role, signer_employee_id, signature_path, signed_at").eq("organization_id", org).in("inspection_id", iIds).order("signed_at").order("id").range(f, t)) : none,
+    iIds.length ? page((f, t) => db.from("vehicle_damage_report_hashes").select("inspection_id, sha256").eq("organization_id", org).in("inspection_id", iIds).order("created_at").order("id").range(f, t)) : none,
+    // Позиции ремонтов повреждений — по id ремонтов (у позиции нет vehicle_id).
+    drIds.length ? page((f, t) => db.from("vehicle_damage_repair_items").select("repair_id, mark_id").eq("organization_id", org).in("repair_id", drIds).order("id").range(f, t)) : none,
+    rIds.length ? page((f, t) => db.from("repair_parts").select("repair_id, name, cost").eq("organization_id", org).in("repair_id", rIds).order("created_at").order("id").range(f, t)) : none,
+    page((f, t) => db.from("service_plan_items").select("*").eq("company_id", scope.companyId).order("title").order("id").range(f, t)),
+    page((f, t) => db.from("employees").select("id, full_name, archive_reason").in("organization_id", companyOrgIds).order("id").range(f, t)),
+    // period_month — date, поэтому единственный запрос, зависящий от периода.
+    params.period.from
+      ? db.from("fuel_entries").select("period_month, odometer, liters").eq("organization_id", org).eq("vehicle_id", vid).lt("period_month", params.period.from).order("period_month", { ascending: false }).limit(1)
+      : none,
+    vehicle.is_archived
+      ? page((f, t) => db.from("import_row_snapshots").select("run_id").in("organization_id", companyOrgIds).eq("table_name", "vehicles").eq("record_id", vid).is("before", null).order("id").range(f, t))
+      : none,
+    // Переезд пишется в журнал ОБЕИХ локаций (depots.ts moveTo), поэтому — по всей компании, с дедупликацией ниже.
+    page((f, t) => db.from("audit_log").select("created_at, payload").in("organization_id", companyOrgIds).eq("entity_type", "vehicle").eq("entity_id", vid).eq("action", "moved_location").order("created_at").order("id").range(f, t)),
+  ]);
+
+  // Откат импорта: машина создана загрузкой (снимок «до» пуст), которую потом откатили.
+  const runIds = [...new Set(must<{ run_id: string }>("import_row_snapshots", snaps).map((s) => s.run_id))];
+  let importRolledBack = false;
+  if (runIds.length) {
+    const { data: runs, error } = await db.from("import_runs").select("id").in("organization_id", companyOrgIds).in("id", runIds).not("rolled_back_at", "is", null).limit(1);
+    if (error) throw new Error(`dossier: import_runs: ${error.message}`);
+    importRolledBack = (runs ?? []).length > 0;
+  }
+
+  const toSig = (rows: Row[], parent: "handover_id" | "inspection_id"): SignatureRow[] =>
+    rows.map((r) => ({
+      id: r.id as string, parent_id: r[parent] as string, role: r.role as string,
+      signer_employee_id: (r.signer_employee_id as string | null) ?? null,
+      signature_path: r.signature_path as string, signed_at: r.signed_at as string,
+    }));
+  const itemRows = must<{ repair_id: string; mark_id: string }>("vehicle_damage_repair_items", items);
+
+  return {
+    vehicle: vehicle as VehicleRow,
+    company: { id: scope.companyId, name: (company?.name as string) ?? "", timezone: (company?.timezone as string) ?? "Europe/Berlin" },
+    locationNames: new Map(orgRows.map((o) => [o.id as string, (o.location_name as string | null) || (o.name as string)])),
+    people: must<PersonRow>("employees", employees),
+    assignments: must<AssignmentRow>("vehicle_assignments", assignments),
+    handovers: handoverRows,
+    handoverSignatures: toSig(must<Row>("vehicle_handover_signatures", hSigs), "handover_id"),
+    handoverPhotos: must<HandoverPhotoRow>("vehicle_handover_photos", hPhotos),
+    handoverHashes: must<{ handover_id: string; report_html_sha256: string }>("vehicle_handover_report_hashes", hHashes),
+    inspections: inspectionRows,
+    marks: must<DamageMarkRow>("vehicle_damage_marks", marks),
+    completions: must<CompletionRow>("vehicle_damage_inspection_completions", completions),
+    damageSignatures: toSig(must<Row>("vehicle_damage_signatures", dSigs), "inspection_id"),
+    damageRepairs: dRepairRows.map((r) => ({ ...r, mark_ids: itemRows.filter((i) => i.repair_id === r.id).map((i) => i.mark_id) })),
+    damageHashes: must<{ inspection_id: string | null; sha256: string }>("vehicle_damage_report_hashes", dHashes),
+    odometer: must<OdometerRow>("vehicle_odometer_entries", odometer),
+    repairs: repairRows,
+    repairParts: must<RepairPartRow>("repair_parts", parts),
+    servicePlanItems: must<ServicePlanItem>("service_plan_items", planItems),
+    servicePoints: must<VehicleServicePoint>("vehicle_service_points", points),
+    fuel: must<FuelRow>("fuel_entries", fuel),
+    fuelBefore: must<FuelRow>("fuel_entries", fuelBefore as Rows)[0] ?? null,
+    documents: must<DocumentRow>("vehicle_documents", documents),
+    policies: must<PolicyRow>("insurance_policies", policies),
+    checks: must<CheckRow>("vehicle_inspections", checks),
+    statusEvents: must<StatusEventRow>("vehicle_status_events", statusEvents),
+    moves: dedupeMoves(must<{ created_at: string; payload: Row | null }>("audit_log", moves)),
+    importRolledBack,
+  };
+}

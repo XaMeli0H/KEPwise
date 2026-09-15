@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { parseDossierParams, VEHICLE_SECTIONS } from "./params";
+
+const q = (s: string) => new URLSearchParams(s);
+const V = "3f1c2a8e-7b1d-4c2e-9a10-000000000001";
+
+describe("parseDossierParams", () => {
+  it("минимум — машина: вся история, PDF, без вложений, без имён, язык по умолчанию, ни одного раздела", () => {
+    expect(parseDossierParams(q(`vehicle=${V}`), "ru")).toEqual({
+      vehicleId: V, period: { from: null, to: null }, locale: "ru", format: "pdf",
+      attachments: "none", showNames: false, sections: [],
+    });
+  });
+  it("разделы в порядке реестра, неизвестные отбрасываются", () => {
+    const p = parseDossierParams(q(`vehicle=${V}&sections=fuel,timeline,bogus,drivers`), "de");
+    expect("error" in p ? null : p.sections).toEqual(["timeline", "drivers", "fuel"]);
+  });
+  it("Excel сбрасывает вложения в none", () => {
+    const p = parseDossierParams(q(`vehicle=${V}&format=xlsx&attachments=all`), "de");
+    expect("error" in p ? null : p.attachments).toBe("none");
+  });
+  it("кривой id машины, дата или «с» позже «по» — ошибка", () => {
+    expect(parseDossierParams(q("vehicle=abc"), "de")).toEqual({ error: "vehicle" });
+    expect(parseDossierParams(q(`vehicle=${V}&from=2026-13-01`), "de")).toEqual({ error: "period" });
+    expect(parseDossierParams(q(`vehicle=${V}&from=2026-09-02&to=2026-09-01`), "de")).toEqual({ error: "period" });
+  });
+  it("язык только из шести", () => {
+    const p = parseDossierParams(q(`vehicle=${V}&locale=fr`), "pl");
+    expect("error" in p ? null : p.locale).toBe("pl");
+  });
+  it("реестр разделов: внутренние — ремонты и топливо, личные — водители и ДТП", () => {
+    expect(VEHICLE_SECTIONS.filter((s) => s.internal).map((s) => s.id)).toEqual(["repairs", "fuel"]);
+    expect(VEHICLE_SECTIONS.filter((s) => s.personal).map((s) => s.id)).toEqual(["drivers", "damage"]);
+  });
+});
