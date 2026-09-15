@@ -70,6 +70,10 @@ describe("период «с… по…» и кнопка", () => {
     expect(periodIssue("range", "2026-03-01", TODAY, TODAY)).toBeNull();
     expect(canDownload("veh", "future")).toBe(false);
   });
+  it("«с» позже сегодня без «по» — future (не conflict и не пропуск)", () => {
+    expect(periodIssue("range", "2026-09-16", "", TODAY)).toBe("future");
+    expect(periodIssue("range", TODAY, "", TODAY)).toBeNull();
+  });
   it("без машины кнопка выключена", () => {
     expect(canDownload(null, null)).toBe(false);
   });

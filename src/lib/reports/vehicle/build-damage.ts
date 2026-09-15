@@ -106,6 +106,8 @@ export function buildDamage(data: VehicleDossierData, params: DossierParams, ctx
       blocks.push({
         kind: "table",
         columns: ["rptColMarkNo", "rptColView", "rptColZone", "rptColDamageType", "rptColSeverity", "rptColComment"].map((k) => ctx.tr(k)),
+        // «Nr.» — вправо и табличными цифрами, как числа в остальных таблицах досье.
+        numeric: [true, false, false, false, false, false],
         rows: marks.map((m) => [
           String(numbers.get(m.id) ?? ""),
           viewLabel(ctx, m.view),

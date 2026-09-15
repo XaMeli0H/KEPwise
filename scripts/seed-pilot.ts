@@ -1802,9 +1802,10 @@ async function main() {
       .eq("plate_number", "B-IMP 0001");
 
     if (!bareVehicle) {
+      // fleet_number не передаём: номер в парке выдаёт триггер из счётчика локации
+      // (vehicle_seq) — как у машины, заведённой человеком в приложении.
       const { error: bareVehErr } = await supabase.from("vehicles").insert({
         organization_id: orgId,
-        fleet_number: "990",
         plate_number: "B-IMP 0001",
       });
       if (bareVehErr) throw new Error(`bare vehicle insert failed: ${bareVehErr.message}`);
