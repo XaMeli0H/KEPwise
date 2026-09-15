@@ -82,6 +82,7 @@ describe("топливо", () => {
     const sec = buildFuel(dossierFixture({ vehicle: v, fuel: [{ period_month: "2026-08-01", odometer: 1000, liters: 200 }] }), { ...base, sections: ["fuel"] }, ctxFixture());
     expect(tablesOf(sec)[0].columns).toContain("rptColKwh");
     expect(tablesOf(sec)[0].columns).not.toContain("rptColLiters");
+    expect(tablesOf(sec)[0].columns).toContain("rptColPer100Kwh");
   });
 });
 
@@ -344,9 +345,103 @@ describe("ключи досье есть в словаре", () => {
         buildServicePlan({ ...data, vehicle: { ...data.vehicle, year: null }, servicePlanItems: [planItem({ year_to: 2020 })] }, p, ctx);
         buildVehicleDossier(data, p, ctx);
         buildVehicleDossier(data, { ...p, period: { from: "2026-01-01", to: "2026-12-31" } }, ctx);
+        buildVehicleDossier({ ...data, servicePlanItems: [...data.servicePlanItems, planItem({ id: "it9", year_from: 2030 })], vehicle: { ...data.vehicle, year: null, fuel_type: "electric" } }, { ...p, period: { from: "2024-01-01", to: "2025-06-01" } }, ctx);
       }
     }
     expect(used.size).toBeGreaterThan(40);
     expect([...used].filter((k) => !(k in messages.de))).toEqual([]);
+  });
+});
+
+describe("фиксы раунда 1 (задача 10)", () => {
+  const notes = (sec: { blocks: { kind: string }[] }) => (sec.blocks.filter((b) => b.kind === "note") as unknown as { text: string }[]).map((b) => b.text);
+
+  it("«Водитель N» — по первому появлению в документе: скрытый периодом водитель номер не забирает", () => {
+    // b ездил в январе (вне периода), a закреплён с июня и ездит сейчас.
+    const data = dossierFixture({
+      vehicle: { ...dossierFixture().vehicle, assigned_employee_id: "a" },
+      assignments: [
+        { id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-02-10T08:00:00Z", start_known: true },
+        { id: "2", employee_id: "a", assigned_at: "2026-06-01T08:00:00Z", released_at: null, start_known: true },
+      ],
+    });
+    const { document } = buildVehicleDossier(data, { ...base, period: { from: "2026-06-01", to: null }, sections: ["timeline", "drivers"] }, ctxFixture());
+    const json = JSON.stringify(document);
+    expect(json).toContain("Водитель 1");
+    expect(json).not.toContain("Водитель 2");
+    const factDriver = document.summary.facts.find((f) => f.label === "driver")?.value;
+    const drivers = document.sections.find((s) => s.id === "drivers")!;
+    expect(factDriver).toBe("Водитель 1");
+    expect(rowsOf(drivers)[0][0]).toBe(factDriver);
+  });
+
+  it("регламент — на сегодня; у прошлого периода пометка", () => {
+    const items = [planItem({ interval_km: 30000, interval_months: 12 })];
+    const points = [point({ last_done_odometer: 60000, last_done_on: "2025-09-01" })];
+    const data = dossierFixture({ servicePlanItems: items, servicePoints: points });
+    const past = buildServicePlan(data, { ...base, period: { from: "2025-01-01", to: "2025-12-31" } }, ctxFixture());
+    expect(notes(past)).toEqual(["rptServicePlanAsOfToday"]);
+    // Срок 01.09.2026 уже прошёл на сегодня (15.09.2026), хотя на конец периода 2025 — нет.
+    expect(sp(rowsOf(past)[0][2])).toContain("rptOverdueSince(date=2026-09-01)");
+    expect(notes(buildServicePlan(data, base, ctxFixture()))).toEqual([]);
+  });
+
+  it("срок по времени в будущем — «срок», в прошлом — «просрочено с»", () => {
+    const item = planItem({ interval_km: 30000, interval_months: 12 });
+    const future = rowsOf(buildServicePlan(dossierFixture({ servicePlanItems: [item], servicePoints: [point({ last_done_odometer: 60000, last_done_on: "2026-01-31" })] }), base, ctxFixture()));
+    expect(sp(future[0][2])).toContain("rptDueDate(date=2027-01-31)");
+    const overdue = rowsOf(buildServicePlan(dossierFixture({ servicePlanItems: [item], servicePoints: [point({ last_done_odometer: 60000, last_done_on: "2025-01-31" })] }), base, ctxFixture()));
+    expect(sp(overdue[0][2])).toContain("rptOverdueSince(date=2026-01-31)");
+    expect(sp(overdue[0][2])).not.toContain("rptDueDate");
+  });
+
+  it("пункты с годами при машине без года не пропадают молча рядом с таблицей", () => {
+    const data = dossierFixture({ vehicle: { ...dossierFixture().vehicle, year: null }, servicePlanItems: [planItem(), planItem({ id: "it2", year_from: 2019 })] });
+    const sec = buildServicePlan(data, base, ctxFixture());
+    expect(sec.blocks.map((b) => b.kind)).toEqual(["table", "note"]);
+    expect(notes(sec)).toEqual(["rptNoYear"]);
+  });
+
+  it("топливо: пояснение, когда месяц без пробега; без него — нет", () => {
+    const carry = dossierFixture({ fuel: [
+      { period_month: "2026-06-01", odometer: 10000, liters: 90 },
+      { period_month: "2026-07-01", odometer: null, liters: 50 },
+    ] });
+    expect(notes(buildFuel(carry, base, ctxFixture()))).toEqual(["rptFuelCarryNote"]);
+    const ev = { ...carry, vehicle: { ...carry.vehicle, fuel_type: "electric" as const } };
+    expect(notes(buildFuel(ev, base, ctxFixture()))).toEqual(["rptFuelCarryNoteKwh"]);
+    const clean = dossierFixture({ fuel: [{ period_month: "2026-08-01", odometer: 12000, liters: 120 }], fuelBefore: { period_month: "2026-07-01", odometer: 11000, liters: 110 } });
+    expect(notes(buildFuel(clean, { ...base, period: { from: "2026-08-01", to: null } }, ctxFixture()))).toEqual([]);
+  });
+
+  it("страховки: расторгнутый полис в прошлом периоде — статус «на сегодня»", () => {
+    const data = dossierFixture({ policies: [policy({ id: "p1", status: "cancelled", starts_on: "2024-01-01" })] });
+    expect(sp(buildInsurance(data, { ...base, period: { from: null, to: "2025-06-01" } }, ctxFixture()))).toContain("insStatusCancelled (rptAsOfToday)");
+    const now = sp(buildInsurance(data, base, ctxFixture()));
+    expect(now).toContain("insStatusCancelled");
+    expect(now).not.toContain("rptAsOfToday");
+  });
+
+  it("хронология: передача и смена закрепления в ту же минуту — одна строка; раздел водителей закрепления сохраняет", () => {
+    const data = dossierFixture({
+      assignments: [
+        { id: "1", employee_id: "a", assigned_at: "2026-03-01T08:00:00Z", released_at: "2026-05-01T08:00:20Z", start_known: true },
+        { id: "2", employee_id: "b", assigned_at: "2026-05-01T08:00:40Z", released_at: null, start_known: true },
+      ],
+      handovers: [{ id: "h1", from_employee_id: "a", to_employee_id: "b", odometer_km: 5000, reason: "scheduled", reason_note: null, fuel_percent: null, submitted_at: "2026-05-01T08:00:30Z" }],
+    });
+    const p = { ...base, sections: ["timeline", "drivers"] as VehicleSectionId[] };
+    const tl = buildTimeline(data, p, ctxFixture()).blocks[0] as unknown as { items: { kindLabel: string }[] };
+    expect(tl.items.map((i) => i.kindLabel)).toEqual(["rptEvAssigned", "handoverHistoryEntry"]);
+    const { document } = buildVehicleDossier(data, p, ctxFixture());
+    expect(rowsOf(document.sections.find((s) => s.id === "drivers")!)).toHaveLength(2);
+  });
+
+  it("хронология: осмотр печатается тем же моментом, по которому сортируется", () => {
+    // Начат 31.08 в Берлине, завершён 01.09 — день и печать берут завершение.
+    const data = dossierFixture({ inspections: [{ id: "i1", status: "submitted", created_at: "2026-08-31T10:00:00Z", submitted_at: "2026-08-31T22:30:00Z" }] });
+    const sec = buildTimeline(data, { ...base, period: { from: "2026-09-01", to: null } }, ctxFixture());
+    const tl = sec.blocks[0] as unknown as { items: { date: string }[] };
+    expect(tl.items.map((i) => i.date)).toEqual(["2026-09-01"]);
   });
 });

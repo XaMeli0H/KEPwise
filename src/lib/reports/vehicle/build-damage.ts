@@ -18,9 +18,12 @@ const SEVERITY_KEY: Record<string, string> = {
   severe: "rptSeveritySevere",
 };
 
-/** День осмотра — когда его завершили; у незавершённого — когда начали. */
+/** Момент осмотра — когда его завершили; у незавершённого — когда начали. */
+export const inspectionMoment = (i: DamageInspectionRow): string => i.submitted_at ?? i.created_at;
+
+/** День осмотра в календаре компании. */
 export function inspectionDay(i: DamageInspectionRow, ctx: BuildContext): string | null {
-  return ctx.day(i.submitted_at ?? i.created_at);
+  return ctx.day(inspectionMoment(i));
 }
 
 export function inspectionsInPeriod(data: VehicleDossierData, params: DossierParams, ctx: BuildContext): DamageInspectionRow[] {

@@ -37,6 +37,10 @@ export function buildVehicleDossier(data: VehicleDossierData, params: DossierPar
     inspections: () => buildChecks(data, params, ctx),
     statuses: () => buildStatuses(data, params, ctx),
   };
+  // Сводка печатается первой — и строится первой: «Водитель N» нумеруется по первому
+  // появлению в документе, а createPeople выдаёт номер при первом вызове name().
+  const summary = buildSummary(data, params, ctx);
+  // Разделы строятся строго в порядке документа (map по реестру) по той же причине.
   const sections = VEHICLE_SECTIONS.filter((s) => params.sections.includes(s.id)).map((s) => ({
     ...bySection[s.id](),
     id: s.id,
@@ -70,7 +74,7 @@ export function buildVehicleDossier(data: VehicleDossierData, params: DossierPar
       : ctx.tr("rptWholeHistory", { from: ctx.date(firstDate), to: ctx.date(ctx.today) }),
     generatedAt: ctx.tr("rptGeneratedAt", { date: ctx.date(ctx.today) }),
     company: data.company.name,
-    summary: buildSummary(data, params, ctx),
+    summary,
     contentsTitle: ctx.tr("rptContents"),
     internalMark: ctx.tr("rptInternalMark"),
     pageLabel: ctx.tr("rptPageOf"),

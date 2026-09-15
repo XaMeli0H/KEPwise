@@ -33,7 +33,10 @@ export type ImageBlock = { kind: "images"; title?: string; images: ImageRef[] };
 
 export type EmptyBlock = { kind: "empty"; reason: EmptyReason; text: string };
 
-export type ReportBlock = KeyValueBlock | TableBlock | TimelineBlock | ImageBlock | EmptyBlock;
+/** Пояснение к разделу: почему цифры такие («состояние на сегодня», «литры без пробега»). */
+export type NoteBlock = { kind: "note"; text: string };
+
+export type ReportBlock = KeyValueBlock | TableBlock | TimelineBlock | ImageBlock | EmptyBlock | NoteBlock;
 
 export type ReportSection = {
   id: string;

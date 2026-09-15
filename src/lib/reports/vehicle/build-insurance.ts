@@ -77,13 +77,19 @@ export function buildInsurance(data: VehicleDossierData, params: DossierParams, 
   }
   const asOf = asOfDate(p, ctx.today);
   const columns = ["rptColKind", "insurer", "rptColNumber", "rptColFrom", "rptColTo", "rptColStatus"].map((k) => ctx.tr(k));
+  // Расторжение и ручное «истёк» хранятся без даты — это сегодняшнее поле. Для
+  // прошлого периода оно не говорит, каким полис был тогда: помечаем «на сегодня».
+  const statusText = (x: PolicyRow) => {
+    const label = ctx.tr(STATUS_KEY[displayStatus(x, asOf)]);
+    return x.status !== "active" && asOf < ctx.today ? `${label} (${ctx.tr("rptAsOfToday")})` : label;
+  };
   const row = (x: PolicyRow) => [
     ctx.tr(insuranceKindKey(x.kind)),
     x.insurer || "—",
     x.policy_number || "—",
     ctx.date(x.starts_on),
     ctx.date(x.expires_on),
-    ctx.tr(STATUS_KEY[displayStatus(x, asOf)]),
+    statusText(x),
   ];
   const blocks: ReportBlock[] = [];
   if (vehicle.length) blocks.push({ kind: "table", title: ctx.tr("rptVehiclePolicy"), columns, rows: vehicle.map(row) });

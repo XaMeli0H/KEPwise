@@ -29,12 +29,18 @@ export function buildFuel(data: VehicleDossierData, params: DossierParams, ctx: 
     return [ctx.month(r.period_month), fuelAmount(ctx, r.liters), km(c.km), per100(c.per100)];
   });
   const total = fuelConsumption(data.fuel, data.fuelBefore, params.period);
-  table.push([ctx.tr("rptColTotal"), fuelAmount(ctx, rows.reduce((s, r) => s + r.liters, 0)), km(total.km), per100(total.per100)]);
+  table.push([ctx.tr("rptColTotal"), fuelAmount(ctx, rows.reduce((sum, r) => sum + r.liters, 0)), km(total.km), per100(total.per100)]);
   section.blocks = [{
     kind: "table",
-    columns: ["rptColMonth", electric ? "rptColKwh" : "rptColLiters", "rptColDistance", "rptColPer100"].map((k) => ctx.tr(k)),
+    columns: ["rptColMonth", electric ? "rptColKwh" : "rptColLiters", "rptColDistance", electric ? "rptColPer100Kwh" : "rptColPer100"].map((k) => ctx.tr(k)),
     rows: table,
     numeric: [false, true, true, true],
   }];
+  // Сумма месяцев и то, что вошло в расход, расходятся, когда у месяца нет пробега:
+  // его количество ушло в следующий месяц или (хвост) не вошло никуда. Говорим прямо.
+  const shownAmount = rows.reduce((s, r) => s + r.liters, 0);
+  if (rows.some((r) => r.odometer === null) || Math.abs(shownAmount - total.liters) > 1e-6) {
+    section.blocks.push({ kind: "note", text: ctx.tr(electric ? "rptFuelCarryNoteKwh" : "rptFuelCarryNote") });
+  }
   return section;
 }
