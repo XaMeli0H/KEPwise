@@ -1,0 +1,88 @@
+// src/lib/fuel-audit/recompute-server.ts — пересчёт привязки и цены. Общий для импорта, цен,
+// передач карт и закреплений. Идемпотентен: пишет только изменившиеся строки.
+// Одна плохая строка не останавливает организацию: она считается в failed, остальные пишутся.
+import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
+import { loadResolveContext } from "./query";
+import { chunk, derivedChanged, toNum, toNumOrNull } from "./recompute-diff";
+import { resolveTransaction, type ResolveInput } from "./resolve";
+import type { FuelTransactionResolution } from "@/types/database";
+
+type Row = ResolveInput & {
+  id: string;
+  card_id: string | null; employee_id: string | null; vehicle_id: string | null;
+  resolution: FuelTransactionResolution; price_id: string | null;
+  net_price: number | string | null; net_amount: number | string | null;
+};
+
+const ROW_COLUMNS =
+  "id, provider, card_number_raw, occurred_at, occurred_local, product, station_id, liters, vehicle_override_id, " +
+  "card_id, employee_id, vehicle_id, resolution, price_id, net_price, net_amount";
+
+/** Сколько id в одном `in(...)`: 200 uuid ≈ 7,5 КБ адреса — с запасом под лимит URL. */
+const IDS_PER_QUERY = 200;
+/** Одновременных update — бережём пул соединений PostgREST. */
+const WRITE_BATCH = 20;
+
+export async function recomputeTransactions(
+  orgId: string,
+  tz: string,
+  opts: { ids?: string[] } = {},
+): Promise<{ updated: number; failed: number }> {
+  if (opts.ids && opts.ids.length === 0) return { updated: 0, failed: 0 };
+  const supabase = await createClient();
+  const ctx = await loadResolveContext(orgId, tz);
+
+  const idGroups: (string[] | null)[] = opts.ids ? chunk([...new Set(opts.ids)], IDS_PER_QUERY) : [null];
+  const rows: Row[] = [];
+  for (const ids of idGroups) {
+    const { data, error } = await readAll<Row>((from, to) =>
+      (ids
+        ? supabase.from("fuel_transactions").select(ROW_COLUMNS).eq("organization_id", orgId).is("voided_at", null).in("id", ids).order("id").range(from, to)
+        : supabase.from("fuel_transactions").select(ROW_COLUMNS).eq("organization_id", orgId).is("voided_at", null).order("id").range(from, to)
+      ).overrideTypes<Row[], { merge: false }>(),
+    );
+    // Без полного списка пересчёт тихо пропустил бы строки — пусть вызывающий узнает.
+    if (error) throw new Error(`fuel-audit recompute read: ${error.message}`);
+    rows.push(...data);
+  }
+
+  let updated = 0;
+  let failed = 0;
+  const now = new Date().toISOString();
+
+  const writes: (() => Promise<void>)[] = [];
+  for (const row of rows) {
+    let fresh;
+    try {
+      fresh = resolveTransaction(
+        { ...row, liters: toNum(row.liters) },
+        ctx,
+      );
+    } catch (e) {
+      console.error("fuel-audit recompute resolve", row.id, e);
+      failed += 1;
+      continue;
+    }
+    if (!derivedChanged({ ...row, net_price: toNumOrNull(row.net_price), net_amount: toNumOrNull(row.net_amount) }, fresh)) continue;
+    const patch = { ...fresh, resolved_at: now };
+    writes.push(async () => {
+      try {
+        const { data, error } = await supabase.from("fuel_transactions").update(patch)
+          .eq("id", row.id).eq("organization_id", orgId).select("id");
+        if (error) throw error;
+        // Ноль строк без ошибки — отказ RLS; считаем провалом, а не успехом.
+        if (data?.length) updated += 1;
+        else failed += 1;
+      } catch (e) {
+        console.error("fuel-audit recompute update", row.id, e);
+        failed += 1;
+      }
+    });
+  }
+
+  for (const batch of chunk(writes, WRITE_BATCH)) {
+    await Promise.all(batch.map((w) => w()));
+  }
+  return { updated, failed };
+}
