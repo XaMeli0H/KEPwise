@@ -1,12 +1,12 @@
 // Vercel Cron (ежедневно 03:00 UTC): продвигает подписки по датам
 // (trialing/active с истёкшей датой → read_only). Защита: CRON_SECRET.
-// Сюда же прицеплены ночной синк телематики, чистка исходников импорта по
-// сроку хранения и уборка выгрузок досье старше суток: на Vercel Hobby всего
+// Сюда же прицеплены ночной синк телематики, чистка исходников импорта и выписок
+// топлива по сроку хранения и уборка выгрузок досье старше суток: на Vercel Hobby всего
 // 2 крон-слота и оба заняты. У каждого прицепа свой catch — их падение не
 // должно трогать биллинг.
 import { sweepSubscriptions } from "@/lib/billing/sweep-server";
 import { runTelematicsSweep } from "@/lib/telematics/sync-server";
-import { sweepImportFiles } from "@/lib/import/retention-server";
+import { sweepFuelStatementFiles, sweepImportFiles } from "@/lib/import/retention-server";
 import { sweepActivity } from "@/lib/activity/sweep";
 import { sweepVehicleDays } from "@/lib/billing/vehicle-days-server";
 import { recordCronRun } from "@/lib/activity/track-server";
@@ -34,6 +34,14 @@ export async function GET(req: Request) {
   } catch (e) {
     console.error("[platform/subscriptions-sweep] import retention failed:", e);
     imports = { error: "failed" };
+  }
+  // Исходники выписок топлива старше 90 дней (151): файл убирается, выписка и заправки остаются.
+  let fuelStatements: Awaited<ReturnType<typeof sweepFuelStatementFiles>> | { error: string };
+  try {
+    fuelStatements = await sweepFuelStatementFiles();
+  } catch (e) {
+    console.error("[platform/subscriptions-sweep] fuel statement retention failed:", e);
+    fuelStatements = { error: "failed" };
   }
   // Статистика активности: события 90 дней, присутствие 30 (спек 13.09).
   let activity: Awaited<ReturnType<typeof sweepActivity>> | { error: string };
@@ -63,7 +71,7 @@ export async function GET(req: Request) {
   }
   // «Здоровье» на экране «Нагрузка» должно краснеть и когда упал прицеп: иначе
   // учёт стоит месяцами при зелёном прогоне (случай 065 из AGENTS.md).
-  const trailersOk = ![telematics, imports, activity, vehicleDays, reportExports].some(
+  const trailersOk = ![telematics, imports, fuelStatements, activity, vehicleDays, reportExports].some(
     (r) => r != null && "error" in r,
   );
   try {
@@ -73,23 +81,25 @@ export async function GET(req: Request) {
       ...result,
       telematics,
       imports,
+      fuelStatements,
       activity,
       vehicleDays,
       reportExports,
     });
-    return Response.json({ ok: trailersOk, ...result, telematics, imports, activity, vehicleDays, reportExports });
+    return Response.json({ ok: trailersOk, ...result, telematics, imports, fuelStatements, activity, vehicleDays, reportExports });
   } catch (e) {
     console.error("[platform/subscriptions-sweep] failed:", e);
     await recordCronRun(false, Date.now() - startedAt, {
       telematics,
       imports,
+      fuelStatements,
       activity,
       vehicleDays,
       reportExports,
       error: "failed",
     });
     return Response.json(
-      { error: "failed", telematics, imports, activity, vehicleDays, reportExports },
+      { error: "failed", telematics, imports, fuelStatements, activity, vehicleDays, reportExports },
       { status: 500 },
     );
   }

@@ -60,3 +60,50 @@ export async function sweepImportFiles(now = new Date()): Promise<RetentionResul
 
   return result;
 }
+
+/** Срок хранения исходника выписки топлива (спек аудита топлива § 4.1). */
+export const FUEL_STATEMENT_FILE_DAYS = 90;
+
+/**
+ * Файлы выписок топлива (151) старше 90 дней. Та же логика, что у импорта: удаляется
+ * файл, запись о выписке и её заправки остаются навсегда; archive_path = null — признак
+ * «исходник убран по сроку». Служебный ключ: человеку исходник живой выписки удалять нельзя.
+ */
+export async function sweepFuelStatementFiles(now = new Date()): Promise<RetentionResult> {
+  const supabase = createAdminClient();
+  const result: RetentionResult = { runs: 0, deleted: 0, errors: [] };
+  const cutoff = new Date(now.getTime() - FUEL_STATEMENT_FILE_DAYS * 86_400_000).toISOString();
+
+  const { data, error } = await supabase
+    .from("fuel_statements")
+    .select("id, archive_path")
+    .lte("uploaded_at", cutoff)
+    .not("archive_path", "is", null)
+    .order("uploaded_at")
+    .limit(BATCH);
+  if (error) {
+    result.errors.push(error.message);
+    return result;
+  }
+
+  const statements = data ?? [];
+  result.runs = statements.length;
+  if (!statements.length) return result;
+
+  const paths = statements.map((s) => s.archive_path as string);
+  const { error: rmError } = await supabase.storage.from("imports").remove(paths);
+  // Путь не стираем, пока файл не удалён: иначе исходник остался бы без ссылки навсегда.
+  if (rmError) {
+    result.errors.push(rmError.message);
+    return result;
+  }
+  result.deleted = paths.length;
+
+  const { error: markError } = await supabase
+    .from("fuel_statements")
+    .update({ archive_path: null })
+    .in("id", statements.map((s) => s.id as string));
+  if (markError) result.errors.push(markError.message);
+
+  return result;
+}

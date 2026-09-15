@@ -51,6 +51,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelStatementNothingNew: "Alle Zeilen sind schon geladen",
+    fuelStatementRollbackFailed: "Laden abgebrochen, Teilimport konnte nicht entfernt werden — bitte Support kontaktieren",
     fuelProductOther: "Sonstiges",
     docFileUploaded: "Datei hochgeladen",
     dismissalScanNotSaved: "Scan nicht gespeichert — füge ihn unter Dokumente manuell hinzu",
@@ -2225,6 +2227,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fuelStatementNothingNew: "Все строки уже загружены",
+    fuelStatementRollbackFailed: "Загрузка прервана, частично загруженное не удалось убрать — напиши в поддержку",
     fuelProductOther: "Прочее",
     docFileUploaded: "Файл загружен",
     dismissalScanNotSaved: "Скан не сохранился — добавь его в документах вручную",
@@ -4399,6 +4403,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fuelStatementNothingNew: "Toate rândurile sunt deja încărcate",
+    fuelStatementRollbackFailed: "Încărcarea a fost întreruptă, datele încărcate parțial nu au putut fi eliminate — scrie la suport",
     fuelProductOther: "Altele",
     docFileUploaded: "Fișier încărcat",
     dismissalScanNotSaved: "Scanarea nu s-a salvat — adaug-o manual la documente",
@@ -6573,6 +6579,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fuelStatementNothingNew: "All rows are already loaded",
+    fuelStatementRollbackFailed: "Upload aborted, the partial import could not be removed — please contact support",
     fuelProductOther: "Other",
     docFileUploaded: "File uploaded",
     dismissalScanNotSaved: "Scan wasn't saved — add it under documents manually",
@@ -8747,6 +8755,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fuelStatementNothingNew: "Tüm satırlar zaten yüklü",
+    fuelStatementRollbackFailed: "Yükleme yarıda kesildi, kısmen yüklenenler kaldırılamadı — lütfen destekle iletişime geç",
     fuelProductOther: "Diğer",
     docFileUploaded: "Dosya yüklendi",
     dismissalScanNotSaved: "Tarama kaydedilmedi — belgelere elle ekle",
@@ -10921,6 +10931,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fuelStatementNothingNew: "Wszystkie wiersze są już wczytane",
+    fuelStatementRollbackFailed: "Wczytywanie przerwane, częściowo wczytanych danych nie udało się usunąć — napisz do wsparcia",
     fuelProductOther: "Inne",
     docFileUploaded: "Plik przesłany",
     dismissalScanNotSaved: "Skan się nie zapisał — dodaj go ręcznie w dokumentach",
