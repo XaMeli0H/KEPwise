@@ -16,6 +16,8 @@ export type BuildContext = {
   /** Дата в языке документа; timestamptz — в поясе компании. */
   date: (iso: string | null) => string;
   number: (n: number, digits?: number) => string;
+  /** Месяц итога (period_month) в языке документа: «08.2026». */
+  month: (isoDate: string) => string;
   /** Сумма в евро в языке документа. */
   money: (n: number) => string;
   /**
@@ -36,11 +38,13 @@ export function makeContext(locale: Locale, timezone: string, today: string, peo
   const dfDate = new Intl.DateTimeFormat(intl, { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" });
   const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });
   const money = new Intl.NumberFormat(intl, { style: "currency", currency: "EUR" });
+  const monthFmt = new Intl.DateTimeFormat(intl, { timeZone: "UTC", month: "2-digit", year: "numeric" });
   return {
     tr: (key, params) => (params ? tFormat(locale, key, params) : t(locale, key)),
     date: (iso) => (iso ? (iso.length === 10 ? dfDate.format(new Date(`${iso}T00:00:00Z`)) : df.format(new Date(iso))) : "—"),
     number: (n, digits = 0) => new Intl.NumberFormat(intl, { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(n),
     money: (n) => money.format(n),
+    month: (isoDate) => monthFmt.format(new Date(`${isoDate.slice(0, 10)}T00:00:00Z`)),
     day: (iso) => {
       if (!iso) return null;
       if (iso.length === 10) return iso;
