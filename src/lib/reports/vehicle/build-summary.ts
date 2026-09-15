@@ -40,6 +40,8 @@ export function buildSummary(data: VehicleDossierData, params: DossierParams, ct
   }
   const damageTile: Tile = { label: ctx.tr("rptTileDamage"), value: count(data.inspections.filter((i) => i.status !== "draft").length, inspections.length) };
   if (inspections.length) damageTile.note = ctx.tr("rptFaultSplit", split);
+  // Своя вина — предупреждение: в PDF пометка плитки красным.
+  if (split.ours > 0) damageTile.tone = "alert";
   tiles.push(damageTile);
 
   // Пробег на конец периода и пройдено за период.

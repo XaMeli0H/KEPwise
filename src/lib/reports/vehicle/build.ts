@@ -75,8 +75,13 @@ export function buildVehicleDossier(data: VehicleDossierData, params: DossierPar
     generatedAt: ctx.tr("rptGeneratedAt", { date: ctx.date(ctx.today) }),
     company: data.company.name,
     summary,
+    summaryTitle: ctx.tr("rptSummary"),
+    factsTitle: ctx.tr("rptFactsTitle"),
     contentsTitle: ctx.tr("rptContents"),
     internalMark: ctx.tr("rptInternalMark"),
+    internalShort: ctx.tr("rptInternalShort"),
+    timelineColumns: [ctx.tr("rptColDate"), ctx.tr("rptColType"), ctx.tr("rptColText")],
+    photoUnavailable: ctx.tr("rptPhotoUnavailable"),
     pageLabel: ctx.tr("rptPageOf"),
     sections,
   };

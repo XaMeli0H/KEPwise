@@ -78,6 +78,10 @@ describe("сводка", () => {
     const tile = buildSummary(data, base, ctxFixture()).tiles.find((t) => t.label === "rptTileDamage");
     expect(tile?.value).toBe("1");
     expect(tile?.note).toBe("rptFaultSplit(ours=0,third=0,unknown=1)");
+    expect(tile?.tone).toBeUndefined();
+    // Своя вина — пометка-предупреждение (в PDF красным).
+    const ours = dossierFixture({ ...data, completions: [{ ...data.completions[0], fault: "ours" }] });
+    expect(buildSummary(ours, base, ctxFixture()).tiles.find((t) => t.label === "rptTileDamage")?.tone).toBe("alert");
   });
   it("факты на конец периода и подпись об этом", () => {
     const s = buildSummary(dossierFixture(), { ...base, period: { from: "2026-08-03", to: "2026-08-03" } }, ctxFixture());

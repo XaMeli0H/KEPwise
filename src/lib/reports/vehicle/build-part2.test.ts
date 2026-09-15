@@ -291,6 +291,11 @@ describe("документ целиком", () => {
     const onlyTimeline = buildVehicleDossier(data, { ...base, sections: ["timeline"], attachments: "all", showNames: true }, ctxFixture(true)).images.map((i) => i.key);
     expect(onlyTimeline).toEqual(expect.arrayContaining(["hsig:hs1", "sketch:i1:rear", "photo:m1"]));
   });
+  it("подписи для рендереров — из словаря языка документа", () => {
+    const { document } = buildVehicleDossier(dossierFixture(), base, ctxFixture());
+    expect([document.summaryTitle, document.factsTitle, document.internalShort, document.photoUnavailable]).toEqual(["rptSummary", "rptFactsTitle", "rptInternalShort", "rptPhotoUnavailable"]);
+    expect(document.timelineColumns).toEqual(["rptColDate", "rptColType", "rptColText"]);
+  });
   it("период в шапке: вся история или границы", () => {
     const whole = buildVehicleDossier(dossierFixture(), base, ctxFixture()).document;
     expect(whole.period).toBe("rptWholeHistory(from=2025-01-01,to=2026-09-15)");

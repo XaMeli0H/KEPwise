@@ -4,7 +4,8 @@
 export type EmptyReason = "not_recorded" | "none_in_period" | "not_applicable";
 
 export type KeyValue = { label: string; value: string };
-export type Tile = { label: string; value: string; note?: string };
+/** tone "alert" — пометка-предупреждение красным («1 selbst verschuldet»). */
+export type Tile = { label: string; value: string; note?: string; tone?: "alert" };
 export type ImageRef = { key: string; caption?: string };
 
 export type KeyValueBlock = { kind: "kv"; rows: KeyValue[] };
@@ -54,8 +55,18 @@ export type ReportDocument = {
   generatedAt: string;
   company: string;
   summary: { tiles: Tile[]; facts: KeyValue[]; factsAsOf: string };
+  /** Подпись сводки: метка на первой странице PDF и имя первого листа Excel. */
+  summaryTitle: string;
+  /** Подпись блока фактов на первой странице («Fahrzeug»). */
+  factsTitle: string;
   contentsTitle: string;
   internalMark: string;
+  /** Короткая пометка внутреннего раздела в имени листа Excel: «Reparaturen (intern)». */
+  internalShort: string;
+  /** Шапка хронологии в Excel: дата / тип / описание. */
+  timelineColumns: [string, string, string];
+  /** Текст серой плашки вместо картинки, которая не загрузилась. */
+  photoUnavailable: string;
   pageLabel: string; // "Seite {n} von {total}"
   sections: ReportSection[];
 };
