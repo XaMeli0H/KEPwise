@@ -1791,6 +1791,27 @@ async function main() {
     }
   }
 
+  // Голая машина: как пришла из импорта — без года, VIN, пробега, документов,
+  // водителя и истории. Досье машины (спек § 10) должно показать «не внесён» и три
+  // вида пустоты, а не упасть или написать «0 км».
+  {
+    const { count: bareVehicle } = await supabase
+      .from("vehicles")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .eq("plate_number", "B-IMP 0001");
+
+    if (!bareVehicle) {
+      const { error: bareVehErr } = await supabase.from("vehicles").insert({
+        organization_id: orgId,
+        fleet_number: "990",
+        plate_number: "B-IMP 0001",
+      });
+      if (bareVehErr) throw new Error(`bare vehicle insert failed: ${bareVehErr.message}`);
+      console.log("Inserted bare vehicle (B-IMP 0001) — без года, VIN и истории");
+    }
+  }
+
   console.log("\nPilot seed complete.");
   console.log("Login: admin@kepwise.local / kepwise-demo");
 }
