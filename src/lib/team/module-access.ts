@@ -21,6 +21,24 @@ export const SETTINGS_MODULES = [
 export const VIEW_ONLY_MODULES: ReadonlySet<string> = new Set(["reports"]);
 
 /**
+ * Понижает `edit` до `view` для модулей из `VIEW_ONLY_MODULES`.
+ *
+ * Пикер не даёт выбрать `edit` для такого модуля (см. `ModuleAccessPicker`), но
+ * пикер — это подсказка, а не граница: server action зовут и напрямую, с любым
+ * телом. Без этой чистки `updateMemberAccess`/`inviteToOrg` записали бы
+ * `reports: "edit"`, и `hasModuleAccess`/`canExportReports` сочли бы это тем же,
+ * что `"view"` (право «Отчёты» — только чтение по решению спека), но в базе и
+ * в сводке для человека лежало бы враньё об уровне доступа.
+ */
+export function normalizeViewOnly(access: ModuleAccess): ModuleAccess {
+  const next: Record<string, unknown> = { ...access };
+  for (const key of VIEW_ONLY_MODULES) {
+    if (next[key] === "edit") next[key] = "view";
+  }
+  return next as ModuleAccess;
+}
+
+/**
  * Что право открывает и чем рискуешь. По две-три строки, не инструкция:
  * человек должен за пять секунд понять, что отдаёт.
  *

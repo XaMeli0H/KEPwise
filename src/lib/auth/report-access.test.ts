@@ -33,6 +33,19 @@ describe("canExportReports", () => {
   it("без членства и не провайдер — нет", () => {
     expect(canExportReports(session({ membership: null }))).toBe(false);
   });
+  it("reports: edit — тоже открывает (сервер понижает до view при записи, чтение допускает оба)", () => {
+    expect(canExportReports(session({ access: { reports: "edit" } }))).toBe(true);
+  });
+  it("платформенный админ в СВОЕЙ организации (не наблюдатель) — обычная ветка членства (round 1)", () => {
+    // observerMode=false, supportMode=false — но есть собственное членство с правом.
+    expect(
+      canExportReports(session({ isPlatformAdmin: true, observerMode: false, supportMode: false, access: { reports: "view" } })),
+    ).toBe(true);
+    // Своё членство есть, но без reports/owner/admin — как у любого сотрудника.
+    expect(
+      canExportReports(session({ isPlatformAdmin: true, observerMode: false, supportMode: false, access: { fleet: "edit" } })),
+    ).toBe(false);
+  });
 });
 
 describe("allowedReportOrgIds", () => {
@@ -50,6 +63,33 @@ describe("allowedReportOrgIds", () => {
   });
   it("провайдер-наблюдатель — пусто", () => {
     expect(allowedReportOrgIds(session({ membership: null, isPlatformAdmin: true, observerMode: true }))).toEqual([]);
+  });
+  it("провайдер-наблюдатель без активной организации — тоже пусто", () => {
+    expect(
+      allowedReportOrgIds(session({ membership: null, isPlatformAdmin: true, observerMode: true, supportMode: true, organization: null })),
+    ).toEqual([]);
+  });
+  it("владелец/админ с несколькими локациями — все свои", () => {
+    const s = session({
+      owner: true,
+      depots: [
+        { id: "org-head", name: "", isHead: true, federal_state: null },
+        { id: "d-sud", name: "Süd", isHead: false, federal_state: null },
+        { id: "d-nord", name: "Nord", isHead: false, federal_state: null },
+      ],
+    });
+    expect(allowedReportOrgIds(s)).toEqual(["org-head", "d-sud", "d-nord"]);
+  });
+  it("платформенный админ в своей организации (не наблюдатель) — как у обычного члена", () => {
+    const s = session({
+      isPlatformAdmin: true, observerMode: false, supportMode: false,
+      access: { reports: "view" },
+      depots: [
+        { id: "org-head", name: "", isHead: true, federal_state: null },
+        { id: "d-sud", name: "Süd", isHead: false, federal_state: null },
+      ],
+    });
+    expect(allowedReportOrgIds(s)).toEqual(["org-head", "d-sud"]);
   });
 });
 
@@ -72,5 +112,27 @@ describe("chooseExportReader", () => {
   it("активная организация вне разрешённых локаций — отказ сервисному читателю", () => {
     const s = session({ access: { reports: "view" }, organization: { id: "d-other" } as never });
     expect(chooseExportReader(s, "fuel")).toBe("forbidden");
+  });
+  it("нет активной организации — отказ", () => {
+    expect(chooseExportReader(session({ organization: null }), "fuel")).toBe("forbidden");
+  });
+  it("наблюдатель провайдера без сессии поддержки — отказ целиком (round 1, находка ревью)", () => {
+    // hasModuleAccess(session, "fleet") сама по себе вернула бы true для любого
+    // isPlatformAdmin — этот тест ловит именно то, что chooseExportReader не
+    // пускает наблюдателя через эту лазейку, когда сессии поддержки нет.
+    const s = session({ membership: null, isPlatformAdmin: true, observerMode: true, supportMode: false });
+    expect(chooseExportReader(s, "fleet")).toBe("forbidden");
+    expect(chooseExportReader(s, "scheduling")).toBe("forbidden");
+  });
+  it("наблюдатель провайдера В сессии поддержки — обычный клиент", () => {
+    const s = session({ membership: null, isPlatformAdmin: true, observerMode: true, supportMode: true });
+    expect(chooseExportReader(s, "fleet")).toBe("user");
+  });
+  it("платформенный админ в своей организации (не наблюдатель) — обычный клиент независимо от reports", () => {
+    // isAdmin(session) (= canAdmin) уже пускает платформенного админа как
+    // «своего» в организации, где он не наблюдатель (session.ts:211-218) — это
+    // не относится к округу 1, ветка reports тут просто не успевает сработать.
+    const s = session({ isPlatformAdmin: true, observerMode: false, supportMode: false, access: { reports: "view" } });
+    expect(chooseExportReader(s, "fuel")).toBe("user");
   });
 });

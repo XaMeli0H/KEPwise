@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, isAdmin, isOwner, canEditModule, assertCanWrite } from "@/lib/auth/session";
 import { checkGrant, checkTarget, grantRefusalKey } from "@/lib/team/grant-limits";
+import { normalizeViewOnly } from "@/lib/team/module-access";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { probeEmailRegistered } from "@/lib/auth/admin-users";
 import type { ModuleAccess, SessionContext } from "@/types/database";
@@ -139,7 +140,11 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
   if (refusal) throw new ActionError(refusal);
 
   // Право «Администрирование» выдаёт/снимает только владелец (или платформенный админ).
-  const next: ModuleAccess = { ...moduleAccess };
+  // normalizeViewOnly — ДО checkGrant: иначе "reports": "edit" от держателя с
+  // "reports": "view" читался бы как повышение и получал отказ там, где после
+  // понижения до view он законен (пикер такого не пришлёт, но action вызывают и
+  // напрямую).
+  const next: ModuleAccess = normalizeViewOnly({ ...moduleAccess });
   const cur = (target.module_access ?? {}) as ModuleAccess;
   if (!isOwner(session) && !session.isPlatformAdmin) {
     if (cur.admin) next.admin = cur.admin;
@@ -237,7 +242,7 @@ async function inviteToOrg(
   /** Лимит выдачи (149); `null` — выдающий не ограничен. */
   granter: { access: ModuleAccess; isOwner: boolean } | null,
 ): Promise<{ ok: boolean; error?: string; invited?: boolean; userId?: string }> {
-  const access: ModuleAccess = { ...input.moduleAccess };
+  const access: ModuleAccess = normalizeViewOnly({ ...input.moduleAccess });
   if (!allowAdminGrant) delete access.admin;
 
   // Лимит выдачи — ДО письма: после inviteUserByEmail отказ базы оставил бы
