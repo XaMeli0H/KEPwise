@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { DSGVO_DELETED_REASON } from "@/lib/reports/people";
 
 /**
  * Права субъекта данных (DSGVO Art. 15–17):
@@ -164,7 +165,7 @@ export async function deleteEmployeeData(
         is_active: false,
         archived_at: new Date().toISOString(),
         archived_by: session.userId,
-        archive_reason: "DSGVO Art. 17",
+        archive_reason: DSGVO_DELETED_REASON,
       })
       .eq("id", employeeId)
       .eq("organization_id", orgId)
