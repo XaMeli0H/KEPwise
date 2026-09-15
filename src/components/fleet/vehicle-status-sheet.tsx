@@ -1,0 +1,119 @@
+"use client";
+
+// Смена статуса машины из меню «⋯» (решение владельца 14.09.2026). Адрес
+// `?status=1`, панель снизу через портал — как «Переместить в…». Только
+// статус: поломка и ремонт идут через «Машина сломалась» и мастерскую,
+// потому что там же создаётся запись о ремонте.
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { createPortal } from "react-dom";
+import { setVehicleStatus } from "@/lib/actions/fleet";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { useI18n } from "@/lib/i18n/context";
+import { Button } from "@/components/ui/button";
+import { Input, Label, Select } from "@/components/ui/input";
+import { VEHICLE_STATUSES, type VehicleStatus } from "@/types/database";
+
+const STATUS_KEY: Record<VehicleStatus, string> = {
+  active: "active",
+  at_base: "atBase",
+  in_maintenance: "inMaintenance",
+  out_of_service: "outOfService",
+  reserved: "reserved",
+};
+
+const subscribeNoop = () => () => {};
+
+export function VehicleStatusSheet({
+  vehicleId,
+  current,
+  basePath,
+}: {
+  vehicleId: string;
+  current: VehicleStatus;
+  /** Куда вернуться после закрытия — карточка без `?status=1`. */
+  basePath: string;
+}) {
+  const { t, tError } = useI18n();
+  const [status, setStatus] = useState<VehicleStatus>(current);
+  const [comment, setComment] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  const close = () => router.replace(basePath);
+  // Портал в document.body на сервере не отрисовать: без этой защиты страница
+  // с открытой панелью в адресе отдаёт React #419 и дорисовывается уже клиентом.
+  const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  function submit() {
+    setError(null);
+    start(async () => {
+      try {
+        await setVehicleStatus({ vehicleId, status, comment });
+        router.replace(basePath);
+        router.refresh();
+      } catch (e) {
+        setError(tError(errorCode(e)));
+      }
+    });
+  }
+
+  if (!mounted) return null;
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60" onClick={close} role="dialog" aria-modal="true">
+      <div
+        className="w-full max-w-lg rounded-t-3xl border border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,.6)]"
+        style={{ background: "var(--card)" }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-border" />
+        <p className="text-base font-semibold">{t("changeStatus")}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{t("statusChangeHint")}</p>
+
+        <div className="mt-3">
+          <Label htmlFor="vehicle_status">{t("status")}</Label>
+          <Select
+            id="vehicle_status"
+            name="status"
+            value={status}
+            onChange={(e) => setStatus(e.target.value as VehicleStatus)}
+          >
+            {VEHICLE_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {t(STATUS_KEY[s])}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="mt-3">
+          <Label htmlFor="vehicle_status_comment">{t("comment")}</Label>
+          <Input
+            id="vehicle_status_comment"
+            name="comment"
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            maxLength={200}
+          />
+        </div>
+        {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+        <div className="mt-4 flex gap-2">
+          <Button type="button" variant="secondary" className="flex-1" onClick={close} disabled={pending}>
+            {t("cancel")}
+          </Button>
+          <Button type="button" className="flex-1" onClick={submit} loading={pending}>
+            {t("save")}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

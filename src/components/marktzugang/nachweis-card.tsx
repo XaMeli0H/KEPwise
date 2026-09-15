@@ -15,7 +15,7 @@ import {
   nachweisValidUntil,
   type NachweisStatus,
 } from "@/lib/marktzugang/nachweise";
-import type { MaDocument, MaDocumentType } from "@/types/database";
+import type { ActiveMaDocumentType, MaDocument } from "@/types/database";
 import { NachweisMenu, type NachweisEntry } from "./nachweis-menu";
 
 const CYCLE_KEY = {
@@ -53,7 +53,7 @@ export function NachweisCard({
   isAdmin,
 }: {
   locale: Locale;
-  docType: MaDocumentType;
+  docType: ActiveMaDocumentType;
   /** Все записи организации этого doc_type, свежие первыми (issued_on desc, created_at desc). */
   entries: MaDocument[];
   required: boolean;

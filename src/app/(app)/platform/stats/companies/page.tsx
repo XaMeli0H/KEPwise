@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requirePlatformPage } from "@/lib/auth/platform-page";
 import { getCompanies, getTopNames } from "@/lib/activity/query";
-import { displayName, pathLabelKey } from "@/lib/activity/aggregate";
+import { describeEvent } from "@/lib/activity/event-labels";
+import { pathLabelKey } from "@/lib/activity/aggregate";
 import { formatDateTime } from "@/lib/i18n/datetime";
 import { t } from "@/lib/i18n/messages";
 import { StatsNav } from "@/components/platform/stats-nav";
@@ -104,17 +105,40 @@ export default async function StatsCompaniesPage({
                 </tr>
               </thead>
               <tbody>
-                {names.map((r) => (
+                {names.map((r) => {
+                  // Имя в журнале — служебное (`addCardHandover`, `link:/fleet`
+                  // или надпись с чужого экрана). На экране владельца показываем
+                  // словами, служебное — второй строкой.
+                  const d = describeEvent(r.kind, r.name);
+                  const title =
+                    d.form === "action"
+                      ? t(locale, d.labelKey)
+                      : d.form === "section"
+                        ? `${t(locale, "statsEventSection")} «${d.sectionKey ? t(locale, d.sectionKey) : d.path}»`
+                        : d.form === "button"
+                          ? d.text
+                          : d.code;
+                  const detail =
+                    d.form === "action"
+                      ? d.code
+                      : d.form === "section"
+                        ? d.path
+                        : d.form === "button"
+                          ? t(locale, "statsEventButtonHint")
+                          : t(locale, "statsEventUnknown");
+                  return (
                   <tr key={`${r.kind}:${r.name}`} className="border-t border-border">
                     <td className="p-3">
                       <span className="mr-2 rounded-md bg-muted px-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">{t(locale, kindKey[r.kind])}</span>
-                      <span className="font-medium">{displayName(r.name)}</span>
+                      <span className="font-medium">{title}</span>
+                      <span className="block text-xs text-muted-foreground">{detail}</span>
                     </td>
                     <td className="p-3 text-right tabular-nums">{r.hits}</td>
                     <td className="p-3 text-right tabular-nums">{r.companies}</td>
                     <td className="p-3 text-right tabular-nums">{r.users}</td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

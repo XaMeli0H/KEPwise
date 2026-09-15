@@ -452,11 +452,18 @@ export async function createBodyRepair(
   return { success: true, inspectionId: repair.id };
 }
 
+/** Чья вина в повреждении (144). */
+export type DamageFault = "ours" | "third_party" | "unknown";
+
 export interface CompleteInspectionPayload {
   culpritEmployeeId: string | null;
   culpritNote: string | null;
   repairCostEstimate: number | null;
   estimateNote: string | null;
+  /** По умолчанию «не установлена»: честнее, чем молча записать своего. */
+  fault?: DamageFault;
+  /** Второй участник — только при чужой вине. */
+  otherParty?: { name?: string; plate?: string; insurer?: string };
   signature: { name: string; dataUrl: string };
 }
 
@@ -478,6 +485,10 @@ export async function completeVehicleDamageInspection(
   }
 
   const { culpritEmployeeId, culpritNote, repairCostEstimate, estimateNote, signature } = payload;
+  // Чья вина (144). «Не установлена» — значение по умолчанию и честный ответ,
+  // пока не разобрались; «не наша» больше не притворяется «неизвестным».
+  const fault = payload.fault ?? "unknown";
+  const other = fault === "third_party" ? (payload.otherParty ?? {}) : {};
   if (!signature?.name?.trim() || signature.name.length > 200 || typeof signature.dataUrl !== "string") {
     return { success: false, error: "invalid_signatures" };
   }
@@ -549,7 +560,14 @@ export async function completeVehicleDamageInspection(
       .insert({
         organization_id: orgId,
         inspection_id: inspectionId,
-        culprit_employee_id: culpritEmployeeId ?? null,
+        fault,
+        // Данные второго участника нужны только при чужой вине: по номеру и
+        // страховой потом взыскивают, поэтому отдельными полями, а не заметкой.
+        other_party_name: (other.name ?? "").slice(0, 120),
+        other_party_plate: (other.plate ?? "").slice(0, 40),
+        other_party_insurer: (other.insurer ?? "").slice(0, 120),
+        // Свой водитель — только при своей вине: при чужой он участник, а не виновник.
+        culprit_employee_id: fault === "ours" ? (culpritEmployeeId ?? null) : null,
         culprit_note: culpritNote?.trim() || null,
         culprit_note_i18n: culpritNoteI18n,
         repair_cost_estimate: repairCostEstimate ?? null,

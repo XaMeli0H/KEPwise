@@ -490,6 +490,11 @@ async function main() {
           has_fire_extinguisher: true,
           has_cargo_net: i !== 2,
           has_blaue_mappe: i !== 2,
+          has_warning_triangle: true,
+          has_first_aid_kit: true,
+          has_hand_truck: i !== 2,
+          has_safety_shoes: true,
+          has_safety_vest: true,
         };
       }),
     );
@@ -1853,6 +1858,11 @@ async function main() {
             has_fire_extinguisher: true,
             has_cargo_net: true,
             has_blaue_mappe: true,
+            has_warning_triangle: true,
+            has_first_aid_kit: true,
+            has_hand_truck: true,
+            has_safety_shoes: true,
+            has_safety_vest: true,
           })),
         )
         .select("id, gls_tour_number");

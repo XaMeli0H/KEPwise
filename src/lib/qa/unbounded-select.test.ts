@@ -27,6 +27,10 @@ const GROWING = [
   "repairs", "vehicle_inspections", "vehicle_handovers", "workshop_equipment_checks",
   "notifications", "insurance_premiums", "fuel_card_handovers", "employment_periods",
   "tour_plan_entries",
+  // Растут по строке в сутки (142) и по событию на клик (130/131): потолок в
+  // тысячу строк PostgREST достигается тихо, со статусом 200.
+  "organization_vehicle_days", "usage_events", "presence_samples", "perf_samples",
+  "health_samples",
 ];
 
 const BOUNDED = /\.(range|limit|single|maybeSingle)\(|head:\s*true/;

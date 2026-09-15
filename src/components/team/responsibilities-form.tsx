@@ -12,7 +12,10 @@ import type { MemberInfo } from "@/lib/members/query";
 export function ResponsibilitiesForm({
   members,
   current,
+  canEdit = true,
 }: {
+  /** Право «Ответственные: изменять» (B3): без него выбор закрыт. */
+  canEdit?: boolean;
   members: MemberInfo[];
   /** category -> member_id */
   current: Record<string, string>;
@@ -56,7 +59,7 @@ export function ResponsibilitiesForm({
               <Select
                 className="max-w-[60%]"
                 value={current[cat] ?? ""}
-                disabled={pending}
+                disabled={pending || !canEdit}
                 onChange={(e) => change(cat, e.target.value)}
               >
                 <option value="">{t("unassigned")}</option>

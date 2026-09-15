@@ -20,6 +20,9 @@ export default async function ToolsPage() {
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
   const admin = isAdmin(session);
+  // Разделы настроек с 14.09 (145) открывает и своё право, не только админ.
+  const canTeam = admin || hasModuleAccess(session, "team");
+  const canResp = admin || hasModuleAccess(session, "responsibilities");
   const canSchedule = admin || hasModuleAccess(session, "scheduling");
   const canFuel = admin || hasModuleAccess(session, "fuel");
   const canCompliance = admin || hasModuleAccess(session, "compliance");
@@ -61,8 +64,8 @@ export default async function ToolsPage() {
       </p>
       <div className="rounded-2xl bg-card p-1.5 shadow-sm">
         <HubRow href="/settings" icon="settings" label={t(locale, "settings")} />
-        {admin && <HubRow href="/settings/team" icon="shield" label={t(locale, "team")} />}
-        {admin && (
+        {canTeam && <HubRow href="/settings/team" icon="shield" label={t(locale, "team")} />}
+        {canResp && (
           <HubRow href="/settings/responsibilities" icon="target" label={t(locale, "responsibilities")} />
         )}
         {(admin || canFuel) && <HubRow href="/import" icon="import" label={t(locale, "importNav")} />}

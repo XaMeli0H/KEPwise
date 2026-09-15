@@ -19,7 +19,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { usagePercent, usageStatus } from "@/lib/ai/usage";
 import { tokenCostEur, totalTokenCostEur } from "@/lib/ai/cost";
 import { computePrice } from "@/lib/billing/pricing";
-import { TRIAL_DAYS } from "@/lib/billing/access";
+import { trialEndsAtFrom, validUntilForSave, validUntilFromIso } from "@/lib/billing/access";
 import { Category } from "@/components/platform/category";
 import { supportEntryState } from "@/lib/platform/support-request";
 import { CredentialField } from "@/components/settings/credential-field";
@@ -28,10 +28,13 @@ import { entryNeedsReason } from "@/lib/platform/support-request";
 import {
   SubscriptionRow,
   initialSubForm,
-  fromDateInput,
+  centsFromInput,
+  priceOverride,
+  type FactMeasure,
   type SubForm,
 } from "@/components/platform/subscription-row";
 import type { MaCompanyProfile, Subscription, SubscriptionCharge, SubscriptionStatus } from "@/types/database";
+import { intlLocale } from "@/lib/i18n/datetime";
 
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -55,6 +58,7 @@ const SUB_STATUS_TONE: Record<SubscriptionStatus, string> = {
 
 export function OrgRow({
   org,
+  depots = null,
   depotOf = null,
   requestPending,
   vehicles,
@@ -66,6 +70,7 @@ export function OrgRow({
   isActive,
   isOwnOrg,
   subscription,
+  fact = null,
   maProfile,
   charges,
   locale,
@@ -74,12 +79,15 @@ export function OrgRow({
     id: string;
     name: string;
     carrier: string | null;
-    vehicle_limit: number;
     ai_monthly_limit: number;
     ai_token_limit: number;
     support_access_enabled: boolean;
     created_at: string;
+    /** Пояс компании: «действует до» — дата включительно в нём. */
+    timezone?: string | null;
   };
+  /** Карточки локаций этой компании — рисуются внутри её карточки (дерево). */
+  depots?: React.ReactNode[] | null;
   /** Депо (127): имя компании, под которой оно висит; null — сама компания. */
   depotOf?: string | null;
   /** Висит pending-запрос на наблюдение для этой организации. */
@@ -96,6 +104,8 @@ export function OrgRow({
   isOwnOrg: boolean;
   /** Подписка орг (миграция 072); null — строки нет (grandfathered). */
   subscription: Subscription | null;
+  /** Замер парка компании за месяц (142); null — у локации своего счёта нет. */
+  fact?: FactMeasure | null;
   /** Профиль компании Marktzugang (контакты/адрес, § 6 PostG); null — не заполнена. */
   maProfile: MaCompanyProfile | null;
   /** История списаний орг (миграция 073). */
@@ -107,11 +117,11 @@ export function OrgRow({
   const { confirm, dialog: confirmDialog } = useConfirm();
 
   // Единое состояние всех полей-настроек — сохраняются одной кнопкой снизу.
-  const [limit, setLimit] = useState(String(org.vehicle_limit));
+  // Лимита по машинам нет: счёт растёт вместе с парком, а не упирается в потолок.
   const [carrier, setCarrier] = useState(org.carrier ?? "GLS");
   const [aiLimit, setAiLimit] = useState(String(org.ai_monthly_limit));
   const [aiTokenLimit, setAiTokenLimit] = useState(String(org.ai_token_limit));
-  const [subForm, setSubForm] = useState<SubForm>(() => initialSubForm(subscription));
+  const [subForm, setSubForm] = useState<SubForm>(() => initialSubForm(subscription, org.timezone));
   const [subDirty, setSubDirty] = useState(false);
   const [saved, setSaved] = useState(false);
   const updateSub = (patch: Partial<SubForm>) => {
@@ -121,9 +131,7 @@ export function OrgRow({
       // если дата не задана вручную, и убирает дату оплаченного периода (у триала её нет).
       if (patch.status === "trialing") {
         if (!next.trialEnds) {
-          next.trialEnds = new Date(new Date(org.created_at).getTime() + TRIAL_DAYS * 86_400_000)
-            .toISOString()
-            .slice(0, 10);
+          next.trialEnds = validUntilFromIso(trialEndsAtFrom(org.created_at), org.timezone);
         }
         next.periodEnd = "";
       }
@@ -173,6 +181,7 @@ export function OrgRow({
   const subPrice = computePrice({
     vehicleCount: Number(subForm.vehicles) || 0,
     cycle: subForm.cycle,
+    override: priceOverride(subForm),
     manualDiscount:
       subForm.discKind && subForm.discValue
         ? { kind: subForm.discKind, value: Number(subForm.discValue) || 0 }
@@ -181,7 +190,8 @@ export function OrgRow({
   });
   const subEuro = (cents: number) =>
     (cents / 100).toLocaleString(locale, { style: "currency", currency: subscription?.currency ?? "EUR" });
-  const fmtDate = (yyyyMmDd: string) => new Date(`${yyyyMmDd}T00:00:00.000Z`).toLocaleDateString(locale);
+  const fmtDate = (yyyyMmDd: string) =>
+    new Date(`${yyyyMmDd}T00:00:00.000Z`).toLocaleDateString(intlLocale(locale), { timeZone: "UTC" });
 
   // Дата на бейдже — из СЕРВЕРНОЙ правды и по статусу: триал → конец триала,
   // активна → «действует до». read_only — без даты.
@@ -192,7 +202,8 @@ export function OrgRow({
       : badgeStatus === "active"
         ? subscription?.current_period_end
         : null;
-  const badgeEndDate = badgeEndIso ? badgeEndIso.slice(0, 10) : "";
+  // Последний ПОЛНЫЙ день доступа в поясе компании — как у клиента в «Подписке и счёте».
+  const badgeEndDate = validUntilFromIso(badgeEndIso, org.timezone);
 
   // Полоска доступа: тон + подпись по состоянию входа в организацию.
   const accessTone =
@@ -215,7 +226,6 @@ export function OrgRow({
   function saveAll() {
     start(async () => {
       const r = await saveOrgSettings(org.id, {
-        vehicleLimit: Number(limit) || 1,
         carrier,
         aiMonthlyLimit: Number(aiLimit) || 0,
         aiTokenLimit: Number(aiTokenLimit) || 0,
@@ -224,9 +234,11 @@ export function OrgRow({
               status: subForm.status,
               billingCycle: subForm.cycle,
               billableVehicles: Number(subForm.vehicles) || 0,
-              trialEndsAt: fromDateInput(subForm.trialEnds),
-              graceEndsAt: fromDateInput(subForm.graceEnds),
-              currentPeriodEnd: fromDateInput(subForm.periodEnd),
+              basePriceCents: centsFromInput(subForm.base),
+              perVehiclePriceCents: centsFromInput(subForm.perVehicle),
+              // Дата — день включительно; нетронутое поле сохраняет момент как есть.
+              trialEndsAt: validUntilForSave(subForm.trialEnds, subscription?.trial_ends_at, org.timezone),
+              currentPeriodEnd: validUntilForSave(subForm.periodEnd, subscription?.current_period_end, org.timezone),
               manualDiscountKind: subForm.discKind || null,
               manualDiscountValue: subForm.discKind ? Number(subForm.discValue) || 0 : null,
             }
@@ -256,11 +268,6 @@ export function OrgRow({
           <p className="flex flex-wrap items-center gap-1.5 font-semibold">
             {isActive && <span className="text-amber-500">●</span>}
             <span className="truncate">{depotOf ? `↳ ${org.name}` : org.name}</span>
-            {depotOf && (
-              <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
-                {t("depots")} · {depotOf}
-              </span>
-            )}
             {org.carrier && (
               <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
                 {org.carrier}
@@ -272,28 +279,32 @@ export function OrgRow({
               </span>
             )}
           </p>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            {(() => {
-              const shown = subscription?.status ?? subForm.status;
-              return (
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${SUB_STATUS_TONE[shown]}`}>
-                  {t(SUB_STATUS_KEY[shown])}
-                  {subDirty && (
-                    <span className="ml-1 opacity-70" title={t("unsavedChanges")}>
-                      • {t("changed")}
-                    </span>
-                  )}
-                </span>
-              );
-            })()}
-            <span className="tabular-nums text-muted-foreground">
-              {badgeEndDate && `${t("subValidUntil").replace("{date}", fmtDate(badgeEndDate))} · `}
-              {subEuro(subPrice.netCents)}
-            </span>
-          </div>
+          {/* Подписка живёт на компании. У локации её нет — и бейджа тоже: иначе
+              пустая форма показывала бы «Пробный период», которого не существует. */}
+          {depotOf ? (
+            <p className="text-xs text-muted-foreground">{t("subOnCompany")}</p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${SUB_STATUS_TONE[badgeStatus]}`}>
+                {t(SUB_STATUS_KEY[badgeStatus])}
+                {subDirty && (
+                  <span className="ml-1 opacity-70" title={t("unsavedChanges")}>
+                    • {t("changed")}
+                  </span>
+                )}
+              </span>
+              <span className="tabular-nums text-muted-foreground">
+                {badgeEndDate && `${t("subValidUntil").replace("{date}", fmtDate(badgeEndDate))} · `}
+                {subEuro(subPrice.netCents)}
+              </span>
+            </div>
+          )}
           <p className="flex items-center gap-3 text-xs tabular-nums text-muted-foreground">
-            <span><AppIcon name="truck" className="inline size-3.5 -translate-y-px" /> {vehicles}/{org.vehicle_limit}</span>
+            <span><AppIcon name="truck" className="inline size-3.5 -translate-y-px" /> {vehicles}</span>
             <span><AppIcon name="users" className="inline size-3.5 -translate-y-px" /> {members}</span>
+            {depots && depots.length > 0 && (
+              <span>{t("depots")}: {depots.length}</span>
+            )}
           </p>
         </div>
         <span className="shrink-0 text-[10px] text-muted-foreground transition group-open/card:rotate-180">▾</span>
@@ -342,34 +353,28 @@ export function OrgRow({
             charges={charges}
             locale={locale}
             form={subForm}
+            fact={fact}
             onChange={updateSub}
           />
+        )}
+
+        {/* Локации компании — деревом внутри её карточки, а не рядом списком. */}
+        {depots && depots.length > 0 && (
+          <div className="space-y-2 border-l-2 border-border pl-3">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t("depots")} · {depots.length}
+            </p>
+            {depots}
+          </div>
         )}
 
         {/* Лимиты и ИИ */}
         <Category
           icon="sparkles"
           label={t("catLimitsAi")}
-          summary={
-            <span className="tabular-nums">
-              <AppIcon name="truck" className="inline size-3 -translate-y-px" /> {org.vehicle_limit} · ≈{eur(limitCostEur)}
-            </span>
-          }
+          summary={<span className="tabular-nums">≈{eur(limitCostEur)}</span>}
         >
           <div className="space-y-3">
-            {/* Лимит машин — на компании; у депо его никто не читает. */}
-            {!depotOf && (
-            <div className="flex items-center gap-2">
-              <label className="text-xs text-muted-foreground">{t("vehicleLimit")}</label>
-              <input
-                type="number"
-                min={1}
-                value={limit}
-                onChange={(e) => { setLimit(e.target.value); setSaved(false); }}
-                className={`${inputCls} w-20`}
-              />
-            </div>
-            )}
             <div className="flex flex-wrap items-center gap-2">
               <label className="text-xs text-muted-foreground"><AppIcon name="sparkles" className="inline size-3.5 -translate-y-px" /> {t("aiMonthlyLimit")}</label>
               <span className="text-xs tabular-nums text-muted-foreground">{aiUsed}/{org.ai_monthly_limit}</span>
@@ -611,7 +616,11 @@ export function OrgRow({
             onClick={async () => {
               if (!(await confirm(t("deleteOrgConfirm")))) return;
               start(async () => {
-                await deleteOrganization(org.id);
+                // Результат читаем: отказ (внешний ключ, политика) без него был
+                // молчаливым — человек подтвердил «удалить» и не узнал, что
+                // ничего не произошло.
+                const r = await deleteOrganization(org.id);
+                if (r && !r.ok) alert(tError(r.error));
               });
             }}
             className="min-h-9 rounded-lg border border-danger/40 px-3 text-xs text-danger hover:bg-danger/10 disabled:opacity-50"

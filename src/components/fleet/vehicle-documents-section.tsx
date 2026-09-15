@@ -9,6 +9,7 @@ import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
 import { DocFacts } from "@/components/ui/doc-facts";
 import type { VehicleDocument, VehicleDocumentType } from "@/types/database";
+import { DocumentDeleteButton } from "@/components/ui/document-delete-button";
 
 // Страховка в списке остаётся: старые документы могли её застать, пока их не
 // убрала миграция. Заводить новые через эту форму уже нельзя — полисы в разделе
@@ -187,16 +188,12 @@ export function VehicleDocumentsSection({
               </div>
               <SubmitButton variant="secondary" className="w-full">{t(locale, "save")}</SubmitButton>
             </form>
-            <form
-              action={async () => {
+            <DocumentDeleteButton
+              onDelete={async () => {
                 "use server";
                 await deleteVehicleDocument({ id: doc.id, vehicle_id: vehicleId });
               }}
-            >
-              <button type="submit" className="text-xs text-muted-foreground hover:text-red-600">
-                ✕ {t(locale, "delete")}
-              </button>
-            </form>
+            />
           </div>
             ) : undefined}
           />

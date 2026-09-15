@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { clickName, clicksAllowed, deviceOf, pathPattern, type ActivityDevice } from "@/lib/activity/names";
 import { createQueue, type ActivityEvent } from "@/lib/activity/queue";
+import { navSampleIsUsable, startsNavigation } from "@/lib/activity/nav-timing";
 
 const ENDPOINT = "/api/track";
 // Цена сбора — вызовы функций Vercel и CPU (Hobby: 1 млн вызовов и 4 ч CPU в
@@ -68,9 +69,19 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
   const pathRef = useRef("/");
   // Скорость (131): момент клика по ссылке → смена пути = переход внутри
   // приложения; первая смена пути после загрузки — сама загрузка (TTFB/LCP).
+  //
+  // Засечка живёт не дольше PENDING_NAV_MS и гибнет, как только вкладка ушла из
+  // виду. Без этого замер мерил не приложение, а человека: клик по ссылке,
+  // которая никуда не ведёт (тот же путь, новая вкладка, скачивание), оставлял
+  // засечку висеть, и её закрывал следующий переход — через минуту или через
+  // час. На телефоне то же делал переход в другое приложение: таймеры в фоне
+  // тормозятся, и возврат через полминуты записывался как «страница грузилась
+  // 30 секунд». Отсюда 15 538 мс на экране «Нагрузка» при живом приложении.
   const clickAtRef = useRef<number | null>(null);
   const lcpRef = useRef<number | null>(null);
   const firstPathRef = useRef(true);
+  // Когда пинг ушёл в последний раз — чтобы догнать пропущенный в фоне тик.
+  const lastPingRef = useRef(0);
 
   // Смена пути = просмотр раздела.
   useEffect(() => {
@@ -90,7 +101,11 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
     if (clickAtRef.current != null) {
       const navMs = Math.round(performance.now() - clickAtRef.current);
       clickAtRef.current = null;
-      if (navMs >= 0 && navMs < 120_000) perfQueue.push({ path: p, device: currentDevice(), ttfb_ms: null, lcp_ms: null, nav_ms: navMs });
+      // Вкладка должна быть видима и сейчас: переход, который человек не видел,
+      // измеряет что угодно, только не скорость приложения.
+      if (navSampleIsUsable(navMs, document.visibilityState === "visible")) {
+        perfQueue.push({ path: p, device: currentDevice(), ttfb_ms: null, lcp_ms: null, nav_ms: navMs });
+      }
     }
   }, [enabled, pathname, queue, perfQueue]);
 
@@ -107,6 +122,7 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
     };
     const ping = () => {
       if (document.visibilityState !== "visible") return;
+      lastPingRef.current = Date.now();
       send({ presence: presence(), events: pending(), perf: pendingPerf() }, false);
     };
     const leave = () => send({ presence: presence(), events: pending(), perf: pendingPerf() }, true);
@@ -122,14 +138,35 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
       lcpObserver = null;
     }
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") leave();
+      // Ушли из вкладки — начатый замер перехода больше не про нас.
+      clickAtRef.current = null;
+      if (document.visibilityState === "hidden") {
+        leave();
+        return;
+      }
+      // Вернулись: браузер на телефоне замораживает таймеры в фоне, и
+      // пропущенный тик сам не догоняется — человек, ушедший в другое
+      // приложение на двенадцать минут, терял окно присутствия целиком.
+      if (Date.now() - lastPingRef.current >= PRESENCE_MS) ping();
     };
     const onClick = (e: MouseEvent) => {
       const el = e.target instanceof Element ? e.target : null;
       // Переход по внутренней ссылке: засекаем, смена пути закроет замер.
+      // Правило «этот клик действительно уводит на другой путь» — в
+      // `nav-timing.ts`, там же причина каждой отсечки.
       const link = el?.closest("a[href]");
-      const href = link?.getAttribute("href") ?? "";
-      clickAtRef.current = href.startsWith("/") ? performance.now() : null;
+      const navigates = startsNavigation(
+        link
+          ? {
+              href: link.getAttribute("href") ?? "",
+              target: link.getAttribute("target"),
+              download: link.hasAttribute("download"),
+            }
+          : null,
+        { button: e.button, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey },
+        pathRef.current,
+      );
+      clickAtRef.current = navigates ? performance.now() : null;
       if (!el || !clicksAllowed(pathRef.current)) return;
       const name = clickName(el);
       if (!name) return;

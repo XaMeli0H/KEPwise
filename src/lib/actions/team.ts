@@ -6,14 +6,22 @@ import { explainDbError } from "./explain-error";
 import { siteUrl } from "@/lib/site";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getSessionContext, isAdmin, isOwner, assertCanWrite } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, isOwner, canEditModule, assertCanWrite } from "@/lib/auth/session";
+import { checkGrant, checkTarget, grantRefusalKey } from "@/lib/team/grant-limits";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { probeEmailRegistered } from "@/lib/auth/admin-users";
 import type { ModuleAccess, SessionContext } from "@/types/database";
 
 async function requireAdmin() {
   const session = await getSessionContext();
-  if (!session || !isAdmin(session) || !session.organization) {
+  // С 14.09 (145) раздел открывает и отдельное право «Команда и права», а не
+  // только админ-область: собственник должен мочь выйти из операционки. Что
+  // именно такой человек вправе выдать — ограничивает `checkGrant` ниже.
+  if (
+    !session ||
+    !session.organization ||
+    (!isAdmin(session) && !canEditModule(session, "team"))
+  ) {
     throw new ActionError("Forbidden");
   }
   // 2FA обязательна для управления командой: если аутентификатор зарегистрирован,
@@ -34,6 +42,76 @@ async function requireAdmin() {
 }
 
 /**
+ * Действия на уровне аккаунта (почта входа, 2FA) — только админ/владелец/
+ * платформа в режиме поддержки. `requireAdmin` пускает и держателя `team`.
+ */
+async function requireAdminOnly(): Promise<boolean> {
+  const session = await requireAdmin();
+  return isAdmin(session);
+}
+
+/**
+ * Выдающий для лимита выдачи; `null` — не ограничен (владелец, платформа).
+ * Админ без владения проходит `checkGrant` как «полный», но админ-область за
+ * него всё равно не выдаётся — это делает сам вызов.
+ */
+function granterOf(session: SessionContext): { access: ModuleAccess; isOwner: boolean } | null {
+  if (isOwner(session) || session.isPlatformAdmin) return null;
+  return { access: (session.membership?.module_access ?? {}) as ModuleAccess, isOwner: false };
+}
+
+/**
+ * Можно ли этому человеку работать с целью (149): не-админ не трогает себя,
+ * владельца, админа и людей только из чужих локаций. База откажет и сама, но
+ * одним общим кодом — здесь человек получает точную причину до вызова.
+ */
+async function targetRefusal(
+  session: SessionContext,
+  target: { user_id: string; is_owner: boolean; module_access: ModuleAccess | null },
+  accountWide: boolean,
+): Promise<string | null> {
+  const full = isAdmin(session);
+  if (full) return null;
+  // ВСЕ членства человека в компании, включая локации, которых вызывающий не
+  // видит: RLS и `company_members` показывают ему только свои. Иначе правило
+  // «на весь аккаунт» не отличило бы человека из двух локаций от своего.
+  // Чтение сервисным клиентом строго в границах компании; нет ключа — отказ.
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return "serviceKeyMissing";
+  }
+  const companyId = session.company!.id;
+  const { data: orgs, error: oErr } = await admin
+    .from("organizations")
+    .select("id")
+    .or(`id.eq.${companyId},parent_id.eq.${companyId}`);
+  const companyOrgIds = (orgs ?? []).map((o) => o.id as string);
+  const { data: rows, error: mErr } = companyOrgIds.length
+    ? await admin
+        .from("organization_members")
+        .select("organization_id")
+        .eq("user_id", target.user_id)
+        .in("organization_id", companyOrgIds)
+    : { data: [], error: null };
+  if (oErr || mErr) {
+    console.error("[team/targetRefusal]", oErr?.message ?? mErr?.message);
+    return "error";
+  }
+  return checkTarget(
+    { userId: session.userId, depotIds: session.depots.map((d) => d.id), full },
+    {
+      userId: target.user_id,
+      isOwner: target.is_owner,
+      access: target.module_access ?? {},
+      depotIds: (rows ?? []).map((r) => r.organization_id as string),
+    },
+    { accountWide },
+  );
+}
+
+/**
  * Права и депо человека (127): права одни на компанию, пишутся во все его
  * строки членства функцией базы; `depotIds` — в каких депо у него доступ
  * (не передан — как сейчас). Прямой записи в organization_members нет.
@@ -51,15 +129,29 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
     .in("organization_id", companyIds)
     .maybeSingle();
   if (!target) throw new ActionError("notFound");
-  if (target.is_owner) throw new ActionError("forbidden");
+  if (target.is_owner) throw new ActionError("errOwnerProtected");
+  // Не-админ: не себя, не админа, только в своих локациях (149).
+  const refusal = await targetRefusal(session, {
+    user_id: target.user_id as string,
+    is_owner: Boolean(target.is_owner),
+    module_access: target.module_access as ModuleAccess | null,
+  }, false);
+  if (refusal) throw new ActionError(refusal);
 
   // Право «Администрирование» выдаёт/снимает только владелец (или платформенный админ).
   const next: ModuleAccess = { ...moduleAccess };
+  const cur = (target.module_access ?? {}) as ModuleAccess;
   if (!isOwner(session) && !session.isPlatformAdmin) {
-    const cur = (target.module_access ?? {}) as ModuleAccess;
     if (cur.admin) next.admin = cur.admin;
     else delete next.admin;
   }
+
+  // Выдать можно только то, что есть у тебя самого: иначе человек с правом
+  // «Команда и права» выписал бы себе всё, чего у него нет. Отбирать можно
+  // всегда — это не повышение. Платформенный админ действует как владелец.
+  const granter = granterOf(session);
+  const grantRefusal = granter ? grantRefusalKey(checkGrant(granter, next, cur)) : null;
+  if (grantRefusal) throw new ActionError(grantRefusal);
 
   let depots = depotIds;
   if (!depots) {
@@ -76,7 +168,8 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
     p_access: next,
     p_depots: depots,
   });
-  if (error) throw new ActionError(error.message.includes("at_least_one_depot") ? "depotAtLeastOne" : explainDbError(error));
+  // Причину базы — словами: лимит выдачи, своя строка, защищённый админ (149).
+  if (error) throw new ActionError(explainDbError(error));
   revalidatePath("/settings/team");
   revalidatePath("/", "layout");
 }
@@ -141,16 +234,24 @@ async function inviteToOrg(
   company: { id: string; depotIds: string[] },
   input: { fullName: string; email: string; moduleAccess: ModuleAccess; depotIds?: string[] },
   allowAdminGrant: boolean,
+  /** Лимит выдачи (149); `null` — выдающий не ограничен. */
+  granter: { access: ModuleAccess; isOwner: boolean } | null,
 ): Promise<{ ok: boolean; error?: string; invited?: boolean; userId?: string }> {
+  const access: ModuleAccess = { ...input.moduleAccess };
+  if (!allowAdminGrant) delete access.admin;
+
+  // Лимит выдачи — ДО письма: после inviteUserByEmail отказ базы оставил бы
+  // человеку письмо в аккаунт, который тут же сносится. Новый человек: для ИИ
+  // отсутствие «none» — это выдача.
+  const grantRefusal = granter ? grantRefusalKey(checkGrant(granter, access, {}, { targetIsNew: true })) : null;
+  if (grantRefusal) return { ok: false, error: grantRefusal };
+
   let admin;
   try {
     admin = createAdminClient();
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
-
-  const access: ModuleAccess = { ...input.moduleAccess };
-  if (!allowAdminGrant) delete access.admin;
 
   const email = input.email.trim();
   const fullName = input.fullName.trim();
@@ -209,11 +310,9 @@ async function inviteToOrg(
   // Сырой текст Postgres пользователю не показываем — generic-ключ + лог.
   if (mErr) {
     console.error("[team/inviteToOrg] membership insert failed:", mErr.message);
-    const code = mErr.message.includes("at_least_one_depot")
-      ? "depotAtLeastOne"
-      : mErr.message.includes("user_belongs_elsewhere")
-        ? "errUserBelongsElsewhere"
-        : "error";
+    // Распознанная причина базы (лимит выдачи, одна локация, чужой аккаунт) —
+    // словами; всё прочее — общий ключ.
+    const code = explainDbError(mErr, "error");
     // Аккаунт без членства — мёртвый: повторное приглашение упрётся в
     // «адрес занят», а войти ему некуда. Сносим (он наш: членств не было),
     // чтобы админ мог просто попробовать снова.
@@ -238,6 +337,7 @@ export async function inviteAccount(input: {
     companyOf(session),
     { ...input, depotIds: input.depotIds ?? [session.organization!.id] },
     isOwner(session) || Boolean(session.isPlatformAdmin),
+    granterOf(session),
   );
   return { ok, error, invited };
 }
@@ -266,6 +366,7 @@ export async function grantEmployeeAccess(input: {
     companyOf(session),
     { fullName: input.fullName, email: input.email, moduleAccess: input.moduleAccess, depotIds: [orgId] },
     isOwner(session) || Boolean(session.isPlatformAdmin),
+    granterOf(session),
   );
   // Признак отправки письма прокидываем как есть: он живёт отдельно от ok/userId
   // (см. inviteToOrg). userId наружу не отдаём — он нужен только здесь.
@@ -316,11 +417,23 @@ export async function linkEmployeeAccount(
 
   const { data: member } = await supabase
     .from("organization_members")
-    .select("user_id")
+    .select("user_id, is_owner, module_access")
     .eq("id", memberId)
     .eq("organization_id", orgId)
     .maybeSingle();
   if (!member) return { ok: false, error: "notFound" };
+  // Не-админ не привязывает к карточке ни свой аккаунт, ни аккаунт админа или
+  // владельца (ревью безопасности 15.09): правила цели те же, что у прав.
+  const refusal = await targetRefusal(
+    session,
+    {
+      user_id: member.user_id as string,
+      is_owner: Boolean(member.is_owner),
+      module_access: member.module_access as ModuleAccess | null,
+    },
+    false,
+  );
+  if (refusal) return { ok: false, error: refusal };
 
   const { data: updated, error } = await supabase
     .from("employees")
@@ -364,18 +477,28 @@ export async function unlinkEmployeeAccess(
 // Найти user_id члена (с защитой владельца). Возвращает userId или ошибку.
 async function resolveMemberUser(
   memberId: string,
+  /** Действие на весь аккаунт (удаление): цель только в локациях вызывающего. */
+  accountWide: boolean,
 ): Promise<{ userId?: string; error?: string }> {
   const session = await requireAdmin();
   const supabase = await createClient();
   // Строка членства может лежать в любом депо компании (127).
   const { data: target } = await supabase
     .from("organization_members")
-    .select("user_id, is_owner")
+    .select("user_id, is_owner, module_access")
     .eq("id", memberId)
     .in("organization_id", session.depots.map((d) => d.id))
     .maybeSingle();
   if (!target) return { error: "notFound" };
-  if (target.is_owner && !isOwner(session) && !session.isPlatformAdmin) return { error: "forbidden" };
+  if (target.is_owner && !isOwner(session) && !session.isPlatformAdmin) return { error: "errOwnerProtected" };
+  // Почта, 2FA и удаление идут admin-API мимо функций базы: правило цели (149)
+  // здесь единственная защита админа от держателя права «Команда и права».
+  const refusal = await targetRefusal(session, {
+    user_id: target.user_id as string,
+    is_owner: Boolean(target.is_owner),
+    module_access: target.module_access as ModuleAccess | null,
+  }, accountWide);
+  if (refusal) return { error: refusal };
   return { userId: target.user_id as string };
 }
 
@@ -387,7 +510,8 @@ async function resolveMemberUser(
 export async function resendMemberInvite(
   memberId: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const { userId, error } = await resolveMemberUser(memberId);
+  // Почту не меняет — правила цели без «всего аккаунта» достаточно.
+  const { userId, error } = await resolveMemberUser(memberId, false);
   if (!userId) return { ok: false, error };
   let admin;
   try {
@@ -409,7 +533,11 @@ export async function resendMemberInvite(
 // Сбросить 2FA сотрудника (потерял телефон): admin API удаляет его факторы,
 // при следующем заходе в «Команда и права» он настроит аутентификатор заново.
 export async function resetMemberTwoFa(memberId: string): Promise<{ ok: boolean; error?: string }> {
-  const { userId, error } = await resolveMemberUser(memberId);
+  // Только админ (прогон 14.09, захват аккаунта): сброс 2FA идёт admin-API мимо
+  // правил базы и лимитом выдачи не ограничивается. С почтой и «забыли пароль»
+  // держатель права «Команда и права» входил бы под чужим аккаунтом.
+  if (!(await requireAdminOnly())) return { ok: false, error: "errAccountAdminOnly" };
+  const { userId, error } = await resolveMemberUser(memberId, true);
   if (!userId) return { ok: false, error };
   let admin;
   try {
@@ -422,10 +550,10 @@ export async function resetMemberTwoFa(memberId: string): Promise<{ ok: boolean;
     return { ok: false, error: "forbidden" };
   }
   const { data, error: lErr } = await admin.auth.admin.mfa.listFactors({ userId });
-  if (lErr) return { ok: false, error: lErr.message };
+  if (lErr) return { ok: false, error: authErrorKey(lErr.message) };
   for (const f of data?.factors ?? []) {
     const { error: dErr } = await admin.auth.admin.mfa.deleteFactor({ userId, id: f.id });
-    if (dErr) return { ok: false, error: dErr.message };
+    if (dErr) return { ok: false, error: authErrorKey(dErr.message) };
   }
   return { ok: true };
 }
@@ -436,7 +564,9 @@ export async function changeMemberEmail(
   email: string,
 ): Promise<{ ok: boolean; error?: string }> {
   if (!email.trim()) return { ok: false, error: "error" };
-  const { userId, error } = await resolveMemberUser(memberId);
+  // Только админ: см. resetMemberTwoFa — почта входа = ключ к аккаунту.
+  if (!(await requireAdminOnly())) return { ok: false, error: "errAccountAdminOnly" };
+  const { userId, error } = await resolveMemberUser(memberId, true);
   if (!userId) return { ok: false, error };
   let admin;
   try {
@@ -464,9 +594,13 @@ export async function changeMemberEmail(
 // и себя удалить нельзя.
 export async function deleteMember(memberId: string): Promise<{ ok: boolean; error?: string }> {
   const session = await requireAdmin();
-  const { userId, error } = await resolveMemberUser(memberId);
+  // Удаление сносит auth-аккаунт — необратимо. Как почта и 2FA, это действие
+  // только админа; держатель права «Команда и права» может отключить аккаунт
+  // (обратимо). Ревью безопасности 15.09, решение в qa/decisions.md.
+  if (!isAdmin(session)) return { ok: false, error: "errDeleteAccountAdminOnly" };
+  const { userId, error } = await resolveMemberUser(memberId, true);
   if (!userId) return { ok: false, error };
-  if (userId === session.userId) return { ok: false, error: "error" };
+  if (userId === session.userId) return { ok: false, error: "errOwnAccess" };
 
   let admin;
   try {
@@ -480,7 +614,7 @@ export async function deleteMember(memberId: string): Promise<{ ok: boolean; err
     p_company: session.company!.id,
     p_user: userId,
   });
-  if (rpcErr) return { ok: false, error: rpcErr.message.includes("owner_protected") ? "forbidden" : "error" };
+  if (rpcErr) return { ok: false, error: explainDbError(rpcErr, "error") };
   // Рвём связь с кадровыми записями компании (auth-юзер может жить в другой компании).
   await admin
     .from("employees")
@@ -516,12 +650,19 @@ export async function setMemberActive(memberId: string, active: boolean) {
 
   const { data: target } = await supabase
     .from("organization_members")
-    .select("user_id, is_owner")
+    .select("user_id, is_owner, module_access")
     .eq("id", memberId)
     .in("organization_id", session.depots.map((d) => d.id))
     .maybeSingle();
   if (!target) throw new ActionError("notFound");
-  if (target.is_owner) throw new ActionError("forbidden");
+  if (target.is_owner) throw new ActionError("errOwnerProtected");
+  // Отключение действует на весь аккаунт — цель только в моих локациях (149).
+  const refusal = await targetRefusal(session, {
+    user_id: target.user_id as string,
+    is_owner: Boolean(target.is_owner),
+    module_access: target.module_access as ModuleAccess | null,
+  }, true);
+  if (refusal) throw new ActionError(refusal);
 
   // Аккаунт отключается во всей компании, не в одном депо (127).
   const { error } = await supabase.rpc("company_set_member_active", {

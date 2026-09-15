@@ -117,14 +117,15 @@ export const getSessionContext = cache(
         // Настройка отпуска пишется в компанию (setOrgVacationWeek) — читаем
         // оттуда же, иначе в депо она выглядела бы неприменённой.
         vacation_week: head.vacation_week ?? "mon_fri",
+        federal_state: head.federal_state ?? null,
       };
       const companyId = companyIdOf(organization);
       const { data: orgRows } = await supabase
         .from("organizations")
-        .select("id, name, parent_id, location_name")
+        .select("id, name, parent_id, location_name, federal_state")
         .or(`id.eq.${companyId},parent_id.eq.${companyId}`);
       const rows = (orgRows ?? []) as {
-        id: string; name: string; parent_id: string | null; location_name: string | null;
+        id: string; name: string; parent_id: string | null; location_name: string | null; federal_state: string | null;
       }[];
       depots = effectiveMembership
         ? depotsFor(rows, memberships, companyId)

@@ -59,7 +59,7 @@ const sample: MarktzugangReportData = {
     { docType: "briefbogen", label: "", issuedOn: "2020-03-01", validUntil: null, status: "ok" },
     { docType: "gewerbeanmeldung", label: "", issuedOn: "2020-03-01", validUntil: null, status: "ok" },
     { docType: "bnetza", label: "", issuedOn: null, validUntil: null, status: "missing" },
-    { docType: "guekg_erlaubnis", label: "", issuedOn: "2024-04-01", validUntil: "2027-03-31", status: "ok" },
+    { docType: "eu_lizenz", label: "", issuedOn: "2024-04-01", validUntil: "2027-03-31", status: "ok" },
     { docType: "gefahrgut_beauftragter", label: "", issuedOn: null, validUntil: null, status: "not_required" },
     { docType: "pq", label: "TÜV Rheinland", issuedOn: "2026-01-10", validUntil: "2027-01-10", status: "ok" },
     { docType: "handelsregister", label: "", issuedOn: "2026-06-28", validUntil: "2027-06-28", status: "ok" },
@@ -122,8 +122,8 @@ describe("renderMarktzugangReportHtml", () => {
   });
 
   it("документы идут с номером листа и немецким названием, метка — в скобках", () => {
-    expect(html).toContain("11. Erlaubnisurkunde GüKG");
-    expect(html).toContain("25. PQ (TÜV Rheinland)");
+    expect(html).toContain("5. EU-Lizenz");
+    expect(html).toContain("12. PQ (TÜV Rheinland)");
     expect(html).toContain("28.06.2026");
   });
 

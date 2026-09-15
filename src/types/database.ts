@@ -5,6 +5,7 @@ export type VehicleStatus =
   | "in_maintenance"
   | "out_of_service"
   | "reserved";
+export const VEHICLE_STATUSES: VehicleStatus[] = ["active", "at_base", "in_maintenance", "out_of_service", "reserved"];
 
 export type VehicleType = "van" | "truck_small" | "truck_large" | "other";
 
@@ -113,7 +114,15 @@ export type ModuleKey =
   | "chat"
   | "reports"
   | "compliance"
-  | "insurance";
+  | "insurance"
+  // Разделы настроек (145) — см. комментарий у MODULE_KEYS.
+  | "team"
+  | "responsibilities"
+  | "depots"
+  | "telematics"
+  | "onboarding"
+  | "billing"
+  | "org";
 
 // Уровень доступа к модулю: ключа нет = «нет доступа».
 export type ModuleLevel = "view" | "edit";
@@ -164,6 +173,17 @@ export const MODULE_KEYS: ModuleKey[] = [
   "reports",
   "compliance",
   "insurance",
+  // Разделы настроек (145): раньше все они были закрыты одним «админом», и
+  // кадровику ради чек-листа приёма приходилось давать полный админ вместе с
+  // правами всех сотрудников и счётом. Решение владельца 14.09 — своё право на
+  // каждый раздел; «админ» остаётся и по-прежнему может всё.
+  "team",
+  "responsibilities",
+  "depots",
+  "telematics",
+  "onboarding",
+  "billing",
+  "org",
 ];
 
 /** Полис страхования: фирмы, всего парка или одной машины (миграция 091). */
@@ -235,6 +255,8 @@ export interface Organization {
   timezone: string;
   /** Дни отпуска списываются: пн–пт или пн–сб (134). */
   vacation_week: VacationWeek;
+  /** Земля локации (148); у депо null = земля компании. */
+  federal_state: FederalState | null;
   damage_report_email: string | null;
   support_access_enabled: boolean;
   support_consent_at: string | null;
@@ -256,7 +278,17 @@ export interface CompanyInfo {
   support_access_enabled: boolean;
   /** Дни отпуска пн–пт / пн–сб (134): настройка компании, одна на все локации. */
   vacation_week: VacationWeek;
+  /** Земля компании (148) — запасная для депо без своей. */
+  federal_state: FederalState | null;
 }
+
+// Земли Германии (148), ISO 3166-2:DE без префикса. Порядок — алфавит по немецкому названию.
+export type FederalState =
+  | "BW" | "BY" | "BE" | "BB" | "HB" | "HH" | "HE" | "MV"
+  | "NI" | "NW" | "RP" | "SL" | "SN" | "ST" | "SH" | "TH";
+export const FEDERAL_STATES: FederalState[] = [
+  "BW", "BY", "BE", "BB", "HB", "HH", "HE", "MV", "NI", "NW", "RP", "SL", "SN", "ST", "SH", "TH",
+];
 
 export interface Profile {
   id: string;
@@ -306,6 +338,14 @@ export interface Repair {
   recorded_by: string;
   recorded_at: string;
   updated_at: string;
+  /** Пункт регламента, который закрывает этот ремонт (143); null — обычный ремонт. */
+  service_item_id: string | null;
+  /**
+   * Снимок точки отсчёта ДО того, как этот ремонт её сдвинул (149). null — ремонт
+   * точку не двигал. Возврат в работу, смена пункта и удаление ремонта
+   * восстанавливают его.
+   */
+  service_point_before: ServicePointSnapshot | null;
 }
 
 export interface RepairPart {
@@ -667,9 +707,15 @@ export interface Employee {
   archived_at: string | null;
   archived_by: string | null;
   archive_reason: string | null;
+  /** Основание ухода (146); null — работает или архивирован без основания. */
+  termination_type: TerminationType | null;
   created_at: string;
   updated_at: string;
 }
+
+// Основание ухода сотрудника (146): Kündigung durch AG / AN, Aufhebungsvereinbarung.
+export type TerminationType = "employer" | "employee" | "mutual_agreement";
+export const TERMINATION_TYPES: TerminationType[] = ["employer", "employee", "mutual_agreement"];
 
 export interface EmployeeDocument {
   id: string;
@@ -729,6 +775,12 @@ export interface Vehicle {
   has_fire_extinguisher: boolean;
   has_cargo_net: boolean;
   has_blaue_mappe: boolean;
+  // Остальной список обхода (147): что машине положено, не что нашли в день проверки.
+  has_warning_triangle: boolean;
+  has_first_aid_kit: boolean;
+  has_hand_truck: boolean;
+  has_safety_shoes: boolean;
+  has_safety_vest: boolean;
   equipment_custom: Record<string, unknown>;
   is_archived: boolean;
   archived_at: string | null;
@@ -873,6 +925,80 @@ export interface Subscription {
   updated_at: string;
 }
 
+// Ежедневный замер парка компании (142): основание для счёта. Пишет только крон
+// через сервисный ключ, читает админ компании и платформа.
+export interface OrganizationVehicleDay {
+  // Ключ — (organization_id, day); суррогатного id у таблицы нет.
+  organization_id: string;
+  /** Календарная дата замера в поясе компании, YYYY-MM-DD. */
+  day: string;
+  live_count: number;
+  recent_archived_count: number;
+  counted: number;
+  measured_at: string;
+}
+
+// Регламент обслуживания по модели (143). Интервал по километрам обязателен,
+// по месяцам — необязательное дополнение: срабатывает то, что наступит раньше.
+export type ServicePlanIcon =
+  | "belt"
+  | "oil"
+  | "filter"
+  | "brake"
+  | "tire"
+  | "coolant"
+  | "spark"
+  | "wrench";
+
+export interface ServicePlanItem {
+  id: string;
+  /** Головная организация: регламент живёт на компании, не на локации. */
+  company_id: string;
+  make: string;
+  model: string;
+  /** Нормализованные ключи — по ним машина попадает в пункт, а не по написанию. */
+  make_key: string;
+  model_key: string;
+  title: string;
+  title_key: string;
+  icon: ServicePlanIcon;
+  /** Рестайлинг = диапазон годов выпуска; null с обеих сторон — все годы. */
+  year_from: number | null;
+  year_to: number | null;
+  interval_km: number;
+  interval_months: number | null;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Снимок точки отсчёта, который хранит ремонт (149). */
+export interface ServicePointSnapshot {
+  /** false — точки до ремонта не было: откат удаляет строку. */
+  existed: boolean;
+  last_done_odometer: number | null;
+  last_done_on: string | null;
+  set_by_repair_id: string | null;
+  skipped_at: string | null;
+  skip_reason: string;
+}
+
+export interface VehicleServicePoint {
+  company_id: string;
+  vehicle_id: string;
+  item_id: string;
+  /** null — «не задано»: пункт по этой машине молчит. */
+  last_done_odometer: number | null;
+  last_done_on: string | null;
+  /** Какой ремонт поставил точку — чтобы ошибочный выбор можно было откатить. */
+  set_by_repair_id: string | null;
+  /** Заполнено — пункт этой машине не нужен (у неё цепь вместо ремня). */
+  skipped_at: string | null;
+  skip_reason: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Coupon {
   id: string;
   code: string;
@@ -983,15 +1109,23 @@ export type MaDocumentType =
   | "gefahrgut_beauftragter" | "gg_bestellung" | "finanzamt_unbedenklichkeit"
   | "krankenkasse_unbedenklichkeit" | "steuerberater" | "arbeitsschutz_koordinator" | "sv_nummer_ssr";
 
-/** Порядок бумаги: 1–14 договор и ad-hoc, 15–32 только договор. */
-export const MA_DOCUMENT_TYPES: MaDocumentType[] = [
-  "briefbogen", "sanktionsliste", "internetcheck", "auftraggeber", "beteiligungen",
-  "mitarbeiter_fahrzeuge", "gewerbeanmeldung", "bonitaet", "bnetza", "bnetza_kontrolle",
-  "guekg_erlaubnis", "eu_lizenz", "balm_kontrolle", "handelsregister",
-  "gesellschafterliste", "bg_mitgliedschaft", "gzr", "fuehrungszeugnis", "vorsteuerabzug",
-  "ubb_bg", "ihk", "betriebshaftpflicht", "verkehrshaftpflicht", "kfz_haftpflicht", "pq",
-  "gefahrgut_beauftragter", "gg_bestellung", "finanzamt_unbedenklichkeit",
-  "krankenkasse_unbedenklichkeit", "steuerberater", "arbeitsschutz_koordinator", "sv_nummer_ssr",
+/**
+ * Позиции, которые лист требует СЕЙЧАС. 14.09 владелец сократил их с 32 до 14 —
+ * остальные его заказчикам не нужны. Значения ниже из `MaDocumentType` не
+ * убраны: `check` в базе (137) их по-прежнему разрешает, и уже загруженные
+ * документы этих типов остаются на месте — просто перестают числиться
+ * обязательными и не показываются в списке требований.
+ */
+export type ActiveMaDocumentType =
+  | "briefbogen" | "gewerbeanmeldung" | "bonitaet" | "bnetza" | "eu_lizenz" | "handelsregister"
+  | "gzr" | "fuehrungszeugnis" | "vorsteuerabzug" | "ubb_bg" | "ihk" | "pq"
+  | "finanzamt_unbedenklichkeit" | "krankenkasse_unbedenklichkeit";
+
+/** Порядок листа: 1–6 договор и ad-hoc, 7–14 только договор. */
+export const MA_DOCUMENT_TYPES: ActiveMaDocumentType[] = [
+  "briefbogen", "gewerbeanmeldung", "bonitaet", "bnetza", "eu_lizenz", "handelsregister",
+  "gzr", "fuehrungszeugnis", "vorsteuerabzug", "ubb_bg", "ihk", "pq",
+  "finanzamt_unbedenklichkeit", "krankenkasse_unbedenklichkeit",
 ];
 
 export type MaDocumentState = "provided" | "not_applicable";

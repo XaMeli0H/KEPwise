@@ -85,6 +85,13 @@ export const NORMS = {
   dbRoundtripMs: 200,
 } as const;
 
+/**
+ * Меньше этого числа замеров — цифру не красим. p95 на трёх замерах это просто
+ * худший из трёх: один переход, сделанный на слабом 5G или с телефона, который
+ * человек убрал в карман, рисовал красную полосу на здоровом приложении.
+ */
+export const MIN_PERF_SAMPLES = 20;
+
 export function navLevel(p95: number | null): Level {
   return p95 == null ? "ok" : usageLevel(p95, NORMS.navMs);
 }

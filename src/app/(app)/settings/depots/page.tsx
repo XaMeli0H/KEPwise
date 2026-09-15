@@ -5,7 +5,7 @@
 // компании в актах и письмах, меняется в настройках компании.
 import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
-import { canWrite, getSessionContext, isAdmin } from "@/lib/auth/session";
+import { canEditModule, canWrite, getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { DepotsForm } from "@/components/settings/depots-form";
@@ -13,9 +13,12 @@ import { DepotsForm } from "@/components/settings/depots-form";
 export default async function DepotsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) || !session.company) redirect(homePath(session));
+  if ((!isAdmin(session) && !hasModuleAccess(session, "depots")) || !session.company) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const readOnly = !canWrite(session);
+  // Просмотр не открывает правку (B3): переключаться между локациями можно,
+  // создавать и переименовывать — нет.
+  const canEdit = !readOnly && canEditModule(session, "depots");
   const supabase = await createClient();
   const ids = session.depots.map((d) => d.id);
 
@@ -41,8 +44,12 @@ export default async function DepotsPage() {
           {t(locale, "billingReadOnlyBanner")}
         </p>
       )}
+      {!readOnly && !canEdit && (
+        <p className="mb-3 text-sm text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
+      )}
       <fieldset disabled={readOnly} className="contents">
         <DepotsForm
+          canEdit={canEdit}
           depots={session.depots.map((d) => ({
             ...d,
             vehicles: vCount.get(d.id) ?? 0,

@@ -1,6 +1,13 @@
 // src/lib/scheduling/year-plan.ts — annual absence plan: days off per employee per
 // month for a given year. Pure (no I/O); periods are clamped to the year.
-import type { AbsencePeriod } from "./absence";
+//
+// Считаем ДНИ, КОТОРЫЕ СПИСЫВАЮТСЯ, а не календарные. До 14.09 проход шёл по
+// суткам подряд, и отпуск с 1 по 25 сентября показывался как «25 дн.», хотя с
+// баланса уходило 19: выходные не списываются. Человек сравнивал 25 с
+// положенными 28 и делал неверный вывод — два разных числа про один отпуск на
+// одном экране. Правило одно на весь проект: `dayCountsAsLeave`.
+import { dayCountsAsLeave, type AbsencePeriod } from "./absence";
+import type { VacationWeek } from "@/types/database";
 
 export type YearPlanRow = {
   employee_id: string;
@@ -10,7 +17,12 @@ export type YearPlanRow = {
 
 const DAY = 86_400_000;
 
-export function buildYearPlan(periods: AbsencePeriod[], year: number): YearPlanRow[] {
+export function buildYearPlan(
+  periods: AbsencePeriod[],
+  year: number,
+  week: VacationWeek = "mon_fri",
+  holidays?: ReadonlySet<string> | ReadonlyMap<string, unknown>,
+): YearPlanRow[] {
   const byEmp = new Map<string, number[]>();
   const yStart = Date.UTC(year, 0, 1);
   const yEnd = Date.UTC(year, 11, 31);
@@ -33,7 +45,9 @@ export function buildYearPlan(periods: AbsencePeriod[], year: number): YearPlanR
       byEmp.set(p.employee_id, arr);
     }
     for (; t <= e; t += DAY) {
-      arr[new Date(t).getUTCMonth()]++;
+      const day = new Date(t);
+      if (!dayCountsAsLeave(day.toISOString().slice(0, 10), week, holidays)) continue;
+      arr[day.getUTCMonth()]++;
     }
   }
 

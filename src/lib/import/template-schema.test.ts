@@ -146,7 +146,7 @@ const NOT_IN_TEMPLATE: Record<string, string[]> = {
     "is_driver", "is_active", // выводятся из данных, а не заполняются в файле
     "employed_until", "vacation_days_adjustment", "vacation_adjustment_year", // события, а не свойства
     "photo_path", "user_id", "onboarding", // файлы, доступ, прогресс — не для Excel
-    "archived_at", "archived_by", "archive_reason", // архив — только из карточки
+    "archived_at", "archived_by", "archive_reason", "termination_type", // архив и увольнение — только из карточки
   ],
   Vehicle: [
     "id", "organization_id", "created_at", "updated_at", // служебное

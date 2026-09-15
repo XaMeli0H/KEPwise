@@ -7,6 +7,7 @@ import { sweepSubscriptions } from "@/lib/billing/sweep-server";
 import { runTelematicsSweep } from "@/lib/telematics/sync-server";
 import { sweepImportFiles } from "@/lib/import/retention-server";
 import { sweepActivity } from "@/lib/activity/sweep";
+import { sweepVehicleDays } from "@/lib/billing/vehicle-days-server";
 import { recordCronRun } from "@/lib/activity/track-server";
 
 export const maxDuration = 300;
@@ -39,14 +40,43 @@ export async function GET(req: Request) {
     console.error("[platform/subscriptions-sweep] activity retention failed:", e);
     activity = { error: "failed" };
   }
+  // Замер парка компаний (142): основание для счёта. Своя обёртка — падение
+  // замера не должно ронять биллинг.
+  let vehicleDays: Awaited<ReturnType<typeof sweepVehicleDays>> | { error: string };
+  try {
+    vehicleDays = await sweepVehicleDays();
+  } catch (e) {
+    console.error("[platform/subscriptions-sweep] vehicle days failed:", e);
+    vehicleDays = { error: "failed" };
+  }
+  // «Здоровье» на экране «Нагрузка» должно краснеть и когда упал прицеп: иначе
+  // учёт стоит месяцами при зелёном прогоне (случай 065 из AGENTS.md).
+  const trailersOk = ![telematics, imports, activity, vehicleDays].some(
+    (r) => r != null && "error" in r,
+  );
   try {
     const result = await sweepSubscriptions();
     // Экран «Нагрузка → Здоровье» показывает последний прогон (131).
-    await recordCronRun(true, Date.now() - startedAt, { ...result, telematics, imports, activity });
-    return Response.json({ ok: true, ...result, telematics, imports, activity });
+    await recordCronRun(trailersOk, Date.now() - startedAt, {
+      ...result,
+      telematics,
+      imports,
+      activity,
+      vehicleDays,
+    });
+    return Response.json({ ok: trailersOk, ...result, telematics, imports, activity, vehicleDays });
   } catch (e) {
     console.error("[platform/subscriptions-sweep] failed:", e);
-    await recordCronRun(false, Date.now() - startedAt, { telematics, imports, activity, error: "failed" });
-    return Response.json({ error: "failed", telematics, imports, activity }, { status: 500 });
+    await recordCronRun(false, Date.now() - startedAt, {
+      telematics,
+      imports,
+      activity,
+      vehicleDays,
+      error: "failed",
+    });
+    return Response.json(
+      { error: "failed", telematics, imports, activity, vehicleDays },
+      { status: 500 },
+    );
   }
 }

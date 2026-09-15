@@ -4,20 +4,32 @@
 // организаций; в квоты организаций не считается (расход владельца).
 import Anthropic from "@anthropic-ai/sdk";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readAll } from "@/lib/supabase/paged";
 import { getSecret } from "@/lib/platform/secrets";
 import { getFeatureModel } from "@/lib/ai/feature-models";
 import { logAiUsage } from "@/lib/ai/usage-log";
 import { computeRows } from "@/lib/fuel/query";
 import { complaintsBreakdown, fuelTrend } from "@/lib/assistant/aggregates";
+import { monthMeasure, type VehicleDay } from "@/lib/billing/vehicle-days";
+
+/** Первое число месяца, следующего за `YYYY-MM`. */
+function nextMonthStart(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+}
 
 export interface OrgWeekSummary {
   name: string;
   fleet: { total: number; inRepair: number };
+  /** Площадки компании с числом машин; пусто — локаций нет (127). */
+  locations: { name: string; vehicles: number }[];
   complaintsWeek: number;
   complaintTop: { key: string; count: number; sharePct: number }[];
   fuelRisers: { vehicle: string; lastDelta: number; streak: number }[];
   leavesNow: number;
   newRepairs: number;
+  /** Счёт против факта (142): сколько машин в тарифе и сколько намерено за месяц. */
+  billing: { inPlan: number; measured: number | null } | null;
 }
 
 /** Прошлая завершённая ISO-неделя (пн–вс) в UTC. Чистая — тестируется. */
@@ -43,6 +55,23 @@ export function buildReportInput(orgs: OrgWeekSummary[]): string {
             ? `; топ: ${o.complaintTop.map((t) => `${t.key} — ${t.count} (${t.sharePct}%)`).join(", ")}`
             : ""),
       ];
+      // Локации — строкой внутри компании, а не отдельной «фирмой»: до 14.09
+      // отчёт шёл по всем организациям подряд, и депо выглядело своей фирмой.
+      if (o.locations.length) {
+        lines.push(
+          `Локации: ${o.locations.map((l) => `${l.name} — ${l.vehicles}`).join(", ")}`,
+        );
+      }
+      // Счёт против факта (142): расхождение — повод выставить по факту.
+      if (o.billing) {
+        const { inPlan, measured } = o.billing;
+        lines.push(
+          measured == null
+            ? `Подписка: в тарифе ${inPlan} машин; замеров парка за месяц пока нет.`
+            : `Подписка: в тарифе ${inPlan} машин, по факту за месяц ${measured}` +
+              (measured > inPlan ? ` — на ${measured - inPlan} больше, счёт стоит подтянуть.` : "."),
+        );
+      }
       if (o.fuelRisers.length) {
         lines.push(
           `Расход растёт: ${o.fuelRisers
@@ -57,13 +86,27 @@ export function buildReportInput(orgs: OrgWeekSummary[]): string {
 
 const SYSTEM = `Ты — аналитик курьерского автопарка. По сводке недели по нескольким фирмам напиши
 короткий отчёт руководителю НА РУССКОМ, markdown. Формат: по фирме — 2-4 пункта фактов с числами
-и 1-3 риска/рекомендации. Пиши только то, что следует из данных; не выдумывай. Без воды и вступлений.`;
+и 1-3 риска/рекомендации. Пиши только то, что следует из данных; не выдумывай. Без воды и вступлений.
+
+Строка «Локации» — это площадки ОДНОЙ фирмы, а не разные фирмы: их не сравнивают как конкурентов,
+но перекос между ними (весь парк на одной, ремонты на другой) стоит назвать.
+Строка «Подписка» — счёт против факта: если машин по факту больше, чем в тарифе, это первое, что
+надо вынести в рекомендации; если замеров ещё нет, про подписку не пиши вовсе.`;
+
+interface Company {
+  id: string;
+  name: string;
+  /** Головная плюс все её локации: цифры компании — сумма по дереву (127). */
+  orgIds: string[];
+  locations: { id: string; name: string }[];
+}
 
 async function collectOrgWeek(
   admin: ReturnType<typeof createAdminClient>,
-  org: { id: string; name: string },
+  org: Company,
   start: string,
   end: string,
+  month: string,
 ): Promise<OrgWeekSummary> {
   // Топливо помесячное: 5 месяцев назад — первый месяц уходит под baseline
   // (км считаются от предыдущего одометра), остаются 3 дельты для серий роста.
@@ -80,35 +123,35 @@ async function collectOrgWeek(
   ] = await Promise.all([
     admin
       .from("vehicles")
-      .select("id, fleet_number, status, avg_fuel_consumption")
-      .eq("organization_id", org.id)
+      .select("id, fleet_number, status, avg_fuel_consumption, organization_id")
+      .in("organization_id", org.orgIds)
       .eq("is_archived", false),
     admin
       .from("complaints")
       .select("driver_id, comment")
-      .eq("organization_id", org.id)
+      .in("organization_id", org.orgIds)
       .gte("occurred_on", start)
       .lte("occurred_on", end),
     admin
       .from("tours")
       .select("tour_number, assigned_employee_id")
-      .eq("organization_id", org.id),
+      .in("organization_id", org.orgIds),
     admin
       .from("leaves")
       .select("id")
-      .eq("organization_id", org.id)
+      .in("organization_id", org.orgIds)
       .lte("starts_on", end)
       .gte("ends_on", start),
     admin
       .from("repairs")
       .select("id")
-      .eq("organization_id", org.id)
+      .in("organization_id", org.orgIds)
       .gte("occurred_on", start)
       .lte("occurred_on", end),
     admin
       .from("fuel_entries")
       .select("id, vehicle_id, period_month, odometer, liters, comment, recorded_by")
-      .eq("organization_id", org.id)
+      .in("organization_id", org.orgIds)
       .gte("period_month", fuelSince.toISOString().slice(0, 10))
       .order("period_month", { ascending: true }),
   ]);
@@ -157,12 +200,58 @@ async function collectOrgWeek(
     .sort((a, b) => b.streak - a.streak)
     .slice(0, 5);
 
+  // Счёт против факта (142). Fail-soft: пока таблицы нет в облаке, запрос
+  // вернёт ошибку — отчёт из-за этого не должен падать.
+  let billing: OrgWeekSummary["billing"] = null;
+  try {
+    const [{ data: sub }, { data: days }] = await Promise.all([
+      admin
+        .from("subscriptions")
+        .select("billable_vehicle_count")
+        .eq("organization_id", org.id)
+        .maybeSingle(),
+      readAll<VehicleDay>((from, to) =>
+        admin
+          .from("organization_vehicle_days")
+          .select("day, live_count, recent_archived_count, counted")
+          .eq("organization_id", org.id)
+          .gte("day", `${month}-01`)
+          // Верхняя граница — первое число СЛЕДУЮЩЕГО месяца: `${month}-31`
+          // Postgres не принимает вовсе («date/time field value out of range»),
+          // и в сентябре, апреле, июне, ноябре и феврале строка про подписку не
+          // появлялась бы никогда.
+          .lt("day", nextMonthStart(month))
+          .order("day")
+          .range(from, to),
+      ),
+    ]);
+    if (sub) {
+      // Мера месяца — одна на весь проект: `monthMeasure` из vehicle-days.ts,
+      // та же, что показывает кабинет. Два своих «максимума» разошлись бы.
+      const m = monthMeasure((days ?? []) as VehicleDay[], month, end);
+      billing = {
+        inPlan: sub.billable_vehicle_count as number,
+        measured: m.measuredDays > 0 ? m.counted : null,
+      };
+    }
+  } catch (e) {
+    console.error("[platform/weekly-report] billing skipped:", org.id, e);
+  }
+
+  const vehiclesByOrg = new Map<string, number>();
+  for (const v of vehicles ?? []) {
+    const id = v.organization_id as string;
+    vehiclesByOrg.set(id, (vehiclesByOrg.get(id) ?? 0) + 1);
+  }
+
   return {
     name: org.name,
     fleet: {
       total: (vehicles ?? []).length,
       inRepair: (vehicles ?? []).filter((v) => v.status === "in_maintenance").length,
     },
+    locations: org.locations.map((l) => ({ name: l.name, vehicles: vehiclesByOrg.get(l.id) ?? 0 })),
+    billing,
     complaintsWeek: complaintRows.length,
     complaintTop: complaintsBreakdown(complaintRows)
       .slice(0, 3)
@@ -212,12 +301,28 @@ export async function generateWeeklyReport(period?: {
     ({ start, end } = picked);
   }
 
-  const { data: orgs, error } = await admin.from("organizations").select("id, name").order("name");
+  const { data: orgs, error } = await admin
+    .from("organizations")
+    .select("id, name, parent_id")
+    .order("name");
   if (error) throw new Error(`organizations read failed: ${error.message}`);
 
+  // Отчёт идёт по КОМПАНИЯМ, а не по организациям: локация (127) — это тоже
+  // строка в organizations, и до 14.09 депо попадало в отчёт отдельной фирмой
+  // со своим парком. Теперь локации — строка внутри своей компании.
+  const all = (orgs ?? []) as { id: string; name: string; parent_id: string | null }[];
+  const companies: Company[] = all
+    .filter((o) => !o.parent_id)
+    .map((head) => {
+      const locations = all.filter((o) => o.parent_id === head.id).map((o) => ({ id: o.id, name: o.name }));
+      return { id: head.id, name: head.name, orgIds: [head.id, ...locations.map((l) => l.id)], locations };
+    });
+
+  // Месяц, за который считаем замер парка: месяц конца недели.
+  const month = end.slice(0, 7);
   const summaries: OrgWeekSummary[] = [];
-  for (const org of orgs ?? []) {
-    summaries.push(await collectOrgWeek(admin, org, start, end));
+  for (const company of companies) {
+    summaries.push(await collectOrgWeek(admin, company, start, end, month));
   }
 
   const model = await getFeatureModel("report");

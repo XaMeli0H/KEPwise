@@ -14,11 +14,14 @@ import { getDriverOccupancy } from "@/lib/fleet/occupancy";
 import { RepairForm } from "@/components/maintenance/repair-form";
 import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
 import { MoveToLocation } from "@/components/locations/move-to-location";
+import { VehicleStatusSheet } from "@/components/fleet/vehicle-status-sheet";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
 import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { VehicleCoverage } from "@/components/insurance/vehicle-coverage";
+import { VehicleServicePlan } from "@/components/workshop/vehicle-service-plan";
+import { todayIn } from "@/lib/i18n/datetime";
 import { coverageForVehicle } from "@/lib/insurance/coverage";
 import { VehicleHistorySection } from "@/components/fleet/vehicle-history-section";
 import { HandoverHistorySection } from "@/components/fleet/handover-history-section";
@@ -34,6 +37,7 @@ import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import type { InsurancePolicy, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
 import { resolveVehicleStage, STAGE_LABEL_KEY } from "@/lib/fleet/stage";
+import { getServicePlanItems, getVehicleServicePoints } from "@/lib/workshop/plan-query";
 
 const PERIOD_LABEL: Record<Period, string> = {
   month: "periodMonth",
@@ -50,7 +54,7 @@ export default async function VehicleDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ add?: string; edit?: string; tab?: string; rtab?: string; period?: string; year?: string; breakdown?: string; move?: string }>;
+  searchParams: Promise<{ add?: string; edit?: string; tab?: string; rtab?: string; period?: string; year?: string; breakdown?: string; move?: string; status?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -103,7 +107,9 @@ export default async function VehicleDetailPage({
 
   if (!vehicle) notFound();
 
-  const [occupiedBy, tasks, { data: vehicleDocs }] = await Promise.all([
+  const companyId = session.company?.id ?? orgId;
+  // Одной волной, не ступенями: каждое ожидание здесь платит вся страница.
+  const [occupiedBy, tasks, { data: vehicleDocs }, planItems, planPoints] = await Promise.all([
     getDriverOccupancy(orgId, id),
     getVehicleTasks(orgId, id),
     supabase
@@ -112,6 +118,8 @@ export default async function VehicleDetailPage({
       .eq("vehicle_id", id)
       .eq("organization_id", orgId)
       .order("created_at"),
+    getServicePlanItems(companyId),
+    getVehicleServicePoints(companyId, id),
   ]);
   const locale = resolveLocale(session.profile?.locale);
 
@@ -132,7 +140,8 @@ export default async function VehicleDetailPage({
     ((policyRows as InsurancePolicy[] | null) ?? []).map((p) => ({ ...p })),
     id,
   );
-  const today = new Date().toISOString().slice(0, 10);
+  // Пояс фирмы, не UTC: с полуночи до двух ночи по Берлину UTC — это вчера.
+  const today = todayIn(session.organization.timezone);
   const v = vehicle as Vehicle;
   const h = health as VehicleHealth | null;
   const docFilePaths = ((vehicleDocs as VehicleDocument[] | null) ?? [])
@@ -307,6 +316,10 @@ export default async function VehicleDetailPage({
           <VehicleActionsMenu vehicleId={id} canEditFleet={canEditFleet} canEditDocs={canEditDocs} canMove={canMove} />
         )}
       </div>
+      {/* Смена статуса — из меню «⋯», адрес ?status=1; только с правом записи в автопарк. */}
+      {canEditFleet && sp.status === "1" && (
+        <VehicleStatusSheet vehicleId={id} current={v.status} basePath={`/fleet/${id}`} />
+      )}
       {/* Перемещение в другую локацию (132) — из меню «⋯», адрес ?move=1. */}
       {canMove && sp.move === "1" && (
         <MoveToLocation kind="vehicle" id={id} name={vehicle.plate_number} currentId={session.organization!.id} locations={session.depots} basePath={`/fleet/${id}`} />
@@ -513,6 +526,9 @@ export default async function VehicleDetailPage({
               </div>
               <RepairForm
                 breakdown
+                servicePlanItems={planItems}
+                planVehicle={{ id, make: v.make, model: v.model, year: v.year }}
+                today={today}
                 defaultVehicleId={id}
                 vehicleLabel={[v.plate_number, v.make, v.model].filter(Boolean).join(" · ")}
               />
@@ -538,6 +554,17 @@ export default async function VehicleDetailPage({
 
       <div className="mb-4">
         <HandoverHistorySection rows={handovers} locale={locale} show="employee" />
+      </div>
+
+      {/* Регламент (143): сроки расходников этой модели. Пусто — блока нет. */}
+      <div className="mb-4">
+        <VehicleServicePlan
+          items={planItems}
+          points={planPoints}
+          vehicle={{ id, make: v.make, model: v.model, year: v.year, current_odometer: v.current_odometer }}
+          today={today}
+          locale={locale}
+        />
       </div>
 
       {canSeeInsurance && (

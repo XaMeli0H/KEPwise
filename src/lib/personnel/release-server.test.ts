@@ -1,0 +1,192 @@
+import { describe, it, expect } from "vitest";
+import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
+
+// Поддельный клиент PostgREST. Записывает каждый запрос: таблицу, операцию,
+// фильтры и тело — и отвечает по сценарию. Главное отличие от прежней подделки:
+// умеет «ноль строк без ошибки», то есть отказ политики RLS (прогон 14.09b, C).
+type Op = "select" | "update" | "insert";
+interface Call {
+  table: string;
+  op: Op;
+  filters: Record<string, unknown>;
+  body?: Record<string, unknown>;
+}
+type Reply = { data: unknown; error: { message: string } | null };
+type Script = (call: Call) => Reply;
+
+const ORG = "org-1";
+const EMP = "emp-1";
+
+function fakeDb(script: Script) {
+  const calls: Call[] = [];
+  const chain = (call: Call) => {
+    const run = () => {
+      calls.push(call);
+      return script(call);
+    };
+    const self: Record<string, unknown> = {
+      eq: (k: string, v: unknown) => {
+        call.filters[k] = v;
+        return self;
+      },
+      is: (k: string, v: unknown) => {
+        call.filters[k] = { is: v };
+        return self;
+      },
+      not: (k: string, o: string, v: unknown) => {
+        call.filters[k] = { not: [o, v] };
+        return self;
+      },
+      select: () => self,
+      maybeSingle: () => {
+        const r = run();
+        const rows = r.data as unknown[] | null;
+        return Promise.resolve({ data: rows?.[0] ?? null, error: r.error });
+      },
+      then: (res: (v: Reply) => void, rej: (e: unknown) => void) => {
+        try {
+          res(run());
+        } catch (e) {
+          rej(e);
+        }
+      },
+    };
+    return self;
+  };
+  const db = {
+    from: (table: string) => ({
+      select: () => chain({ table, op: "select", filters: {} }),
+      update: (body: Record<string, unknown>) => chain({ table, op: "update", filters: {}, body }),
+      insert: (body: Record<string, unknown>) => chain({ table, op: "insert", filters: {}, body }),
+    }),
+  };
+  return { db: db as never, calls };
+}
+
+/** Сценарий «всё проходит»: сотрудник в архиве, за ним машины, туры и карты. */
+function world(opts: {
+  vehicles?: string[];
+  tours?: string[];
+  cards?: string[];
+  archived?: boolean;
+  /** Правка возвращает ноль строк без ошибки — отказ RLS. */
+  refuse?: string[];
+  /** Вставка в журнал передач падает. */
+  journalFails?: boolean;
+  revertFails?: boolean;
+} = {}): Script {
+  const rows = (ids: string[] = []) => ids.map((id) => ({ id }));
+  return (c) => {
+    const ok = (data: unknown): Reply => ({ data, error: null });
+    if (c.table === "employees") return ok(opts.archived === false ? [] : [{ id: EMP }]);
+    if (c.op === "select") {
+      if (c.table === "vehicles") return ok(rows(opts.vehicles));
+      if (c.table === "fuel_cards") return ok(rows(opts.cards));
+    }
+    if (c.op === "update") {
+      if (opts.refuse?.includes(c.table)) return ok([]);
+      if (c.table === "tours") return ok(rows(opts.tours));
+      if (c.table === "fuel_cards" && c.body?.current_holder_id === EMP) {
+        return opts.revertFails ? { data: null, error: { message: "boom" } } : ok([{ id: c.filters.id }]);
+      }
+      if (c.table === "vehicle_assignments") return ok([{ id: "a1" }]);
+      return ok([{ id: c.filters.id }]);
+    }
+    if (c.op === "insert" && c.table === "fuel_card_handovers") {
+      return opts.journalFails ? { data: null, error: { message: "insert refused" } } : ok([{ id: "h1" }]);
+    }
+    return ok([]);
+  };
+}
+
+const run = (db: never) => releaseEmployeeHoldings(db, ORG, EMP, "user-1", "2026-09-14", "Сотрудник в архиве");
+
+describe("releaseEmployeeHoldings", () => {
+  it("снимает машины, туры и карты и считает, сколько освободилось", async () => {
+    const { db, calls } = fakeDb(world({ vehicles: ["v1", "v2"], tours: ["t1"], cards: ["c1"] }));
+    expect(await run(db)).toEqual({ vehicles: 2, tours: 1, cards: 1, failed: [] });
+    const journal = calls.filter((c) => c.table === "fuel_card_handovers");
+    expect(journal).toHaveLength(1);
+    expect(journal[0].body).toMatchObject({
+      organization_id: ORG,
+      card_id: "c1",
+      action: "returned",
+      employee_id: EMP,
+      occurred_on: "2026-09-14",
+      recorded_by: "user-1",
+    });
+    // Открытая запись «кто за рулём» закрыта у обеих машин.
+    expect(calls.filter((c) => c.table === "vehicle_assignments" && c.op === "update")).toHaveLength(2);
+  });
+
+  it("ничего не числится — ноль, а не ошибка", async () => {
+    const { db } = fakeDb(world());
+    expect(await run(db)).toEqual({ vehicles: 0, tours: 0, cards: 0, failed: [] });
+  });
+
+  it("сотрудник не в архиве или не этой организации — ничего не трогаем", async () => {
+    const { db, calls } = fakeDb(world({ archived: false, vehicles: ["v1"], tours: ["t1"], cards: ["c1"] }));
+    expect(await run(db)).toEqual({ vehicles: 0, tours: 0, cards: 0, failed: [] });
+    expect(calls.filter((c) => c.op !== "select")).toEqual([]);
+  });
+
+  it("правка вернула ноль строк без ошибки — не считаем и не пишем возврат в журнал", async () => {
+    const { db, calls } = fakeDb(
+      world({ vehicles: ["v1"], tours: ["t1"], cards: ["c1"], refuse: ["vehicles", "tours", "fuel_cards"] }),
+    );
+    const released = await run(db);
+    expect(released.vehicles).toBe(0);
+    expect(released.tours).toBe(0);
+    expect(released.cards).toBe(0);
+    expect(calls.some((c) => c.table === "fuel_card_handovers")).toBe(false);
+    expect(calls.some((c) => c.table === "vehicle_assignments")).toBe(false);
+  });
+
+  it("журнал передач не записался — карта не считается снятой, держатель возвращён", async () => {
+    const { db, calls } = fakeDb(world({ cards: ["c1"], journalFails: true }));
+    expect(await run(db)).toEqual({ vehicles: 0, tours: 0, cards: 0, failed: ["cards"] });
+    const revert = calls.find((c) => c.table === "fuel_cards" && c.body?.current_holder_id === EMP);
+    expect(revert?.filters).toMatchObject({ id: "c1", organization_id: ORG, current_holder_id: { is: null } });
+  });
+
+  it("журнал не записался и вернуть держателя не вышло — это отдельная дыра, о ней говорим", async () => {
+    const { db } = fakeDb(world({ cards: ["c1"], journalFails: true, revertFails: true }));
+    expect((await run(db)).failed).toEqual(["cardJournal"]);
+  });
+
+  it("ошибка базы на шаге попадает в failed, остальные шаги идут", async () => {
+    const { db } = fakeDb((c) => {
+      if (c.table === "tours") return { data: null, error: { message: "down" } };
+      return world({ vehicles: ["v1"], cards: ["c1"] })(c);
+    });
+    expect(await run(db)).toEqual({ vehicles: 1, tours: 0, cards: 1, failed: ["tours"] });
+  });
+
+  it("каждый запрос сервисного клиента адресован этой организации и этому сотруднику", async () => {
+    const { db, calls } = fakeDb(
+      world({ vehicles: ["v1"], tours: ["t1"], cards: ["c1"], journalFails: true }),
+    );
+    await run(db);
+    expect(calls.length).toBeGreaterThan(0);
+    for (const c of calls) {
+      const scope = { ...c.filters, ...(c.body ?? {}) };
+      expect(scope.organization_id, `${c.table} ${c.op}`).toBe(ORG);
+      const employee =
+        c.table === "employees"
+          ? scope.id
+          : c.table === "vehicles" || c.table === "tours"
+            ? c.filters.assigned_employee_id
+            : c.table === "vehicle_assignments" || c.table === "fuel_card_handovers"
+              ? scope.employee_id
+              : // fuel_cards: при снятии — фильтр, при возврате держателя — тело.
+                c.filters.current_holder_id === EMP
+                ? c.filters.current_holder_id
+                : c.body?.current_holder_id;
+      expect(employee, `${c.table} ${c.op}`).toBe(EMP);
+    }
+    // Правки по одной строке несут ещё и id, найденный этим же поиском.
+    for (const c of calls.filter((x) => x.op === "update" && (x.table === "vehicles" || x.table === "fuel_cards"))) {
+      expect(["v1", "c1"]).toContain(c.filters.id);
+    }
+  });
+});

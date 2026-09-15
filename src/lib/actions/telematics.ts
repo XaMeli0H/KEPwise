@@ -8,12 +8,14 @@
 
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
+import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { assertCanWrite, getSessionContext, isAdmin } from "@/lib/auth/session";
+import { assertCanWrite, canEditModule, getSessionContext } from "@/lib/auth/session";
 import { getOrgSecret, invalidateOrgSecretCache } from "@/lib/platform/secrets";
 import { createDriver } from "@/lib/telematics/driver";
 import { syncOrgTelematics } from "@/lib/telematics/sync-server";
+import { validGeotabServer, validKepgeoBaseUrl, validRevealBaseUrl } from "@/lib/telematics/hosts";
 import type {
   TelematicsConfig,
   TelematicsCredentials,
@@ -28,13 +30,18 @@ const MANUAL_SYNC_COOLDOWN_MS = 10 * 60_000;
 const SETTABLE_PROVIDERS = ["none", "reveal", "geotab", "kepgeo"] as const;
 const LIVE_PROVIDERS = new Set(["reveal", "geotab", "kepgeo"]);
 
-// Гейт раздела — как в responsibilities: админ организации, без aal2.
+// Гард раздела (B2, прогон 14.09): админ ИЛИ право «Телематика: изменять». Раньше тут
+// стоял только админ, а страница уже пускала по праву — человек получал отказ
+// сразу после выдачи. `canEditModule` включает админа и гейт подписки; когда
+// дело в подписке, причину называем ею.
+// Без aal2, как в responsibilities.
 async function requireAdmin() {
   const session = await getSessionContext();
-  if (!session || !isAdmin(session) || !session.organization) {
+  if (!session?.organization) throw new ActionError("Forbidden");
+  if (!canEditModule(session, "telematics")) {
+    assertCanWrite(session); // read-only организация настройки не меняет
     throw new ActionError("Forbidden");
   }
-  assertCanWrite(session); // read-only организация настройки не меняет
   return session;
 }
 
@@ -42,26 +49,8 @@ function cleanField(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-// Анти-SSRF: хосты провайдеров ограничены их доменами, схема — только https.
-// Пустое значение допустимо (драйвер возьмёт дефолт).
-function validRevealBaseUrl(value: string): boolean {
-  if (!value) return true;
-  try {
-    const u = new URL(value);
-    return (
-      u.protocol === "https:" &&
-      (u.hostname.endsWith(".fleetmatics.com") || u.hostname.endsWith(".verizonconnect.com"))
-    );
-  } catch {
-    return false;
-  }
-}
 
-function validGeotabServer(value: string): boolean {
-  if (!value) return true;
-  const host = value.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-  return /^[a-z0-9.-]+$/i.test(host) && host.endsWith(".geotab.com");
-}
+
 
 export async function saveTelematicsSettings(input: {
   provider: string;
@@ -101,6 +90,9 @@ export async function saveTelematicsSettings(input: {
   if (input.provider === "geotab" && !validGeotabServer(serverValue)) {
     return { ok: false, error: "telemHostInvalid" };
   }
+  if (input.provider === "kepgeo" && !validKepgeoBaseUrl(baseUrlValue)) {
+    return { ok: false, error: "telemHostInvalid" };
+  }
 
   const config: TelematicsConfig = {
     baseUrl: baseUrlValue || undefined,
@@ -109,16 +101,43 @@ export async function saveTelematicsSettings(input: {
   };
 
   const supabase = await createClient();
-  const { error } = await supabase.from("telematics_connections").upsert(
-    {
-      organization_id: orgId,
-      provider: input.provider,
-      enabled: Boolean(input.enabled),
-      config,
-    },
-    { onConflict: "organization_id" },
+
+  // Сменился провайдер или адрес — сохранённый ключ к новому адресу не относится.
+  // Без ввода заново «пустое поле = оставить прежний» отправляло бы старый ключ
+  // туда, куда его не выдавали.
+  const { data: prev } = await supabase
+    .from("telematics_connections")
+    .select("provider, config")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  const prevCfg = (prev?.config ?? {}) as TelematicsConfig;
+  const targetChanged =
+    !prev ||
+    prev.provider !== input.provider ||
+    (prevCfg.baseUrl ?? "") !== (config.baseUrl ?? "") ||
+    (prevCfg.server ?? "") !== (config.server ?? "") ||
+    (prevCfg.database ?? "") !== (config.database ?? "");
+  const credsGiven = Boolean(
+    cleanField(input.username) || cleanField(input.password) || cleanField(input.appId) || cleanField(input.apiKey),
   );
+  if (prev && targetChanged && !credsGiven && (await getOrgSecret(orgId, "TELEMATICS_CREDENTIALS"))) {
+    return { ok: false, error: "telemReenterCredentials" };
+  }
+
+  const { data: saved, error } = await supabase
+    .from("telematics_connections")
+    .upsert(
+      {
+        organization_id: orgId,
+        provider: input.provider,
+        enabled: Boolean(input.enabled),
+        config,
+      },
+      { onConflict: "organization_id" },
+    )
+    .select("organization_id");
   if (error) return { ok: false, error: "error" };
+  if (!saved?.length) return { ok: false, error: "errNoRightsHere" };
 
   // Креды: пустые поля означают «оставить как есть» — пароль не перепечатывают
   // при каждом сохранении. Непустые — перезаписывают своё поле.
@@ -136,12 +155,15 @@ export async function saveTelematicsSettings(input: {
   if (apiKey) patch.apiKey = apiKey;
   if (Object.keys(patch).length > 0) {
     let existing: TelematicsCredentials = {};
-    try {
-      existing = JSON.parse(
-        (await getOrgSecret(orgId, "TELEMATICS_CREDENTIALS")) ?? "{}",
-      ) as TelematicsCredentials;
-    } catch {
-      existing = {};
+    // Новый адрес — старые поля ключа не переносим: только то, что ввели сейчас.
+    if (!targetChanged) {
+      try {
+        existing = JSON.parse(
+          (await getOrgSecret(orgId, "TELEMATICS_CREDENTIALS")) ?? "{}",
+        ) as TelematicsCredentials;
+      } catch {
+        existing = {};
+      }
     }
     const admin = createAdminClient();
     const { error: secretError } = await admin.from("organization_secrets").upsert(
@@ -229,8 +251,9 @@ export async function saveTelematicsMapping(
       .in(
         "vehicle_id",
         toDelete.map((r) => r.vehicleId),
-      );
-    if (error) return { ok: false, error: "error" };
+      )
+      .select("id");
+    if (error) return { ok: false, error: explainDbError(error) };
   }
   if (toUpsert.length > 0) {
     const { error } = await supabase.from("vehicle_telematics_map").upsert(
@@ -242,7 +265,7 @@ export async function saveTelematicsMapping(
       })),
       { onConflict: "organization_id,vehicle_id" },
     );
-    if (error) return { ok: false, error: "error" };
+    if (error) return { ok: false, error: explainDbError(error) };
   }
 
   revalidatePath("/settings/telematics");

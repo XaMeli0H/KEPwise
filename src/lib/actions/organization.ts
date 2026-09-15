@@ -5,12 +5,29 @@ import { explainDbError } from "./explain-error";
 import { ActionError } from "@/lib/actions/action-error";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, isAdmin, assertCanWrite } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, assertCanWrite, canEditModule } from "@/lib/auth/session";
+import type { SessionContext } from "@/types/database";
 import { EUROPE_TIMEZONES } from "@/lib/i18n/datetime";
 
 // Примечание: AVV-принятие и тумблеры доступа поддержки НЕ гейтятся биллингом —
 // это правовое согласие / сервисные действия, они должны оставаться доступны даже
 // в read-only (иначе можно запереть онбординг/поддержку). Гейтим только правку настроек.
+
+/**
+ * Настройки компании (145/149): админ ИЛИ право «Настройки компании: изменять».
+ * Триггер `organizations_column_rights` (149) проверяет то же по колонкам.
+ * Согласия (AVV, доступ провайдера) сюда не относятся — их подписывает только
+ * член-владелец/админ, см. ниже.
+ */
+async function requireOrgEdit(): Promise<SessionContext & { organization: NonNullable<SessionContext["organization"]> }> {
+  const session = await getSessionContext();
+  if (!session?.organization) throw new ActionError("Forbidden");
+  if (!canEditModule(session, "org")) {
+    assertCanWrite(session);
+    throw new ActionError("Forbidden");
+  }
+  return session as SessionContext & { organization: NonNullable<SessionContext["organization"]> };
+}
 
 // Доступ провайдера «по согласию»: клиент включает/выключает поддержку. Только админ-область.
 export async function setSupportAccess(enabled: boolean) {
@@ -19,7 +36,7 @@ export async function setSupportAccess(enabled: boolean) {
   // Согласие даёт клиент, не провайдер: у сессии поддержки/наблюдателя членства нет.
   if (!session.membership) throw new ActionError("Forbidden");
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("organizations")
     .update({
       support_access_enabled: enabled,
@@ -27,8 +44,10 @@ export async function setSupportAccess(enabled: boolean) {
       ...(enabled ? { support_consent_at: new Date().toISOString() } : {}),
     })
     // Доступ провайдера — свойство компании: у депо пишем в головную (127).
-    .eq("id", session.company?.id ?? session.organization.id);
-  if (error) throw new Error(error.message);
+    .eq("id", session.company?.id ?? session.organization.id)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
   revalidatePath("/settings");
 }
 
@@ -59,7 +78,7 @@ async function decideSupportRequest(
     .eq("organization_id", session.organization.id)
     .eq("status", "pending")
     .select("id");
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: explainDbError(error) };
   if (!decided?.length) return { ok: false, error: "supportRequestDecided" };
 
   if (approve) {
@@ -71,7 +90,7 @@ async function decideSupportRequest(
       .update({ support_access_enabled: true, support_consent_at: new Date().toISOString() })
       // Доступ провайдера — свойство компании (127/128).
       .eq("id", session.company?.id ?? session.organization.id);
-    if (orgErr) return { ok: false, error: orgErr.message };
+    if (orgErr) return { ok: false, error: explainDbError(orgErr) };
   }
   revalidatePath("/", "layout");
   revalidatePath("/settings");
@@ -101,7 +120,7 @@ export async function acceptAvv() {
   const ip = forwarded ? forwarded.split(",")[0]!.trim() || null : null;
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("organizations")
     .update({
       avv_accepted_at: new Date().toISOString(),
@@ -109,20 +128,19 @@ export async function acceptAvv() {
       avv_accepted_ip: ip,
     })
     // Договор принимает компания, не депо (128).
-    .eq("id", session.company?.id ?? session.organization.id);
-  if (error) throw new Error(error.message);
+    .eq("id", session.company?.id ?? session.organization.id)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
   revalidatePath("/settings");
 }
 
 // Название компании (13.09): только из головной организации — у депо своё
 // имя на странице депо, а имя компании стоит в актах и письмах.
 export async function setOrgName(name: string) {
-  const session = await getSessionContext();
-  if (!session || !isAdmin(session) || !session.organization || !session.membership) {
-    throw new ActionError("Forbidden");
-  }
+  const session = await requireOrgEdit();
+  if (!session.membership) throw new ActionError("Forbidden");
   if (session.organization.parent_id !== null) throw new ActionError("Forbidden");
-  assertCanWrite(session);
   const value = name.trim().slice(0, 120);
   if (!value) throw new ActionError("error");
 
@@ -137,27 +155,25 @@ export async function setOrgName(name: string) {
   revalidatePath("/", "layout");
 }
 
-// Часовой пояс компании — только админ-область. Принимаем только из списка европейских.
+// Часовой пояс компании — право «Настройки компании». Принимаем только из списка европейских.
 export async function setOrgTimezone(timezone: string) {
-  const session = await getSessionContext();
-  if (!session || !isAdmin(session) || !session.organization) throw new ActionError("Forbidden");
-  assertCanWrite(session);
+  const session = await requireOrgEdit();
   if (!EUROPE_TIMEZONES.some((z) => z.value === timezone)) throw new ActionError("error");
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("organizations")
     .update({ timezone })
-    .eq("id", session.organization.id);
-  if (error) throw new Error(error.message);
+    .eq("id", session.organization.id)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
   revalidatePath("/", "layout");
 }
 
-// Какие дни списываются из отпуска (134) — только админ-область.
+// Какие дни списываются из отпуска (134) — право «Настройки компании».
 export async function setOrgVacationWeek(week: string) {
-  const session = await getSessionContext();
-  if (!session || !isAdmin(session) || !session.organization) throw new ActionError("Forbidden");
-  assertCanWrite(session);
+  const session = await requireOrgEdit();
   if (week !== "mon_fri" && week !== "mon_sat") throw new ActionError("error");
   const supabase = await createClient();
   // Настройка компании, а не локации: остаток у человека один, где бы он ни числился.
@@ -171,19 +187,19 @@ export async function setOrgVacationWeek(week: string) {
   revalidatePath("/", "layout");
 }
 
-// Периодичность обходов (месяцы) — только админ-область.
+// Периодичность обходов (месяцы) — право «Настройки компании».
 export async function setInspectionInterval(months: number) {
-  const session = await getSessionContext();
-  if (!session || !isAdmin(session) || !session.organization) throw new ActionError("Forbidden");
-  assertCanWrite(session);
+  const session = await requireOrgEdit();
   const value = Math.max(1, Math.round(months));
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("organizations")
     .update({ inspection_interval_months: value })
-    .eq("id", session.organization.id);
-  if (error) throw new Error(error.message);
+    .eq("id", session.organization.id)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
   revalidatePath("/settings");
   revalidatePath("/reminders");
   revalidatePath("/inspection");

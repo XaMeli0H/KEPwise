@@ -9,6 +9,7 @@ import { applyCatalogSpelling, listVehicleCatalog } from "@/lib/import/catalog";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { clearableColumns, pruneCleared } from "@/lib/import/clearing";
 import { analyze, importConfigured } from "@/lib/import/ai";
+import { IMPORT_HINTS, type ImportHint } from "@/lib/import/schema";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import {
   countUntouched,
@@ -17,6 +18,7 @@ import {
   type ExistingData,
 } from "@/lib/import/duplicates";
 import { markMissing } from "@/lib/import/completeness";
+import { nameRefKeys } from "@/lib/import/name-keys";
 import type { AnalyzeResult } from "@/lib/import/schema";
 import { logAiUsage } from "@/lib/ai/usage-log";
 
@@ -61,11 +63,10 @@ async function loadExisting(
   const employeeRefs = new Set<string>();
   const employeeIdByRef = new Map<string, string>();
   for (const e of employees.data ?? []) {
-    for (const ref of [e.full_name, e.employee_code]) {
-      if (ref) {
-        employeeRefs.add(normRef(ref));
-        employeeIdByRef.set(normRef(ref), e.id);
-      }
+    // Имя — в обоих порядках слов («Nowak Agnieszka» из файла тоже находится).
+    for (const ref of [...nameRefKeys(e.full_name), ...(e.employee_code ? [normRef(e.employee_code)] : [])]) {
+      employeeRefs.add(ref);
+      employeeIdByRef.set(ref, e.id);
     }
   }
 
@@ -265,6 +266,9 @@ export async function POST(req: Request) {
 
   const form = await req.formData();
   const files = form.getAll("file").filter((f): f is File => f instanceof File);
+  // «Что в файле» — выбор человека; чужое значение молча игнорируем как «определить самому».
+  const hintRaw = String(form.get("hint") ?? "");
+  const hint = (IMPORT_HINTS as readonly string[]).includes(hintRaw) ? (hintRaw as ImportHint) : null;
   if (files.length === 0) {
     return Response.json({ error: "no_file" }, { status: 400 });
   }
@@ -355,7 +359,14 @@ export async function POST(req: Request) {
         extract(buffers[i], detectKind(file.name, file.type), file.name, file.type),
       ),
     );
-    const { tokens, model, ...rawResult } = await analyze(parts, orgId);
+    const { tokens, model, ...rawResult } = await analyze(parts, orgId, hint);
+    // Подсказка — не пожелание, а граница: что модель всё же положила в другие
+    // корзины, в предпросмотр не попадает — иначе из отпускного файла заводились бы «сотрудники».
+    if (hint) {
+      for (const section of ["vehicles", "employees", "cards", "fuel", "leaves", "damages"] as const) {
+        if (section !== hint) rawResult[section] = [];
+      }
+    }
     logAiUsage({
       feature: "import",
       model,

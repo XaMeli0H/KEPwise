@@ -20,6 +20,8 @@ export interface OrgLite {
   parent_id: string | null;
   /** Имя основной локации (133); у дочерних не используется. */
   location_name?: string | null;
+  /** Земля локации (148); null у депо — земля компании. */
+  federal_state?: string | null;
 }
 
 export interface DepotInfo {
@@ -28,6 +30,8 @@ export interface DepotInfo {
   name: string;
   /** Головная организация = компания = первое депо. */
   isHead: boolean;
+  /** Своя земля локации (148); null — наследует землю компании. */
+  federal_state: string | null;
 }
 
 /** Подпись локации для интерфейса: основная без своего имени — «Основная». */
@@ -67,6 +71,7 @@ export function depotsFor(orgs: OrgLite[], memberships: MembershipLite[], compan
       id: o.id,
       name: o.parent_id === null ? (o.location_name ?? "") : o.name,
       isHead: o.parent_id === null,
+      federal_state: o.federal_state ?? null,
     }))
     .sort((a, b) => (a.isHead === b.isHead ? a.name.localeCompare(b.name) : a.isHead ? -1 : 1));
 }

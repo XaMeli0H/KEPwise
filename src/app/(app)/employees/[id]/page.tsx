@@ -37,11 +37,13 @@ import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
 import { formatLicenceCategories } from "@/lib/personnel/licence";
+import { TERMINATION_KEY, isTerminationType } from "@/lib/personnel/termination";
 import { formatDate, formatDateTime, todayIn } from "@/lib/i18n/datetime";
 import { authorNames } from "@/lib/auth/authors";
 import { parseMark } from "@/lib/personnel/onboarding-marks";
 import { formatIban, formatSvNumber, formatTaxId, parsePersonalIds } from "@/lib/personnel/ids";
 import { adjustmentForBalance, remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
+import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { parseNumber } from "@/lib/import/values";
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { MODULE_LABEL } from "@/lib/team/module-access";
@@ -54,6 +56,7 @@ import type {
   JobRole,
   SickLeave,
 } from "@/types/database";
+import { TERMINATION_TYPES } from "@/types/database";
 
 const EMPLOYMENT_KEY: Record<EmploymentType, string> = {
   full_time: "fullTime",
@@ -71,7 +74,7 @@ export default async function EmployeeDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ edit?: string; add?: string; type?: string; move?: string }>;
+  searchParams: Promise<{ edit?: string; add?: string; type?: string; move?: string; notReleased?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -242,14 +245,23 @@ export default async function EmployeeDetailPage({
   // человека не было и почему.
   // Какие дни списываются — настройка компании (134), одна на все локации.
   const week = session.company?.vacation_week ?? session.organization.vacation_week;
+  // Праздники земли локации (148): не списываются из отпуска; берём с запасом по годам для ленты.
+  const federalState = resolveFederalState(session.organization, session.company);
+  const holidays = holidaysBetween(year - 3, year + 1, federalState);
+  const canSetState = isAdmin(session) || canEditModule(session, "depots");
+  const holidaySet = new Set(holidays.keys());
   const absences = absenceHistory(
     (vacationLeaves as { id: string; leave_type: string; starts_on: string; ends_on: string }[] | null) ?? [],
     (sickLeaves as SickLeave[] | null) ?? [],
     week,
+    holidaySet,
   );
   const vacationOpts = {
     week,
+    holidays: holidaySet,
     employedSince: e.employed_since,
+    // Год ухода считается по § 5 BUrlG (двенадцатые или полный отпуск).
+    employedUntil: e.employed_until,
     // Три состояния (см. vacationBase): контракт есть — от него; практика без
     // контракта — не начисляем вовсе; ни того ни другого — как раньше.
     contractSince: vacationBase(e),
@@ -286,6 +298,8 @@ export default async function EmployeeDetailPage({
     const adjustment = balance != null
       ? adjustmentForBalance(balance, entitlement, leavesThisYear, year, {
           week,
+          holidays: holidaySet,
+          employedUntil: String(formData.get("employed_until") ?? "").trim() || null,
           employedSince: String(formData.get("employed_since") ?? "").trim() || null,
           contractSince: vacationBase({
             employed_since: String(formData.get("employed_since") ?? "").trim() || null,
@@ -350,6 +364,17 @@ export default async function EmployeeDetailPage({
         }]
       : []),
     ...(e.phone ? [{ label: t(locale, "phone"), value: e.phone, copy: e.phone }] : []),
+    // Ушедший: дата и основание (146) одним фактом — «14.09.2026 · Kündigung durch AG».
+    // У работающего дата ухода живёт в форме, на карточке её нет.
+    ...(e.archived_at && (e.employed_until || e.termination_type)
+      ? [{
+          label: t(locale, "employedUntil"),
+          value: [
+            formatDate(e.employed_until, session.organization.timezone, locale),
+            e.termination_type ? t(locale, TERMINATION_KEY[e.termination_type]) : "",
+          ].filter(Boolean).join(" · "),
+        }]
+      : []),
     // Возраст и стаж — в скобках, как просили («как в телеграме»): сокращения
     // по локали, без склонений. Стаж только от рабочего контракта.
     // Даты — через formatDate: сырой ISO («1978-04-03») немец в карточке не
@@ -615,6 +640,19 @@ export default async function EmployeeDetailPage({
               })}
             </p>
           )}
+          {/* Земля не задана (148): остаток посчитан без праздников. */}
+          {!federalState && (
+            <p className="text-[11px] text-muted-foreground">
+              {t(locale, "holidaysNoState")}{" "}
+              {canSetState ? (
+                <Link href="/settings/depots" className="font-medium text-foreground underline underline-offset-2">
+                  {t(locale, "holidaysNoStateSet")}
+                </Link>
+              ) : (
+                t(locale, "holidaysNoStateAsk")
+              )}
+            </p>
+          )}
           <div>
             <Label htmlFor="notes">{t(locale, "notes")}</Label>
             <textarea
@@ -655,7 +693,14 @@ export default async function EmployeeDetailPage({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-end gap-2">
-        {canEdit && <EmployeeActionsMenu employeeId={id} canAddSickLeave={canEditSickLeave} canMove={canMove} />}
+        {canEdit && (
+          <EmployeeActionsMenu
+            employeeId={id}
+            canAddSickLeave={canEditSickLeave}
+            canAddLeave={canEditModule(session, "scheduling") || canEditModule(session, "hr")}
+            canMove={canMove}
+          />
+        )}
       </div>
 
 
@@ -743,7 +788,7 @@ export default async function EmployeeDetailPage({
       />
 
       <div className="mb-4">
-        <AbsenceHistorySection history={absences} locale={locale} week={week} />
+        <AbsenceHistorySection history={absences} locale={locale} week={week} holidays={[...holidaySet]} />
         <HandoverHistorySection rows={handovers} locale={locale} show="vehicle" />
       </div>
 
@@ -780,6 +825,12 @@ export default async function EmployeeDetailPage({
         </section>
       )}
 
+      {sp.notReleased && e.archived_at && (
+        <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
+          {t(locale, "archiveReleaseIncomplete")}
+        </p>
+      )}
+
       {canEdit && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           {e.archived_at ? (
@@ -795,13 +846,38 @@ export default async function EmployeeDetailPage({
             </form>
           ) : (
             <form
-              action={async () => {
+              action={async (formData: FormData) => {
                 "use server";
-                await archiveEmployee({ id });
+                const type = formData.get("termination_type");
+                const until = String(formData.get("employed_until") ?? "").trim();
+                const result = await archiveEmployee({
+                  id,
+                  termination_type: isTerminationType(type) ? type : undefined,
+                  employed_until: until || undefined,
+                });
+                // Архив состоялся, но что-то не снялось: говорим об этом на
+                // карточке, а не только в журнале (прогон /qa 14.09, находка C).
+                if (result?.notReleased?.length) redirect(`/employees/${id}?notReleased=1`);
               }}
             >
-              <SubmitButton variant="danger" className="w-full">
-                {t(locale, "archiveEmployee")}
+              {/* Увольнение = архив с датой и основанием (146). Основание обязательно:
+                  без него отчёт по текучке и бухгалтерия не различат, кто ушёл сам. */}
+              <p className="text-sm font-semibold">{t(locale, "terminationType")}</p>
+              <div className="mt-2 space-y-2">
+                {TERMINATION_TYPES.map((k) => (
+                  <label key={k} className="flex items-center gap-2.5 text-sm">
+                    <input type="radio" name="termination_type" value={k} required className="size-4 accent-accent" />
+                    {t(locale, TERMINATION_KEY[k])}
+                  </label>
+                ))}
+              </div>
+              <div className="mt-3">
+                <Label htmlFor="terminate_until">{t(locale, "employedUntil")}</Label>
+                <Input id="terminate_until" name="employed_until" type="date" defaultValue={e.employed_until ?? today} required />
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">{t(locale, "terminateHint")}</p>
+              <SubmitButton variant="danger" className="mt-3 w-full">
+                {t(locale, "terminateEmployee")}
               </SubmitButton>
             </form>
           )}

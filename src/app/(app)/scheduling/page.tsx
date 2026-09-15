@@ -1,6 +1,8 @@
 // src/app/(app)/scheduling/page.tsx
+import Link from "next/link";
 import { todayIn } from "@/lib/i18n/datetime";
 import { homePath } from "@/lib/auth/home";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
@@ -18,6 +20,7 @@ import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import type { Leave, SickLeave } from "@/types/database";
 import { vacationBase } from "@/lib/personnel/internship";
 import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
+import { holidayLabels, holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 
 function pad(n: number): string {
   return String(n).padStart(2, "0");
@@ -32,7 +35,7 @@ function addDays(d: Date, n: number): Date {
 export default async function SchedulingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ add?: string; emp?: string }>;
+  searchParams: Promise<{ add?: string; emp?: string; back?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -43,6 +46,8 @@ export default async function SchedulingPage({
   const canEdit = canEditModule(session, "scheduling") || canEditModule(session, "hr");
   const showAddLeave = canEdit && sp.add === "1";
   const filterEmp = sp.emp ?? "";
+  // Из карточки сотрудника («⋯ → Добавить отсутствие») после записи возвращаемся в неё.
+  const returnTo = safeNextPath(sp.back, "/scheduling");
 
   const supabase = await createClient();
   const orgId = session.organization.id;
@@ -55,7 +60,7 @@ export default async function SchedulingPage({
     // только число — кадровые номера и реквизиты в payload по-прежнему не едут.
     supabase
       .from("employees")
-      .select("id, full_name, vacation_days_per_year, vacation_days_adjustment, vacation_adjustment_year, vacation_prorated, employed_since, internship_started_on")
+      .select("id, full_name, vacation_days_per_year, vacation_days_adjustment, vacation_adjustment_year, vacation_prorated, employed_since, internship_started_on, employed_until")
       .eq("organization_id", orgId)
       .order("full_name"),
     // Страницами: из этой же выборки считается остаток отпуска, и обрезание на
@@ -79,6 +84,7 @@ export default async function SchedulingPage({
     internship_started_on: string | null;
     vacation_prorated: boolean;
     employed_since: string | null;
+    employed_until: string | null;
   };
   const rows = (employees as EmployeeRow[] | null) ?? [];
   const nameById = new Map(rows.map((e) => [e.id, e.full_name]));
@@ -88,6 +94,12 @@ export default async function SchedulingPage({
   // показывался декабрьский при январском календаре на том же экране.
   const thisYear = Number(todayIn(session.organization.timezone).slice(0, 4));
   const vacationWeek = session.company?.vacation_week ?? session.organization.vacation_week;
+  // Праздники земли локации (148): год назад и вперёд — отпуска через Новый год и годовой план.
+  const federalState = resolveFederalState(session.organization, session.company);
+  const holidayMap = holidaysBetween(thisYear - 1, thisYear + 1, federalState);
+  // Землю задаёт тот, кому открыты «Локации»; остальным — к кому идти.
+  const canSetState = isAdmin(session) || canEditModule(session, "depots");
+  const holidayIsos = [...holidayMap.keys()];
   const leavesByEmployee = new Map<string, VacationLeaveLite[]>();
   for (const l of (leaves as Leave[] | null) ?? []) {
     const list = leavesByEmployee.get(l.employee_id) ?? [];
@@ -103,7 +115,9 @@ export default async function SchedulingPage({
       thisYear,
       {
         week: vacationWeek,
+        holidays: holidayMap,
         employedSince: e.employed_since,
+        employedUntil: e.employed_until,
         // Стажёру без контракта отпуск не начисляем — как в карточке (119).
         contractSince: vacationBase(e),
         adjustment: e.vacation_days_adjustment,
@@ -191,9 +205,11 @@ export default async function SchedulingPage({
           leaves={(leaves as Leave[] | null) ?? []}
           locale={locale}
           vacationWeek={vacationWeek}
+          holidays={holidayIsos}
           showAddForm
           showList={false}
-          returnTo="/scheduling"
+          filterEmployeeId={filterEmp}
+          returnTo={returnTo}
         />
       </FocusScreen>
     );
@@ -220,6 +236,21 @@ export default async function SchedulingPage({
         </p>
       )}
 
+      {/* Земля не задана (148): праздники считаются рабочими днями и тихо
+          списываются с отпуска. Молчание здесь занижает остаток. */}
+      {!federalState && (
+        <p className="rounded-2xl bg-card p-3 text-xs text-muted-foreground shadow-sm">
+          {t(locale, "holidaysNoState")}{" "}
+          {canSetState ? (
+            <Link href="/settings/depots" className="font-medium text-foreground underline underline-offset-2">
+              {t(locale, "holidaysNoStateSet")}
+            </Link>
+          ) : (
+            t(locale, "holidaysNoStateAsk")
+          )}
+        </p>
+      )}
+
       <div className="flex gap-3">
         {weekBlock("thisWeek", thisWeek)}
         {weekBlock("nextWeek", nextWeek)}
@@ -230,12 +261,16 @@ export default async function SchedulingPage({
         todayIso={iso(today)}
         absences={absences}
         employees={empList}
+        vacationWeek={vacationWeek}
+        holidays={holidayLabels(holidayMap)}
         locale={locale}
       />
       <YearPlanGrid
         employees={empList}
         absences={absences}
         locale={locale}
+        vacationWeek={vacationWeek}
+        holidays={holidayIsos}
         initialYear={y}
         todayYear={y}
         todayMonth={m}
@@ -245,6 +280,7 @@ export default async function SchedulingPage({
         leaves={(leaves as Leave[] | null) ?? []}
         locale={locale}
         vacationWeek={vacationWeek}
+        holidays={holidayIsos}
         showAddForm={false}
         filterEmployeeId={filterEmp}
         canEdit={canEdit}

@@ -5,6 +5,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
 import { addSubscriptionCharge, deleteSubscriptionCharge } from "@/lib/actions/platform";
 import type { ChargeStatus, SubscriptionCharge } from "@/types/database";
+import { intlLocale } from "@/lib/i18n/datetime";
 
 const inputCls = "min-h-9 rounded-lg border border-border bg-card px-2 text-sm";
 const STATUSES: ChargeStatus[] = ["paid", "pending", "refunded", "failed"];
@@ -39,7 +40,7 @@ export function ChargesList({
 
   const euro = (cents: number, cur: string) =>
     (cents / 100).toLocaleString(locale, { style: "currency", currency: cur });
-  const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(locale);
+  const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(intlLocale(locale));
 
   return (
     <details className="mt-3 border-t border-border pt-3">

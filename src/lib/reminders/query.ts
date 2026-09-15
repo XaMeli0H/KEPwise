@@ -5,12 +5,14 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
+import { dueFor, itemAppliesTo } from "@/lib/workshop/service-plan";
+import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
 import { getComplaints } from "@/lib/complaints/query";
 import { getFuelOverview } from "@/lib/fuel/query";
 import { FUEL_OVERVIEW_MONTHS, fuelWindowStart } from "@/lib/fuel/window";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import {
-  NACHWEIS_RULES,
+  ruleOf,
   isDocRequired,
   isGueterkraftRequired,
   latestByType,
@@ -154,7 +156,10 @@ function maDocName(docType: MaDocumentType): string {
 }
 
 function maCycleDetail(docType: MaDocumentType): string {
-  return t("de", MA_CYCLE_KEY[NACHWEIS_RULES[docType].cycle]);
+  // Снятая с листа позиция (14.09) может остаться в уже загруженных документах —
+  // подпись цикла для неё не нужна, но падать на ней нельзя.
+  const rule = ruleOf(docType);
+  return rule ? t("de", MA_CYCLE_KEY[rule.cycle]) : "";
 }
 
 /** Участник для маршрутизации: нужен только флаг владельца и права по модулям. */
@@ -250,7 +255,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   const { data: vehicles } = await supabase
     .from("vehicles")
     .select(
-      "id, fleet_number, plate_number, make, model, current_odometer, last_service_odometer, service_interval_km",
+      "id, fleet_number, plate_number, make, model, year, current_odometer, last_service_odometer, service_interval_km",
     )
     .eq("organization_id", orgId)
     .eq("is_archived", false);
@@ -267,6 +272,68 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         actionRequired: true,
       });
     }
+  }
+
+  // 1б. Регламент обслуживания (143): ремень, масло, фильтр — по модели.
+  // Категория та же, что у ТО (`service`), и это не экономия, а решение: все
+  // сроки одной машины должны приходить в ОДНУ голову, иначе тот, кто ставит
+  // её в тур, не знает, что её ждут в сервисе (решение владельца 14.09).
+  try {
+    // Регламент живёт на компании: у локации своего нет (миграция 143).
+    const { data: org } = await supabase
+      .from("organizations")
+      .select("parent_id")
+      .eq("id", orgId)
+      .maybeSingle();
+    const companyId = (org?.parent_id as string | null) ?? orgId;
+    const [{ data: planItems }, { data: planPoints }, { data: openRepairs }] = await Promise.all([
+      supabase.from("service_plan_items").select("*").eq("company_id", companyId).is("archived_at", null),
+      supabase.from("vehicle_service_points").select("*").eq("company_id", companyId),
+      readAll<{ vehicle_id: string; service_item_id: string }>((from, to) =>
+        supabase
+          .from("repairs")
+          .select("vehicle_id, service_item_id")
+          .eq("organization_id", orgId)
+          .neq("status", "done")
+          .not("service_item_id", "is", null)
+          .order("vehicle_id")
+          .range(from, to),
+      ),
+    ]);
+    const items = (planItems ?? []) as ServicePlanItem[];
+    if (items.length) {
+      const pointOf = new Map(
+        ((planPoints ?? []) as VehicleServicePoint[]).map((p) => [`${p.vehicle_id}:${p.item_id}`, p]),
+      );
+      // Работа уже заказана — не красим: напоминать не о чем.
+      const inWork = new Set(
+        ((openRepairs ?? []) as { vehicle_id: string; service_item_id: string }[]).map(
+          (r) => `${r.vehicle_id}:${r.service_item_id}`,
+        ),
+      );
+      for (const v of vehicles ?? []) {
+        const lite = { id: v.id, make: v.make, model: v.model, year: v.year, current_odometer: v.current_odometer };
+        for (const item of items) {
+          if (!itemAppliesTo(item, lite)) continue;
+          const key = `${v.id}:${item.id}`;
+          if (inWork.has(key)) continue;
+          const due = dueFor(item, pointOf.get(key) ?? null, v.current_odometer, today);
+          if (due.state !== "due" || due.severity === "green") continue;
+          out.push({
+            key: `plan-${key}`,
+            category: "service",
+            title: vehicleTitle(v.plate_number, v.make, v.model),
+            detail: `${item.title} · ${due.kmLeft! >= 0 ? `${due.kmLeft} km` : `−${Math.abs(due.kmLeft!)} km`}`,
+            href: `/fleet/${v.id}`,
+            severity: due.severity,
+            actionRequired: true,
+          });
+        }
+      }
+    }
+  } catch (e) {
+    // Пока миграция 143 не в облаке — лента не должна падать из-за регламента.
+    console.error("[reminders] service plan skipped:", e);
   }
 
   // 2. (KEP-Ausweis как документ убран 12.09, миграция 126.)

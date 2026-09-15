@@ -1,6 +1,7 @@
 import { requirePlatformPage } from "@/lib/auth/platform-page";
 import { getCompanies, getPeopleOfCompany, getPersonDay } from "@/lib/activity/query";
-import { displayName, groupByHour, pathLabelKey, todayInStatsTz } from "@/lib/activity/aggregate";
+import { groupByHour, pathLabelKey, todayInStatsTz } from "@/lib/activity/aggregate";
+import { describeEvent } from "@/lib/activity/event-labels";
 import { formatTime } from "@/lib/i18n/datetime";
 import { t } from "@/lib/i18n/messages";
 import { StatsNav } from "@/components/platform/stats-nav";
@@ -75,7 +76,22 @@ export default async function StatsPeoplePage({
                     <li key={e.id} className="flex flex-wrap items-baseline gap-x-2">
                       <span className="w-14 shrink-0 tabular-nums text-muted-foreground">{formatTime(e.created_at, "Europe/Berlin", locale)}</span>
                       <span className="rounded-md bg-muted px-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">{t(locale, kindKey[e.kind])}</span>
-                      <span className="font-medium">{e.kind === "view" ? (sectionKey ? t(locale, sectionKey) : e.path) : displayName(e.name)}</span>
+                      <span className="font-medium">
+                        {e.kind === "view"
+                          ? sectionKey
+                            ? t(locale, sectionKey)
+                            : e.path
+                          : (() => {
+                              // То же описание, что и в таблице кнопок: имя в
+                              // журнале служебное, человеку нужно словами.
+                              const d = describeEvent(e.kind, e.name);
+                              if (d.form === "action") return t(locale, d.labelKey);
+                              if (d.form === "section") {
+                                return `${t(locale, "statsEventSection")} «${d.sectionKey ? t(locale, d.sectionKey) : d.path}»`;
+                              }
+                              return d.form === "button" ? d.text : d.code;
+                            })()}
+                      </span>
                       {e.kind !== "view" && <span className="font-mono text-xs text-muted-foreground">{e.path}</span>}
                       {result && <span className={`text-xs ${result === "ok" ? "text-success" : "text-danger"}`}>{result}</span>}
                     </li>

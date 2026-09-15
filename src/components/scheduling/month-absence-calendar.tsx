@@ -6,7 +6,9 @@ import {
   type AbsencePeriod,
   absentEmployeesInRange,
   dayAbsenceStatus,
+  dayCountsAsLeave,
 } from "@/lib/scheduling/absence";
+import type { VacationWeek } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/messages";
 
@@ -29,6 +31,8 @@ export function MonthAbsenceCalendar({
   todayIso,
   absences,
   employees,
+  vacationWeek,
+  holidays,
   locale,
 }: {
   initialYear: number;
@@ -37,9 +41,14 @@ export function MonthAbsenceCalendar({
   todayIso: string;
   absences: AbsencePeriod[];
   employees: { id: string; full_name: string }[];
+  /** Рабочая неделя фирмы: она решает, какой день списывается с отпуска. */
+  vacationWeek: VacationWeek;
+  /** Праздники земли (148): ISO-дата → ключ подписи. Праздник не списывается и подписан в подсказке. */
+  holidays?: Record<string, string>;
   locale: Locale;
 }) {
   const { t } = useI18n();
+  const holidaySet = new Set(Object.keys(holidays ?? {}));
   const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
   // Viewed month is client-controlled; all absences are already loaded, so prev/
   // next/today navigate instantly without a server round-trip.
@@ -74,7 +83,10 @@ export function MonthAbsenceCalendar({
     }),
   );
 
-  const cells: ({ day: number; iso: string; count: number; names: string[] } | null)[] = [];
+  const cells: (
+    | { day: number; iso: string; count: number; names: string[]; counts: boolean; holiday: string | null }
+    | null
+  )[] = [];
   for (let i = 0; i < leading; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = `${year}-${pad(month + 1)}-${pad(d)}`;
@@ -85,7 +97,7 @@ export function MonthAbsenceCalendar({
     const names = [...ids]
       .map((id) => nameById.get(id) ?? id)
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    cells.push({ day: d, iso, count: ids.size, names });
+    cells.push({ day: d, iso, count: ids.size, names, counts: dayCountsAsLeave(iso, vacationWeek, holidaySet), holiday: holidays?.[iso] ?? null });
   }
 
   return (
@@ -148,16 +160,19 @@ export function MonthAbsenceCalendar({
               tabIndex={0}
               className={`group relative flex min-h-9 cursor-default flex-col items-center justify-center rounded-lg outline-none ${
                 c.iso === todayIso ? TODAY : ""
-              } ${STATUS_CELL[dayAbsenceStatus(c.count)]}`}
+              } ${c.counts ? STATUS_CELL[dayAbsenceStatus(c.count)] : "cal-weekend"}`}
             >
               <span>{c.day}</span>
-              <span className="text-[10px]">{c.count}</span>
+              {/* Счётчик людей — только в день, который списывается: в выходной
+                  работать некому, и цифра там только шумит. */}
+              {c.counts && <span className="text-[10px]">{c.count}</span>}
               {/* Hover (desktop) / focus on tap (mobile) → who is absent that day. */}
               <div className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1 hidden -translate-x-1/2 group-hover:block group-focus:block">
                 <div className="max-w-[60vw] whitespace-nowrap rounded-lg border border-border bg-card px-2.5 py-1.5 text-left shadow-lg">
                   <p className="mb-0.5 text-[10px] font-medium text-muted-foreground">
                     {c.day}.{pad(month + 1)} · {c.count}
                   </p>
+                  {c.holiday && <p className="mb-0.5 text-[11px] text-foreground">{t(c.holiday)}</p>}
                   {c.names.map((n, idx) => (
                     <p key={idx} className="text-[11px] text-foreground">
                       {n}

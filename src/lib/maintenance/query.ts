@@ -24,6 +24,8 @@ export type VehicleOption = {
   plate_number: string;
   make: string;
   model: string;
+  /** Год выпуска: по нему подбирается пункт регламента своего рестайлинга (143). */
+  year: number | null;
   warranty_expires_at: string | null;
   warranty_dealer_name: string | null;
 };
@@ -49,7 +51,7 @@ export async function getRepairs(
     .eq("organization_id", orgId);
   const { data: vehicles } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, make, model")
+    .select("id, fleet_number, plate_number, make, model, year")
     .eq("organization_id", orgId);
 
   const vMap = new Map((vehicles ?? []).map((v) => [v.id, v]));
@@ -90,11 +92,23 @@ export async function getRepair(orgId: string, id: string) {
     .select("*")
     .eq("repair_id", id)
     .order("created_at", { ascending: true });
-  const { data: vehicleRow } = await supabase
-    .from("vehicles")
-    .select("id, fleet_number, plate_number")
-    .eq("id", repair.vehicle_id)
-    .maybeSingle();
+  // Марка, модель и год — чтобы форма правки предложила пункт регламента своей
+  // модели (143): без них селекта не было, и ремонту с «машина сломалась» пункт
+  // не привязать никогда.
+  const [{ data: vehicleRow }, { data: serviceItem }] = await Promise.all([
+    supabase
+      .from("vehicles")
+      .select("id, fleet_number, plate_number, make, model, year")
+      .eq("id", repair.vehicle_id)
+      .maybeSingle(),
+    repair.service_item_id
+      ? supabase
+          .from("service_plan_items")
+          .select("id, title, archived_at")
+          .eq("id", repair.service_item_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
   // Гарантия дилера — документ типа warranty (123), не поле машины.
   const vehicle = vehicleRow ? { ...vehicleRow, ...(await warrantyByVehicle(supabase, [vehicleRow.id])).get(vehicleRow.id) } : null;
   const partList = (parts ?? []) as RepairPart[];
@@ -107,6 +121,8 @@ export async function getRepair(orgId: string, id: string) {
     } as Repair & { authorName: string },
     parts: partList.map((p) => ({ ...p, cost: Number(p.cost) })),
     vehicle,
+    /** Пункт регламента ремонта (может быть в архиве); null — не привязан или не виден. */
+    serviceItem: (serviceItem as { id: string; title: string; archived_at: string | null } | null) ?? null,
     total: repairTotal(
       Number(repair.labor_cost),
       partList.map((p) => ({ cost: Number(p.cost) })),
@@ -146,7 +162,7 @@ export async function getMaintenanceVehicles(orgId: string): Promise<VehicleOpti
   const supabase = await createClient();
   const { data } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, make, model")
+    .select("id, fleet_number, plate_number, make, model, year")
     .eq("organization_id", orgId)
     .eq("is_archived", false)
     .order("fleet_number");
@@ -211,7 +227,7 @@ export async function getVehicleRepairs(
   const supabase = await createClient();
   const { data: vehicle } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number, make, model")
+    .select("id, fleet_number, plate_number, make, model, year")
     .eq("id", vehicleId)
     .eq("organization_id", orgId)
     .maybeSingle();

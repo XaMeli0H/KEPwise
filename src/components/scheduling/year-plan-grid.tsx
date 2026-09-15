@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/messages";
 import { buildYearPlan } from "@/lib/scheduling/year-plan";
+import type { VacationWeek } from "@/types/database";
 import type { AbsencePeriod } from "@/lib/scheduling/absence";
 
 function dotCls(count: number): string {
@@ -23,10 +24,16 @@ export function YearPlanGrid({
   initialYear,
   todayYear,
   todayMonth,
+  vacationWeek,
+  holidays,
 }: {
   employees: { id: string; full_name: string }[];
   absences: AbsencePeriod[];
   locale: Locale;
+  /** Рабочая неделя фирмы: считаем те же дни, что списывает баланс. */
+  vacationWeek: VacationWeek;
+  /** Праздники земли (148), ISO-даты: считаем те же дни, что списывает баланс. */
+  holidays?: string[];
   initialYear: number;
   /** Текущие год/месяц с сервера — детерминированно для гидрации (без клиентского new Date()). */
   todayYear: number;
@@ -42,7 +49,7 @@ export function YearPlanGrid({
 
   const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
   const byMonth: { name: string; days: number }[][] = Array.from({ length: 12 }, () => []);
-  for (const r of buildYearPlan(absences, year)) {
+  for (const r of buildYearPlan(absences, year, vacationWeek, new Set(holidays))) {
     const name = nameById.get(r.employee_id) ?? r.employee_id;
     r.perMonth.forEach((d, m) => {
       if (d > 0) byMonth[m].push({ name, days: d });

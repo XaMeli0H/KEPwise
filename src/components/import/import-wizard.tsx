@@ -6,6 +6,7 @@
 // один коммит пишет всё в порядке зависимостей.
 
 import { useState, useTransition } from "react";
+import { IMPORT_HINTS, type ImportHint } from "@/lib/import/schema";
 import { useI18n } from "@/lib/i18n/context";
 import { tFormat } from "@/lib/i18n/messages";
 import { Button } from "@/components/ui/button";
@@ -244,6 +245,8 @@ function FillField({
 export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] }) {
   const { t, locale } = useI18n();
   const [files, setFiles] = useState<File[]>([]);
+  // «Что в файле»: пусто — модель решает сама; иначе всё кладётся в один раздел.
+  const [hint, setHint] = useState<"" | ImportHint>("");
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState<Analyzed | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -280,6 +283,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
           fd.append("file", f);
         }
       }
+      if (hint) fd.append("hint", hint);
       const res = await fetch("/api/import/analyze", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) {
@@ -485,6 +489,22 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
             : files.length === 1
               ? files[0].name
               : `${files[0].name} +${files.length - 1}`}
+        </label>
+        {/* Подсказка модели: файл «фамилии + даты» одинаково похож на сотрудников
+            и на отпуска — без выбора человека это угадывание. */}
+        <label className="block">
+          <span className="mb-1 block text-xs text-muted-foreground">{t("importHintLabel")}</span>
+          <select
+            aria-label={t("importHintLabel")}
+            value={hint}
+            onChange={(e) => setHint(e.target.value as "" | ImportHint)}
+            className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm"
+          >
+            <option value="">{t("importHintAuto")}</option>
+            {IMPORT_HINTS.map((h) => (
+              <option key={h} value={h}>{t(SECTION_TITLE_KEY[h])}</option>
+            ))}
+          </select>
         </label>
         <Button onClick={onAnalyze} disabled={!files.length || analyzing} className="w-full">
           {analyzing ? t("importAnalyzing") : t("importAnalyze")}

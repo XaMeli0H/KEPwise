@@ -115,6 +115,11 @@ export function VehicleForm({
       has_fire_extinguisher: formData.get("has_fire_extinguisher") === "on",
       has_cargo_net: formData.get("has_cargo_net") === "on",
       has_blaue_mappe: formData.get("has_blaue_mappe") === "on",
+      has_warning_triangle: formData.get("has_warning_triangle") === "on",
+      has_first_aid_kit: formData.get("has_first_aid_kit") === "on",
+      has_hand_truck: formData.get("has_hand_truck") === "on",
+      has_safety_shoes: formData.get("has_safety_shoes") === "on",
+      has_safety_vest: formData.get("has_safety_vest") === "on",
     };
 
     if (typeof input.year === "number" && (input.year < 1900 || input.year > 2100)) {
@@ -353,6 +358,11 @@ export function VehicleForm({
             <Checkbox name="has_fire_extinguisher" label={t("fireExtinguisher")} defaultChecked={vehicle?.has_fire_extinguisher} />
             <Checkbox name="has_cargo_net" label={t("cargoNet")} defaultChecked={vehicle?.has_cargo_net} />
             <Checkbox name="has_blaue_mappe" label={t("blaueMappe")} defaultChecked={vehicle?.has_blaue_mappe} />
+            <Checkbox name="has_warning_triangle" label={t("inspWarningTriangle")} defaultChecked={vehicle?.has_warning_triangle} />
+            <Checkbox name="has_first_aid_kit" label={t("inspFirstAidKit")} defaultChecked={vehicle?.has_first_aid_kit} />
+            <Checkbox name="has_hand_truck" label={t("inspHandTruck")} defaultChecked={vehicle?.has_hand_truck} />
+            <Checkbox name="has_safety_shoes" label={t("inspSafetyShoes")} defaultChecked={vehicle?.has_safety_shoes} />
+            <Checkbox name="has_safety_vest" label={t("inspSafetyVest")} defaultChecked={vehicle?.has_safety_vest} />
           </div>
         </div>
       </div>

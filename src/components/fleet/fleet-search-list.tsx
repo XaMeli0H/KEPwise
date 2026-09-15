@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { AppIcon } from "@/components/ui/app-icon";
 
 export type FleetCard = { key: string; haystack: string; node: ReactNode };
 
@@ -28,13 +29,21 @@ export function FleetSearchList({
 
   return (
     <div>
-      <input
-        type="search"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder={placeholder}
-        className="mb-4 min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none ring-blue-500 focus:ring-2"
-      />
+      {/* Лупа внутри поля: без неё строка читается как «ещё одно поле ввода», а
+          не как поиск — особенно на телефоне, где подпись не помещается. */}
+      <div className="relative mb-4">
+        <AppIcon
+          name="search"
+          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={placeholder}
+          className="min-h-11 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-sm outline-none ring-blue-500 focus:ring-2"
+        />
+      </div>
       <div className="stagger space-y-3">
         {shown.length ? (
           shown.map((c) => <div key={c.key}>{c.node}</div>)

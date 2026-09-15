@@ -9,6 +9,7 @@ import { recordAuditEvent } from "@/lib/audit/log";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import { assertOwned } from "./ownership";
 import type { LeaveStatus, LeaveType } from "@/types/database";
+import { trackAction } from "@/lib/activity/track-server";
 
 async function requireSchedulingAccess() {
   const session = await getSessionContext();
@@ -72,6 +73,7 @@ export async function createTourForEmployee(input: {
     action: "assigned",
     payload: { employee_id: input.employee_id, created_inline: true },
   });
+  await trackAction(session, "createTourForEmployee", "ok");
   revalidatePath("/scheduling");
   revalidatePath(`/employees/${input.employee_id}`);
   revalidatePath("/employees");

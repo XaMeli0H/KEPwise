@@ -11,7 +11,7 @@ import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { todayIn } from "@/lib/i18n/datetime";
 import { UNTIL_EXPIRY_TYPES } from "@/lib/marktzugang/nachweise";
 import { MA_DOCUMENT_TYPES } from "@/types/database";
-import type { MaDocumentType, MaRegistrationStatus } from "@/types/database";
+import type {  MaRegistrationStatus, ActiveMaDocumentType } from "@/types/database";
 
 async function requireComplianceAccess() {
   const session = await getSessionContext();
@@ -186,7 +186,7 @@ export async function addMaDocument(formData: FormData) {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  const docType = String(formData.get("doc_type") ?? "") as MaDocumentType;
+  const docType = String(formData.get("doc_type") ?? "") as ActiveMaDocumentType;
   if (!MA_DOCUMENT_TYPES.includes(docType)) throw new ActionError("invalid_doc_type");
   const issuedOn = String(formData.get("issued_on") ?? "").trim();
   if (!issuedOn) throw new ActionError("issued_on_required");
@@ -270,7 +270,7 @@ export async function markMaNotApplicable(formData: FormData) {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  const docType = String(formData.get("doc_type") ?? "") as MaDocumentType;
+  const docType = String(formData.get("doc_type") ?? "") as ActiveMaDocumentType;
   if (!MA_DOCUMENT_TYPES.includes(docType)) throw new ActionError("invalid_doc_type");
   const note = String(formData.get("note") ?? "").trim();
 

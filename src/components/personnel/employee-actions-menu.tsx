@@ -9,11 +9,14 @@ import { AppIcon } from "@/components/ui/app-icon";
 export function EmployeeActionsMenu({
   employeeId,
   canAddSickLeave = true,
+  canAddLeave = false,
   canMove = false,
 }: {
   employeeId: string;
   /** sick_leaves пишут только hr|scheduling — fleet-редактору пункт не показываем. */
   canAddSickLeave?: boolean;
+  /** Отпуск заводится в календаре (scheduling|hr); отсюда — с уже выбранным человеком и возвратом в карточку. */
+  canAddLeave?: boolean;
   /** Перемещение в другую локацию (132): владелец/админ, локаций больше одной. Последним — редкое действие. */
   canMove?: boolean;
 }) {
@@ -47,6 +50,11 @@ export function EmployeeActionsMenu({
             {canAddSickLeave && (
               <Link href={`${base}?add=sick`} className={item} onClick={() => setOpen(false)}>
                 <AppIcon name="thermometer" className="size-4.5 shrink-0" /> {t("addSickLeave")}
+              </Link>
+            )}
+            {canAddLeave && (
+              <Link href={`/scheduling?add=1&emp=${employeeId}&back=${encodeURIComponent(base)}`} className={item} onClick={() => setOpen(false)}>
+                <AppIcon name="calendar" className="size-4.5 shrink-0" /> {t("addLeave")}
               </Link>
             )}
             {canMove && (

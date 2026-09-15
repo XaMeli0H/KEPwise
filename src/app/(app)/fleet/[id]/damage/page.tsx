@@ -17,6 +17,7 @@ import {
   type HubMark,
   type HubRepair,
 } from "@/components/fleet/damage-hub";
+import { intlLocale } from "@/lib/i18n/datetime";
 import type {
   DamageResolution,
   DamageType,
@@ -53,7 +54,7 @@ export default async function VehicleDamagePage({
 
   const locale = resolveLocale(session.profile?.locale);
   const dateStr = (iso: string) =>
-    new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+    new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
 
   interface InspRow {
     id: string;
@@ -84,6 +85,10 @@ export default async function VehicleDamagePage({
       repair_cost_estimate: number | string | null;
       estimate_note: string | null;
       estimate_note_i18n: NoteTranslations | null;
+      fault: string | null;
+      other_party_name: string | null;
+      other_party_plate: string | null;
+      other_party_insurer: string | null;
       culprit: { full_name: string } | null;
     } | null;
   }
@@ -96,7 +101,7 @@ export default async function VehicleDamagePage({
           "culprit:employees(full_name), " +
           "marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points, photo_url), " +
           "signatures:vehicle_damage_signatures(role, signer_name, signer_employee_id, signature_path), " +
-          "completion:vehicle_damage_inspection_completions(culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, culprit:employees(full_name))",
+          "completion:vehicle_damage_inspection_completions(culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, fault, other_party_name, other_party_plate, other_party_insurer, culprit:employees(full_name))",
       )
       .eq("vehicle_id", id)
       .eq("organization_id", orgId)
@@ -106,7 +111,7 @@ export default async function VehicleDamagePage({
       .from("employees")
       .select("id, full_name")
       .eq("organization_id", orgId)
-      .eq("is_driver", true)
+      // Любой сотрудник, не только водитель: машину и карту получает и управляющий (14.09).
       .is("archived_at", null)
       .order("full_name"),
   ]);
@@ -187,6 +192,16 @@ export default async function VehicleDamagePage({
       id: insp.id,
       dateStr: dateStr(insp.submitted_at ?? insp.created_at),
       culpritName: insp.culprit?.full_name ?? completion?.culprit?.full_name ?? null,
+      // Вина живёт на дозаполнении (144). Осмотры до 14.09 — «не установлена»,
+      // и это честно: про них мы действительно не знаем.
+      fault: (completion?.fault as "ours" | "third_party" | "unknown" | undefined) ?? "unknown",
+      otherParty: completion?.other_party_name || completion?.other_party_plate || completion?.other_party_insurer
+        ? {
+            name: completion?.other_party_name ?? "",
+            plate: completion?.other_party_plate ?? "",
+            insurer: completion?.other_party_insurer ?? "",
+          }
+        : null,
       culpritNote: insp.culprit_note ?? completion?.culprit_note ?? null,
       culpritNoteTr: insp.culprit_note
         ? pickNoteTranslation(noteI18n.culprit, locale, insp.culprit_note)

@@ -22,6 +22,13 @@ describe("коды ошибок доезжают до прод-клиента", 
       for (const m of src.matchAll(/throw new Error\("([A-Za-z0-9_ ]+)"\)/g)) bad.push(`${name}: ${m[1]}`);
       // explainDbError отдаёт КОД словаря — через new Error он тоже стирается в проде.
       for (const m of src.matchAll(/throw new Error\(explainDbError\(/g)) bad.push(`${name}: explainDbError@${m.index}`);
+      // Литерал внутри ВЫРАЖЕНИЯ, а не сразу за скобкой: тернарник и `?? "код"`
+      // мимо двух правил выше проходили, и 14.09 так и нашлись два живых
+      // нарушения при зелёном стороже. `throw new Error(error.message)` под это
+      // правило не попадает намеренно — там текст базы маскируется осознанно.
+      for (const m of src.matchAll(/throw new Error\((?!"[A-Za-z0-9_ ]+"\))([^;\n]*"[A-Za-z0-9_ ]+"[^;\n]*)\)/g)) {
+        bad.push(`${name}: ${m[1].trim()}`);
+      }
     }
     expect(bad, 'Код ошибки через new Error теряется в прод-сборке. Кидай new ActionError("код").').toEqual([]);
   });

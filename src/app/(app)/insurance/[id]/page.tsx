@@ -4,11 +4,11 @@ import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin, canWrite } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { formatDate } from "@/lib/i18n/datetime";
+import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { insuranceKindInfo } from "@/lib/insurance/kinds";
-import { currentPremium, premiumPerYear } from "@/lib/insurance/coverage";
+import { currentPremium, displayStatus, premiumPerYear } from "@/lib/insurance/coverage";
 import { PremiumHistory } from "@/components/insurance/premium-history";
 import { PolicyFiles } from "@/components/insurance/policy-files";
 import { PolicyForm } from "@/components/insurance/policy-form";
@@ -143,7 +143,7 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
             </p>
           </div>
           <span className="shrink-0 text-xs text-muted-foreground">
-            {t(locale, STATUS_KEY[p.status])}
+            {t(locale, STATUS_KEY[displayStatus(p, todayIn(session.organization.timezone))])}
           </span>
         </div>
 

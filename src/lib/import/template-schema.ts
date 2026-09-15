@@ -288,6 +288,11 @@ const VEHICLE_COLUMNS: TemplateColumn[] = [
   { key: "has_fire_extinguisher", labelKey: "fireExtinguisher", type: "bool", width: 12 },
   { key: "has_cargo_net", labelKey: "cargoNet", type: "bool", width: 12 },
   { key: "has_blaue_mappe", labelKey: "blaueMappe", type: "bool", width: 12 },
+  { key: "has_warning_triangle", labelKey: "inspWarningTriangle", type: "bool", width: 12 },
+  { key: "has_first_aid_kit", labelKey: "inspFirstAidKit", type: "bool", width: 12 },
+  { key: "has_hand_truck", labelKey: "inspHandTruck", type: "bool", width: 12 },
+  { key: "has_safety_shoes", labelKey: "inspSafetyShoes", type: "bool", width: 12 },
+  { key: "has_safety_vest", labelKey: "inspSafetyVest", type: "bool", width: 12 },
 ];
 
 const CARD_COLUMNS: TemplateColumn[] = [

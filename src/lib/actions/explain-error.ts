@@ -11,6 +11,24 @@
 //
 // Без I/O: причина выводится из ответа базы, поэтому её можно проверить тестом.
 
+/**
+ * Коды `raise exception`, которые база отдаёт сообщением (149), → объяснение.
+ * Порядок не важен: сообщение совпадает с кодом целиком.
+ */
+const RAISED: [string, string][] = [
+  ["grant_too_much", "errGrantTooMuch"],
+  ["team_grant_admin_only", "errTeamGrantAdminOnly"],
+  ["member_other_location", "errMemberOtherLocation"],
+  ["own_access", "errOwnAccess"],
+  ["admin_protected", "errAdminProtected"],
+  ["owner_protected", "errOwnerProtected"],
+  ["at_least_one_depot", "depotAtLeastOne"],
+  ["user_belongs_elsewhere", "errUserBelongsElsewhere"],
+  ["forbidden_org_settings", "errNoRightsHere"],
+  ["forbidden_depot_settings", "errNoRightsHere"],
+  ["forbidden_consent", "errConsentMemberOnly"],
+];
+
 /** Ответ базы в том виде, в каком его отдаёт supabase-js. */
 export interface DbFailure {
   code?: string | null;
@@ -27,6 +45,13 @@ export interface DbFailure {
 export function explainDbError(error: DbFailure, fallback = "errSaveFailed"): string {
   const code = error.code ?? "";
   const text = (error.message ?? "").toLowerCase();
+
+  // Отказы, которые функции и триггеры базы поднимают сами (149): у каждого
+  // своя причина, и она точнее общего «нет прав». Код 42501 у них тот же, что у
+  // политики, поэтому узнаём их по тексту и раньше.
+  for (const [raised, key] of RAISED) {
+    if (text === raised || text.startsWith(`${raised} `) || text.includes(`"${raised}"`)) return key;
+  }
 
   // Проверка условия: даты, отрицательные числа, недопустимые сочетания. Самая
   // частая причина «я сделал всё правильно, а мне отказ» — противоречивые даты.

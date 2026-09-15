@@ -50,6 +50,7 @@ import type {
 } from "@/lib/import/schema";
 
 const norm = (s: string) => s.toUpperCase().replace(/\s+/g, "");
+import { findByName, nameRefKeys } from "@/lib/import/name-keys";
 
 /**
  * Причина отказа базы — словами и на языке человека.
@@ -128,7 +129,7 @@ async function employeeMap(supabase: Db, orgId: string): Promise<Map<string, str
     .eq("organization_id", orgId);
   const map = new Map<string, string>();
   for (const e of data ?? []) {
-    if (e.full_name) map.set(norm(e.full_name), e.id);
+    for (const k of nameRefKeys(e.full_name)) map.set(k, e.id);
     if (e.employee_code) map.set(norm(e.employee_code), e.id);
   }
   return map;
@@ -507,6 +508,11 @@ async function importVehiclesSection(
         has_fire_extinguisher: r.has_fire_extinguisher,
         has_cargo_net: r.has_cargo_net,
         has_blaue_mappe: r.has_blaue_mappe,
+        has_warning_triangle: r.has_warning_triangle,
+        has_first_aid_kit: r.has_first_aid_kit,
+        has_hand_truck: r.has_hand_truck,
+        has_safety_shoes: r.has_safety_shoes,
+        has_safety_vest: r.has_safety_vest,
       }, clearPatch("vehicles", r.cleared ?? []), archive);
       if (err) {
         out.errors.push(`${fleet}: ${err}`);
@@ -683,18 +689,23 @@ async function assignVehicles(
   orgId: string,
   rows: EmployeeCandidate[],
   errors: string[],
+  archive: { runId: string | null | undefined; seq: () => number },
 ): Promise<void> {
   const employees = await employeeMap(supabase, orgId);
   const vehicles = await vehicleMap(supabase, orgId);
   for (const r of rows) {
     if (!r.vehicle_ref || !r.full_name) continue;
-    const employeeId = employees.get(norm(r.full_name));
+    const employeeId = findByName(employees, r.full_name);
     const vehicleId = vehicles.get(norm(r.vehicle_ref));
     if (!employeeId) continue;
     if (!vehicleId) {
       errors.push(`${r.full_name}: vehicle not found — ${r.vehicle_ref}`);
       continue;
     }
+    // Снимок ДО правки — как у туров: без него откат не знает, что закрепление
+    // вообще было, и прежнего водителя машине не вернёт (находка 14.09).
+    const snapErr = await snapshotBefore(supabase, archive.runId, orgId, "vehicles", vehicleId, archive.seq());
+    if (snapErr) errors.push(`${r.vehicle_ref}: ${snapErr}`);
     const { error } = await supabase
       .from("vehicles")
       .update({ assigned_employee_id: employeeId })
@@ -782,7 +793,7 @@ async function importLeavesSection(
   const dup = new Set((existing ?? []).map((l) => `${l.employee_id}:${l.starts_on}`));
 
   for (const r of rows) {
-    const eid = r.employee_ref ? employees.get(norm(r.employee_ref)) : undefined;
+    const eid = findByName(employees, r.employee_ref);
     if (!eid) {
       out.errors.push(`Employee not found: ${r.employee_ref ?? "?"}`);
       out.skipped++;
@@ -1021,7 +1032,7 @@ export async function importAll(
   const employeesTouched =
     (summary.employees?.inserted ?? 0) + (summary.employees?.updated ?? 0);
   if (withVehicle.length && employeesTouched && summary.employees && canEditModule(session, "fleet")) {
-    await assignVehicles(supabase, orgId, withVehicle, summary.employees.errors);
+    await assignVehicles(supabase, orgId, withVehicle, summary.employees.errors, archive);
   }
 
   if (payload.cards.length) {

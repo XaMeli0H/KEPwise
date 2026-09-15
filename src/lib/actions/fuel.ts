@@ -6,6 +6,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { assertOwned } from "./ownership";
+import { trackAction } from "@/lib/activity/track-server";
 
 async function requireFuelAccess() {
   const session = await getSessionContext();
@@ -45,6 +46,7 @@ export async function addFuelEntry(input: FuelEntryInput) {
     comment: input.comment ?? "",
   });
   if (error) throw new Error(error.message);
+  await trackAction(session, "addFuelEntry", "ok");
   revalidatePath("/fuel", "layout");
 }
 

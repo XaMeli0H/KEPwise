@@ -41,7 +41,7 @@ export default async function CardHandoverPage({
       .from("employees")
       .select("id, full_name")
       .eq("organization_id", orgId)
-      .eq("is_driver", true)
+      // Любой сотрудник, не только водитель: машину и карту получает и управляющий (14.09).
       .is("archived_at", null)
       .order("full_name"),
   ]);

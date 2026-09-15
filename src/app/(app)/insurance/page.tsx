@@ -10,6 +10,7 @@ import { PolicyForm } from "@/components/insurance/policy-form";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { PolicyRow } from "@/components/insurance/policy-row";
 import type { InsurancePolicy } from "@/types/database";
+import { todayIn } from "@/lib/i18n/datetime";
 
 // Реестр страховок: и полисы фирмы, и автомобильные — в одном месте.
 // Заводят здесь, а карточка машины показывает подходящий полис ссылкой.
@@ -29,6 +30,9 @@ export default async function InsurancePage({
   // администратору «обратись к администратору».
   const canEdit = canEditModule(session, "insurance");
   const orgId = session.organization.id;
+  // Сегодня в поясе компании: истёкший полис не должен числиться активным
+  // (UTC-дата ночью по Берлину — это вчера, сторож utc-dates).
+  const today = todayIn(session.organization.timezone);
   const supabase = await createClient();
 
   const [{ data: policies }, { data: vehicles }] = await Promise.all([
@@ -114,6 +118,7 @@ export default async function InsurancePage({
                 policy={p}
                 vehicleLabel={p.vehicle_id ? (plateById.get(p.vehicle_id) ?? null) : null}
                 locale={locale}
+                today={today}
               />
             ))}
           </section>

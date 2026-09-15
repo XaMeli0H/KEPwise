@@ -27,6 +27,7 @@ export function LeaveManager({
   filterEmployeeId = "",
   canEdit = true,
   vacationWeek,
+  holidays,
 }: {
   /** `remaining` — остаток отпуска на сегодня; null, если лимит не задан. */
   employees: { id: string; full_name: string; remaining?: number | null }[];
@@ -40,6 +41,8 @@ export function LeaveManager({
   canEdit?: boolean;
   /** Какие дни списываются из отпуска — настройка компании (134). */
   vacationWeek?: VacationWeek;
+  /** Праздники земли (148), ISO-даты. */
+  holidays?: string[];
 }) {
   const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
 
@@ -126,7 +129,7 @@ export function LeaveManager({
           {employees.length === 0 && (
             <p className="text-sm text-muted-foreground">{t(locale, "emptyNoEmployeesHint")}</p>
           )}
-          <Select id="employee_id" name="employee_id" required disabled={employees.length === 0}>
+          <Select id="employee_id" name="employee_id" required disabled={employees.length === 0} defaultValue={filterEmployeeId || undefined}>
             {employees.map((e) => (
               <option key={e.id} value={e.id}>
                 {/* Остаток прямо в списке: решение «дать отпуск» принимают
@@ -159,6 +162,7 @@ export function LeaveManager({
         <LeaveSplitHint
           remainingById={Object.fromEntries(employees.map((e) => [e.id, e.remaining ?? null]))}
           week={vacationWeek}
+          holidays={holidays}
         />
         <SubmitButton className="w-full">
           {t(locale, "save")}

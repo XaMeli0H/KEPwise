@@ -3,7 +3,9 @@
 // Список локаций компании: счётчики, создание, переименование (у основной —
 // своё имя локации, 133; имя фирмы остаётся в настройках компании), переход.
 import { useState, useTransition } from "react";
-import { createDepot, renameDepot, switchDepot } from "@/lib/actions/depots";
+import { createDepot, renameDepot, setDepotFederalState, switchDepot } from "@/lib/actions/depots";
+import { FEDERAL_STATE_LABEL_KEY } from "@/lib/scheduling/holidays";
+import { FEDERAL_STATES } from "@/types/database";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { depotLabel } from "@/lib/auth/active-org";
@@ -15,11 +17,22 @@ interface DepotRow {
   id: string;
   name: string;
   isHead: boolean;
+  /** Своя земля (148); null у депо — земля компании. */
+  federal_state: string | null;
   vehicles: number;
   employees: number;
 }
 
-export function DepotsForm({ depots, activeId }: { depots: DepotRow[]; activeId: string }) {
+export function DepotsForm({
+  depots,
+  activeId,
+  canEdit = true,
+}: {
+  depots: DepotRow[];
+  activeId: string;
+  /** Право «Локации: изменять» (B3): без него — список и переход, без правки. */
+  canEdit?: boolean;
+}) {
   const { t, tError } = useI18n();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -84,17 +97,36 @@ export function DepotsForm({ depots, activeId }: { depots: DepotRow[]; activeId:
                   </p>
                 )}
                 <p className="mt-0.5 text-xs text-muted-foreground">{counts(d)}</p>
+                {/* Земля (148): праздники земли не списываются из отпуска. У депо
+                    пустой выбор = земля компании, у основной — «не задана». */}
+                <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                  <span className="shrink-0">{t("federalState")}</span>
+                  <select
+                    aria-label={t("federalState")}
+                    value={d.federal_state ?? ""}
+                    disabled={pending || !canEdit}
+                    onChange={(e) => run(() => setDepotFederalState({ id: d.id, state: e.target.value || null }))}
+                    className="min-h-8 min-w-0 flex-1 rounded-lg border border-border bg-card px-2 text-xs text-foreground"
+                  >
+                    <option value="">{d.isHead ? t("federalStateNone") : t("federalStateInherit")}</option>
+                    {FEDERAL_STATES.map((s) => (
+                      <option key={s} value={s}>{t(FEDERAL_STATE_LABEL_KEY[s])}</option>
+                    ))}
+                  </select>
+                </label>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  aria-label={t("depotRename")}
-                  disabled={pending}
-                  onClick={() => setRenameId(d.id)}
-                  className="rounded-lg p-2 text-muted-foreground hover:bg-muted"
-                >
-                  <AppIcon name="pencil" className="size-4.5" />
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    aria-label={t("depotRename")}
+                    disabled={pending}
+                    onClick={() => setRenameId(d.id)}
+                    className="rounded-lg p-2 text-muted-foreground hover:bg-muted"
+                  >
+                    <AppIcon name="pencil" className="size-4.5" />
+                  </button>
+                )}
                 {d.id !== activeId && (
                   <button
                     type="button"
@@ -111,6 +143,7 @@ export function DepotsForm({ depots, activeId }: { depots: DepotRow[]; activeId:
         ))}
       </ul>
 
+      {canEdit && (
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-2 text-sm font-medium">{t("depotCreate")}</p>
         <div className="flex items-center gap-2">
@@ -144,6 +177,7 @@ export function DepotsForm({ depots, activeId }: { depots: DepotRow[]; activeId:
           </Button>
         </div>
       </section>
+      )}
     </div>
   );
 }

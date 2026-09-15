@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { execSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { messages } from "./messages";
 
 /**
@@ -22,10 +22,23 @@ const CALLS = [
 /** Первый аргумент серверной формы — код локали, а не ключ. */
 const LOCALE_CODES = new Set(["de", "ru", "ro", "en", "tr", "pl"]);
 
+/**
+ * Файлы берём обходом папки, а НЕ из индекса git. Индекс не видит
+ * файлов, которые ещё не добавлены: 14.09 весь релиз v0.38.0 лежал новыми
+ * файлами, и подтверждение удаления пункта регламента показывало человеку
+ * «deleteConfirm» при зелёном сторожe (qa/lessons.md, 14.09).
+ */
+function walk(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) walk(path, out);
+    else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) out.push(path);
+  }
+  return out;
+}
+
 function sourceFiles(): string[] {
-  return execSync('git ls-files "src/**/*.ts" "src/**/*.tsx"', { encoding: "utf8" })
-    .split("\n")
-    .filter((f) => f && !f.endsWith(".test.ts") && !f.endsWith(".test.tsx"));
+  return walk("src");
 }
 
 describe("ключи перевода, названные в коде", () => {
@@ -57,4 +70,22 @@ describe("ключи перевода, названные в коде", () => {
     expect(found).toBeGreaterThan(200);
     expect(known.size).toBeGreaterThan(500);
   });
+
+  it("ни один сторож не собирает файлы через индекс git", () => {
+    // Сторож, читающий индекс, молчит ровно в тот день, когда нужен: пока
+    // новые файлы релиза не добавлены. Шаблон собран из частей, чтобы этот
+    // файл не находил сам себя.
+    const pattern = ["git", "ls-files"].join(" ");
+    const offenders = walkTests("src").filter((f) => readFileSync(f, "utf8").includes(pattern));
+    expect(offenders, `сторожа читают индекс git:\n${offenders.join("\n")}`).toEqual([]);
+  });
 });
+
+function walkTests(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) walkTests(path, out);
+    else if (/\.test\.tsx?$/.test(name)) out.push(path);
+  }
+  return out;
+}

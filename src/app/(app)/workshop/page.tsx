@@ -38,6 +38,12 @@ export default async function WorkshopPage() {
         desc={t(locale, "workshopEquipmentDesc")}
       />
       <HubLink
+        href="/workshop/service-plan"
+        icon="belt"
+        title={t(locale, "servicePlan")}
+        desc={t(locale, "servicePlanDesc")}
+      />
+      <HubLink
         href="/workshop/warranty"
         icon="ok"
         title={t(locale, "workshopWarranty")}

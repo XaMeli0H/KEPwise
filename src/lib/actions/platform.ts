@@ -317,7 +317,8 @@ export async function clearActiveOrg() {
 
 export async function createOrganization(input: {
   name: string;
-  vehicleLimit: number;
+  /** Машин в тарифе — стартовое число для счёта, НЕ потолок: лимита по машинам нет. */
+  billableVehicles: number;
   ownerEmail: string;
   carrier?: string;
 }): Promise<{ ok: boolean; error?: string; email?: string }> {
@@ -370,7 +371,6 @@ export async function createOrganization(input: {
     .from("organizations")
     .insert({
       name: input.name.trim(),
-      vehicle_limit: Math.max(1, Math.round(input.vehicleLimit)),
       carrier: input.carrier?.trim().slice(0, 40) || "GLS",
     })
     .select("id")
@@ -425,7 +425,7 @@ export async function createOrganization(input: {
       {
         status: "trialing",
         trial_ends_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-        billable_vehicle_count: Math.max(1, Math.round(input.vehicleLimit)),
+        billable_vehicle_count: Math.max(1, Math.round(input.billableVehicles)),
       },
       { source: "system", eventType: "trial_started" },
     );
@@ -601,23 +601,6 @@ export async function generatePlatformReport(): Promise<{ ok: boolean }> {
   return { ok: true };
 }
 
-// RLS на organizations разрешает UPDATE только админам самой организации, поэтому
-// платформенные правки чужих компаний идут через service-role после requirePlatform().
-export async function setOrgLimit(orgId: string, limit: number) {
-  const session = await requirePlatform();
-  const admin = createAdminClient();
-  const { error } = await admin
-    .from("organizations")
-    .update({ vehicle_limit: Math.max(1, Math.round(limit)) })
-    .eq("id", orgId);
-  if (error) throw new Error(error.message);
-  await admin.from("platform_access_log").insert({
-    admin_user_id: session.userId,
-    organization_id: orgId,
-    action: "set_limit",
-  });
-  revalidatePath("/platform");
-}
 
 // Перевозчик компании задаёт ТОЛЬКО провайдер из кабинета платформы (клиенты
 // его не видят и не меняют). Свободный текст с пресетами в UI.
@@ -896,15 +879,10 @@ export async function setOrgBillableVehicles(orgId: string, count: number) {
   revalidatePath("/platform");
 }
 
-export async function setOrgTrialDates(
-  orgId: string,
-  trialEndsAt: string | null,
-  graceEndsAt: string | null,
-) {
+export async function setOrgTrialDates(orgId: string, trialEndsAt: string | null) {
   const session = await requirePlatform();
   await setSubscriptionState(orgId, {
     trial_ends_at: trialEndsAt || null,
-    grace_ends_at: graceEndsAt || null,
   }, { source: "platform", actorUserId: session.userId });
   await logPlatformAction(session.userId, orgId, "set_subscription");
   revalidatePath("/platform");
@@ -998,13 +976,13 @@ export async function applyCouponToOrg(
 }
 
 // Единое сохранение всех полей-настроек карточки компании одной кнопкой:
-// поля организации (лимит авто, перевозчик, лимиты ИИ/токенов) + блок подписки.
+// поля организации (перевозчик, лимиты ИИ/токенов) + блок подписки. Лимита по
+// машинам в кабинете нет: парк растёт — растёт счёт, потолка не ставим.
 // Подписку трогаем ТОЛЬКО если передана (UI шлёт её лишь при реальном изменении —
 // иначе grandfathered-орг случайно не создаст строку подписки).
 export async function saveOrgSettings(
   orgId: string,
   input: {
-    vehicleLimit: number;
     carrier: string;
     aiMonthlyLimit: number;
     aiTokenLimit: number;
@@ -1012,8 +990,11 @@ export async function saveOrgSettings(
       status: SubscriptionStatus;
       billingCycle: BillingCycle;
       billableVehicles: number;
+      /** Цена этой фирмы в центах; null — общий прайс из pricing.ts. */
+      basePriceCents: number | null;
+      perVehiclePriceCents: number | null;
+      /** Моменты конца доступа (validUntilToIso): дата «до D» = начало D+1 в поясе компании. */
       trialEndsAt: string | null;
-      graceEndsAt: string | null;
       currentPeriodEnd: string | null;
       manualDiscountKind: DiscountKind | null;
       manualDiscountValue: number | null;
@@ -1029,7 +1010,6 @@ export async function saveOrgSettings(
   const { error } = await supabase
     .from("organizations")
     .update({
-      vehicle_limit: Math.max(1, Math.round(input.vehicleLimit)),
       carrier: input.carrier.trim() || null,
       ai_monthly_limit: Math.max(0, Math.round(input.aiMonthlyLimit)),
       ai_token_limit: Math.max(0, Math.round(input.aiTokenLimit)),
@@ -1043,8 +1023,11 @@ export async function saveOrgSettings(
       status: s.status,
       billing_cycle: s.billingCycle,
       billable_vehicle_count: Math.max(0, Math.round(s.billableVehicles)),
+      base_price_cents: s.basePriceCents != null ? Math.max(0, Math.round(s.basePriceCents)) : null,
+      per_vehicle_price_cents:
+        s.perVehiclePriceCents != null ? Math.max(0, Math.round(s.perVehiclePriceCents)) : null,
       trial_ends_at: s.trialEndsAt,
-      grace_ends_at: s.graceEndsAt,
+      // grace_ends_at не пишем: отсрочки нет с 24.07, колонка осталась без дела.
       current_period_end: s.currentPeriodEnd,
       manual_discount_kind: s.manualDiscountKind,
       manual_discount_value: s.manualDiscountKind

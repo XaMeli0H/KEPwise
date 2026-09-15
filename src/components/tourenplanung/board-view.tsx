@@ -261,6 +261,12 @@ function DayView({
   const cells = board.tours.map((r) => ({ row: r, cell: r.cells[idx] })).filter((x) => x.cell);
   const holes = cells.filter((x) => x.cell.kind === "hole");
   const flexOpen = cells.filter((x) => x.cell.kind === "flex");
+  // Тур, у которого Stammfahrer ушёл (архив или конец договора серединой
+  // недели). В «Турах» и «Листе» он виден жёлтой клеткой, а в «Дне» до 14.09
+  // не попадал ни в одну секцию и исчезал с экрана целиком — то есть невидим
+  // был именно тот случай, где на маршруте нет никого. Дырой его по-прежнему
+  // не считаем (решение в qa/decisions.md), поэтому отдельным блоком.
+  const noOwner = cells.filter((x) => x.cell.kind === "no_owner");
   const internsNone = board.people.filter((p) => p.cells[idx]?.kind === "intern_none");
   const free = board.people.filter((p) => p.cells[idx]?.kind === "free");
   const onTours = cells.filter((x) => x.cell.kind === "stamm" || x.cell.kind === "planned");
@@ -300,6 +306,7 @@ function DayView({
             }`}
             {c.kind === "planned" && c.stamm_absent && tFormat(locale as never, "tpFor", { name: c.stamm_absent.name })}
             {c.kind === "flex" && (yesterday ? tFormat(locale as never, "tpYesterday", { name: yesterday }) : t("tpFlex"))}
+            {c.kind === "no_owner" && t("tpNoOwner")}
             {c.interns.length > 0 && ` · ${t("tpIntern")}: ${c.interns.map((i) => i.name).join(", ")}`}
           </small>
         </span>
@@ -347,6 +354,14 @@ function DayView({
         <details className="rounded-2xl bg-card p-3 shadow-sm">
           <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{tFormat(locale as never, "tpFlexOpenCount", { n: flexOpen.length })}</summary>
           <div className="divide-y divide-border">{flexOpen.map((x) => <Row key={x.row.tour.id} x={x} tone="f" />)}</div>
+        </details>
+      )}
+      {noOwner.length > 0 && (
+        <details className="rounded-2xl bg-card p-3 shadow-sm" open>
+          <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-warning">
+            {tFormat(locale as never, "tpNoOwnerHint", { n: noOwner.length })}
+          </summary>
+          <div className="divide-y divide-border">{noOwner.map((x) => <Row key={x.row.tour.id} x={x} tone="f" />)}</div>
         </details>
       )}
       <section className="rounded-2xl bg-card p-3 shadow-sm">

@@ -1,7 +1,7 @@
 // Настройки телематики (только админ организации): провайдер Reveal/Geotab/стаб,
 // проверка связи, маппинг машин, ручной синк. Ночной синк — крон 03:00.
 import { redirect } from "next/navigation";
-import { getSessionContext, isAdmin, canWrite } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, canWrite, canEditModule, hasModuleAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { orgSecretConfigured } from "@/lib/platform/secrets";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -11,9 +11,11 @@ import { TelematicsForm } from "@/components/settings/telematics-form";
 export default async function TelematicsSettingsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session)) redirect("/settings");
+  if (!isAdmin(session) && !hasModuleAccess(session, "telematics")) redirect("/settings");
   // Только чтение (подписка): кнопки «Сохранить» вели к отказу гарда.
   const readOnly = !canWrite(session);
+  // Право «просмотр» показывает подключение и привязки, но не меняет их (B3).
+  const canEdit = !readOnly && canEditModule(session, "telematics");
   const locale = resolveLocale(session.profile?.locale);
   const orgId = session.organization.id;
   const supabase = await createClient();
@@ -61,7 +63,10 @@ export default async function TelematicsSettingsPage() {
           {t(locale, "billingReadOnlyBanner")}
         </p>
       )}
-      <fieldset disabled={readOnly} className="contents">
+      {!readOnly && !canEdit && (
+        <p className="text-sm text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
+      )}
+      <fieldset disabled={!canEdit} className="contents">
         <TelematicsForm
           connection={
             conn

@@ -12,6 +12,7 @@ import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
 import { DocFacts } from "@/components/ui/doc-facts";
 import type { DocumentType, EmployeeDocument } from "@/types/database";
+import { DocumentDeleteButton } from "@/components/ui/document-delete-button";
 
 const STATUS_KEY: Record<DocumentStatus, string> = {
   ok: "docValid",
@@ -230,16 +231,12 @@ export function DocumentsSection({
                     <DocumentFileField orgId={orgId} employeeId={employeeId} currentPath={doc.file_path} id={`doc_file_${doc.id}`} />
                     <SubmitButton variant="secondary" className="w-full">{t(locale, "save")}</SubmitButton>
                   </form>
-                  <form
-                    action={async () => {
+                  <DocumentDeleteButton
+                    onDelete={async () => {
                       "use server";
                       await deleteEmployeeDocument({ id: doc.id, employee_id: employeeId });
                     }}
-                  >
-                    <button type="submit" className="text-xs text-muted-foreground hover:text-red-600">
-                      ✕ {t(locale, "delete")}
-                    </button>
-                  </form>
+                  />
                 </div>
                   ) : undefined}
                 />

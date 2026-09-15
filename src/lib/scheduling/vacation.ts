@@ -25,15 +25,23 @@ export function leaveDays(fromIso: string, toIso: string): number {
  * Компании с рабочей субботой (договор в Werktage) включают в настройках
  * `mon_sat` (134) — тогда суббота тоже списывается.
  */
-export function workdaysInclusive(fromIso: string, toIso: string, week: VacationWeek = "mon_fri"): number {
+export function workdaysInclusive(
+  fromIso: string,
+  toIso: string,
+  week: VacationWeek = "mon_fri",
+  /** Праздники земли (148): ISO-даты, которые из отпуска не списываются (§ 3 BUrlG). */
+  holidays?: ReadonlySet<string> | ReadonlyMap<string, unknown>,
+): number {
   const from = Date.parse(`${fromIso}T00:00:00Z`);
   const to = Date.parse(`${toIso}T00:00:00Z`);
   if (Number.isNaN(from) || Number.isNaN(to) || to < from) return 0;
   let n = 0;
   for (let t = from; t <= to; t += 86_400_000) {
-    const dow = new Date(t).getUTCDay(); // 0 = вс, 6 = сб
+    const d = new Date(t);
+    const dow = d.getUTCDay(); // 0 = вс, 6 = сб
     if (dow === 0) continue;
     if (dow === 6 && week !== "mon_sat") continue;
+    if (holidays?.has(d.toISOString().slice(0, 10))) continue;
     n++;
   }
   return n;
@@ -58,7 +66,7 @@ function daysInclusive(fromIso: string, toIso: string): number {
 export function vacationDaysUsed(
   leaves: VacationLeaveLite[],
   year: number,
-  opts?: { countStatuses?: LeaveStatus[]; week?: VacationWeek },
+  opts?: { countStatuses?: LeaveStatus[]; week?: VacationWeek; holidays?: ReadonlySet<string> | ReadonlyMap<string, unknown> },
 ): number {
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
@@ -69,7 +77,7 @@ export function vacationDaysUsed(
     const start = l.starts_on < yearStart ? yearStart : l.starts_on;
     const end = l.ends_on > yearEnd ? yearEnd : l.ends_on;
     if (start > end) continue; // нет пересечения с этим годом
-    used += workdaysInclusive(start, end, opts?.week);
+    used += workdaysInclusive(start, end, opts?.week, opts?.holidays);
   }
   return used;
 }
@@ -88,19 +96,70 @@ export function vacationBaseSince(
   return contractSince ? contractSince : employedSince;
 }
 
+/** Дробь дня по § 5 Abs. 2 BUrlG: от половины — вверх до целого, меньше половины остаётся как есть. */
+export function roundBUrlG(days: number): number {
+  const whole = Math.floor(days);
+  const frac = days - whole;
+  if (frac >= 0.5 - 1e-9) return whole + 1;
+  return Math.round(days * 100) / 100;
+}
+
+/** Последний день месяца ISO-даты (для «ушёл в конце месяца»). */
+function isLastDayOfMonth(isoDate: string): boolean {
+  const y = Number(isoDate.slice(0, 4));
+  const m = Number(isoDate.slice(5, 7));
+  const d = Number(isoDate.slice(8, 10));
+  return d === new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
 /**
- * Годовой лимит с учётом даты, с которой начисляется отпуск. За первый год
- * начисляется пропорционально: 1/12 лимита за каждый месяц с этого месяца по
- * декабрь (German pro-rata). До него — 0; в последующие годы — полный лимит.
+ * Последний день Wartezeit (§ 4 BUrlG) — ВКЛЮЧИТЕЛЬНО, как `employed_until`.
+ *
+ * Срок по §§ 187 II, 188 II BGB: первый рабочий день идёт в счёт, поэтому шесть
+ * месяцев с 15.03 кончаются с истечением 14.09, а с 01.03 — 31.08. Если в
+ * последнем месяце нужного числа нет (с 31.03 — «31.09»), срок кончается
+ * последним днём этого месяца (§ 188 III): 30.09. Без этого 31-е переполняло
+ * месяц (31.03 + 6 → 01.10), а сравнение «дата исключительно ≤ дата
+ * включительно» отнимало у ушедшего последним днём полугодия половину отпуска.
+ */
+export function waitingPeriodLastDay(sinceIso: string, months = 6): string {
+  const y = Number(sinceIso.slice(0, 4));
+  const m = Number(sinceIso.slice(5, 7));
+  const d = Number(sinceIso.slice(8, 10));
+  const targetMonthIdx = m - 1 + months; // 0-based, может выйти за год
+  const lastOfTarget = new Date(Date.UTC(y, targetMonthIdx + 1, 0)).getUTCDate();
+  if (d > lastOfTarget) {
+    // § 188 III: соответствующего числа нет — конец месяца.
+    return new Date(Date.UTC(y, targetMonthIdx, lastOfTarget)).toISOString().slice(0, 10);
+  }
+  // § 188 II: день, предшествующий дню с тем же числом.
+  return new Date(Date.UTC(y, targetMonthIdx, d - 1)).toISOString().slice(0, 10);
+}
+
+/**
+ * Годовой лимит по BUrlG — так его считает DATEV (решение владельца 14.09.2026):
+ *  – год приёма: 1/12 за каждый ПОЛНЫЙ месяц занятости (§ 5 Abs. 1a). Месяц
+ *    приёма идёт в счёт, только если контракт начался 1-го числа; пришёл
+ *    15 марта — считаются апрель…декабрь;
+ *  – год ухода: уход в первом полугодии — 1/12 за полный месяц (§ 5 Abs. 1c);
+ *    уход до конца Wartezeit (шесть месяцев, § 4) — тоже двенадцатые (1b);
+ *    уход во втором полугодии после Wartezeit — полный годовой отпуск;
+ *  – дробь: от половины дня — вверх до целого, меньше половины остаётся
+ *    (§ 5 Abs. 2, `roundBUrlG`).
+ * До этого месяц приёма считался целиком и дробь округлялась «как в школе» —
+ * пришедший 20-го получал лишний месяц.
  *
  * `opts.contractSince` перебивает `employedSince`: стажировочные недели отпуска
  * не дают, иначе лишние дни всплывут при увольнении, когда их надо выплачивать.
+ * `opts.prorated === false` выключает только пропорцию года приёма (полный
+ * лимит с первого дня — так договорились с человеком); правило года ухода
+ * остаётся: это закон, а не настройка.
  */
 export function proratedEntitlement(
   entitlement: number | null,
   employedSince: string | null | undefined,
   year: number,
-  opts?: { prorated?: boolean; contractSince?: string | null },
+  opts?: { prorated?: boolean; contractSince?: string | null; employedUntil?: string | null },
 ): number | null {
   if (entitlement == null) return null;
   // Явный `null` — история занятости заведена, но рабочего контракта в ней ещё
@@ -111,23 +170,56 @@ export function proratedEntitlement(
   // Отличается от `undefined` — там истории нет вовсе, и мы считаем по-старому.
   if (opts?.contractSince === null) return 0;
   const since = vacationBaseSince(employedSince, opts?.contractSince);
-  if (!since) return entitlement;
-  const startYear = Number(since.slice(0, 4));
-  if (!Number.isFinite(startYear)) return entitlement;
-  if (year < startYear) return 0; // ещё не работал по контракту — не начислено ничего
-  if (year > startYear) return entitlement;
-  // Пропорция выключена: полный годовой лимит с первого дня.
-  if (opts?.prorated === false) return entitlement;
-  const startMonth = Number(since.slice(5, 7)); // 1..12
-  const months = Math.max(0, 13 - startMonth); // месяц начала..декабрь включительно
-  return Math.round((entitlement * months) / 12);
+  const until = opts?.employedUntil && /^\d{4}-\d{2}-\d{2}$/.test(opts.employedUntil) ? opts.employedUntil : null;
+
+  // Полные месяцы года, за которые начисляется отпуск: с firstMonth по lastMonth.
+  let firstMonth = 1;
+  let lastMonth = 12;
+  let twelfths = true; // false = полный годовой отпуск без пропорции
+
+  if (since) {
+    const startYear = Number(since.slice(0, 4));
+    if (!Number.isFinite(startYear)) return entitlement;
+    if (year < startYear) return 0; // ещё не работал по контракту — не начислено ничего
+    if (year === startYear && opts?.prorated !== false) {
+      const startMonth = Number(since.slice(5, 7));
+      const startDay = Number(since.slice(8, 10));
+      firstMonth = startDay === 1 ? startMonth : startMonth + 1; // полный месяц — только с 1-го
+    }
+  }
+
+  if (until) {
+    const untilYear = Number(until.slice(0, 4));
+    if (Number.isFinite(untilYear)) {
+      if (year > untilYear) return 0; // после ухода не начисляется
+      if (year === untilYear) {
+        const untilMonth = Number(until.slice(5, 7));
+        const waitingDone = since ? waitingPeriodLastDay(since) <= until : true;
+        if (untilMonth <= 6 || !waitingDone) {
+          // Двенадцатые за полные месяцы до ухода: ушёл 15-го — этот месяц не полный.
+          lastMonth = isLastDayOfMonth(until) ? untilMonth : untilMonth - 1;
+        } else {
+          twelfths = false; // второе полугодие после Wartezeit — полный отпуск
+        }
+      }
+    }
+  }
+
+  if (!twelfths) return entitlement;
+  const months = Math.max(0, lastMonth - firstMonth + 1);
+  if (months >= 12) return entitlement;
+  return roundBUrlG((entitlement * months) / 12);
 }
 
 export interface VacationOpts {
   countStatuses?: LeaveStatus[];
   /** Настройка компании (134): какие дни списываются. По умолчанию пн–пт. */
   week?: VacationWeek;
+  /** Праздники земли локации (148): не списываются из отпуска. */
+  holidays?: ReadonlySet<string> | ReadonlyMap<string, unknown>;
   employedSince?: string | null;
+  /** Дата ухода: в год ухода лимит считается по § 5 BUrlG (двенадцатые или полный). */
+  employedUntil?: string | null;
   /**
    * Начало первого рабочего контракта — три разных значения:
    *   дата        — база расчёта именно она, а не employedSince;

@@ -1,0 +1,199 @@
+// Что освобождается, когда человек уходит в архив.
+//
+// Серверная (I/O), но НЕ "use server": вызывается изнутри уже проверенных
+// экшенов, свой гард здесь был бы дублем (тот же приём, что в
+// `fleet/assignment-server.ts`).
+//
+// Зачем: архивный сотрудник не работает, но всё, что за ним числилось,
+// оставалось закреплённым. Машина показывала его водителем на `/fleet` и не
+// попадала в «свободные», тур числился закрытым, карта — на руках у человека,
+// которого в списках уже нет. Находка прогона 14.09; решение владельца — снимать
+// всё, как это делает переезд между локациями (132).
+//
+// Что снимаем:
+//   • машины — `assigned_employee_id` и открытая запись в `vehicle_assignments`;
+//   • туры — `assigned_employee_id`; тур становится «без ответственного», и
+//     Tourenplanung показывает его как незакрытый, а не прячет;
+//   • топливные карты — держатель снимается, карта возвращается в свободный
+//     остаток. В журнал передач пишем `returned`: журнал append-only, и карта,
+//     оказавшаяся «на базе» без записи, была бы дырой в истории. Подписи нет
+//     намеренно — человек уже ушёл, подписывать некому, и это видно по записи.
+//
+// Чего здесь НЕТ и почему: склад, запчасти и оборудование мастерской числятся
+// за МАШИНОЙ, а не за человеком, — снимать с него нечего. Одежда и сканер —
+// пункты чек-листа приёма, отдельного учёта выданного инвентаря в продукте нет.
+//
+// ПОЧЕМУ СЕРВИСНЫЙ КЛИЕНТ (прогон 14.09b, раздел C). Архивировать может hr:edit
+// ИЛИ fleet:edit, а машины, туры и карты закрыты политиками fleet / scheduling /
+// fuel. Клиентом вызывающего отказ политики — это ноль строк без ошибки: у
+// координатора {fleet:edit, fuel:view} карта оставалась за уволенным, возврата в
+// журнале не было, а audit_log писал «карта возвращена». Освобождение — следствие
+// архива, на который у человека право уже проверено; кадровик должен уволить, не
+// имея прав на автопарк и топливо. Поэтому правки идут `createAdminClient()`, но
+// узко:
+//   • вызывается только ПОСЛЕ гарда экшена и подтверждённого (по числу строк)
+//     архива; здесь же ещё раз сверяем, что сотрудник в этой организации и
+//     действительно в архиве — иначе ничего не трогаем;
+//   • каждый запрос несёт `organization_id` И id сотрудника (для машин и карт —
+//     ещё и id, выбранный этим же поиском), так что чужую строку или строку
+//     другого человека не задеть даже при гонке;
+//   • меняются ровно три поля и одна отметка истории, без произвольного патча.
+import type { createAdminClient } from "@/lib/supabase/admin";
+
+type AdminClient = ReturnType<typeof createAdminClient>;
+
+/** Шаг, который не удался. Архив при этом стоит — экран должен это сказать. */
+export type ReleaseFailure =
+  /** Машина осталась за человеком. */
+  | "vehicles"
+  /** Тур остался за человеком. */
+  | "tours"
+  /** Карта осталась за человеком (журнал не записался — держатель возвращён). */
+  | "cards"
+  /** Машина освобождена, но открытая запись «кто за рулём» не закрылась. */
+  | "vehicleHistory"
+  /** Карта освобождена, но возврата в журнале передач нет и откатить не вышло. */
+  | "cardJournal";
+
+export interface ReleasedHoldings {
+  /** Сколько строк реально изменено — не сколько найдено. */
+  vehicles: number;
+  tours: number;
+  cards: number;
+  /** Пусто — всё, что числилось, снято. */
+  failed: ReleaseFailure[];
+}
+
+export async function releaseEmployeeHoldings(
+  /** Только `createAdminClient()`, и только после гарда вызывающего экшена. */
+  db: AdminClient,
+  orgId: string,
+  employeeId: string,
+  actorId: string,
+  /** Сегодня в поясе компании — дата записи в журнале передач. */
+  today: string,
+  /** Причина в журнале передач, на языке того, кто архивирует. */
+  note: string,
+): Promise<ReleasedHoldings> {
+  const released: ReleasedHoldings = { vehicles: 0, tours: 0, cards: 0, failed: [] };
+  const fail = (step: ReleaseFailure) => {
+    if (!released.failed.includes(step)) released.failed.push(step);
+  };
+
+  // Последний рубеж сервисного ключа: человек этой организации и уже в архиве.
+  // Без него функция, позванная не по назначению, сняла бы всё с работающего.
+  const { data: employee, error: employeeError } = await db
+    .from("employees")
+    .select("id")
+    .eq("id", employeeId)
+    .eq("organization_id", orgId)
+    .not("archived_at", "is", null)
+    .maybeSingle();
+  if (employeeError) {
+    released.failed.push("vehicles", "tours", "cards");
+    return released;
+  }
+  if (!employee) return released;
+
+  // ── Машины ──────────────────────────────────────────────────────────────
+  const { data: vehicles, error: vehiclesReadError } = await db
+    .from("vehicles")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("assigned_employee_id", employeeId);
+  if (vehiclesReadError) fail("vehicles");
+  for (const v of vehicles ?? []) {
+    const { data: changed, error } = await db
+      .from("vehicles")
+      .update({ assigned_employee_id: null })
+      .eq("id", v.id)
+      .eq("organization_id", orgId)
+      .eq("assigned_employee_id", employeeId)
+      .select("id");
+    if (error) {
+      fail("vehicles");
+      continue;
+    }
+    // Ноль строк без ошибки — машину за секунду до нас переназначили: снимать
+    // уже нечего, это не отказ.
+    if (!changed?.length) continue;
+    released.vehicles++;
+
+    // Закрываем открытую запись истории: «кто был за рулём в дату X» не должно
+    // обрываться молча. Сами, а не `syncVehicleAssignment`: там закрытие идёт по
+    // одному id записи, а сервисному ключу нужен полный адрес.
+    const { error: historyError } = await db
+      .from("vehicle_assignments")
+      .update({ released_at: new Date().toISOString() })
+      .eq("organization_id", orgId)
+      .eq("vehicle_id", v.id)
+      .eq("employee_id", employeeId)
+      .is("released_at", null)
+      .select("id");
+    if (historyError) fail("vehicleHistory");
+  }
+
+  // ── Туры ────────────────────────────────────────────────────────────────
+  const { data: tours, error: toursError } = await db
+    .from("tours")
+    .update({ assigned_employee_id: null })
+    .eq("organization_id", orgId)
+    .eq("assigned_employee_id", employeeId)
+    .select("id");
+  if (toursError) fail("tours");
+  else released.tours = tours?.length ?? 0;
+
+  // ── Топливные карты ─────────────────────────────────────────────────────
+  const { data: cards, error: cardsReadError } = await db
+    .from("fuel_cards")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("current_holder_id", employeeId);
+  if (cardsReadError) fail("cards");
+  for (const c of cards ?? []) {
+    const { data: changed, error } = await db
+      .from("fuel_cards")
+      .update({ current_holder_id: null })
+      .eq("id", c.id)
+      .eq("organization_id", orgId)
+      .eq("current_holder_id", employeeId)
+      .select("id");
+    if (error) {
+      fail("cards");
+      continue;
+    }
+    if (!changed?.length) continue;
+
+    const { data: entry, error: journalError } = await db
+      .from("fuel_card_handovers")
+      .insert({
+        organization_id: orgId,
+        card_id: c.id,
+        action: "returned",
+        employee_id: employeeId,
+        occurred_on: today,
+        note,
+        recorded_by: actorId,
+      })
+      .select("id");
+    if (!journalError && entry?.length) {
+      released.cards++;
+      continue;
+    }
+
+    // Журнал append-only: карта «на базе» без записи о возврате — дыра в истории.
+    // Возвращаем держателя, чтобы состояние совпало с журналом, и говорим, что
+    // карта не снята. Условие `current_holder_id is null` — не перетереть выдачу,
+    // случившуюся между нашими запросами.
+    const { data: reverted, error: revertError } = await db
+      .from("fuel_cards")
+      .update({ current_holder_id: employeeId })
+      .eq("id", c.id)
+      .eq("organization_id", orgId)
+      .is("current_holder_id", null)
+      .select("id");
+    fail(!revertError && reverted?.length ? "cards" : "cardJournal");
+  }
+
+  return released;
+}

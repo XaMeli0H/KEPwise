@@ -42,7 +42,7 @@ export async function getCards(
       .order("card_number"),
     supabase
       .from("employees")
-      .select("id, full_name, is_driver")
+      .select("id, full_name")
       .eq("organization_id", orgId)
       .is("archived_at", null)
       .order("full_name"),
@@ -82,9 +82,9 @@ export async function getCards(
         metricsApply,
       };
     }),
-    drivers: ((employees ?? []) as { id: string; full_name: string; is_driver: boolean }[])
-      .filter((e) => e.is_driver)
-      .map((e) => ({ id: e.id, full_name: e.full_name })),
+    // Карту получает любой сотрудник, не только водитель: у управляющего тоже
+    // есть машина и заправки (решение владельца 14.09.2026).
+    drivers: ((employees ?? []) as { id: string; full_name: string }[]).map((e) => ({ id: e.id, full_name: e.full_name })),
     months,
     month: selected,
   };
@@ -138,7 +138,7 @@ export async function getCard(
         .limit(20),
       supabase
         .from("employees")
-        .select("id, full_name, is_driver")
+        .select("id, full_name")
         .eq("organization_id", orgId)
         .is("archived_at", null)
         .order("full_name"),
@@ -224,9 +224,9 @@ export async function getCard(
     })),
     pinAccess: acc.map((a) => ({ ...a, userName: authors.get(a.user_id) ?? "" })),
     hasPin,
-    drivers: ((employees ?? []) as { id: string; full_name: string; is_driver: boolean }[])
-      .filter((e) => e.is_driver)
-      .map((e) => ({ id: e.id, full_name: e.full_name })),
+    // Карту получает любой сотрудник, не только водитель: у управляющего тоже
+    // есть машина и заправки (решение владельца 14.09.2026).
+    drivers: ((employees ?? []) as { id: string; full_name: string }[]).map((e) => ({ id: e.id, full_name: e.full_name })),
     months,
     years,
   };

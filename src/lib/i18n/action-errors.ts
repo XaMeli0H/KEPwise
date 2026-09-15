@@ -22,6 +22,16 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errOtherCompany",
   "ownerEmailRequired",
   "ownerLinkFailed",
+  // Отказы прав в «Команде и правах» (149): формы приглашения и повторного
+  // письма разбирают результат через этот список, без них был бы «Ошибка».
+  "errGrantTooMuch",
+  "errTeamGrantAdminOnly",
+  "errAccountAdminOnly",
+  "errOwnAccess",
+  "errOwnerProtected",
+  "errAdminProtected",
+  "errMemberOtherLocation",
+  "errNoRightsHere",
   "error",
 ]);
 
@@ -49,6 +59,9 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   // его ловили, человек видел общее «Ошибка» — а причина одна и понятная.
   subscription_read_only: "billingReadOnlyBanner",
   preview_failed: "importPreviewFailed",
+  // Файл не ушёл из хранилища: строка документа при этом уже удалена, поэтому
+  // человеку важно знать, что повторить нужно именно удаление.
+  storage_remove_failed: "errStorageRemoveFailed",
   // Коды, которые до прогона 11.09 не переводились ни одним путём.
   vehicle_archived: "errVehicleArchived",
   vehicle_occupied: "errVehicleOccupied",
@@ -116,6 +129,16 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   // Владелец компании защищён намеренно: без него некому раздавать доступы.
   "Cannot change owner access": "errOwnerProtected",
   "Cannot deactivate owner": "errOwnerProtected",
+  // Коды функций и триггеров базы (149), если дошли до клиента как есть.
+  grant_too_much: "errGrantTooMuch",
+  own_access: "errOwnAccess",
+  team_grant_admin_only: "errTeamGrantAdminOnly",
+  member_other_location: "errMemberOtherLocation",
+  admin_protected: "errAdminProtected",
+  owner_protected: "errOwnerProtected",
+  forbidden_org_settings: "errNoRightsHere",
+  forbidden_depot_settings: "errNoRightsHere",
+  forbidden_consent: "errConsentMemberOnly",
   invalid_mark: "error",
   invalid_payload: "error",
   invalid_photo: "dmgPhotoError",

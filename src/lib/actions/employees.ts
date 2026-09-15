@@ -10,6 +10,8 @@ import { JOB_ROLES, type EmploymentType, type JobRole } from "@/types/database";
 import { adjustmentForBalance } from "@/lib/scheduling/vacation";
 import { parseNumber } from "@/lib/import/values";
 import { todayIn } from "@/lib/i18n/datetime";
+import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
+import { trackAction } from "@/lib/activity/track-server";
 
 /** Отпуск считается целыми днями — колонка integer. */
 const roundOrNull = (n: number | null) => (n == null ? null : Math.round(n));
@@ -47,6 +49,7 @@ export async function createEmployee(input: {
   });
 
   if (error) throw new Error(error.message);
+  await trackAction(session, "createEmployee", "ok");
   revalidatePath("/employees");
   revalidatePath("/fleet");
 }
@@ -90,6 +93,7 @@ export async function addEmployeeFormAction(
           // Практика без контракта — начисление 0 (contractSince: null), как в карточке.
           {
             week: session.company?.vacation_week ?? session.organization!.vacation_week,
+            holidays: holidaysBetween(orgYear, orgYear, resolveFederalState(session.organization, session.company)),
             employedSince: employedSince || null,
             prorated,
             contractSince: employedSince || (internshipStartedOn ? null : undefined),

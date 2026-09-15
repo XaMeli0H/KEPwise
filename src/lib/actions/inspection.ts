@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { assertOwned } from "./ownership";
 import type { InspectionEquipmentKey } from "@/types/database";
+import { trackAction } from "@/lib/activity/track-server";
 
 async function requireInspectionAccess() {
   const session = await getSessionContext();
@@ -60,6 +61,7 @@ export async function addInspection(input: {
     }
   }
 
+  await trackAction(session, "addInspection", "ok");
   revalidatePath("/inspection");
   revalidatePath(`/fleet/${input.vehicleId}`);
   revalidatePath("/reminders");

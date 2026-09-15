@@ -9,6 +9,7 @@ import { resolvePostalZone } from "@/lib/fleet/geozone";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
+import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import type {
   VehicleStatus,
@@ -16,6 +17,7 @@ import type {
   VehicleClass,
   VehicleFuelType,
 } from "@/types/database";
+import { VEHICLE_STATUSES } from "@/types/database";
 
 async function requireFleetAccess() {
   const session = await getSessionContext();
@@ -62,6 +64,12 @@ export type VehicleFormInput = {
   has_fire_extinguisher: boolean;
   has_cargo_net: boolean;
   has_blaue_mappe: boolean;
+  // Остальной список обхода (147); необязательны, чтобы ассистент и импорт не ломались.
+  has_warning_triangle?: boolean;
+  has_first_aid_kit?: boolean;
+  has_hand_truck?: boolean;
+  has_safety_shoes?: boolean;
+  has_safety_vest?: boolean;
 };
 
 // Один сотрудник не может быть закреплён за двумя активными авто. Возвращает
@@ -205,7 +213,10 @@ export async function createVehicle(
     .select("id")
     .single();
 
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    await trackAction(session, "createVehicle", errorResult(error.code));
+    return { ok: false, error: error.message };
+  }
   // Марка и модель, заведённые руками, тоже пополняют общий справочник —
   // подсказки в шаблоне импорта растут от любого способа ввода.
   await recordVehicleCatalog(supabase, session.organization!.id, [
@@ -220,6 +231,7 @@ export async function createVehicle(
       session.userId,
     );
   }
+  await trackAction(session, "createVehicle", "ok");
   revalidatePath("/fleet");
   return { ok: true, id: data.id };
 }
@@ -302,8 +314,55 @@ export async function recordOdometer(
 
   if (vehicleError) throw new Error(vehicleError.message);
 
+  await trackAction(session, "recordOdometer", "ok");
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${vehicleId}`);
+}
+
+// Ручная смена статуса из меню «⋯» карточки (решение владельца 14.09.2026).
+// Поломка и ремонт идут своими путями (reportBreakdown, saveRepair) и создают
+// запись ремонта; здесь только статус и событие в истории — без ремонта.
+export async function setVehicleStatus(input: { vehicleId: string; status: VehicleStatus; comment?: string }) {
+  const session = await requireFleetAccess();
+  if (!VEHICLE_STATUSES.includes(input.status)) throw new ActionError("invalid_kind");
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  const { data: vehicle } = await supabase
+    .from("vehicles")
+    .select("status")
+    .eq("id", input.vehicleId)
+    .eq("organization_id", orgId)
+    .single();
+  if (!vehicle) throw new ActionError("notFound");
+  const previous = vehicle.status as VehicleStatus;
+  const comment = input.comment?.trim() ?? "";
+  // Тот же статус без комментария — нечего писать: история не должна
+  // засоряться пустыми «at_base → at_base».
+  if (previous === input.status && !comment) return;
+
+  const { error } = await supabase
+    .from("vehicles")
+    .update({ status: input.status })
+    .eq("id", input.vehicleId)
+    .eq("organization_id", orgId);
+  if (error) throw new Error(error.message);
+
+  const { error: eventError } = await supabase.from("vehicle_status_events").insert({
+    organization_id: orgId,
+    vehicle_id: input.vehicleId,
+    previous_status: previous,
+    new_status: input.status,
+    event_type: "manual",
+    actor_id: session.userId,
+    comment,
+  });
+  if (eventError) throw new Error(eventError.message);
+
+  await trackAction(session, "setVehicleStatus", "ok");
+  revalidatePath("/fleet");
+  revalidatePath(`/fleet/${input.vehicleId}`);
+  revalidatePath(`/fleet/${input.vehicleId}/history`);
 }
 
 // Вернуть выведенную машину обратно в парк (из архива).
@@ -443,6 +502,7 @@ export async function archiveVehicle(vehicleId: string) {
     });
   }
 
+  await trackAction(session, "archiveVehicle", "ok");
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${vehicleId}`);
   return replacementId as string | null;

@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test": "vitest",
     "test:run": "vitest run",
+    "backup:cloud": "bash scripts/backup-cloud.sh",
     "seed": "tsx scripts/seed-pilot.ts",
     "seed:photos": "tsx scripts/seed-photos.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",

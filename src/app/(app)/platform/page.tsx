@@ -6,8 +6,11 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readAll } from "@/lib/supabase/paged";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { formatDateTime } from "@/lib/i18n/datetime";
+import { formatDateTime, todayIn } from "@/lib/i18n/datetime";
+import { monthMeasure, type VehicleDay } from "@/lib/billing/vehicle-days";
+type VehicleDayRow = VehicleDay & { organization_id: string };
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OrgRow } from "@/components/platform/org-row";
@@ -28,6 +31,7 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   support_end: "accessSupportEnd",
   create_org: "accessCreateOrg",
   delete_org: "accessDeleteOrg",
+  // Лимита по машинам больше нет (14.09), но записи в журнале доступа остались.
   set_limit: "accessSetLimit",
   set_carrier: "accessSetCarrier",
   set_ai_limit: "accessSetAiLimit",
@@ -97,7 +101,7 @@ export default async function PlatformPage() {
   }
 
   const periodMonth = `${new Date().toISOString().slice(0, 7)}-01`; // текущий UTC-месяц
-  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: maProfiles }] = await Promise.all([
+  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: maProfiles }, { data: vehicleDays }] = await Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     supabase.from("vehicles").select("organization_id").eq("is_archived", false),
     supabase.from("organization_members").select("organization_id, user_id").eq("is_active", true),
@@ -123,6 +127,16 @@ export default async function PlatformPage() {
     // Профили компаний Marktzugang (контакты/адрес) — admin-клиент: платформа читает все орги
     // (RLS требует членство+модуль compliance, чего у платформенного админа в чужой орге нет).
     createAdminClient().from("ma_company_profiles").select("*"),
+    // Замеры парка за текущий месяц (142) — тоже admin-клиент: политика отдаёт
+    // строки только админу самой компании, обычным клиентом здесь пусто без ошибки.
+    readAll<VehicleDayRow>((from, to) =>
+      createAdminClient()
+        .from("organization_vehicle_days")
+        .select("organization_id, day, live_count, recent_archived_count, counted")
+        .gte("day", periodMonth)
+        .order("day")
+        .range(from, to),
+    ),
   ]);
   const subByOrg = new Map(
     ((subs as Subscription[] | null) ?? []).map((s) => [s.organization_id, s]),
@@ -143,12 +157,26 @@ export default async function PlatformPage() {
     .order("period_start", { ascending: false })
     .limit(12);
   const ownOrgIds = new Set((ownMemberships ?? []).map((m) => m.organization_id as string));
-  // Порядок карточек: компания, под ней её депо (127).
+  // Дерево: компания — карточка, её локации — внутри неё (127).
   const allOrgs = (orgs as Organization[] | null) ?? [];
-  const orgById = new Map(allOrgs.map((o) => [o.id, o]));
-  const orderedOrgs = allOrgs
-    .filter((o) => !o.parent_id)
-    .flatMap((head) => [head, ...allOrgs.filter((o) => o.parent_id === head.id)]);
+  const heads = allOrgs.filter((o) => !o.parent_id);
+  const depotsOf = new Map<string, Organization[]>();
+  for (const o of allOrgs) {
+    if (!o.parent_id) continue;
+    depotsOf.set(o.parent_id, [...(depotsOf.get(o.parent_id) ?? []), o]);
+  }
+  // Замер парка за текущий месяц (142): максимум по дням. В карточке это
+  // подсказка владельцу, а не счёт — в подписку число переносит человек.
+  const daysByCompany = new Map<string, VehicleDayRow[]>();
+  for (const d of (vehicleDays as VehicleDayRow[] | null) ?? []) {
+    const list = daysByCompany.get(d.organization_id) ?? [];
+    list.push(d);
+    daysByCompany.set(d.organization_id, list);
+  }
+  // Месяц замера считаем по поясу КАЖДОЙ компании, а не по UTC: 1-го числа с
+  // 00:00 до 02:00 по Берлину кабинет показывал бы прошлый месяц, пока клиент
+  // у себя видит уже новый.
+  const monthOfCompany = (tz: string | null | undefined) => todayIn(tz).slice(0, 7);
   const pendingReqOrgIds = new Set((pendingReqs ?? []).map((r) => r.organization_id as string));
   const feedbackRows = (feedback as FeedbackMessage[] | null) ?? [];
   const photoUrls = await getSignedUrls(
@@ -249,30 +277,47 @@ export default async function PlatformPage() {
       <div>
         <p className="mb-2 text-sm font-medium">{t(locale, "allOrganizations")}</p>
         <div className="space-y-2">
-          {/* Депо (127) — под своей компанией; машины компании — сумма по депо. */}
-          {orderedOrgs.map((o) => (
-            <OrgRow
-              key={o.id}
-              org={o}
-              depotOf={o.parent_id ? (orgById.get(o.parent_id)?.name ?? null) : null}
-              requestPending={pendingReqOrgIds.has(o.id)}
-              vehicles={o.parent_id ? (vCount.get(o.id) ?? 0) : (companyVehicles.get(o.id) ?? 0)}
-              members={o.parent_id ? (mCount.get(o.id) ?? 0) : (companyUsers.get(o.id)?.size ?? 0)}
-              aiUsed={aiUsageByOrg.get(o.id)?.count ?? 0}
-              aiTokens={{
-                input: aiUsageByOrg.get(o.id)?.inputTokens ?? 0,
-                output: aiUsageByOrg.get(o.id)?.outputTokens ?? 0,
-              }}
-              anthropicKeyMask={anthropicMasks.get(o.id) ?? null}
-              ownerEmail={ownerEmailByOrg.get(o.id) ?? ""}
-              isActive={o.id === session.organization?.id}
-              isOwnOrg={ownOrgIds.has(o.id)}
-              subscription={subByOrg.get(o.id) ?? null}
-              maProfile={maByOrg.get(o.id) ?? null}
-              charges={chargesByOrg.get(o.id) ?? []}
-              locale={locale}
-            />
-          ))}
+          {/* Компания — карточка, локации (127) — внутри неё; машины компании — сумма по локациям. */}
+          {heads.map((head) => {
+            const row = (o: Organization, depotOfName: string | null) => (
+              <OrgRow
+                key={o.id}
+                org={o}
+                depotOf={depotOfName}
+                depots={
+                  depotOfName
+                    ? null
+                    : (depotsOf.get(o.id) ?? []).map((d) => row(d, o.name))
+                }
+                requestPending={pendingReqOrgIds.has(o.id)}
+                vehicles={depotOfName ? (vCount.get(o.id) ?? 0) : (companyVehicles.get(o.id) ?? 0)}
+                members={depotOfName ? (mCount.get(o.id) ?? 0) : (companyUsers.get(o.id)?.size ?? 0)}
+                aiUsed={aiUsageByOrg.get(o.id)?.count ?? 0}
+                aiTokens={{
+                  input: aiUsageByOrg.get(o.id)?.inputTokens ?? 0,
+                  output: aiUsageByOrg.get(o.id)?.outputTokens ?? 0,
+                }}
+                anthropicKeyMask={anthropicMasks.get(o.id) ?? null}
+                ownerEmail={ownerEmailByOrg.get(o.id) ?? ""}
+                isActive={o.id === session.organization?.id}
+                isOwnOrg={ownOrgIds.has(o.id)}
+                subscription={subByOrg.get(o.id) ?? null}
+                fact={
+                  depotOfName
+                    ? null
+                    : monthMeasure(
+                        daysByCompany.get(o.id) ?? [],
+                        monthOfCompany(o.timezone),
+                        todayIn(o.timezone),
+                      )
+                }
+                maProfile={maByOrg.get(o.id) ?? null}
+                charges={chargesByOrg.get(o.id) ?? []}
+                locale={locale}
+              />
+            );
+            return row(head, null);
+          })}
         </div>
       </div>
 

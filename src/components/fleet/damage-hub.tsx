@@ -22,6 +22,7 @@ import {
 import { InspectionWizard, type DriverOption } from '@/components/fleet/inspection-wizard'
 import { RepairWizard } from '@/components/fleet/repair-wizard'
 import { SignaturePad } from '@/components/fleet/signature-pad'
+import type { DamageFault } from '@/lib/actions/vehicle-inspection-actions'
 import { completeVehicleDamageInspection } from '@/lib/actions/vehicle-inspection-actions'
 
 /** Метка из БД (с id) для хаба/ремонта. */
@@ -42,6 +43,9 @@ export interface HubInspection {
   id: string
   dateStr: string
   culpritName: string | null
+  /** Чья вина (144); 'unknown' у всех записей до 14.09 — и это честно. */
+  fault?: DamageFault
+  otherParty?: { name: string; plate: string; insurer: string } | null
   culpritNote: string | null
   /** Машинный перевод заметки на язык зрителя (оригинал — первичен). */
   culpritNoteTr?: string | null
@@ -293,7 +297,21 @@ function InspectionCard({
         </div>
         <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <span>
-            {t('dmgStepCulprit')}: {inspection.culpritName ?? t('dmgCulpritUnknown')} ·{' '}
+            {/* Сначала чья вина: от неё зависит, с кого взыскивать. */}
+            {t('dmgFault')}:{' '}
+            {t(
+              inspection.fault === 'ours'
+                ? 'dmgFaultOurs'
+                : inspection.fault === 'third_party'
+                  ? 'dmgFaultThird'
+                  : 'dmgFaultUnknown',
+            )}
+            {inspection.fault === 'third_party' && inspection.otherParty
+              ? ` · ${[inspection.otherParty.name, inspection.otherParty.plate, inspection.otherParty.insurer].filter(Boolean).join(' · ')}`
+              : ''}
+            {inspection.fault !== 'third_party' &&
+              ` · ${t('dmgStepCulprit')}: ${inspection.culpritName ?? t('dmgCulpritUnknown')}`}{' '}
+            ·{' '}
             {t('dmgStepEstimate')}: {inspection.estimate != null ? `${inspection.estimate} €` : '—'}
           </span>
           {inspection.needsCompletion && (
@@ -384,6 +402,12 @@ function CompleteInspectionForm({
   const { t } = useI18n()
   const router = useRouter()
   const [culpritId, setCulpritId] = useState(defaultCulpritId ?? '')
+  // Чья вина (144). До этого «в нашего въехали» приходилось записывать как
+  // «виновник неизвестен» — тем же, чем «не разобрались».
+  const [fault, setFault] = useState<DamageFault>('unknown')
+  const [otherName, setOtherName] = useState('')
+  const [otherPlate, setOtherPlate] = useState('')
+  const [otherInsurer, setOtherInsurer] = useState('')
   const [culpritNote, setCulpritNote] = useState('')
   const [estimate, setEstimate] = useState('')
   const [estimateNote, setEstimateNote] = useState('')
@@ -398,6 +422,11 @@ function CompleteInspectionForm({
     setError(null)
     startTransition(async () => {
       const result = await completeVehicleDamageInspection(inspectionId, {
+        fault,
+        otherParty:
+          fault === 'third_party'
+            ? { name: otherName.trim(), plate: otherPlate.trim(), insurer: otherInsurer.trim() }
+            : undefined,
         culpritEmployeeId: culpritId || null,
         culpritNote: culpritNote.trim() || null,
         repairCostEstimate: estimate === '' ? null : Number(estimate),
@@ -419,15 +448,46 @@ function CompleteInspectionForm({
     <div className="mt-3 rounded-xl border border-border p-3">
       <p className="mb-3 text-xs text-muted-foreground">{t('dmgCompleteHint')}</p>
 
-      <label className="mb-1 block text-sm text-muted-foreground">{t('dmgCulpritWho')}</label>
-      <select value={culpritId} onChange={(e) => setCulpritId(e.target.value)} className={`${inputCls} mb-3`}>
-        <option value="">{t('dmgCulpritUnknown')}</option>
-        {drivers.map((d) => (
-          <option key={d.id} value={d.id}>
-            {d.full_name}
-          </option>
+      {/* Сначала чья вина, и только потом кто именно: при чужой вине наш
+          водитель — участник, а не виновник, и спрашивать его незачем. */}
+      <label className="mb-1 block text-sm text-muted-foreground">{t('dmgFault')}</label>
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        {(['ours', 'third_party', 'unknown'] as DamageFault[]).map((f) => (
+          <button
+            key={f}
+            type="button"
+            onClick={() => setFault(f)}
+            className={`min-h-9 rounded-full border px-3 text-sm ${
+              fault === f ? 'border-accent bg-accent/15 text-accent' : 'border-border text-muted-foreground'
+            }`}
+          >
+            {t(f === 'ours' ? 'dmgFaultOurs' : f === 'third_party' ? 'dmgFaultThird' : 'dmgFaultUnknown')}
+          </button>
         ))}
-      </select>
+      </div>
+
+      {fault === 'ours' && (
+        <>
+          <label className="mb-1 block text-sm text-muted-foreground">{t('dmgCulpritWho')}</label>
+          <select value={culpritId} onChange={(e) => setCulpritId(e.target.value)} className={`${inputCls} mb-3`}>
+            <option value="">{t('dmgCulpritUnknown')}</option>
+            {drivers.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.full_name}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
+
+      {fault === 'third_party' && (
+        <div className="mb-3 space-y-2">
+          <p className="text-xs text-muted-foreground">{t('dmgFaultThirdHint')}</p>
+          <input value={otherName} onChange={(e) => setOtherName(e.target.value)} placeholder={t('dmgOtherParty')} className={inputCls} />
+          <input value={otherPlate} onChange={(e) => setOtherPlate(e.target.value)} placeholder={t('dmgOtherPlate')} className={inputCls} />
+          <input value={otherInsurer} onChange={(e) => setOtherInsurer(e.target.value)} placeholder={t('dmgOtherInsurer')} className={inputCls} />
+        </div>
+      )}
       <label className="mb-1 block text-sm text-muted-foreground">{t('comment')}</label>
       <textarea
         value={culpritNote}

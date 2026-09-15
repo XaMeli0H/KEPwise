@@ -9,9 +9,10 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { isFederalState } from "@/lib/scheduling/holidays";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
-import { assertCanWrite, getSessionContext, isAdmin } from "@/lib/auth/session";
+import { assertCanWrite, canEditModule, getSessionContext, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { explainDbError } from "./explain-error";
@@ -43,8 +44,24 @@ async function requireCompanyAdmin() {
   return session;
 }
 
+/**
+ * Создание, имя и земля локации (B2, прогон 14.09): админ ИЛИ право «Локации:
+ * изменять». Функция `create_depot` и триггер строки организации (149)
+ * проверяют то же право. Переезд машин и людей между локациями остаётся за
+ * админом — карточки открывают его только админу.
+ */
+async function requireDepotsEdit() {
+  const session = await getSessionContext();
+  if (!session?.organization || !session.company) throw new ActionError("Forbidden");
+  if (!canEditModule(session, "depots")) {
+    assertCanWrite(session);
+    throw new ActionError("Forbidden");
+  }
+  return session;
+}
+
 export async function createDepot(input: { name: string }): Promise<{ id: string }> {
-  const session = await requireCompanyAdmin();
+  const session = await requireDepotsEdit();
   const name = input.name.trim().slice(0, 80);
   if (!name) throw new ActionError("depotNameRequired");
   const supabase = await createClient();
@@ -55,7 +72,7 @@ export async function createDepot(input: { name: string }): Promise<{ id: string
 }
 
 export async function renameDepot(input: { id: string; name: string }) {
-  const session = await requireCompanyAdmin();
+  const session = await requireDepotsEdit();
   const name = input.name.trim().slice(0, 80);
   const depot = session.depots.find((d) => d.id === input.id);
   if (!depot) throw new ActionError("Forbidden");
@@ -72,6 +89,26 @@ export async function renameDepot(input: { id: string; name: string }) {
         .eq("id", input.id)
         .eq("parent_id", session.company!.id)
         .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+  revalidatePath("/", "layout");
+}
+
+// Земля локации (148): праздники земли не списываются из отпуска. У основной
+// строки это земля компании — запасная для депо без своей.
+export async function setDepotFederalState(input: { id: string; state: string | null }) {
+  const session = await requireDepotsEdit();
+  const depot = session.depots.find((d) => d.id === input.id);
+  if (!depot) throw new ActionError("Forbidden");
+  const state = input.state && isFederalState(input.state) ? input.state : null;
+  if (input.state && !state) throw new ActionError("invalid_kind");
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("organizations")
+    .update({ federal_state: state })
+    .eq("id", input.id)
+    .or(`id.eq.${session.company!.id},parent_id.eq.${session.company!.id}`)
+    .select("id");
   if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("errNoRightsHere");
   revalidatePath("/", "layout");

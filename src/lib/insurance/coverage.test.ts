@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverageForVehicle, currentPremium, premiumPerYear, type PolicyLite } from "./coverage";
+import { coverageForVehicle, currentPremium, displayStatus, premiumPerYear, type PolicyLite } from "./coverage";
 
 const policy = (over: Partial<PolicyLite>): PolicyLite => ({
   id: "p-1",
@@ -100,5 +100,23 @@ describe("coverageForVehicle: сроки", () => {
     expect(coverageForVehicle([undated], "v1", today)?.id).toBe("undated");
     const dated = { ...base, id: "dated", scope: "vehicle" as const, vehicle_id: "v1", expires_on: "2027-01-01" };
     expect(coverageForVehicle([undated, dated], "v1", today)?.id).toBe("dated");
+  });
+});
+
+describe("displayStatus", () => {
+  it("истёкший вчера полис не активен, что бы ни лежало в колонке", () => {
+    expect(displayStatus({ status: "active", expires_on: "2026-09-13" }, "2026-09-14")).toBe("expired");
+  });
+
+  it("последний день действия ещё покрывает", () => {
+    expect(displayStatus({ status: "active", expires_on: "2026-09-14" }, "2026-09-14")).toBe("active");
+  });
+
+  it("бессрочный остаётся активным", () => {
+    expect(displayStatus({ status: "active", expires_on: null }, "2026-09-14")).toBe("active");
+  });
+
+  it("расторгнутый не воскресает и не становится истёкшим", () => {
+    expect(displayStatus({ status: "cancelled", expires_on: "2026-09-13" }, "2026-09-14")).toBe("cancelled");
   });
 });

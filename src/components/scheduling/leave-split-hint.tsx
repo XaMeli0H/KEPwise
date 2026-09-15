@@ -15,13 +15,18 @@ import { splitPaidUnpaid, workdaysInclusive, type VacationWeek } from "@/lib/sch
 export function LeaveSplitHint({
   remainingById,
   week,
+  holidays,
 }: {
   /** Остаток отпуска по сотрудникам; null — лимит не задан, делить нечего. */
   remainingById: Record<string, number | null>;
   /** Какие дни списываются (134): пн–пт или пн–сб. */
   week?: VacationWeek;
+  /** Праздники земли (148), ISO-даты — не списываются. */
+  holidays?: string[];
 }) {
   const { locale } = useI18n();
+  // Массив приходит новым на каждый рендер; в зависимостях — его содержимое.
+  const holidayKey = (holidays ?? []).join(",");
   const box = useRef<HTMLDivElement>(null);
   const [split, setSplit] = useState<{ paid: number; unpaid: number } | null>(null);
 
@@ -36,7 +41,7 @@ export function LeaveSplitHint({
       // Неоплачиваемый отпуск и «прочее» делить не на что.
       if (value("leave_type") !== "vacation") return setSplit(null);
       // Рабочие дни компании, как и остаток: две недели — 10 или 12 дней, а не 14.
-      const days = workdaysInclusive(value("starts_on"), value("ends_on"), week);
+      const days = workdaysInclusive(value("starts_on"), value("ends_on"), week, new Set(holidayKey ? holidayKey.split(",") : []));
       setSplit(splitPaidUnpaid(days, remainingById[value("employee_id")] ?? null));
     };
     form.addEventListener("input", read);
@@ -45,7 +50,7 @@ export function LeaveSplitHint({
       form.removeEventListener("input", read);
       form.removeEventListener("change", read);
     };
-  }, [remainingById, week]);
+  }, [remainingById, week, holidayKey]);
 
   // Обёртка рендерится всегда: по ней эффект и находит форму. Если прятать её
   // целиком, ссылки не будет и подсказка не появится никогда.

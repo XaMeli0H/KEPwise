@@ -3,7 +3,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { HubLink } from "@/components/ui/hub-link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getSessionContext, isAdmin, canSeeAiUsage } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, canSeeAiUsage, canEditModule, canWrite, hasModuleAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDateTime } from "@/lib/i18n/datetime";
@@ -41,6 +41,15 @@ export default async function SettingsPage() {
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
   const inDepot = Boolean(session.organization.parent_id);
+  // С 14.09 (145) у каждого раздела настроек своё выдаваемое право. Админ
+  // по-прежнему видит всё — новый ключ его не отменяет, а дополняет.
+  const can = (m: string) => isAdmin(session) || hasModuleAccess(session, m);
+  const canOrg = can("org");
+  // Просмотр настроек компании — не правка (B3): формы видны, но закрыты, и
+  // одна строка объясняет почему. Подписку формы объясняют сами при сохранении.
+  // Админ в режиме «только чтение» по подписке формы видит открытыми, как и
+  // раньше: причину (подписка) форма называет при сохранении.
+  const canEditOrg = canEditModule(session, "org") || (isAdmin(session) && !canWrite(session));
 
   // Read the active theme/style from cookies — the same source the root layout
   // renders from — so the highlighted button always matches what's on screen.
@@ -155,32 +164,37 @@ export default async function SettingsPage() {
         <p className="mb-2 text-sm font-medium">{t(locale, "interfaceStyle")}</p>
         <StyleSwitcher current={uiStyle} />
       </section>
-      {isAdmin(session) && session.membership && session.organization.parent_id === null && (
+      {canOrg && !canEditOrg && (
+        <p className="px-1 text-xs text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
+      )}
+      <fieldset disabled={!canEditOrg} className="contents">
+      {canOrg && session.membership && session.organization.parent_id === null && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium">{t(locale, "orgName")}</p>
           <OrgNameForm value={session.organization.name} />
         </section>
       )}
-      {isAdmin(session) && (
+      {canOrg && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium">{t(locale, "inspectionInterval")}</p>
           <InspectionIntervalForm value={session.organization.inspection_interval_months ?? 2} />
         </section>
       )}
-      {isAdmin(session) && (
+      {canOrg && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium">{t(locale, "timezone")}</p>
           <TimezoneForm value={session.organization.timezone ?? "Europe/Berlin"} />
         </section>
       )}
-      {isAdmin(session) && (
+      {canOrg && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-1 text-sm font-medium">{t(locale, "vacationWeek")}</p>
           <p className="mb-2 text-xs text-muted-foreground">{t(locale, "vacationWeekHint")}</p>
           <VacationWeekForm value={session.company?.vacation_week ?? session.organization.vacation_week ?? "mon_fri"} />
         </section>
       )}
-      {isAdmin(session) && (
+      </fieldset>
+      {can("telematics") && (
         <HubLink
           href="/settings/telematics"
           icon="gauge"
@@ -188,8 +202,28 @@ export default async function SettingsPage() {
           desc={t(locale, "telemDesc")}
         />
       )}
+      {/* Чек-лист приёма (145): свой вход, а не только ссылка внутри «Команды и
+          прав» — та закрыта другим правом и 2FA, и кадровик с правом на
+          чек-лист до экрана не доходил (B4). */}
+      {can("onboarding") && (
+        <HubLink
+          href="/settings/onboarding"
+          icon="users"
+          title={t(locale, "onboardingSettings")}
+          desc={t(locale, "onboardingSettingsDesc")}
+        />
+      )}
+      {/* Подписка и счёт (142): клиент видит те же числа, что и мы в кабинете. */}
+      {can("billing") && (
+        <HubLink
+          href="/settings/billing"
+          icon="euro"
+          title={t(locale, "billingMyTitle")}
+          desc={t(locale, "billingMyDesc")}
+        />
+      )}
       {/* Депо (127): список площадок компании, создание, переименование. */}
-      {isAdmin(session) && session.company && (
+      {can("depots") && session.company && (
         <HubLink
           href="/settings/depots"
           icon="grid"

@@ -10,11 +10,13 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { explainDbError } from "./explain-error";
 import { getSignedUrl } from "@/lib/storage/client";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { todayIn } from "@/lib/i18n/datetime";
 import {
   planRollback,
   rollbackBlock,
@@ -22,6 +24,7 @@ import {
   type SnapshotRow,
 } from "@/lib/import/rollback";
 import type { ImportRun } from "@/types/database";
+import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
 
 /** Таблицы, которые правит импорт, и модуль, дающий право их вернуть. */
 const MODULE_BY_TABLE = {
@@ -217,7 +220,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   // Быстрый ответ на понятную причину, чтобы человек увидел «уже откачено», а
   // не безымянный отказ заявки.
   const blocked = rollbackBlock(run, new Date());
-  if (blocked) throw new Error(blocked === "already" ? "already_rolled_back" : "rollback_expired");
+  if (blocked) throw new ActionError(blocked === "already" ? "already_rolled_back" : "rollback_expired");
 
   // Право на откат забираем ОДНИМ запросом и ДО восстановления строк: срок и
   // «уже откачено» проверяются там же, в базе. Прерванный посередине откат
@@ -260,11 +263,38 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   for (const row of plan.archive) {
     let error: { message: string } | null = null;
     if (row.table === "employees") {
-      ({ error } = await supabase
+      const { data: archivedRows, error: archiveError } = await supabase
         .from("employees")
         .update({ archived_at: now, archived_by: session.userId, archive_reason: reason })
         .eq("id", row.record_id)
-        .eq("organization_id", orgId));
+        .eq("organization_id", orgId)
+        .select("id");
+      // Ноль строк без ошибки — отказ политики. Освобождение ниже идёт сервисным
+      // ключом, поэтому без подтверждённого архива его не запускаем.
+      error = archiveError ?? (archivedRows?.length ? null : { message: "errNoRightsHere" });
+      if (error?.message === "errNoRightsHere") {
+        errors.push("errNoRightsHere");
+        continue;
+      }
+      // Откат архивирует мимо `archiveEmployee`, поэтому освобождение машины и
+      // тура повторяем здесь: иначе машина осталась бы за человеком, которого
+      // этот же откат убрал из списков. Тур ниже и так гасится — но у своего,
+      // созданного импортом; закреплённый ЧУЖОЙ тур снимает именно это.
+      // Сервисным клиентом, как в `archiveEmployee`: право на откат сотрудников
+      // проверено (hr), а машины и карты закрыты политиками fleet/fuel.
+      if (!error) {
+        const released = await releaseEmployeeHoldings(
+          createAdminClient(),
+          orgId,
+          row.record_id,
+          session.userId,
+          todayIn(session.organization!.timezone),
+          t(resolveLocale(session.profile?.locale), "cardReturnedOnArchive"),
+        );
+        // Человек в архиве, но что-то осталось за ним — откат не должен
+        // рапортовать чистый успех. Ключ объяснения, его переведёт экран.
+        if (released.failed.length) errors.push("archiveReleaseIncomplete");
+      }
     } else if (row.table === "vehicles") {
       ({ error } = await supabase
         .from("vehicles")

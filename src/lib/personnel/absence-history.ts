@@ -41,7 +41,7 @@ function leaveKind(type: string): AbsenceKind {
 }
 
 /** Общая лента: свежее сверху. */
-export function absenceHistory(leaves: LeaveRow[], sickLeaves: SickRow[], week?: VacationWeek): Absence[] {
+export function absenceHistory(leaves: LeaveRow[], sickLeaves: SickRow[], week?: VacationWeek, holidays?: ReadonlySet<string>): Absence[] {
   const out: Absence[] = [
     ...leaves.map((l) => ({
       id: l.id,
@@ -49,7 +49,7 @@ export function absenceHistory(leaves: LeaveRow[], sickLeaves: SickRow[], week?:
       starts_on: l.starts_on,
       ends_on: l.ends_on,
       // Отпуск и отсутствия — в буднях (12.09); больничный ниже — календарные.
-      days: vacationDays(l.starts_on, l.ends_on, week),
+      days: vacationDays(l.starts_on, l.ends_on, week, holidays),
     })),
     ...sickLeaves.map((s) => ({
       id: s.id,
@@ -73,15 +73,15 @@ export interface AbsenceYear {
 }
 
 /** Сколько дней отсутствия попало именно в этот год. */
-function daysInYear(a: Absence, year: number, week?: VacationWeek): number {
+function daysInYear(a: Absence, year: number, week?: VacationWeek, holidays?: ReadonlySet<string>): number {
   if (!a.ends_on) return 0; // незакрытый больничный ещё не сосчитан
   const from = a.starts_on < `${year}-01-01` ? `${year}-01-01` : a.starts_on;
   const to = a.ends_on > `${year}-12-31` ? `${year}-12-31` : a.ends_on;
-  return a.kind === "sick" ? leaveDays(from, to) : vacationDays(from, to, week);
+  return a.kind === "sick" ? leaveDays(from, to) : vacationDays(from, to, week, holidays);
 }
 
 /** Итоги по годам, от свежего к старому. */
-export function absenceYears(history: Absence[], week?: VacationWeek): AbsenceYear[] {
+export function absenceYears(history: Absence[], week?: VacationWeek, holidays?: ReadonlySet<string>): AbsenceYear[] {
   const years = new Set<number>();
   for (const a of history) {
     years.add(Number(a.starts_on.slice(0, 4)));
@@ -92,7 +92,7 @@ export function absenceYears(history: Absence[], week?: VacationWeek): AbsenceYe
     .sort((a, b) => b - a)
     .map((year) => {
       const row: AbsenceYear = { year, vacation: 0, unpaid: 0, other: 0, sick: 0, total: 0 };
-      for (const a of history) row[a.kind] += daysInYear(a, year, week);
+      for (const a of history) row[a.kind] += daysInYear(a, year, week, holidays);
       row.total = KINDS.reduce((sum, k) => sum + row[k], 0);
       return row;
     });

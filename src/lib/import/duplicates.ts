@@ -5,6 +5,7 @@
 import type { AnalyzeResult } from "./schema";
 
 export const normRef = (s: string) => s.toUpperCase().replace(/\s+/g, "");
+import { findByName, nameRefKeys } from "@/lib/import/name-keys";
 
 export interface ExistingData {
   /** norm(fleet_number) и norm(plate_number) существующих машин. */
@@ -59,9 +60,11 @@ export function markDuplicates(result: AnalyzeResult, existing: ExistingData): A
   const employees = result.employees.map((raw) => {
     const { row: r, isUpdate } = markUpdate(raw, existing.recordIds.employees);
     if (isUpdate) return r;
-    const ref = normRef(r.full_name || "");
-    const dup = Boolean(ref && (existing.employeeRefs.has(ref) || seenEmployees.has(ref)));
-    if (ref) seenEmployees.add(ref);
+    // Дубль — если совпал хоть один порядок слов (name-keys): в файле имя
+    // может стоять «Фамилия Имя», а в базе — «Имя Фамилия».
+    const keys = nameRefKeys(r.full_name);
+    const dup = keys.some((k) => existing.employeeRefs.has(k) || seenEmployees.has(k));
+    for (const k of keys) seenEmployees.add(k);
     return dup ? { ...r, duplicate: true } : r;
   });
 
@@ -84,7 +87,7 @@ export function markDuplicates(result: AnalyzeResult, existing: ExistingData): A
   });
 
   const leaves = result.leaves.map((r) => {
-    const eid = r.employee_ref ? existing.employeeIdByRef.get(normRef(r.employee_ref)) : undefined;
+    const eid = findByName(existing.employeeIdByRef, r.employee_ref);
     const dup = Boolean(eid && r.starts_on && existing.leaveKeys.has(`${eid}:${r.starts_on}`));
     return dup ? { ...r, duplicate: true } : r;
   });

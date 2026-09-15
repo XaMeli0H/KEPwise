@@ -27,6 +27,10 @@ export const IMPORT_SECTIONS = [
 ] as const;
 export type ImportSection = (typeof IMPORT_SECTIONS)[number];
 
+/** Разделы, которые человек может назначить файлу («что в файле»); карты идут только шаблоном. */
+export const IMPORT_HINTS = ["vehicles", "employees", "fuel", "leaves", "damages"] as const;
+export type ImportHint = (typeof IMPORT_HINTS)[number];
+
 /**
  * Серверные пометки анализа: дубль, список незаполненных полезных полей и —
  * для шаблонного разбора — номер строки в файле. По нему предпросмотр находит
@@ -79,6 +83,11 @@ export type VehicleCandidate = Dup & {
   has_fire_extinguisher?: boolean;
   has_cargo_net?: boolean;
   has_blaue_mappe?: boolean;
+  has_warning_triangle?: boolean;
+  has_first_aid_kit?: boolean;
+  has_hand_truck?: boolean;
+  has_safety_shoes?: boolean;
+  has_safety_vest?: boolean;
   // Полис: в базе это строка vehicle_documents, в файле — колонки машины.
   insurer?: string;
   policy_number?: string;

@@ -16,6 +16,7 @@ import {
   buildRepairReportFile,
   type ReportSignature,
 } from "@/lib/report/damage-report-html";
+import { intlLocale } from "@/lib/i18n/datetime";
 import type {
   DamageMark,
   DamageType,
@@ -100,7 +101,7 @@ export async function GET(
   if (!vehicle) return new NextResponse("not found", { status: 404 });
 
   const dateStr = (iso: string) =>
-    new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+    new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
   const vehicleLabel = `${vehicle.fleet_number} · ${vehicle.plate_number}`;
   const orgName = session.organization.name;
 

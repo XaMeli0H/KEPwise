@@ -155,7 +155,10 @@ export async function deleteVehicleDocument(input: { id: string; vehicle_id: str
       .from(STORAGE_BUCKETS.documents)
       .remove([existing.file_path]);
     if (removeError || !removed?.length) {
-      throw new Error(removeError?.message ?? "storage_remove_failed");
+      // Текст хранилища человеку ничего не говорит и на проде всё равно
+      // стирается: кидаем код, у него есть перевод во всех шести локалях.
+      console.error("[vehicle-documents] storage remove failed:", removeError?.message);
+      throw new ActionError("storage_remove_failed");
     }
   }
   revalidatePath(`/fleet/${input.vehicle_id}`);

@@ -8,6 +8,12 @@ import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { assertOwned } from "./ownership";
 import type { RepairSeverity, RepairStatus } from "@/types/database";
+import { trackAction } from "@/lib/activity/track-server";
+import {
+  REPAIR_POINT_COLUMNS,
+  syncRepairServicePoint,
+  type RepairPointRow,
+} from "@/lib/workshop/service-point-server";
 
 async function requireMaintenanceAccess() {
   const session = await getSessionContext();
@@ -16,6 +22,38 @@ async function requireMaintenanceAccess() {
     throw new ActionError("Forbidden");
   }
   return session;
+}
+
+type Session = Awaited<ReturnType<typeof requireMaintenanceAccess>>;
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+/** Регламент живёт на компании, не на локации (143). */
+function companyOf(session: Session): string {
+  return session.company?.id ?? session.organization!.id;
+}
+
+/**
+ * Состояние ремонта, нужное точке отсчёта, — читать ДО записи. Прогон 14.09:
+ * `saveRepair` сначала писал `status: "done"`, а потом `completeRepair` читал
+ * статус оттуда же, получал «уже закрыт» и точку не двигал никогда.
+ */
+async function readRepairPoint(supabase: Supabase, orgId: string, id: string): Promise<RepairPointRow> {
+  const { data, error } = await supabase
+    .from("repairs")
+    .select(REPAIR_POINT_COLUMNS)
+    .eq("id", id)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new ActionError("not_found");
+  return data as unknown as RepairPointRow;
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function checkOdometer(value: number | null | undefined): void {
+  if (value == null) return;
+  if (!Number.isInteger(value) || value < 0 || value > 5_000_000) throw new ActionError("invalid_amount");
 }
 
 export type RepairInput = {
@@ -83,6 +121,21 @@ export async function updateRepair(input: { id: string } & Partial<RepairInput>)
   if (input.odometer !== undefined) patch.odometer = input.odometer;
   if (input.comment !== undefined) patch.comment = input.comment;
   if (input.workWarrantyUntil !== undefined) patch.work_warranty_until = input.workWarrantyUntil || null;
+  if (input.occurredOn !== undefined && !ISO_DATE.test(input.occurredOn)) throw new ActionError("invalid_date");
+  checkOdometer(input.odometer);
+
+  // Стадия, пробег или дата меняют точку регламента: возврат в работу откатывает
+  // её к снимку, «готов» ставит, правка пробега закрытого ремонта обновляет.
+  if (input.status !== undefined || input.odometer !== undefined || input.occurredOn !== undefined) {
+    const before = await readRepairPoint(supabase, session.organization!.id, input.id);
+    await syncRepairServicePoint(supabase, session.organization!.id, companyOf(session), before, {
+      ...before,
+      status: input.status ?? before.status,
+      odometer: input.odometer !== undefined ? input.odometer : before.odometer,
+      occurred_on: input.occurredOn ?? before.occurred_on,
+    });
+  }
+
   const { error } = await supabase
     .from("repairs")
     .update(patch)
@@ -100,6 +153,15 @@ export async function startRepairWork(input: { id: string }) {
   const session = await requireMaintenanceAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
+
+  // Закрытый ремонт вернули в работу — точка регламента возвращается к снимку.
+  const before = await readRepairPoint(supabase, orgId, input.id);
+  if (before.status === "done") {
+    await syncRepairServicePoint(supabase, orgId, companyOf(session), before, {
+      ...before,
+      status: "in_progress",
+    });
+  }
 
   const { data: repair, error } = await supabase
     .from("repairs")
@@ -151,12 +213,19 @@ export async function completeRepair(input: { id: string; laborCost?: number }) 
 
   const patch: Record<string, unknown> = { status: "done" };
   if (input.laborCost !== undefined) patch.labor_cost = input.laborCost;
+  // Точку регламента двигаем ТОЛЬКО на переходе «не готов → готов» (решает
+  // `repairPointTransition`): правка стоимости у уже закрытого ремонта второй раз
+  // переставляла бы её. Точку ставим ДО смены статуса: сорвалась запись точки —
+  // ремонт остаётся открытым, и повторное закрытие её поставит.
+  const before = await readRepairPoint(supabase, orgId, input.id);
+  await syncRepairServicePoint(supabase, orgId, companyOf(session), before, { ...before, status: "done" });
+
   const { data: repair, error } = await supabase
     .from("repairs")
     .update(patch)
     .eq("id", input.id)
     .eq("organization_id", orgId)
-    .select("vehicle_id, is_service")
+    .select("id, vehicle_id, is_service")
     .single();
   if (error) throw new Error(error.message);
 
@@ -212,6 +281,7 @@ export async function completeRepair(input: { id: string; laborCost?: number }) 
     }
   }
 
+  await trackAction(session, "completeRepair", "ok");
   revalidatePath("/maintenance", "layout");
   revalidatePath(`/fleet/${vehicleId}`);
   revalidatePath("/fleet");
@@ -233,14 +303,37 @@ export async function saveRepair(input: {
   laborCost?: number;
   partsCost?: number; // агрегатная стоимость запчастей (одной строкой)
   workWarrantyUntil?: string | null; // гарантия на выполненную работу
+  /** Пункт регламента (143): при закрытии ремонта двигает точку отсчёта. */
+  serviceItemId?: string | null;
+  /** Пробег в день ремонта: от него считается точка регламента. Пусто — текущий пробег машины. */
+  odometer?: number | null;
+  /** Дата ремонта; не задана — сегодня в поясе фирмы. */
+  occurredOn?: string;
   breakdown?: boolean;
 }): Promise<string> {
   const session = await requireMaintenanceAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
+  if (input.occurredOn !== undefined && !ISO_DATE.test(input.occurredOn)) throw new ActionError("invalid_date");
+  checkOdometer(input.odometer);
 
   let repairId = input.id ?? "";
+  // Прежнее состояние — ДО записи: иначе переход «не готов → готов» не виден.
+  const before = repairId ? await readRepairPoint(supabase, orgId, repairId) : null;
+  const vehicleId = before?.vehicle_id ?? input.vehicleId;
   if (repairId) {
+    // Точку двигаем ДО записи статуса (разбор стыков 15.09): если сдвиг сорвётся,
+    // ремонт остаётся в прежнем состоянии, и повторное сохранение увидит переход.
+    await syncRepairServicePoint(supabase, orgId, companyOf(session), before, {
+      id: repairId,
+      vehicle_id: vehicleId,
+      status: input.status,
+      service_item_id:
+        input.serviceItemId !== undefined ? input.serviceItemId : (before?.service_item_id ?? null),
+      odometer: input.odometer !== undefined ? input.odometer : (before?.odometer ?? null),
+      occurred_on: input.occurredOn ?? before?.occurred_on ?? todayIn(session.organization!.timezone),
+      service_point_before: before?.service_point_before ?? null,
+    });
     const { error } = await supabase
       .from("repairs")
       .update({
@@ -248,6 +341,9 @@ export async function saveRepair(input: {
         severity: input.severity,
         status: input.status,
         is_service: input.isService,
+        ...(input.serviceItemId !== undefined ? { service_item_id: input.serviceItemId } : {}),
+        ...(input.odometer !== undefined ? { odometer: input.odometer } : {}),
+        ...(input.occurredOn !== undefined ? { occurred_on: input.occurredOn } : {}),
         ...(input.laborCost !== undefined ? { labor_cost: input.laborCost } : {}),
         ...(input.workWarrantyUntil !== undefined
           ? { work_warranty_until: input.workWarrantyUntil || null }
@@ -262,9 +358,11 @@ export async function saveRepair(input: {
       .insert({
         organization_id: orgId,
         vehicle_id: input.vehicleId,
-        occurred_on: todayIn(session.organization!.timezone),
+        occurred_on: input.occurredOn ?? todayIn(session.organization!.timezone),
+        odometer: input.odometer ?? null,
         severity: input.severity,
         description: input.description,
+        service_item_id: input.serviceItemId ?? null,
         is_external: false,
         service_name: "",
         under_warranty: false,
@@ -280,6 +378,20 @@ export async function saveRepair(input: {
       .single();
     if (error) throw new Error(error.message);
     repairId = data.id as string;
+  }
+
+  // Регламент для НОВОГО ремонта: строка уже есть, id известен. Созданный сразу
+  // «готовым» ставит точку; у правки это сделано выше, до записи статуса.
+  if (!before) {
+    await syncRepairServicePoint(supabase, orgId, companyOf(session), null, {
+      id: repairId,
+      vehicle_id: vehicleId,
+      status: input.status,
+      service_item_id: input.serviceItemId ?? null,
+      odometer: input.odometer ?? null,
+      occurred_on: input.occurredOn ?? todayIn(session.organization!.timezone),
+      service_point_before: null,
+    });
   }
 
   // Стоимость запчастей одной строкой: заменяем агрегатную запись (детальные
@@ -313,7 +425,8 @@ export async function saveRepair(input: {
     }
   }
 
-  // Согласуем статус машины со стадией ремонта.
+  // Согласуем статус машины со стадией ремонта. Точку регламента эти вызовы уже
+  // не двигают: состояние в базе совпадает с тем, что мы только что записали.
   if (input.status === "in_progress") {
     await startRepairWork({ id: repairId });
   } else if (input.status === "done") {
@@ -343,9 +456,11 @@ export async function saveRepair(input: {
     }
   }
 
+  await trackAction(session, "saveRepair", "ok");
   revalidatePath("/maintenance", "layout");
-  revalidatePath(`/fleet/${input.vehicleId}`);
+  revalidatePath(`/fleet/${vehicleId}`);
   revalidatePath("/fleet");
+  revalidatePath("/workshop/service-plan");
   return repairId;
 }
 
@@ -365,13 +480,21 @@ export async function advanceRepairStage(formData: FormData) {
 export async function deleteRepair(id: string) {
   const session = await requireMaintenanceAccess();
   const supabase = await createClient();
-  const { error } = await supabase
+  const orgId = session.organization!.id;
+  // Снимок точки лежит в самой строке ремонта — вернуть точку ДО удаления.
+  const before = await readRepairPoint(supabase, orgId, id);
+  await syncRepairServicePoint(supabase, orgId, companyOf(session), before, null);
+  const { data, error } = await supabase
     .from("repairs")
     .delete()
     .eq("id", id)
-    .eq("organization_id", session.organization!.id);
+    .eq("organization_id", orgId)
+    .select("id");
   if (error) throw new Error(error.message);
+  if (!data?.length) throw new ActionError("errNoRightsHere");
   revalidatePath("/maintenance", "layout");
+  revalidatePath(`/fleet/${before.vehicle_id}`);
+  revalidatePath("/workshop/service-plan");
 }
 
 export type RepairPartInput = {

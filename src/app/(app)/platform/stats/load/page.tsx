@@ -1,7 +1,7 @@
 import { requirePlatformPage } from "@/lib/auth/platform-page";
 import { getDbStats, getHealth, getPerfPages } from "@/lib/activity/query";
 import { pathLabelKey } from "@/lib/activity/aggregate";
-import { CRONS_USED, LIMITS_VERIFIED_ON, NORMS, PLANS, formatBytes } from "@/lib/platform/limits";
+import { CRONS_USED, LIMITS_VERIFIED_ON, MIN_PERF_SAMPLES, NORMS, PLANS, formatBytes } from "@/lib/platform/limits";
 import { formatDateTime } from "@/lib/i18n/datetime";
 import { t, tFormat } from "@/lib/i18n/messages";
 import { OnlineRefresh } from "@/components/platform/online-refresh";
@@ -68,11 +68,22 @@ export default async function StatsLoadPage({
           <div className={card}>
             {pages.map((r) => {
               const key = pathLabelKey(r.path);
+              // Мало замеров — p95 это просто худший из них: цифру показываем,
+              // но серой и без совета, иначе экран краснеет на ровном месте.
+              const few = r.samples < MIN_PERF_SAMPLES;
               return (
                 <Meter
                   key={`${r.path}:${r.device}`}
                   label={key ? t(locale, key) : r.path}
-                  hint={`${r.path} · ${t(locale, r.device === "phone" ? "statsDevicePhone" : "statsDeviceDesktop")} · ${t(locale, "loadSamples").toLowerCase()}: ${r.samples}`}
+                  hint={t(locale, r.device === "phone" ? "statsDevicePhone" : "statsDeviceDesktop")}
+                  note={
+                    few
+                      ? t(locale, "loadSamplesFew")
+                          .replace("{n}", String(r.samples))
+                          .replace("{min}", String(MIN_PERF_SAMPLES))
+                      : `${r.path} · ${t(locale, "loadSamples").toLowerCase()}: ${r.samples}`
+                  }
+                  provisional={few}
                   used={r.p95_nav}
                   limit={NORMS.navMs}
                   usedText={ms(r.p95_nav)}

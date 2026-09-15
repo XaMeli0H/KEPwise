@@ -7,6 +7,7 @@ import {
   remainingVacation,
   proratedEntitlement,
   adjustmentForBalance,
+  waitingPeriodLastDay,
 } from "./vacation";
 
 const v = (starts_on: string, ends_on: string, status: "planned" | "approved" = "approved") => ({
@@ -85,8 +86,8 @@ describe("proratedEntitlement", () => {
   });
   it("pro-rates by months in the hire year", () => {
     expect(proratedEntitlement(24, "2026-07-01", 2026)).toBe(12); // Jul..Dec = 6 mo
-    expect(proratedEntitlement(24, "2026-01-15", 2026)).toBe(24); // whole year
-    expect(proratedEntitlement(24, "2026-12-20", 2026)).toBe(2); // Dec only = 1/12
+    expect(proratedEntitlement(24, "2026-01-15", 2026)).toBe(22); // январь не полный: Feb..Dec = 11 mo
+    expect(proratedEntitlement(24, "2026-12-20", 2026)).toBe(0); // ни одного полного месяца
   });
   it("null entitlement stays null", () => {
     expect(proratedEntitlement(null, "2026-07-01", 2026)).toBeNull();
@@ -133,8 +134,9 @@ describe("границы отпускного расчёта", () => {
     expect(proratedEntitlement(24, "2026-01-01", 2026)).toBe(24);
   });
 
-  it("приём 31 декабря даёт один месяц из двенадцати", () => {
-    expect(proratedEntitlement(24, "2026-12-31", 2026)).toBe(2);
+  it("приём 31 декабря не даёт ни одного полного месяца", () => {
+    expect(proratedEntitlement(24, "2026-12-31", 2026)).toBe(0);
+    expect(proratedEntitlement(24, "2026-12-01", 2026)).toBe(2);
   });
 
   it("год после приёма — всегда полный лимит, пропорция уже не при чём", () => {
@@ -274,8 +276,9 @@ describe("отпуск от даты контракта (стажировка в
     ).toBe(0);
   });
 
-  it("контракт с декабря — одна двенадцатая, не ноль и не полный лимит", () => {
-    expect(proratedEntitlement(24, "2026-05-01", 2026, { contractSince: "2026-12-15" })).toBe(2);
+  it("контракт с 1 декабря — одна двенадцатая; с 15-го — декабрь не полный, ноль (§ 5 BUrlG)", () => {
+    expect(proratedEntitlement(24, "2026-05-01", 2026, { contractSince: "2026-12-01" })).toBe(2);
+    expect(proratedEntitlement(24, "2026-05-01", 2026, { contractSince: "2026-12-15" })).toBe(0);
   });
 
   it("даты приёма нет, а контракт есть — считаем от контракта", () => {
@@ -316,13 +319,13 @@ describe("отпуск во время стажировки", () => {
   it("контракт появился — считаем от него", () => {
     expect(
       proratedEntitlement(24, "2026-09-05", 2026, { prorated: true, contractSince: "2026-09-15" }),
-    ).toBe(8);
+    ).toBe(6); // сентябрь не полный: Oct..Dec
   });
 
   it("истории занятости нет — поведение прежнее, от даты приёма", () => {
     // contractSince не передан вовсе: у заведённых раньше людей ничего не
     // должно измениться.
-    expect(proratedEntitlement(24, "2026-09-05", 2026, { prorated: true })).toBe(8);
+    expect(proratedEntitlement(24, "2026-09-05", 2026, { prorated: true })).toBe(6); // Oct..Dec
   });
 
   it("остаток тоже ноль, а не отрицательный", () => {
@@ -357,5 +360,76 @@ describe("vacation_week (134): рабочая суббота", () => {
     const leaves = [{ leave_type: "vacation" as const, starts_on: "2026-09-14", ends_on: "2026-09-27" }];
     expect(remainingVacation(30, leaves, 2026)).toBe(20);
     expect(remainingVacation(30, leaves, 2026, { week: "mon_sat" })).toBe(18);
+  });
+});
+
+describe("proratedEntitlement по BUrlG / DATEV (14.09.2026)", () => {
+  it("месяц приёма идёт в счёт только с 1-го числа", () => {
+    expect(proratedEntitlement(30, "2026-03-01", 2026)).toBe(25); // Mar..Dec = 10
+    expect(proratedEntitlement(30, "2026-03-02", 2026)).toBe(23); // Apr..Dec = 9 → 22,5 → 23
+  });
+
+  it("дробь: от половины вверх, меньше половины остаётся (§ 5 Abs. 2)", () => {
+    expect(proratedEntitlement(26, "2026-08-01", 2026)).toBe(11); // 26·5/12 = 10,83 → 11
+    expect(proratedEntitlement(25, "2026-08-01", 2026)).toBe(10.42); // 10,4167 остаётся
+    expect(proratedEntitlement(30, "2026-08-01", 2026)).toBe(13); // 12,5 → 13
+  });
+
+  it("уход в первом полугодии — двенадцатые за полные месяцы", () => {
+    expect(proratedEntitlement(24, "2020-01-01", 2026, { employedUntil: "2026-03-31" })).toBe(6);
+    expect(proratedEntitlement(24, "2020-01-01", 2026, { employedUntil: "2026-03-15" })).toBe(4); // март не полный
+  });
+
+  it("уход во втором полугодии после Wartezeit — полный отпуск", () => {
+    expect(proratedEntitlement(24, "2020-01-01", 2026, { employedUntil: "2026-07-01" })).toBe(24);
+    expect(proratedEntitlement(24, "2026-01-01", 2026, { employedUntil: "2026-08-31" })).toBe(24);
+  });
+
+  it("уход до конца Wartezeit — двенадцатые даже во втором полугодии", () => {
+    // Пришёл 1 мая, ушёл 31 августа: шесть месяцев не отработал → 4/12.
+    expect(proratedEntitlement(24, "2026-05-01", 2026, { employedUntil: "2026-08-31" })).toBe(8);
+  });
+
+  it("год после ухода — ноль; выключенная пропорция не отменяет правило ухода", () => {
+    expect(proratedEntitlement(24, "2020-01-01", 2027, { employedUntil: "2026-08-31" })).toBe(0);
+    expect(proratedEntitlement(24, "2026-05-01", 2026, { prorated: false, employedUntil: "2026-03-31" })).toBe(6);
+  });
+
+  it("праздники земли не списываются из отпуска", () => {
+    // Берлин 2026: 1 мая (пт) — праздник. Неделя 27.04–01.05 = 4 дня, не 5.
+    const holidays = new Set(["2026-05-01"]);
+    expect(workdaysInclusive("2026-04-27", "2026-05-01")).toBe(5);
+    expect(workdaysInclusive("2026-04-27", "2026-05-01", "mon_fri", holidays)).toBe(4);
+    expect(remainingVacation(24, [v("2026-04-27", "2026-05-01")], 2026, { holidays })).toBe(20);
+  });
+});
+
+describe("Wartezeit § 4 BUrlG: граница по §§ 187 II, 188 BGB (QA 14.09, находка D)", () => {
+  it("последний день срока — включительно, конец месяца зажат", () => {
+    expect(waitingPeriodLastDay("2026-03-01")).toBe("2026-08-31");
+    expect(waitingPeriodLastDay("2026-03-15")).toBe("2026-09-14");
+    expect(waitingPeriodLastDay("2026-03-31")).toBe("2026-09-30"); // «31.09» нет → § 188 III
+    expect(waitingPeriodLastDay("2026-08-31")).toBe("2027-02-28"); // через год, не 03.03
+    expect(waitingPeriodLastDay("2027-08-30")).toBe("2028-02-29"); // високосный
+    expect(waitingPeriodLastDay("2027-08-29")).toBe("2028-02-28");
+    expect(waitingPeriodLastDay("2026-07-01")).toBe("2026-12-31");
+  });
+
+  // Пары из прогона: ушёл последним днём полугодия — полный отпуск; днём раньше — двенадцатые.
+  it.each([
+    ["2026-03-01", "2026-08-31", 28],
+    ["2026-03-01", "2026-08-30", 12], // март–июль = 5/12 → 11,67 → 12
+    ["2026-03-15", "2026-09-14", 28],
+    ["2026-03-15", "2026-09-13", 12], // апрель–август = 5/12
+    ["2026-03-31", "2026-09-30", 28],
+    ["2026-03-31", "2026-09-29", 12], // апрель–август = 5/12
+  ])("принят %s, ушёл %s → %d", (since, until, expected) => {
+    expect(proratedEntitlement(28, since, 2026, { employedUntil: until })).toBe(expected);
+  });
+
+  it("то же через дату рабочего контракта", () => {
+    expect(
+      proratedEntitlement(28, "2026-02-01", 2026, { contractSince: "2026-03-15", employedUntil: "2026-09-14" }),
+    ).toBe(28);
   });
 });

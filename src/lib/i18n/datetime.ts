@@ -27,6 +27,20 @@ function tzOr(tz?: string | null): string {
   return tz && tz.trim() ? tz : DEFAULT_TIMEZONE;
 }
 
+/**
+ * Локаль приложения → тег для Intl. Отличается ровно одним: `en` у Intl это
+ * американский английский, то есть 09/14/2026 — месяц впереди дня. Наш рынок
+ * европейский, англоязычный пользователь тут читает 14/09/2026, и перепутанные
+ * день с месяцем в сроках документов стоят дорого. Остальные пять локалей
+ * совпадают со своими тегами.
+ *
+ * Для `t(locale, key)` по-прежнему нужен наш собственный код локали — этот тег
+ * только для Intl и `toLocale*`.
+ */
+export function intlLocale(locale: string): string {
+  return locale === "en" ? "en-GB" : locale;
+}
+
 // Текущее смещение пояса от UTC в минутах (учитывает летнее время).
 export function tzOffsetMinutes(tz: string, at: Date = new Date()): number {
   const p = new Intl.DateTimeFormat("en-US", {
@@ -97,7 +111,7 @@ export function formatDateTime(iso: string | null | undefined, tz?: string | nul
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
     timeZone: tzOr(tz),
     day: "2-digit",
     month: "2-digit",
@@ -112,7 +126,7 @@ export function formatTime(iso: string | null | undefined, tz?: string | null, l
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
     timeZone: tzOr(tz),
     hour: "2-digit",
     minute: "2-digit",
@@ -134,7 +148,7 @@ export function formatDate(iso: string | null | undefined, tz?: string | null, l
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
     timeZone: tzOr(tz),
     day: "2-digit",
     month: "2-digit",
@@ -143,20 +157,21 @@ export function formatDate(iso: string | null | undefined, tz?: string | null, l
 }
 
 // Сегодняшняя дата (YYYY-MM-DD) в часовом поясе компании — для значений по умолчанию в формах.
-export function todayIn(tz?: string | null): string {
-  // en-CA даёт формат YYYY-MM-DD.
+export function todayIn(tz?: string | null, now: Date = new Date()): string {
+  // en-CA даёт формат YYYY-MM-DD. `now` передают только тесты и фоновые проходы,
+  // которым нужен конкретный момент, — в приложении это всегда «сейчас».
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: tzOr(tz),
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(new Date());
+  }).format(now);
 }
 
 // Число с фиксированными десятичными в формате локали («12,5» для de/ru/pl/ro/tr,
 // «12.5» для en). Локаль передаём явно — иначе SSR/CSR разойдутся (hydration).
 export function formatNumber(n: number, locale = "de", digits = 0): string {
-  return new Intl.NumberFormat(locale, {
+  return new Intl.NumberFormat(intlLocale(locale), {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   }).format(n);

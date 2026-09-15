@@ -60,4 +60,20 @@ describe("explainDbError — почему так нельзя", () => {
       "errAlreadyExists",
     );
   });
+
+  it("отказы функций базы (149) объясняются своей причиной, а не общим «нет прав»", () => {
+    expect(explainDbError({ code: "42501", message: "grant_too_much" })).toBe("errGrantTooMuch");
+    expect(explainDbError({ code: "42501", message: "own_access" })).toBe("errOwnAccess");
+    expect(explainDbError({ code: "42501", message: "team_grant_admin_only" })).toBe("errTeamGrantAdminOnly");
+    expect(explainDbError({ code: "42501", message: "member_other_location" })).toBe("errMemberOtherLocation");
+    expect(explainDbError({ code: "42501", message: "admin_protected" })).toBe("errAdminProtected");
+    expect(explainDbError({ code: "P0001", message: "owner_protected" })).toBe("errOwnerProtected");
+    expect(explainDbError({ code: "42501", message: "forbidden_org_settings" })).toBe("errNoRightsHere");
+    expect(explainDbError({ code: "42501", message: "forbidden_depot_settings" })).toBe("errNoRightsHere");
+    expect(explainDbError({ code: "42501", message: "forbidden_consent" })).toBe("errConsentMemberOnly");
+  });
+
+  it("простой «forbidden» функции — это нет прав на раздел", () => {
+    expect(explainDbError({ code: "42501", message: "forbidden" })).toBe("errNoRightsHere");
+  });
 });

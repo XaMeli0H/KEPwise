@@ -22,6 +22,7 @@ import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import type { Employee, EmployeeDocument } from "@/types/database";
+import { EmployeeSearchList } from "@/components/personnel/employee-search-list";
 
 function initials(name: string): string {
   const p = name.trim().split(/\s+/);
@@ -344,16 +345,27 @@ export default async function EmployeesPage({
         </section>
       )}
 
-      {/* Roster (filtered by the selected status chip) */}
-      <div className="stagger space-y-2">
-        {shown.length ? (
-          shown.map(card)
-        ) : (
-          <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
-            {t(locale, statusFilter ? "noEmployeesForFilter" : "noEmployees")}
-          </p>
-        )}
-      </div>
+      {/* Список с живым поиском: ищем по имени, должности, табельному номеру,
+          машине и туру — то есть по тому, что человек видит в самой строке и с
+          чем приходит («кто на B-12?», «где Иванов?»). */}
+      <EmployeeSearchList
+        cards={shown.map((e) => ({
+          key: e.id,
+          haystack: [
+            e.full_name,
+            e.employee_code,
+            t(locale, JOB_ROLE_KEY[e.job_role]),
+            vehByEmp.get(e.id),
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase(),
+          node: card(e),
+        }))}
+        placeholder={t(locale, "search")}
+        empty={t(locale, statusFilter ? "noEmployeesForFilter" : "noEmployees")}
+        noResults={t(locale, "nothingFound")}
+      />
 
       {archived.length > 0 && (
         <details className="mt-2">

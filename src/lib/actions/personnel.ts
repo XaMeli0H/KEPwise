@@ -1,5 +1,6 @@
 // src/lib/actions/personnel.ts
 "use server";
+import { explainDbError } from "./explain-error";
 
 import { revalidatePath } from "next/cache";
 import { isOwnedObjectPath } from "@/lib/storage/owned-path";
@@ -13,7 +14,10 @@ import { recordAuditEvent } from "@/lib/audit/log";
 import { todayIn } from "@/lib/i18n/datetime";
 import { assertOwned } from "./ownership";
 import { trackAction } from "@/lib/activity/track-server";
-import type { DocumentType, EmploymentType } from "@/types/database";
+import type { DocumentType, EmploymentType, TerminationType } from "@/types/database";
+import { isTerminationType } from "@/lib/personnel/termination";
+import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
+import { resolveLocale, t } from "@/lib/i18n/messages";
 
 async function requirePersonnelAccess() {
   const session = await getSessionContext();
@@ -268,6 +272,7 @@ export async function setOnboardingItem(input: {
     .eq("organization_id", orgId);
   if (error) throw new Error(error.message);
 
+  await trackAction(session, "setOnboardingItem", "ok");
   revalidatePath(`/employees/${input.employee_id}`);
 }
 
@@ -437,6 +442,8 @@ export async function archiveEmployee(input: {
   reason?: string;
   /** Дата увольнения; по умолчанию — сегодняшняя дата архивации. */
   employed_until?: string;
+  /** Основание ухода (146); без него — архив без увольнения (откат импорта). */
+  termination_type?: TerminationType;
 }) {
   const session = await requirePersonnelAccess();
   const supabase = await createClient();
@@ -449,14 +456,15 @@ export async function archiveEmployee(input: {
     .eq("id", input.id)
     .eq("organization_id", orgId)
     .single();
-  if (readError) throw new Error(readError.message);
+  if (readError) throw new ActionError(explainDbError(readError));
 
-  const { error } = await supabase
+  const { data: archivedRows, error } = await supabase
     .from("employees")
     .update({
       archived_at: new Date().toISOString(),
       archived_by: session.userId,
       archive_reason: input.reason ?? null,
+      termination_type: isTerminationType(input.termination_type) ? input.termination_type : null,
       // Дата увольнения питает расчёт среднегодовой численности PQ-KEP — фиксируем
       // при архивации, но не затираем уже заполненную вручную дату.
       employed_until:
@@ -467,8 +475,27 @@ export async function archiveEmployee(input: {
         todayIn(session.organization!.timezone),
     })
     .eq("id", input.id)
-    .eq("organization_id", orgId);
-  if (error) throw new Error(error.message);
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  // Ноль строк без ошибки — политика отказала. Освобождение ниже идёт сервисным
+  // ключом, поэтому без подтверждённого архива дальше идти нельзя.
+  if (!archivedRows?.length) throw new ActionError("errNoRightsHere");
+
+  // Архивный не работает — значит за ним ничего не числится. Машина уходит в
+  // свободные, тур становится без ответственного и виден в Tourenplanung как
+  // незакрытый (решение владельца 14.09, находка прогона того же дня).
+  // Сервисным клиентом: право на архив этого человека проверено выше, а машины,
+  // туры и карты закрыты политиками fleet/fuel, которых у кадровика может не быть
+  // (прогон 14.09b, C). Адресность держит сама функция — см. её шапку.
+  const released = await releaseEmployeeHoldings(
+    createAdminClient(),
+    orgId,
+    input.id,
+    session.userId,
+    todayIn(session.organization!.timezone),
+    t(resolveLocale(session.profile?.locale), "cardReturnedOnArchive"),
+  );
 
   await recordAuditEvent({
     organizationId: orgId,
@@ -476,10 +503,16 @@ export async function archiveEmployee(input: {
     entityType: "employee",
     entityId: input.id,
     action: "archived",
-    payload: { reason: input.reason ?? null },
+    // Счётчики — только реально изменённые строки; `failed` — что осталось за
+    // человеком, чтобы журнал не рапортовал возврат, которого не было.
+    payload: { reason: input.reason ?? null, released },
   });
+  await trackAction(session, "archiveEmployee", "ok");
   revalidatePath("/employees");
   revalidatePath(`/employees/${input.id}`);
+  // Архив уже стоит — не бросаем, а возвращаем, что не освободилось: экран
+  // должен сказать человеку, что машину или карту надо снять вручную.
+  return { notReleased: released.failed };
 }
 
 export async function restoreEmployee(input: { id: string }) {
@@ -492,7 +525,7 @@ export async function restoreEmployee(input: { id: string }) {
   // вручную через pq_headcount_overrides, а не хранением старой employed_until.
   const { error } = await supabase
     .from("employees")
-    .update({ archived_at: null, archived_by: null, archive_reason: null, employed_until: null })
+    .update({ archived_at: null, archived_by: null, archive_reason: null, employed_until: null, termination_type: null })
     .eq("id", input.id)
     .eq("organization_id", orgId);
   if (error) throw new Error(error.message);

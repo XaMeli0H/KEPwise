@@ -27,6 +27,24 @@ export interface PolicyLite {
  * Полисов на машину бывает два — старый и продлённый. Берём тот, что действует
  * дольше: у продлённого дата дальше, и именно он настоящий.
  */
+/**
+ * Статус для показа: истёкший полис не «активен», сколько бы ни лежало в
+ * колонке. Статус ведётся руками, и полис, кончившийся вчера, ещё неделю
+ * числится активным — реестр рисовал зелёное «Aktiv», пока карточка той же
+ * машины в ту же минуту писала «страховки нет» (находка 14.09). Правило здесь
+ * ровно то же, по которому живёт `coverageForVehicle`.
+ *
+ * Данные не трогаем: это только показ. Запись менять фоном нельзя — человек
+ * мог продлить полис и не успеть вписать новую дату.
+ */
+export function displayStatus(
+  policy: { status: "active" | "cancelled" | "expired"; expires_on?: string | null },
+  today: string,
+): "active" | "cancelled" | "expired" {
+  if (policy.status !== "active") return policy.status;
+  return policy.expires_on && policy.expires_on < today ? "expired" : "active";
+}
+
 export function coverageForVehicle<T extends PolicyLite>(
   policies: T[],
   vehicleId: string,

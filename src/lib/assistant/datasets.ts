@@ -178,10 +178,13 @@ export const DATASETS: Dataset[] = [
   {
     name: "ai.vacation_balance",
     module: "scheduling",
-    purpose: "Отпуск за текущий год: положено, использовано, остаток — то же число, что в карточке сотрудника.",
+    purpose:
+      "Отпуск за текущий год: полная годовая норма, поправка и сколько дней взято. ОСТАТОК И «ПОЛОЖЕНО» ЗДЕСЬ " +
+      "НЕ СЧИТАЮТСЯ (всегда null): правила отпуска — год ухода по BUrlG, праздники земли, рабочая суббота — " +
+      "живут в приложении. Об остатке не называй число: отправь в карточку сотрудника, там точное.",
     columns:
-      "employee text, year int, entitlement_full int, entitlement int (с учётом даты приёма), " +
-      "adjustment int, used int, remaining int",
+      "employee text, year int, entitlement_full int (годовая норма из карточки), entitlement int (всегда null), " +
+      "adjustment int, used int (будни пн–пт, без праздников и рабочей субботы — приблизительно), remaining int (всегда null)",
   },
   {
     name: "ai.tours",

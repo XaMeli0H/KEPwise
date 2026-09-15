@@ -6,6 +6,10 @@ import {
   extendedPeriodEnd,
   trialEndsAtFrom,
   TRIAL_DAYS,
+  zonedDayStart,
+  validUntilToIso,
+  validUntilFromIso,
+  validUntilForSave,
 } from "./access";
 
 const NOW = new Date("2026-07-24T12:00:00.000Z");
@@ -122,5 +126,61 @@ describe("extendedPeriodEnd", () => {
   });
   it("от текущего конца, если он в будущем (наращивание)", () => {
     expect(extendedPeriodEnd(iso(10), NOW, 30)).toBe(iso(40));
+  });
+});
+
+describe("«действует до» — дата включительно в поясе компании (QA 14.09, E6)", () => {
+  const BER = "Europe/Berlin";
+  const at = (iso: string) => new Date(iso);
+  const active = (end: string | null) => sub({ status: "active", current_period_end: end });
+
+  it("начало дня в поясе: лето UTC+2, зима UTC+1, дни перевода часов", () => {
+    expect(zonedDayStart("2026-10-14", BER).toISOString()).toBe("2026-10-13T22:00:00.000Z");
+    expect(zonedDayStart("2026-12-01", BER).toISOString()).toBe("2026-11-30T23:00:00.000Z");
+    expect(zonedDayStart("2026-03-29", BER).toISOString()).toBe("2026-03-28T23:00:00.000Z"); // переход на летнее
+    expect(zonedDayStart("2026-03-30", BER).toISOString()).toBe("2026-03-29T22:00:00.000Z");
+    expect(zonedDayStart("2026-10-25", BER).toISOString()).toBe("2026-10-24T22:00:00.000Z"); // переход на зимнее
+    expect(zonedDayStart("2026-10-26", BER).toISOString()).toBe("2026-10-25T23:00:00.000Z");
+    expect(zonedDayStart("2026-10-14", "Europe/London").toISOString()).toBe("2026-10-13T23:00:00.000Z");
+  });
+
+  it("круг: введённая дата возвращается той же датой", () => {
+    for (const d of ["2026-10-14", "2026-03-28", "2026-03-29", "2026-10-24", "2026-10-25", "2026-12-31", "2028-02-29"]) {
+      expect(validUntilFromIso(validUntilToIso(d, BER), BER)).toBe(d);
+      expect(validUntilFromIso(validUntilToIso(d, "Europe/Istanbul"), "Europe/Istanbul")).toBe(d);
+    }
+  });
+
+  it("весь день D — полный доступ; с 00:00 следующего дня — только чтение", () => {
+    const end = validUntilToIso("2026-10-14", BER);
+    expect(deriveBillingContext(active(end), at("2026-10-14T00:30:00+02:00")).accessLevel).toBe("full"); // бывшие 02:00
+    expect(deriveBillingContext(active(end), at("2026-10-14T23:59:59+02:00")).accessLevel).toBe("full");
+    expect(deriveBillingContext(active(end), at("2026-10-15T00:00:00+02:00")).accessLevel).toBe("read_only");
+  });
+
+  it("граница в день перевода часов: 25.10 длится 25 часов, доступ — все 25", () => {
+    const end = validUntilToIso("2026-10-25", BER);
+    expect(deriveBillingContext(active(end), at("2026-10-25T23:59:59+01:00")).accessLevel).toBe("full");
+    expect(deriveBillingContext(active(end), at("2026-10-26T00:00:00+01:00")).accessLevel).toBe("read_only");
+    const spring = validUntilToIso("2026-03-29", BER);
+    expect(deriveBillingContext(active(spring), at("2026-03-29T23:59:59+02:00")).accessLevel).toBe("full");
+    expect(deriveBillingContext(active(spring), at("2026-03-30T00:00:00+02:00")).accessLevel).toBe("read_only");
+  });
+
+  it("момент «+30 дней» — подпись показывает последний полный день", () => {
+    // Нажали в 14:37 по Берлину 14.09 → доступ до 14:37 14.10 → полный день — 13.10.
+    const end = extendedPeriodEnd(null, at("2026-09-14T14:37:00+02:00"), 30);
+    expect(validUntilFromIso(end, BER)).toBe("2026-10-13");
+    // Старые записи полуночью UTC (= 02:00 по Берлину) честно показываются днём раньше.
+    expect(validUntilFromIso("2026-10-14T00:00:00.000Z", BER)).toBe("2026-10-13");
+    expect(validUntilFromIso(null, BER)).toBe("");
+  });
+
+  it("сохранение: нетронутое поле не срезает момент до полуночи; изменённое — конец дня", () => {
+    const end = extendedPeriodEnd(null, at("2026-09-14T14:37:00+02:00"), 30);
+    expect(validUntilForSave("2026-10-13", end, BER)).toBe(end);
+    expect(validUntilForSave("2026-10-20", end, BER)).toBe("2026-10-20T22:00:00.000Z");
+    expect(validUntilForSave("", end, BER)).toBeNull();
+    expect(validUntilToIso("garbage", BER)).toBeNull();
   });
 });

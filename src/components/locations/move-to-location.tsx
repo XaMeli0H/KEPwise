@@ -4,7 +4,7 @@
 // Открывается из меню «⋯» карточки (последний пункт: редкое действие),
 // адрес `?move=1`; панель снизу через портал, как у Tourenplanung.
 // Подтверждение словами: что уедет вместе с объектом и что оборвётся.
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { moveEmployeeToLocation, moveVehicleToLocation } from "@/lib/actions/depots";
@@ -12,6 +12,8 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { tFormat } from "@/lib/i18n/messages";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
+
+const subscribeNoop = () => () => {};
 
 export function MoveToLocation({
   kind,
@@ -38,6 +40,9 @@ export function MoveToLocation({
   const current = locations.find((l) => l.id === currentId);
   const label = (l: DepotInfo) => depotLabel(l, t("depotHead"));
   const close = () => router.replace(basePath);
+  // Портал в document.body на сервере не отрисовать: без этой защиты страница
+  // с открытой панелью в адресе отдаёт React #419 и дорисовывается уже клиентом.
+  const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -47,6 +52,7 @@ export function MoveToLocation({
     };
   }, []);
 
+  if (!mounted) return null;
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60" onClick={close} role="dialog" aria-modal="true">
       <div

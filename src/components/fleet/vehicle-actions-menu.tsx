@@ -67,6 +67,11 @@ export function VehicleActionsMenu({
                 <AppIcon name="pencil" className="size-4.5 shrink-0" /> {t("editVehicle")}
               </Link>
             )}
+            {canEditFleet && (
+              <Link href={`${base}?status=1`} className={item} onClick={() => setOpen(false)}>
+                <AppIcon name="target" className="size-4.5 shrink-0" /> {t("changeStatus")}
+              </Link>
+            )}
             {canMove && (
               <Link href={`${base}?move=1`} className={`${item} border-t border-border`} onClick={() => setOpen(false)}>
                 <AppIcon name="grid" className="size-4.5 shrink-0" /> {t("locMoveTo")}

@@ -102,7 +102,7 @@ async function main() {
   } else {
     const { data, error } = await supabase
       .from("organizations")
-      .insert({ name: "GLS Pilot", vehicle_limit: 60, carrier: "GLS" })
+      .insert({ name: "GLS Pilot", vehicle_limit: 60, carrier: "GLS", federal_state: "BE" })
       .select("id")
       .single();
     if (error) throw error;
@@ -312,7 +312,7 @@ async function main() {
     if (!depotId) {
       const { data: dep, error: depErr } = await supabase
         .from("organizations")
-        .insert({ name: "Depot Süd", parent_id: orgId, timezone: "Europe/Berlin", vehicle_limit: 60, carrier: "GLS" })
+        .insert({ name: "Depot Süd", parent_id: orgId, timezone: "Europe/Berlin", vehicle_limit: 60, carrier: "GLS", federal_state: "BY" })
         .select("id")
         .single();
       if (depErr) throw depErr;
@@ -656,6 +656,11 @@ async function main() {
         has_fire_extinguisher: i % 3 !== 0,
         has_cargo_net: true,
         has_blaue_mappe: i % 5 !== 0,
+        has_warning_triangle: true,
+        has_first_aid_kit: i % 7 !== 0,
+        has_hand_truck: i % 2 === 0,
+        has_safety_shoes: i % 4 !== 0,
+        has_safety_vest: true,
       };
     });
 
@@ -1010,6 +1015,86 @@ async function main() {
       const { error: planErr } = await supabase.from("tour_plan_entries").insert(rows);
       if (planErr) throw planErr;
       console.log("Tourenplanung: Stammfahrer für", stammCount, "Touren, 3 FLEX, 1 Krankmeldung, 4 Planzeilen");
+    }
+  }
+
+  // ── Регламент обслуживания (143) ──────────────────────────────────────────
+  // Без сида оба новых экрана — регламент и блок в карточке машины — видно
+  // только пустыми, и проверить их живьём нечем. Точки отсчёта ставим НЕ всем:
+  // состояния «не задано» и «не применяется» должны быть на экране с первого
+  // дня, иначе их никто не проверяет.
+  const { count: servicePlanCount } = await supabase
+    .from("service_plan_items")
+    .select("*", { count: "exact", head: true })
+    .eq("company_id", orgId);
+
+  if (!servicePlanCount) {
+    const key = (v: string) => v.toLowerCase().replace(/[^a-z0-9äöüß]/gi, "");
+    const planRows = [
+      // Два поколения одной модели: рестайлинг — это диапазон годов, и у них
+      // разный интервал. Машина попадает в свой пункт по `vehicles.year`.
+      { make: "Mercedes-Benz", model: "Sprinter", title: "Zahnriemen", icon: "belt", interval_km: 150000, interval_months: null, year_from: 2019, year_to: null },
+      { make: "Mercedes-Benz", model: "Sprinter", title: "Zahnriemen", icon: "belt", interval_km: 120000, interval_months: null, year_from: null, year_to: 2018 },
+      { make: "Mercedes-Benz", model: "Sprinter", title: "Ölwechsel", icon: "oil", interval_km: 30000, interval_months: 12 },
+      { make: "Ford", model: "Transit", title: "Zahnriemen", icon: "belt", interval_km: 160000, interval_months: null },
+      { make: "Volkswagen", model: "Crafter", title: "Luftfilter", icon: "filter", interval_km: 60000, interval_months: null },
+    ].map((r) => ({
+      company_id: orgId,
+      year_from: null,
+      year_to: null,
+      ...r,
+      make_key: key(r.make),
+      model_key: key(r.model),
+      title_key: key(r.title),
+    }));
+    // Разнородных строк нет — ключи у всех одинаковые, можно пачкой.
+    const { data: planItems } = await supabase.from("service_plan_items").insert(planRows).select("id, model_key, title_key, year_from, year_to");
+
+    const { data: planVehicles } = await supabase
+      .from("vehicles")
+      .select("id, make, model, year, current_odometer")
+      .eq("organization_id", orgId)
+      .eq("is_archived", false);
+
+    const points: Record<string, unknown>[] = [];
+    for (const item of planItems ?? []) {
+      const mine = (planVehicles ?? []).filter((v) => {
+        if (key(v.model ?? "") !== item.model_key) return false;
+        if (item.year_from == null && item.year_to == null) return true;
+        if (v.year == null) return false;
+        if (item.year_from != null && v.year < item.year_from) return false;
+        if (item.year_to != null && v.year > item.year_to) return false;
+        return true;
+      });
+      mine.forEach((v, i) => {
+        // Каждая четвёртая машина остаётся «не заданной», каждая седьмая —
+        // «не применяется»: оба состояния должны быть видны на экране.
+        if (i % 4 === 3) return;
+        if (i % 7 === 6) {
+          points.push({
+            company_id: orgId,
+            vehicle_id: v.id,
+            item_id: item.id,
+            skipped_at: new Date().toISOString(),
+            skip_reason: "Kette statt Riemen",
+          });
+          return;
+        }
+        // Часть машин подводим близко к сроку, чтобы в ленте были и жёлтые, и
+        // красные строки, а не только зелёные.
+        const gap = [150000, 148500, 149800, 151000][i % 4];
+        points.push({
+          company_id: orgId,
+          vehicle_id: v.id,
+          item_id: item.id,
+          last_done_odometer: Math.max(0, (v.current_odometer ?? 0) - gap + 120000),
+          last_done_on: new Date(Date.now() - 400 * 86_400_000).toISOString().slice(0, 10),
+        });
+      });
+    }
+    if (points.length) {
+      await supabase.from("vehicle_service_points").insert(points);
+      console.log(`Inserted service plan: ${planRows.length} items, ${points.length} points`);
     }
   }
 

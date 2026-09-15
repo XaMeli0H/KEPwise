@@ -42,15 +42,24 @@ if (!member) {
 }
 const [userId, ownOrg] = member;
 
-// Таблицы с привязкой к организации: только их и имеет смысл проверять.
-const tenantTables = rows(`
-  select table_name from information_schema.columns
-  where table_schema = 'public' and column_name = 'organization_id'
-  order by table_name
-`).map((r) => r[0]);
+// Таблицы с привязкой к арендатору: только их и имеет смысл проверять.
+// Привязка бывает двух видов. `organization_id` — локация или компания;
+// `company_id` без `organization_id` — данные, общие для всей компании
+// (регламент обслуживания, 143). До 14.09 сторож искал только первую, и обе
+// таблицы регламента выпадали из проверки молча (qa/lessons.md, 14.09).
+const tenantColumns = new Map();
+for (const [table, column] of rows(`
+  select table_name, column_name from information_schema.columns
+  where table_schema = 'public' and column_name in ('organization_id', 'company_id')
+  order by table_name, column_name desc
+`)) {
+  // organization_id сортируется раньше company_id и выигрывает, если есть обе.
+  if (!tenantColumns.has(table)) tenantColumns.set(table, column);
+}
 
 const known = new Set(map.tables.map((t) => t.name));
-const checked = tenantTables.filter((t) => known.has(t));
+const checked = [...tenantColumns.keys()].filter((t) => known.has(t));
+const ownCompany = psql(`select coalesce(parent_id, id) from public.organizations where id = '${ownOrg}'`);
 
 const problems = [];
 
@@ -68,7 +77,9 @@ for (const table of checked) {
     problems.push(`${table}: запрос под сотрудником упал — ${String(e).split("\n")[0]}`);
     continue;
   }
-  const own = Number(psql(`select count(*) from public.${table} where organization_id = '${ownOrg}'`));
+  const column = tenantColumns.get(table);
+  const ownId = column === "company_id" ? ownCompany : ownOrg;
+  const own = Number(psql(`select count(*) from public.${table} where ${column} = '${ownId}'`));
   if (visible > own) {
     problems.push(`${table}: сотруднику видно ${visible} строк, своих у него ${own} — утечка между организациями`);
   }
@@ -86,7 +97,8 @@ for (const table of checked) {
   if (visible > 0) problems.push(`${table}: анонимному видно ${visible} строк`);
 }
 
-console.log(`Проверено таблиц с привязкой к организации: ${checked.length}`);
+const byCompany = checked.filter((t) => tenantColumns.get(t) === "company_id").length;
+console.log(`Проверено таблиц с привязкой к арендатору: ${checked.length} (из них только к компании: ${byCompany})`);
 if (problems.length) {
   console.error(`\n✗ Находок: ${problems.length}`);
   for (const p of problems) console.error("  " + p);

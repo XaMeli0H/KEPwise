@@ -9,8 +9,14 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { AppIcon } from "@/components/ui/app-icon";
 import { saveRepair, deleteRepair } from "@/lib/actions/maintenance";
-import type { Repair, RepairSeverity, RepairStatus } from "@/types/database";
+import type { Repair, RepairSeverity, RepairStatus, ServicePlanItem } from "@/types/database";
 import type { VehicleOption } from "@/lib/maintenance/query";
+import { itemAppliesTo, rangedItemsWithoutYear } from "@/lib/workshop/service-plan";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { localToday } from "@/lib/i18n/local-date";
+
+/** Машина для подбора пункта регламента, когда списка машин у формы нет. */
+type PlanVehicle = { id: string; make: string | null; model: string | null; year: number | null };
 
 export function RepairForm({
   vehicles,
@@ -19,15 +25,28 @@ export function RepairForm({
   defaultVehicleId,
   breakdown = false,
   partsCost: partsCostInitial,
+  servicePlanItems = [],
+  planVehicle,
+  today,
 }: {
   vehicles?: VehicleOption[];
+  /**
+   * Марка, модель и год машины для формы без списка машин — «машина сломалась» в
+   * карточке и правка ремонта. Без неё форма писала «регламента нет» под блоком
+   * регламента с двумя пунктами (прогон 14.09, A2).
+   */
+  planVehicle?: PlanVehicle;
+  /** Сегодня в поясе фирмы, с сервера. */
+  today?: string;
+  /** Регламент компании (143): закрытый ремонт двигает точку отсчёта пункта. */
+  servicePlanItems?: ServicePlanItem[];
   repair?: Repair;
   vehicleLabel?: string;
   defaultVehicleId?: string;
   breakdown?: boolean;
   partsCost?: number;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
   const editing = Boolean(repair);
@@ -44,7 +63,12 @@ export function RepairForm({
   const [laborCost, setLaborCost] = useState(repair?.labor_cost ? String(repair.labor_cost) : "");
   const [partsCost, setPartsCost] = useState(partsCostInitial ? String(partsCostInitial) : "");
   const [workWarrantyUntil, setWorkWarrantyUntil] = useState(repair?.work_warranty_until ?? "");
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [serviceItemId, setServiceItemId] = useState(repair?.service_item_id ?? "");
+  // Пробег и дата самого ремонта: от них закрытый ремонт ставит точку регламента.
+  // Без поля «по данным ремонта» означало «по пробегу дня закрытия» (A4).
+  const [odometer, setOdometer] = useState(repair?.odometer != null ? String(repair.odometer) : "");
+  const [occurredOn, setOccurredOn] = useState(repair?.occurred_on ?? today ?? localToday());
 
   const q = vehicleSearch.trim().toLowerCase();
   const vehicleOptions = (vehicles ?? []).filter((v) =>
@@ -63,7 +87,7 @@ export function RepairForm({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!vehicleId || !description.trim()) return;
-    setError(false);
+    setError(null);
     start(async () => {
       try {
         const id = await saveRepair({
@@ -73,6 +97,9 @@ export function RepairForm({
           severity,
           status,
           isService,
+          serviceItemId: serviceItemId || null,
+          odometer: odometer === "" ? null : Math.round(Number(odometer)),
+          occurredOn: occurredOn || undefined,
           laborCost: status === "done" ? Number(laborCost) || 0 : undefined,
           partsCost: status === "done" ? Number(partsCost) || 0 : undefined,
           workWarrantyUntil: workWarrantyUntil || null,
@@ -81,8 +108,8 @@ export function RepairForm({
         if (editing) router.push(`/maintenance/${id}`);
         else if (breakdown) router.push(`/fleet/${vehicleId}`);
         else router.push(`/maintenance/${id}`);
-      } catch {
-        setError(true);
+      } catch (e) {
+        setError(tError(errorCode(e)));
       }
     });
   };
@@ -93,8 +120,8 @@ export function RepairForm({
       try {
         await deleteRepair(repair.id);
         router.push(`/fleet/${repair.vehicle_id}?tab=repairs`);
-      } catch {
-        setError(true);
+      } catch (e) {
+        setError(tError(errorCode(e)));
       }
     });
   };
@@ -142,6 +169,32 @@ export function RepairForm({
           required
         />
       </label>
+
+      <div className="grid grid-cols-2 gap-3">
+        <label className={label}>
+          {t("repairDate")}
+          <input
+            type="date"
+            value={occurredOn}
+            onChange={(e) => setOccurredOn(e.target.value)}
+            className={field}
+            required
+          />
+        </label>
+        <label className={label}>
+          {t("odometer")}, {t("km")}
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            step={1}
+            value={odometer}
+            onChange={(e) => setOdometer(e.target.value)}
+            placeholder="—"
+            className={field}
+          />
+        </label>
+      </div>
 
       <div className={label}>
         {t("repairSeverity")}
@@ -218,7 +271,54 @@ export function RepairForm({
         <AppIcon name="wrench" className="size-4" /> {t("repairIsService")}
       </label>
 
-      {error && <p className="text-xs text-danger">{t("repairNone")}</p>}
+      {/* Пункт регламента (143): закрытие ремонта двигает точку отсчёта. У модели
+          без регламента поле не показываем пустым — вместо него строка-подсказка.
+          Уже выбранный пункт показываем всегда, даже архивный: иначе форма молча
+          обнулила бы его при сохранении. */}
+      {(() => {
+        const found = (vehicles ?? []).find((x) => x.id === vehicleId);
+        const v: PlanVehicle | undefined = found
+          ? { id: found.id, make: found.make, model: found.model, year: found.year }
+          : planVehicle && planVehicle.id === vehicleId
+            ? planVehicle
+            : undefined;
+        // Машина ещё не выбрана (пустая компания на /maintenance/new) — про
+        // регламент молчим: «для этой модели нет» здесь было бы о модели, которой нет.
+        if (!v && !serviceItemId) return null;
+        const lite = v ? { id: v.id, make: v.make, model: v.model, year: v.year, current_odometer: 0 } : null;
+        const options = servicePlanItems.filter(
+          (i) => (lite ? itemAppliesTo(i, lite) : false) || i.id === serviceItemId,
+        );
+        if (options.length === 0) {
+          const noYear = lite ? rangedItemsWithoutYear(servicePlanItems, lite) : 0;
+          return (
+            <p className="text-xs text-muted-foreground">
+              {noYear > 0
+                ? t("servicePlanVehicleNoYear").replace("{n}", String(noYear))
+                : t("servicePlanNoneForModel")}
+            </p>
+          );
+        }
+        return (
+          <label className="block text-sm">
+            <span className="mb-1 block text-muted-foreground">{t("repairServiceItem")}</span>
+            <select value={serviceItemId} onChange={(e) => setServiceItemId(e.target.value)} className={field}>
+              <option value="">—</option>
+              {options.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.title}
+                  {i.archived_at ? ` · ${t("archivedLabel")}` : ""}
+                </option>
+              ))}
+            </select>
+            {serviceItemId && (
+              <span className="mt-1 block text-xs text-muted-foreground">{t("repairOdometerHint")}</span>
+            )}
+          </label>
+        );
+      })()}
+
+      {error && <p className="text-xs text-danger">{error}</p>}
       <button
         type="submit"
         disabled={pending}

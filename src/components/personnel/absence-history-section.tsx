@@ -25,13 +25,16 @@ export function AbsenceHistorySection({
   history,
   locale,
   week,
+  holidays,
 }: {
   history: Absence[];
   locale: Locale;
   /** Дни отпуска по настройке компании (134). */
   week?: VacationWeek;
+  /** Праздники земли (148), ISO-даты — из отпуска не списываются. */
+  holidays?: string[];
 }) {
-  const years = absenceYears(history, week);
+  const years = absenceYears(history, week, new Set(holidays));
 
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">

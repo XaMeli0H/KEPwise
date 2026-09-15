@@ -12,7 +12,8 @@ export function CreateOrgForm() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
-  const [limit, setLimit] = useState("35");
+  // Машин в тарифе — стартовое число для счёта, не потолок (лимита по машинам нет).
+  const [billable, setBillable] = useState("5");
   const [carrier, setCarrier] = useState("GLS");
   const [pending, start] = useGuardedSubmit();
   const [error, setError] = useState("");
@@ -51,7 +52,7 @@ export function CreateOrgForm() {
         start(async () => {
           const res = await createOrganization({
             name,
-            vehicleLimit: Number(limit) || 35,
+            billableVehicles: Number(billable) || 5,
             ownerEmail: ownerEmail.trim(),
             carrier: carrier.trim() || undefined,
           });
@@ -63,7 +64,7 @@ export function CreateOrgForm() {
           setOpen(false);
           setName("");
           setOwnerEmail("");
-          setLimit("35");
+          setBillable("5");
           setCarrier("GLS");
           setSentTo(invited);
         });
@@ -84,8 +85,8 @@ export function CreateOrgForm() {
         <p className="mt-1 text-xs text-muted-foreground">{t("carrierHint")}</p>
       </div>
       <div>
-        <label className="text-xs text-muted-foreground">{t("vehicleLimit")}</label>
-        <input type="number" min={1} className={field} value={limit} onChange={(e) => setLimit(e.target.value)} />
+        <label className="text-xs text-muted-foreground">{t("subBillableVehicles")}</label>
+        <input type="number" min={0} className={field} value={billable} onChange={(e) => setBillable(e.target.value)} />
       </div>
       {error && <p className="text-xs text-danger">{error}</p>}
       <div className="flex gap-2">

@@ -6,6 +6,7 @@ import { getOrgSecret, orgSecretConfigured } from "@/lib/platform/secrets";
 import { sketchForView } from "@/components/fleet/van-sketch/paths";
 import { zoneLabelKey } from "@/lib/fleet/damage-marks";
 import type { ExtractedPart } from "./extract";
+import type { ImportHint } from "./schema";
 import type {
   AnalyzeResult,
   VehicleCandidate,
@@ -305,9 +306,24 @@ export interface ImportTokenUsage {
   cacheCreationTokens: number;
 }
 
+/**
+ * Человек сказал, что в файле. Без этого модель выбирает корзину сама, и файл
+ * «фамилии + даты» одинаково похож на список сотрудников с датой приёма и на
+ * отпуска — 14.09 отпускной файл так и загрузился «пальцем в небо».
+ */
+function hintText(hint: ImportHint): string {
+  const base = `The user states this file contains ONLY "${hint}". Put every data row into the "${hint}" array and leave all other arrays EMPTY, even if a row looks like something else.`;
+  if (hint === "leaves") {
+    return `${base}
+Leave-file specifics: names may be written "Last First" or "First Last" — copy them as written into employee_ref. A year/month grid (rows = people, columns = days, cells marked U/Urlaub/X/K) means one leave per contiguous run of marked days: starts_on = first marked day, ends_on = last; K/Krank runs are NOT leaves — skip them and mention in notes. If only a start and a number of days is given, compute ends_on.`;
+  }
+  return base;
+}
+
 export async function analyze(
   parts: ExtractedPart[],
   organizationId: string,
+  hint?: ImportHint | null,
 ): Promise<AnalyzeResult & { tokens: ImportTokenUsage; model: string }> {
   const apiKey = await getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
@@ -337,6 +353,7 @@ export async function analyze(
       });
     }
   }
+  if (hint) userContent.push({ type: "text", text: hintText(hint) });
   userContent.push({ type: "text", text: "Extract the data from all files and call report_data." });
 
   const model = await getFeatureModel("import");

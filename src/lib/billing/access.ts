@@ -2,6 +2,7 @@
 // момента выводим AccessLevel и флаги. Вся математика в UTC. Персистентный статус двигает
 // cron (subscriptions-sweep); здесь считаем ЗАЩИТНО — верно даже до прогона cron.
 import type { BillingContext, Subscription } from "@/types/database";
+import { DEFAULT_TIMEZONE, dateIn, tzOffsetMinutes } from "@/lib/i18n/datetime";
 
 // Длина триала по умолчанию (переопределяется датой trial_ends_at на строке).
 export const TRIAL_DAYS = 30;
@@ -113,4 +114,69 @@ export function extendedPeriodEnd(
 export function trialEndsAtFrom(createdIso: string | null | undefined): string {
   const base = ms(createdIso) ?? Date.now();
   return new Date(base + TRIAL_DAYS * DAY_MS).toISOString();
+}
+
+// ── «Действует до» как дата включительно ─────────────────────────────────────
+//
+// В базе конец периода/триала — МОМЕНТ (timestamptz), и гейт выше закрывает запись
+// при now >= момент. Человек же пишет и читает ДАТУ: немецкое «gültig bis 14.10»
+// значит «весь день 14.10». До 15.09 дата из кабинета ложилась полуночью UTC, и
+// в Берлине запись закрывалась в 02:00 того самого дня, который экран называл
+// последним. Теперь дата D хранится как начало дня D+1 в поясе компании, а
+// обратно показывается последний ПОЛНЫЙ день доступа.
+
+function tzOr(tz: string | null | undefined): string {
+  return tz && tz.trim() ? tz : DEFAULT_TIMEZONE;
+}
+
+/** YYYY-MM-DD ± n дней (календарно, без поясов). */
+function shiftDate(dateIso: string, n: number): string {
+  const [y, m, d] = dateIso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/** Момент начала календарного дня `dateIso` (00:00) в поясе `tz`. */
+export function zonedDayStart(dateIso: string, tz?: string | null): Date {
+  const zone = tzOr(tz);
+  const [y, m, d] = dateIso.split("-").map(Number);
+  const wall = Date.UTC(y, m - 1, d);
+  // Две итерации: смещение берём в самом искомом моменте, а не в полночи UTC —
+  // иначе в день перевода часов промахнёмся на час. Европейские переводы идут
+  // в 01:00–03:00, так что полночь существует всегда.
+  let t = wall - tzOffsetMinutes(zone, new Date(wall)) * 60_000;
+  t = wall - tzOffsetMinutes(zone, new Date(t)) * 60_000;
+  return new Date(t);
+}
+
+/** Дата из поля «действует до D» → момент конца доступа: начало D+1 в поясе компании. */
+export function validUntilToIso(dateInput: string, tz?: string | null): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateInput)) return null;
+  return zonedDayStart(shiftDate(dateInput, 1), tz).toISOString();
+}
+
+/**
+ * Момент конца доступа → последний ПОЛНЫЙ день доступа в поясе компании.
+ * Для даты из кабинета это ровно введённая дата; для «+30 дней» от 14:37 — день
+ * накануне, потому что в сам тот день запись закроется в 14:37.
+ */
+export function validUntilFromIso(iso: string | null | undefined, tz?: string | null): string {
+  if (!iso) return "";
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return "";
+  return shiftDate(dateIn(iso, tzOr(tz)), -1);
+}
+
+/**
+ * Что сохранить из поля даты. Поле не трогали (показывает ту же дату, что и
+ * хранимый момент) — возвращаем момент как есть: иначе сохранение карточки
+ * срезало бы «+30 дней от 14:37» до полуночи. Пусто — null.
+ */
+export function validUntilForSave(
+  dateInput: string,
+  originalIso: string | null | undefined,
+  tz?: string | null,
+): string | null {
+  if (!dateInput) return null;
+  if (originalIso && validUntilFromIso(originalIso, tz) === dateInput) return originalIso;
+  return validUntilToIso(dateInput, tz);
 }

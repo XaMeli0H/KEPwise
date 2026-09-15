@@ -7,6 +7,7 @@
 
 import { useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { AppIcon } from "@/components/ui/app-icon";
 import {
   saveTelematicsMapping,
@@ -156,7 +157,7 @@ export function TelematicsForm({
 
   const [map, setMap] = useState(mapping);
   const [mapSaving, startMapSaving] = useTransition();
-  const [mapMsg, setMapMsg] = useState<"ok" | "error" | null>(null);
+  const [mapMsg, setMapMsg] = useState<string | null>(null);
 
   const [syncing, startSyncing] = useTransition();
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
@@ -320,22 +321,28 @@ export function TelematicsForm({
             onClick={() => {
               setSaveMsg(null);
               startSaving(async () => {
-                const r = await saveTelematicsSettings({
-                  provider,
-                  enabled,
-                  baseUrl,
-                  server,
-                  database,
-                  username,
-                  password,
-                  appId,
-                  apiKey,
-                });
-                setSaveMsg(r.ok ? "ok" : (r.error ?? "error"));
-                if (r.ok) {
-                  setUsername("");
-                  setPassword("");
-                  setAppId("");
+                // Отказ гарда (нет права, подписка) приходит исключением — без
+                // catch кнопка просто переставала крутиться, и всё.
+                try {
+                  const r = await saveTelematicsSettings({
+                    provider,
+                    enabled,
+                    baseUrl,
+                    server,
+                    database,
+                    username,
+                    password,
+                    appId,
+                    apiKey,
+                  });
+                  setSaveMsg(r.ok ? "ok" : (r.error ?? "error"));
+                  if (r.ok) {
+                    setUsername("");
+                    setPassword("");
+                    setAppId("");
+                  }
+                } catch (e) {
+                  setSaveMsg(errorCode(e) ?? "error");
                 }
               });
             }}
@@ -361,7 +368,11 @@ export function TelematicsForm({
               onClick={() => {
                 setTestResult(null);
                 startTesting(async () => {
-                  setTestResult(await testTelematicsConnection());
+                  try {
+                    setTestResult(await testTelematicsConnection());
+                  } catch (e) {
+                    setTestResult({ ok: false, message: tError(errorCode(e)), vehicles: [] });
+                  }
                 });
               }}
               className={btnCls}
@@ -430,14 +441,18 @@ export function TelematicsForm({
                   onClick={() => {
                     setMapMsg(null);
                     startMapSaving(async () => {
-                      const r = await saveTelematicsMapping(
-                        vehicles.map((v) => ({
-                          vehicleId: v.id,
-                          externalId: map[v.id]?.externalId ?? "",
-                          externalName: map[v.id]?.externalName ?? "",
-                        })),
-                      );
-                      setMapMsg(r.ok ? "ok" : "error");
+                      try {
+                        const r = await saveTelematicsMapping(
+                          vehicles.map((v) => ({
+                            vehicleId: v.id,
+                            externalId: map[v.id]?.externalId ?? "",
+                            externalName: map[v.id]?.externalName ?? "",
+                          })),
+                        );
+                        setMapMsg(r.ok ? "ok" : (r.error ?? "error"));
+                      } catch (e) {
+                        setMapMsg(errorCode(e) ?? "error");
+                      }
                     });
                   }}
                   className={btnCls}
@@ -445,7 +460,7 @@ export function TelematicsForm({
                   {t("save")}
                 </button>
                 {mapMsg === "ok" && <span className="text-sm text-success">✓</span>}
-                {mapMsg === "error" && <span className="text-sm text-danger">{t("error")}</span>}
+                {mapMsg && mapMsg !== "ok" && <span className="text-sm text-danger">{tError(mapMsg)}</span>}
               </div>
             )}
           </section>
@@ -467,13 +482,17 @@ export function TelematicsForm({
                 onClick={() => {
                   setSyncMsg(null);
                   startSyncing(async () => {
-                    const r = await syncTelematicsNow();
-                    if (r.ok) {
-                      setSyncMsg(t("telemSyncOkMsg").replace("{updated}", String(r.updated)));
-                    } else if (r.error === "telemRateLimit") {
-                      setSyncMsg(t("telemRateLimitMsg"));
-                    } else {
-                      setSyncMsg(`${t("error")}${r.message ? `: ${r.message}` : ""}`);
+                    try {
+                      const r = await syncTelematicsNow();
+                      if (r.ok) {
+                        setSyncMsg(t("telemSyncOkMsg").replace("{updated}", String(r.updated)));
+                      } else if (r.error === "telemRateLimit") {
+                        setSyncMsg(t("telemRateLimitMsg"));
+                      } else {
+                        setSyncMsg(`${t("error")}${r.message ? `: ${r.message}` : ""}`);
+                      }
+                    } catch (e) {
+                      setSyncMsg(tError(errorCode(e)));
                     }
                   });
                 }}

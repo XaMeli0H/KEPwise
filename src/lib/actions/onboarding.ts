@@ -2,7 +2,8 @@
 
 // Настройка приёма на работу: чек-листы компании в две колонки.
 //
-// Это правила, а не работа с конкретным человеком, поэтому право — админское.
+// Это правила, а не работа с конкретным человеком: право — «Чек-лист приёма»
+// (145) или админ.
 // Удалить можно всё, включая пункты шаблона: у компании свой процесс, и спорить
 // с ним бессмысленно. Кнопка «вернуть исходный набор» существует ровно затем,
 // чтобы удаление было не страшным.
@@ -14,14 +15,28 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
-import { assertCanWrite, getSessionContext, isAdmin } from "@/lib/auth/session";
+import { assertCanWrite, canEditModule, getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { explainDbError } from "./explain-error";
 import type { OnboardingGroup } from "@/lib/personnel/onboarding-items";
 
+// Гард раздела (B2, прогон 14.09): админ ИЛИ право «Чек-лист приёма: изменять». Раньше тут
+// стоял только админ, а страница уже пускала по праву — человек получал отказ
+// сразу после выдачи. `canEditModule` включает админа и гейт подписки; когда
+// дело в подписке, причину называем ею.
 async function requireAdmin() {
   const session = await getSessionContext();
-  if (!session || !isAdmin(session) || !session.organization) throw new ActionError("Forbidden");
-  assertCanWrite(session);
+  if (!session?.organization) throw new ActionError("Forbidden");
+  if (!canEditModule(session, "onboarding")) {
+    assertCanWrite(session);
+    throw new ActionError("Forbidden");
+  }
+  return session;
+}
+
+/** Чтение раздела: просмотра достаточно (админ видит всё). */
+async function requireView() {
+  const session = await getSessionContext();
+  if (!session?.organization || !hasModuleAccess(session, "onboarding")) throw new ActionError("Forbidden");
   return session;
 }
 
@@ -168,7 +183,7 @@ export async function reorderOnboardingItem(input: { id: string; direction: "up"
  * карточек исчезнет, и человек должен понимать масштаб.
  */
 export async function countOnboardingItemUsage(itemId: string): Promise<number> {
-  const session = await requireAdmin();
+  const session = await requireView();
   const supabase = await createClient();
   const orgId = session.organization!.id;
 

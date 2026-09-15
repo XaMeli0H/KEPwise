@@ -4,7 +4,7 @@
 // конфигуратор пунктов, без должностей, ответственных и сроков.
 import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
-import { getSessionContext, isAdmin, canWrite } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, canWrite, canEditModule, hasModuleAccess } from "@/lib/auth/session";
 import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { OnboardingItemsForm } from "@/components/personnel/onboarding-items-form";
@@ -14,9 +14,11 @@ export default async function OnboardingSettingsPage() {
   if (!session?.organization) redirect("/login");
   // Правила приёма — админское дело: это устройство процесса, а не работа с
   // конкретным человеком.
-  if (!isAdmin(session)) redirect(homePath(session));
+  if (!isAdmin(session) && !hasModuleAccess(session, "onboarding")) redirect(homePath(session));
   // Только чтение (подписка): кнопки «Сохранить» вели к отказу гарда.
   const readOnly = !canWrite(session);
+  // Право «просмотр» показывает пункты, но кнопки закрыты (B3).
+  const canEdit = !readOnly && canEditModule(session, "onboarding");
 
   const locale = resolveLocale(session.profile?.locale);
   const items = await getOnboardingItems(session.organization.id);
@@ -30,7 +32,10 @@ export default async function OnboardingSettingsPage() {
           {t(locale, "billingReadOnlyBanner")}
         </p>
       )}
-      <fieldset disabled={readOnly} className="contents">
+      {!readOnly && !canEdit && (
+        <p className="mb-3 text-sm text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
+      )}
+      <fieldset disabled={!canEdit} className="contents">
         <OnboardingItemsForm items={items} />
       </fieldset>
     </div>

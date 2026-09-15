@@ -19,6 +19,9 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
 
 export function MemberAccessForm({
+  canEdit = true,
+  lockedReason,
+  viewerIsAdmin = false,
   member,
   viewerIsOwner,
   email,
@@ -26,6 +29,18 @@ export function MemberAccessForm({
   depots = [],
   depotIds = [],
 }: {
+  /**
+   * Можно ли менять этого человека (B3/149): без права «изменять», на своей
+   * строке и на админе у не-админа — только просмотр, без кнопок.
+   */
+  canEdit?: boolean;
+  /** Ключ словаря: почему строка закрыта (своя, админ, владелец). */
+  lockedReason?: string;
+  /**
+   * Почта входа и сброс 2FA — только админу: это ключи к чужому аккаунту, и
+   * лимитом выдачи их не ограничить (прогон 14.09, захват аккаунта).
+   */
+  viewerIsAdmin?: boolean;
   member: OrganizationMember;
   viewerIsOwner: boolean;
   email?: string;
@@ -39,7 +54,10 @@ export function MemberAccessForm({
   const [pending, start] = useTransition();
   const [access, setAccess] = useState<ModuleAccess>(member.module_access ?? {});
   const [mine, setMine] = useState<string[]>(depotIds);
-  const [depotError, setDepotError] = useState("");
+  // Ошибка любого действия формы — показываем всегда, а не только в блоке
+  // локаций: в компании с одной локацией отказ «выдать больше, чем есть» был
+  // не виден вовсе (B5).
+  const [error, setError] = useState("");
   const [twoFaReset, setTwoFaReset] = useState(false);
   const [inviteResent, setInviteResent] = useState(false);
   const [inviteError, setInviteError] = useState("");
@@ -48,26 +66,47 @@ export function MemberAccessForm({
   // Каждое изменение сразу сохраняется на сервере (как и раньше). Депо
   // уходят тем же вызовом: права и доступ к депо — одна функция базы.
   function apply(next: ModuleAccess, nextDepots: string[] = mine) {
+    const prevAccess = access;
+    const prevDepots = mine;
+    setError("");
     setAccess(next);
+    setMine(nextDepots);
     start(async () => {
       try {
         await updateMemberAccess(member.id, next, nextDepots);
       } catch (e) {
+        // Отказ — вернуть селекты к сохранённому: иначе до перезагрузки экран
+        // показывает право, которого у человека нет (B5).
+        setAccess(prevAccess);
+        setMine(prevDepots);
         // errorCode читает digest: в проде message стёрт (ActionError, 11.09).
-        setDepotError(tError(errorCode(e)));
+        setError(tError(errorCode(e)));
+      }
+    });
+  }
+
+  /** Действие с ответом `{ ok, error }` или исключением — причина словами. */
+  function runAction(fn: () => Promise<{ ok: boolean; error?: string } | void>, onOk?: () => void) {
+    setError("");
+    start(async () => {
+      try {
+        const res = await fn();
+        if (res && !res.ok) setError(t(reportActionError(res.error)));
+        else onOk?.();
+      } catch (e) {
+        setError(tError(errorCode(e)));
       }
     });
   }
 
   function toggleDepot(id: string, on: boolean) {
-    setDepotError("");
+    setError("");
     const next = on ? [...new Set([...mine, id])] : mine.filter((d) => d !== id);
     // Последнее депо снять нельзя: без единого депо человек не входит никуда.
     if (next.length === 0) {
-      setDepotError(t("depotAtLeastOne"));
+      setError(t("depotAtLeastOne"));
       return;
     }
-    setMine(next);
     apply(access, next);
   }
 
@@ -86,6 +125,16 @@ export function MemberAccessForm({
           ★ {t("owner")}
         </span>
         <p className="mt-2 text-xs text-muted-foreground">{t("ownerFullAccess")}</p>
+      </div>
+    );
+  }
+
+  // Только просмотр: права видны, кнопок нет, причина одной строкой.
+  if (!canEdit) {
+    return (
+      <div className="space-y-2">
+        {lockedReason && <p className="text-xs text-muted-foreground">{t(lockedReason)}</p>}
+        <ModuleAccessPicker value={access} onChange={() => {}} disabled />
       </div>
     );
   }
@@ -115,9 +164,9 @@ export function MemberAccessForm({
               ))}
             </div>
           )}
-          {depotError && <p className="mt-1 text-xs text-danger">{depotError}</p>}
         </div>
       )}
+      {error && <p className="text-xs text-danger">{error}</p>}
 
       {viewerIsOwner && (
         <label className="flex items-center justify-between gap-3 border-t border-border pt-3 text-sm font-medium">
@@ -133,12 +182,16 @@ export function MemberAccessForm({
       )}
 
       <div className="space-y-2 border-t border-border pt-3">
-        <CredentialField
-          label={t("accountEmail")}
-          type="email"
-          initial={email ?? ""}
-          action={(v) => changeMemberEmail(member.id, v)}
-        />
+        {viewerIsAdmin ? (
+          <CredentialField
+            label={t("accountEmail")}
+            type="email"
+            initial={email ?? ""}
+            action={(v) => changeMemberEmail(member.id, v)}
+          />
+        ) : (
+          email && <p className="text-xs text-muted-foreground">{t("accountEmail")}: {email}</p>
+        )}
         {inviteAccepted ? (
           <p className="text-xs text-muted-foreground">{t("forgotPasswordSelfHint")}</p>
         ) : (
@@ -168,39 +221,39 @@ export function MemberAccessForm({
           <button
             type="button"
             disabled={pending}
-            onClick={() => start(() => setMemberActive(member.id, false))}
+            onClick={() => runAction(() => setMemberActive(member.id, false))}
             className="text-xs text-muted-foreground hover:underline disabled:opacity-50"
           >
             {t("deactivate")}
           </button>
           {/* Потерян телефон: сброс факторов, при следующем заходе в раздел — настройка заново. */}
+          {viewerIsAdmin && (
           <button
             type="button"
             disabled={pending || twoFaReset}
             onClick={async () => {
               if (!(await confirm(t("twoFaResetConfirm")))) return;
-              start(async () => {
-                const res = await resetMemberTwoFa(member.id);
-                if (res.ok) setTwoFaReset(true);
-              });
+              runAction(() => resetMemberTwoFa(member.id), () => setTwoFaReset(true));
             }}
             className="text-xs text-muted-foreground hover:underline disabled:opacity-50"
           >
             {twoFaReset ? `✓ ${t("twoFaResetDone")}` : t("twoFaReset")}
           </button>
+          )}
+          {/* Удаление сносит аккаунт — только админ (15.09); отключить может и держатель права. */}
+          {viewerIsAdmin && (
           <button
             type="button"
             disabled={pending}
             onClick={async () => {
               if (!(await confirm(t("deleteAccountConfirm")))) return;
-              start(async () => {
-                await deleteMember(member.id);
-              });
+              runAction(() => deleteMember(member.id));
             }}
             className="text-xs text-danger hover:underline disabled:opacity-50"
           >
             {t("deleteAccount")}
           </button>
+          )}
         </div>
       </div>
       {dialog}

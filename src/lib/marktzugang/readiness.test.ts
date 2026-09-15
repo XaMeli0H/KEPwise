@@ -124,45 +124,44 @@ describe("buildReadinessInput", () => {
     bnetza_provisional_until: null,
   };
 
-  it("лицензии GüKG/EU и контроль BALM нужны только при авто >3,5 т; остальное — всегда", () => {
+  it("EU-лицензия нужна только при авто >3,5 т; остальное — всегда", () => {
     const result = buildReadinessInput({
       unknownCount: 0,
       nachweiseData: { documents: [], gueterkraftRequired: false },
       profile,
       today: TODAY,
     });
-    expect(result.nachweise.guekg_erlaubnis).toBe("not_required");
     expect(result.nachweise.eu_lizenz).toBe("not_required");
-    expect(result.nachweise.balm_kontrolle).toBe("not_required");
     expect(result.nachweise.gewerbeanmeldung).toBe("missing");
-    expect(result.nachweise.gefahrgut_beauftragter).toBe("missing");
+    expect(result.nachweise.ihk).toBe("missing");
   });
 
   it("с тяжёлым парком лицензия обязательна и считается по своему сроку", () => {
     const result = buildReadinessInput({
       unknownCount: 0,
       nachweiseData: {
-        documents: [{ doc_type: "guekg_erlaubnis", issued_on: "2024-01-01", valid_until: "2029-01-01", created_at: "2024-01-01T00:00:00+00:00" }],
+        documents: [{ doc_type: "eu_lizenz", issued_on: "2024-01-01", valid_until: "2029-01-01", created_at: "2024-01-01T00:00:00+00:00" }],
         gueterkraftRequired: true,
       },
       profile,
       today: TODAY,
     });
-    expect(result.nachweise.guekg_erlaubnis).toBe("ok");
-    expect(result.nachweise.eu_lizenz).toBe("missing");
+    expect(result.nachweise.eu_lizenz).toBe("ok");
+    // Остальные обязательные позиции без документа — missing.
+    expect(result.nachweise.bonitaet).toBe("missing");
   });
 
   it("«gibts nicht» закрывает позицию без файла — not_required", () => {
     const result = buildReadinessInput({
       unknownCount: 0,
       nachweiseData: {
-        documents: [{ doc_type: "gefahrgut_beauftragter", issued_on: TODAY, valid_until: null, state: "not_applicable", created_at: `${TODAY}T00:00:00+00:00` }],
+        documents: [{ doc_type: "ihk", issued_on: TODAY, valid_until: null, state: "not_applicable", created_at: `${TODAY}T00:00:00+00:00` }],
         gueterkraftRequired: false,
       },
       profile,
       today: TODAY,
     });
-    expect(result.nachweise.gefahrgut_beauftragter).toBe("not_required");
+    expect(result.nachweise.ihk).toBe("not_required");
   });
 
   it("без профиля считает его незаполненным, заявление неподанным, BNetzA-позиции не требует", () => {
@@ -177,7 +176,7 @@ describe("buildReadinessInput", () => {
     expect(result.profileComplete).toBe(false);
     expect(result.registration.status).toBe("not_submitted");
     expect(result.nachweise.bnetza).toBe("not_required");
-    expect(result.nachweise.bnetza_kontrolle).toBe("not_required");
+    expect(result.nachweise.bnetza).toBe("not_required");
   });
 });
 

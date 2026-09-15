@@ -36,7 +36,7 @@ export default async function RepairDetailPage({
   const data = await getRepair(session.organization.id, id);
   if (!data) notFound();
 
-  const { repair, parts, vehicle, total } = data;
+  const { repair, parts, vehicle, total, serviceItem } = data;
   const today = todayIn(session.organization.timezone);
   const warranty = vehicle ? isUnderWarranty(vehicle.warranty_expires_at ?? null, today) : false;
   const canEdit = canEditModule(session, "maintenance");
@@ -149,6 +149,20 @@ export default async function RepairDetailPage({
         {repair.invoice_number && (
           <p className="text-muted-foreground">
             {t(locale, "repairInvoice")}: {repair.invoice_number}
+          </p>
+        )}
+        {repair.odometer != null && (
+          <p className="text-muted-foreground">
+            {t(locale, "odometer")}: {formatNumber(repair.odometer, locale)} {t(locale, "km")}
+          </p>
+        )}
+        {/* Пункт регламента: от него закрытый ремонт ставит точку отсчёта (143).
+            Виден здесь, чтобы ошибку в выборе пункта было где заметить. */}
+        {serviceItem && (
+          <p className="text-muted-foreground">
+            <AppIcon name="belt" className="inline size-3.5 -translate-y-px" /> {t(locale, "repairServiceItem")}:{" "}
+            {serviceItem.title}
+            {serviceItem.archived_at ? ` · ${t(locale, "archivedLabel")}` : ""}
           </p>
         )}
       </section>

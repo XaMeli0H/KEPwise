@@ -4,7 +4,9 @@ import { redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { canWrite, getSessionContext, isAdmin, isOwner } from "@/lib/auth/session";
+import { canWrite, canEditModule, getSessionContext, isAdmin, isOwner, hasModuleAccess } from "@/lib/auth/session";
+import { explainDbError } from "@/lib/actions/explain-error";
+import { checkTarget } from "@/lib/team/grant-limits";
 import { ReactivateMemberButton } from "@/components/team/reactivate-member-button";
 import { MemberAccessForm } from "@/components/team/member-access-form";
 import { AddAccountForm } from "@/components/team/add-account-form";
@@ -16,7 +18,7 @@ import type { OrganizationMember, Profile } from "@/types/database";
 export default async function TeamSettingsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session)) redirect(homePath(session));
+  if (!isAdmin(session) && !hasModuleAccess(session, "team")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
 
   const supabase = await createClient();
@@ -57,9 +59,31 @@ export default async function TeamSettingsPage() {
   // для действий берётся из активного депо, если он там есть, иначе первая.
   const depotIds = session.depots.map((d) => d.id);
   const { data: companyRows, error: companyErr } = await supabase.rpc("company_members", { p_company: session.company!.id });
-  // Отказ функции (нет прав на компанию) — не «в компании никого», а ошибка.
-  if (companyErr) throw new Error(companyErr.message);
+  // Отказ функции (нет прав на компанию) — не «в компании никого», но и не 500:
+  // человек должен прочитать, в чём дело (B1, прогон 14.09).
+  if (companyErr) {
+    console.error("[settings/team] company_members:", companyErr.message);
+    const reason = explainDbError(companyErr, "errTeamLoadFailed");
+    return (
+      <div>
+        <h1 className="mb-4 text-xl font-semibold">{t(locale, "team")}</h1>
+        <p className="rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">
+          {t(locale, reason === "errNoRightsHere" ? "errNoRightsHere" : "errTeamLoadFailed")}
+        </p>
+      </div>
+    );
+  }
   const readOnly = !canWrite(session);
+  // Право «просмотр» открывает список, но не правку (B3). Админ — всегда правка.
+  const canEdit = !readOnly && canEditModule(session, "team");
+  const full = isAdmin(session);
+  const myDepots = session.depots.map((d) => d.id);
+  // Строка, которую не-админ не трогает (149): себя, владельца, админа.
+  const lockOf = (m: { user_id: string; is_owner: boolean; module_access: OrganizationMember["module_access"]; depotIds: string[] }) =>
+    checkTarget(
+      { userId: session.userId, depotIds: myDepots, full },
+      { userId: m.user_id, isOwner: m.is_owner, access: m.module_access ?? {}, depotIds: m.depotIds },
+    );
   type CompanyMemberRow = {
     user_id: string; is_owner: boolean; is_active: boolean; module_access: OrganizationMember["module_access"];
     ai_model: string | null; depot_ids: string[]; member_ids: string[]; created_at: string;
@@ -131,14 +155,22 @@ export default async function TeamSettingsPage() {
           {t(locale, "billingReadOnlyBanner")}
         </p>
       )}
+      {!readOnly && !canEdit && (
+        <p className="mb-4 text-sm text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
+      )}
       <fieldset disabled={readOnly} className="contents">
-      <div className="mb-4">
-        <AddAccountForm viewerIsOwner={viewerIsOwner} depots={session.depots} currentDepotId={session.organization.id} />
-      </div>
+      {canEdit && (
+        <div className="mb-4">
+          <AddAccountForm viewerIsOwner={viewerIsOwner} depots={session.depots} currentDepotId={session.organization.id} />
+        </div>
+      )}
 
       {/* Правила приёма живут здесь, а не в общем списке настроек: это устройство
           процесса для тех же людей, которым тут раздают права. Заодно экран
-          закрыт 2FA, как и всё остальное в этом разделе. */}
+          закрыт 2FA, как и всё остальное в этом разделе. Показываем тому, у
+          кого право на чек-лист есть: иначе ссылка вела бы на редирект. Свой
+          вход у раздела — в общем списке настроек (B4). */}
+      {(isAdmin(session) || hasModuleAccess(session, "onboarding")) && (
       <Link
         href="/settings/onboarding"
         className="mb-4 flex items-center gap-3 rounded-2xl bg-card p-4 text-sm font-medium shadow-sm hover:bg-muted"
@@ -152,6 +184,7 @@ export default async function TeamSettingsPage() {
         </span>
         <AppIcon name="chevron" className="ml-auto size-4 shrink-0 -rotate-90 text-muted-foreground" />
       </Link>
+      )}
       <div className="space-y-2">
         {profiles.map(({ member, profile }) => {
           const linkedEmployee = employeeByUserId.get(member.user_id);
@@ -210,6 +243,9 @@ export default async function TeamSettingsPage() {
               </summary>
               <div className="border-t border-border p-4 pt-3">
                 <MemberAccessForm
+                  canEdit={canEdit && !lockOf(member)}
+                  viewerIsAdmin={full}
+                  lockedReason={canEdit ? (lockOf(member) ?? undefined) : undefined}
                   member={member}
                   viewerIsOwner={viewerIsOwner}
                   email={email}
@@ -231,7 +267,7 @@ export default async function TeamSettingsPage() {
             {inactive.map((m) => (
               <li key={m.id} className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-border bg-card p-3 text-sm">
                 <span className="min-w-0 truncate text-muted-foreground">{emailById.get(m.user_id) || m.user_id}</span>
-                <ReactivateMemberButton memberId={m.id} />
+                {canEdit && !lockOf(m) && <ReactivateMemberButton memberId={m.id} />}
               </li>
             ))}
           </ul>

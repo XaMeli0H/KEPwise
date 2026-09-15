@@ -1,6 +1,7 @@
 // Строка полиса в реестре: главное видно сразу, подробности — по нажатию.
 import Link from "next/link";
 import { insuranceKindInfo } from "@/lib/insurance/kinds";
+import { displayStatus } from "@/lib/insurance/coverage";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
 import type { InsurancePolicy } from "@/types/database";
@@ -21,11 +22,15 @@ export function PolicyRow({
   policy,
   vehicleLabel,
   locale,
+  today,
 }: {
   policy: InsurancePolicy;
   vehicleLabel: string | null;
   locale: Locale;
+  /** Сегодня в поясе компании: истёкший полис не показываем активным. */
+  today: string;
 }) {
+  const status = displayStatus(policy, today);
   const info = insuranceKindInfo(policy.kind);
   const title =
     policy.kind === "other" && policy.kind_note
@@ -55,8 +60,8 @@ export function PolicyRow({
               t(locale, "insNoCoverage")}
           </p>
         </div>
-        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE[policy.status]}`}>
-          {t(locale, STATUS_KEY[policy.status])}
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE[status]}`}>
+          {t(locale, STATUS_KEY[status])}
         </span>
       </div>
 

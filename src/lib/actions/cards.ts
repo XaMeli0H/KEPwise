@@ -61,7 +61,11 @@ export async function addCard(
     })
     .select("id")
     .single();
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    await trackAction(session, "addCard", errorResult(error.code));
+    return { ok: false, error: error.message };
+  }
+  await trackAction(session, "addCard", "ok");
   revalidatePath("/cards", "layout");
   return { ok: true, id: data.id as string };
 }
