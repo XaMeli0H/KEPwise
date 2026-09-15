@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import ExcelJS from "exceljs";
+import { HOYER_HEADERS, parseHoyerXlsx, splitStation, StatementFormatError } from "./hoyer";
+
+async function xlsx(rows: unknown[][], header: string[] = [...HOYER_HEADERS]): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Worksheet");
+  ws.addRow(header);
+  for (const r of rows) ws.addRow(r);
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+const ROW: (string | number | Date)[] = [
+  925131,
+  482682,
+  "31.08.2026 17:16",
+  46.34,
+  "Diesel",
+  100.97,
+  "KURIER 2",
+  "Hoyer Automatenstation - Lindenstr. 9, 15537 Grünheide (Mark)",
+];
+
+describe("parseHoyerXlsx", () => {
+  it("reads rows", async () => {
+    const res = await parseHoyerXlsx(await xlsx([ROW]));
+    expect(res.customerNo).toBe("925131");
+    expect(res.rows).toHaveLength(1);
+    expect(res.rows[0]).toMatchObject({
+      row: 2,
+      cardNumber: "482682",
+      cardLabel: "KURIER 2",
+      occurredLocal: "2026-08-31T17:16",
+      liters: 46.34,
+      product: "diesel",
+      productRaw: "Diesel",
+      pumpAmountGross: 100.97,
+    });
+  });
+
+  it("reports bad rows without dropping good ones", async () => {
+    const bad = [...ROW];
+    bad[2] = "31.08.2026";
+    const res = await parseHoyerXlsx(await xlsx([ROW, bad]));
+    expect(res.rows).toHaveLength(1);
+    expect(res.errors).toEqual([{ row: 3, message: "bad_date" }]);
+  });
+
+  it("rejects unknown header", async () => {
+    await expect(parseHoyerXlsx(await xlsx([ROW], ["Kundennr.", "Karte", "Datum"]))).rejects.toBeInstanceOf(
+      StatementFormatError,
+    );
+  });
+
+  it("accepts decimal comma", async () => {
+    const r = [...ROW];
+    r[3] = "46,34";
+    r[5] = "100,97";
+    const res = await parseHoyerXlsx(await xlsx([r]));
+    expect(res.rows[0].liters).toBe(46.34);
+    expect(res.rows[0].pumpAmountGross).toBe(100.97);
+  });
+
+  it("rounds Menge/Betrag half away from zero to two decimals", async () => {
+    const r = [...ROW];
+    r[3] = "46.345"; // → 46.35 (не 46.34, как дал бы Math.round(x*100)/100 из-за двоичного округления)
+    r[5] = 100.005; // → 100.01
+    const res = await parseHoyerXlsx(await xlsx([r]));
+    expect(res.rows[0].liters).toBe(46.35);
+    expect(res.rows[0].pumpAmountGross).toBe(100.01);
+  });
+
+  it("converts an Excel date cell (JS Date) using its UTC wall-clock components", async () => {
+    const r = [...ROW];
+    // exceljs хранит дату-время ячейки как Date, чьи UTC-компоненты — локальные часы файла.
+    r[2] = new Date(Date.UTC(2026, 7, 31, 17, 16));
+    const res = await parseHoyerXlsx(await xlsx([r]));
+    expect(res.rows).toHaveLength(1);
+    expect(res.rows[0].occurredLocal).toBe("2026-08-31T17:16");
+  });
+
+  it("accepts a numeric Kundennr./Kartennr. and reports bad_card for an empty card", async () => {
+    const r = [...ROW];
+    r[1] = "";
+    const res = await parseHoyerXlsx(await xlsx([r]));
+    expect(res.rows).toHaveLength(0);
+    expect(res.errors).toEqual([{ row: 2, message: "bad_card" }]);
+  });
+});
+
+describe("splitStation", () => {
+  it("splits Hoyer own station", () => {
+    expect(splitStation("Hoyer Automatenstation - Am Golfplatz, 14979 Großbeeren")).toEqual({
+      name: "Hoyer Automatenstation",
+      address: "Am Golfplatz",
+      postalCode: "14979",
+      city: "Großbeeren",
+      isPartner: false,
+    });
+  });
+
+  it("marks partner stations", () => {
+    expect(splitStation("ESSO Tankstelle (AP) - Lichtenrader Damm 274, 12305 Berlin").isPartner).toBe(true);
+  });
+
+  it("keeps unsplittable text as name", () => {
+    expect(splitStation("Irgendwas")).toEqual({ name: "Irgendwas", address: "", postalCode: "", city: "", isPartner: false });
+  });
+
+  it("keeps a parenthesized city suffix intact (Grünheide (Mark))", () => {
+    expect(splitStation("Hoyer Automatenstation - Lindenstr. 9, 15537 Grünheide (Mark)")).toEqual({
+      name: "Hoyer Automatenstation",
+      address: "Lindenstr. 9",
+      postalCode: "15537",
+      city: "Grünheide (Mark)",
+      isPartner: false,
+    });
+  });
+
+  it("marks partner stations with a parenthesized city too", () => {
+    expect(
+      splitStation("Sprint Tankstelle (AP) - Chausseestr. 1, 15745 Wildau"),
+    ).toEqual({
+      name: "Sprint Tankstelle (AP)",
+      address: "Chausseestr. 1",
+      postalCode: "15745",
+      city: "Wildau",
+      isPartner: true,
+    });
+  });
+});
