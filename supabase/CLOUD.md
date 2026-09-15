@@ -5,8 +5,8 @@
 `supabase_migrations.schema_migrations`: туда пишет только CLI, а миграции в
 облако применяются через SQL Editor.
 
-- **Применено по:** `20260914160000_141_employees_select_for_inspection.sql`
-- **Сверено:** 2026-09-14 — объектом подтверждено 133 из 138, последняя подтверждённая `20260914160000_141_employees_select_for_inspection.sql`.
+- **Применено по:** `20260915040000_149_rights_and_service_plan_fixes.sql`
+- **Сверено:** 2026-09-15 — объектом подтверждено 141 из 146, последняя подтверждённая `20260915040000_149_rights_and_service_plan_fixes.sql`.
 - **Без проверяемого объекта** (заменена или откачена позже, сид, чистые `update`) — по слову человека:
   - `20260707120000_058_complaint_source_photo.sql`
   - `20260908150000_083_workshop_cards_write_gates.sql`
