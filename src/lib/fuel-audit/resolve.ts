@@ -1,0 +1,103 @@
+// src/lib/fuel-audit/resolve.ts — привязка заправки на момент: карта → держатель → машина → цена.
+// Чистая функция; данные подаёт query.ts. Правила — спек § 5.1 и решения 10, 13, 14, 17.
+import { findPrice, type PriceRow } from "./prices";
+import type { FuelCardStatus, FuelTransaction, FuelTransactionResolution } from "@/types/database";
+
+export type ResolveCard = { id: string; card_number: string; status: FuelCardStatus; created_at: string };
+export type ResolveHandover = { card_id: string; action: "issued" | "returned"; employee_id: string | null; occurred_on: string; created_at: string };
+export type ResolveAssignment = { employee_id: string; vehicle_id: string; assigned_at: string; released_at: string | null; start_known: boolean };
+/** Цены всех провайдеров организации; резолвер сам отбирает провайдера заправки (findPrice его не знает). */
+export type ResolvePrice = PriceRow & { provider: string };
+export type ResolveContext = { cards: ResolveCard[]; handovers: ResolveHandover[]; assignments: ResolveAssignment[]; prices: ResolvePrice[]; tz: string };
+export type ResolveInput = Pick<
+  FuelTransaction,
+  "provider" | "card_number_raw" | "occurred_at" | "occurred_local" | "product" | "station_id" | "liters" | "vehicle_override_id"
+>;
+export type Resolved = {
+  card_id: string | null; employee_id: string | null; vehicle_id: string | null; resolution: FuelTransactionResolution;
+  price_id: string | null; net_price: number | null; net_amount: number | null;
+};
+
+/**
+ * Нетто-сумма = литры × цена, до центов «половина от нуля», в целых числах.
+ * Литры точны до сотых, цена — до десятитысячных: произведение масштабов 10^2 × 10^4 = 10^6
+ * считается без двоичного шума (63.1 * 1.7719 во float даёт не ровно 111.80689).
+ * Целые безопасны до 2^53: 90 000 л × 1 000 €/л — с огромным запасом (BigInt недоступен при target < ES2020).
+ */
+export function multiplyLitersByPrice(liters: number, netPrice: number): number {
+  const product = Math.round(liters * 100) * Math.round(netPrice * 10000);
+  if (!Number.isSafeInteger(product)) throw new RangeError(`fuel net amount out of range: ${liters} × ${netPrice}`);
+  const abs = Math.abs(product);
+  const cents = Math.floor(abs / 10000) + ((abs % 10000) * 2 >= 10000 ? 1 : 0);
+  if (cents === 0) return 0;
+  const value = cents / 100;
+  return product < 0 ? -value : value;
+}
+
+/** Решение 13: неархивная карта с этим номером, иначе архивная, заведённая последней. */
+function pickCard(cards: ResolveCard[], number: string): ResolveCard | null {
+  const same = cards.filter((c) => c.card_number === number);
+  const live = same.find((c) => c.status !== "archived");
+  if (live) return live;
+  return [...same].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
+}
+
+/**
+ * Держатель на локальную дату (решения 14, 17): последняя запись журнала с occurred_on <= дата —
+ * передача датой D действует с 00:00 D; в один день побеждает созданная последней.
+ * До первой записи — сотрудник первой записи, если она `returned`, иначе держателя нет.
+ */
+function holderAt(handovers: ResolveHandover[], cardId: string, localDate: string): string | null {
+  const rows = handovers
+    .filter((h) => h.card_id === cardId)
+    .sort((a, b) => a.occurred_on.localeCompare(b.occurred_on) || instant(a.created_at) - instant(b.created_at));
+  if (rows.length === 0) return null;
+  const before = rows.filter((h) => h.occurred_on <= localDate);
+  if (before.length === 0) return rows[0].action === "returned" ? rows[0].employee_id : null;
+  const last = before[before.length - 1];
+  return last.action === "issued" ? last.employee_id : null;
+}
+
+/** Метка времени в мс: строки с разными смещениями (Z и +02:00) нельзя сравнивать как текст. */
+function instant(iso: string): number {
+  return new Date(iso).getTime();
+}
+
+/**
+ * Машина держателя на момент (решение 10): assigned_at <= момент < coalesce(released_at, ∞);
+ * start_known = false — действует «с начала времён». Несколько совпадений — позднейшее assigned_at.
+ */
+function vehicleAt(assignments: ResolveAssignment[], employeeId: string, occurredAt: string): string | null {
+  const at = instant(occurredAt);
+  let best: ResolveAssignment | null = null;
+  for (const a of assignments) {
+    if (a.employee_id !== employeeId) continue;
+    if (a.start_known && instant(a.assigned_at) > at) continue;
+    if (a.released_at !== null && at >= instant(a.released_at)) continue;
+    if (!best || instant(a.assigned_at) > instant(best.assigned_at)) best = a;
+  }
+  return best?.vehicle_id ?? null;
+}
+
+export function resolveTransaction(tx: ResolveInput, ctx: ResolveContext): Resolved {
+  // Все даты журнала и цен — локальный календарь организации, как в файле выписки.
+  const localDate = tx.occurred_local.slice(0, 10);
+  const providerPrices = ctx.prices.filter((p) => p.provider === tx.provider);
+  const price = findPrice(providerPrices, tx.product, tx.station_id, localDate);
+  const priced = price
+    ? { price_id: price.id, net_price: price.net_price, net_amount: multiplyLitersByPrice(tx.liters, price.net_price) }
+    : { price_id: null, net_price: null, net_amount: null };
+
+  const card = pickCard(ctx.cards, tx.card_number_raw);
+  if (!card) return { card_id: null, employee_id: null, vehicle_id: null, resolution: "no_card", ...priced };
+
+  const employee = holderAt(ctx.handovers, card.id, localDate);
+  if (tx.vehicle_override_id) {
+    return { card_id: card.id, employee_id: employee, vehicle_id: tx.vehicle_override_id, resolution: "override", ...priced };
+  }
+  if (!employee) return { card_id: card.id, employee_id: null, vehicle_id: null, resolution: "no_holder", ...priced };
+
+  const vehicle = vehicleAt(ctx.assignments, employee, tx.occurred_at);
+  if (!vehicle) return { card_id: card.id, employee_id: employee, vehicle_id: null, resolution: "no_vehicle", ...priced };
+  return { card_id: card.id, employee_id: employee, vehicle_id: vehicle, resolution: "resolved", ...priced };
+}
