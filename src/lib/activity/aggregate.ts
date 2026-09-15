@@ -114,3 +114,64 @@ export const ONLINE_WINDOW_MS = 15 * 60_000;
 export function isOnline(lastSeenAt: string, now = new Date()): boolean {
   return now.getTime() - new Date(lastSeenAt).getTime() < ONLINE_WINDOW_MS;
 }
+
+// ── Онлайн за конкретный день (спек «онлайн-время по аккаунту за день») ────
+
+export interface DayOnline {
+  /** Число разных десятиминутных окон × 10 — та же сетка, что у activity_accounts (138). */
+  minutes: number;
+  first: string;
+  last: string;
+}
+
+/**
+ * Онлайн-время каждого пользователя по строкам `presence_samples` (уже
+ * отфильтрованным по нужному дню на уровне запроса). Правило подсчёта минут —
+ * точная копия SQL из activity_accounts (138): считаем не пинги, а число
+ * РАЗНЫХ десятиминутных окон (несколько пингов в одно окно — это одно окно),
+ * иначе две вкладки или переоткрытие страницы задваивают минуты. Заодно
+ * запоминаем первый и последний пинг дня — для колонки «с … по …».
+ */
+export function onlineByUser(
+  samples: { user_id: string; seen_at: string }[],
+): Map<string, DayOnline> {
+  const windows = new Map<string, Set<number>>();
+  const bounds = new Map<string, { first: string; firstMs: number; last: string; lastMs: number }>();
+  for (const s of samples) {
+    const ms = new Date(s.seen_at).getTime();
+    // floor(epoch_ms / 600_000) — тот же индекс окна, что floor(epoch_seconds / 600) в SQL.
+    const win = Math.floor(ms / 600_000);
+    const set = windows.get(s.user_id) ?? new Set<number>();
+    set.add(win);
+    windows.set(s.user_id, set);
+    const b = bounds.get(s.user_id);
+    if (!b) {
+      bounds.set(s.user_id, { first: s.seen_at, firstMs: ms, last: s.seen_at, lastMs: ms });
+    } else {
+      if (ms < b.firstMs) { b.first = s.seen_at; b.firstMs = ms; }
+      if (ms > b.lastMs) { b.last = s.seen_at; b.lastMs = ms; }
+    }
+  }
+  const result = new Map<string, DayOnline>();
+  for (const [userId, set] of windows) {
+    const b = bounds.get(userId)!;
+    result.set(userId, { minutes: set.size * 10, first: b.first, last: b.last });
+  }
+  return result;
+}
+
+/** «90» → «1 h 30 min», «40» → «40 min». Общий вид числа минут онлайна во всём кабинете. */
+export function formatOnlineMinutes(min: number): string {
+  return min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`;
+}
+
+/**
+ * Календарный день `dayIso` (YYYY-MM-DD) сдвинутый на `deltaDays`. Это НЕ
+ * взятие «сегодня» из текущего момента в UTC (запрещённый в проекте приём) —
+ * входной день уже готов заранее (`todayInStatsTz`), здесь только сдвиг даты
+ * средствами `Date.UTC`, без обращения к часовому поясу и без «сейчас».
+ */
+export function shiftDayIso(dayIso: string, deltaDays: number): string {
+  const [y, m, d] = dayIso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
+}

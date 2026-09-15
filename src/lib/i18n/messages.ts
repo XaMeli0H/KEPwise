@@ -51,6 +51,11 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    statsPersonOnlineNone: "Online: —",
+    statsPersonOnline: "Online: {minutes} · {from}–{to} Uhr",
+    statsOnlineDayHint: "Online = Zeit mit geöffneter App, in 10-Minuten-Fenstern gezählt; Tage bis 30 Tage zurück.",
+    statsOnlineRange: "Von–bis",
+    statsOnlineDay: "Online am Tag",
     errVehicleHistory: "Fahrerhistorie konnte nicht gespeichert werden — versuch es noch einmal",
     rptEndNotRecorded: "Ende nicht erfasst",
     rptErrDateFuture: "Das Datum liegt in der Zukunft — wähle spätestens heute.",
@@ -2215,6 +2220,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    statsPersonOnlineNone: "Онлайн: —",
+    statsPersonOnline: "Онлайн: {minutes} · {from}–{to}",
+    statsOnlineDayHint: "Онлайн — время с открытым приложением, окнами по 10 минут; дни — до 30 дней назад.",
+    statsOnlineRange: "С–по",
+    statsOnlineDay: "Онлайн за день",
     errVehicleHistory: "Не удалось записать историю водителей — попробуй ещё раз",
     rptEndNotRecorded: "Конец не записан",
     rptErrDateFuture: "Дата в будущем — выбери не позже сегодняшнего дня.",
@@ -4379,6 +4389,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    statsPersonOnlineNone: "Online: —",
+    statsPersonOnline: "Online: {minutes} · {from}–{to}",
+    statsOnlineDayHint: "Online = timp cu aplicația deschisă, calculat în ferestre de 10 minute; zile — până la 30 de zile în urmă.",
+    statsOnlineRange: "De la–până la",
+    statsOnlineDay: "Online în ziua respectivă",
     errVehicleHistory: "Istoricul șoferilor nu a putut fi salvat — încearcă din nou",
     rptEndNotRecorded: "Sfârșit neînregistrat",
     rptErrDateFuture: "Data este în viitor — alege cel târziu azi.",
@@ -6543,6 +6558,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    statsPersonOnlineNone: "Online: —",
+    statsPersonOnline: "Online: {minutes} · {from}–{to}",
+    statsOnlineDayHint: "Online = time with the app open, counted in 10-minute windows; days go back up to 30.",
+    statsOnlineRange: "From–to",
+    statsOnlineDay: "Online that day",
     errVehicleHistory: "Couldn't save the driver history — try again",
     rptEndNotRecorded: "End not recorded",
     rptErrDateFuture: "The date is in the future — pick today at the latest.",
@@ -8707,6 +8727,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    statsPersonOnlineNone: "Çevrimiçi: —",
+    statsPersonOnline: "Çevrimiçi: {minutes} · {from}–{to}",
+    statsOnlineDayHint: "Online = uygulama açıkken geçen süre, 10 dakikalık pencerelerle sayılır; günler 30 güne kadar geriye gider.",
+    statsOnlineRange: "Başlangıç–bitiş",
+    statsOnlineDay: "O gün online",
     errVehicleHistory: "Sürücü geçmişi kaydedilemedi — tekrar dene",
     rptEndNotRecorded: "Bitiş kayıtlı değil",
     rptErrDateFuture: "Tarih gelecekte — en geç bugünü seç.",
@@ -10871,6 +10896,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    statsPersonOnlineNone: "Online: —",
+    statsPersonOnline: "Online: {minutes} · {from}–{to}",
+    statsOnlineDayHint: "Online = czas z otwartą aplikacją, liczony w 10-minutowych oknach; dni do 30 dni wstecz.",
+    statsOnlineRange: "Od–do",
+    statsOnlineDay: "Online w tym dniu",
     errVehicleHistory: "Nie udało się zapisać historii kierowców — spróbuj jeszcze raz",
     rptEndNotRecorded: "Koniec nie zapisany",
     rptErrDateFuture: "Data jest w przyszłości — wybierz najpóźniej dzisiaj.",

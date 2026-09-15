@@ -6,7 +6,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
-import { dayBounds } from "./aggregate";
+import { dayBounds, onlineByUser, type DayOnline } from "./aggregate";
 import type { ActivityDevice, UsageEvent } from "@/types/database";
 
 export interface OnlineRow {
@@ -203,4 +203,51 @@ export async function getAccounts(days: number): Promise<AccountRow[]> {
   const { data, error } = await supabase.rpc("activity_accounts", { p_days: days });
   if (error) { console.error("[activity/query] accounts:", error.message); return []; }
   return (data ?? []) as AccountRow[];
+}
+
+// ── Онлайн-время по аккаунту за конкретный день (не за период) ─────────────
+//
+// activity_accounts (138) считает минуты за «последние N дней» одним числом
+// на весь период — этого хватало для сводки, но не отвечает на «сколько был
+// онлайн вот в ЭТОТ день». Читаем presence_samples напрямую (RLS: только
+// платформенный админ, политика "presence_samples platform reads", 131) и
+// считаем окна в JS той же функцией onlineByUser, что и SQL в activity_accounts.
+// readAll — таблица растущая (пинг раз в 10 минут на человека), одного запроса
+// на 1000 строк не хватит даже на средний день.
+
+/** Онлайн-время каждого аккаунта за один календарный день (Берлин). */
+export async function getAccountsDay(dayIso: string): Promise<Map<string, DayOnline>> {
+  const supabase = await createClient();
+  const { from, to } = dayBounds(dayIso);
+  const { data, error } = await readAll<{ user_id: string; seen_at: string }>((a, b) =>
+    supabase
+      .from("presence_samples")
+      .select("user_id, seen_at")
+      .gte("seen_at", from)
+      .lt("seen_at", to)
+      .order("seen_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(a, b),
+  );
+  if (error) console.error("[activity/query] accounts day:", error.message);
+  return onlineByUser(data);
+}
+
+/** Онлайн-время одного человека за день — дешевле, чем тянуть всех ради одной строки (лента человека). */
+export async function getUserDayOnline(userId: string, dayIso: string): Promise<DayOnline | null> {
+  const supabase = await createClient();
+  const { from, to } = dayBounds(dayIso);
+  const { data, error } = await readAll<{ user_id: string; seen_at: string }>((a, b) =>
+    supabase
+      .from("presence_samples")
+      .select("user_id, seen_at")
+      .eq("user_id", userId)
+      .gte("seen_at", from)
+      .lt("seen_at", to)
+      .order("seen_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(a, b),
+  );
+  if (error) console.error("[activity/query] user day online:", error.message);
+  return onlineByUser(data).get(userId) ?? null;
 }

@@ -1,9 +1,9 @@
 import { requirePlatformPage } from "@/lib/auth/platform-page";
-import { getCompanies, getPeopleOfCompany, getPersonDay } from "@/lib/activity/query";
-import { groupByHour, pathLabelKey, todayInStatsTz } from "@/lib/activity/aggregate";
+import { getCompanies, getPeopleOfCompany, getPersonDay, getUserDayOnline } from "@/lib/activity/query";
+import { formatOnlineMinutes, groupByHour, pathLabelKey, todayInStatsTz } from "@/lib/activity/aggregate";
 import { describeEvent } from "@/lib/activity/event-labels";
 import { formatTime } from "@/lib/i18n/datetime";
-import { t } from "@/lib/i18n/messages";
+import { t, tFormat } from "@/lib/i18n/messages";
 import { StatsNav } from "@/components/platform/stats-nav";
 import { AppIcon } from "@/components/ui/app-icon";
 
@@ -24,6 +24,7 @@ export default async function StatsPeoplePage({
   const people = company ? await getPeopleOfCompany(company.company_id) : [];
   const person = people.find((p) => p.user_id === sp.user) ?? null;
   const events = person ? await getPersonDay(person.user_id, day) : [];
+  const dayOnline = person ? await getUserDayOnline(person.user_id, day) : null;
   const hours = groupByHour(events);
   const kindKey = { view: "statsKindView", click: "statsKindClick", action: "statsKindAction" } as const;
 
@@ -58,6 +59,18 @@ export default async function StatsPeoplePage({
           {t(locale, "statsShow")}
         </button>
       </form>
+
+      {person && (
+        <p className="text-sm text-muted-foreground">
+          {dayOnline
+            ? tFormat(locale, "statsPersonOnline", {
+                minutes: formatOnlineMinutes(dayOnline.minutes),
+                from: formatTime(dayOnline.first, "Europe/Berlin", locale),
+                to: formatTime(dayOnline.last, "Europe/Berlin", locale),
+              })
+            : t(locale, "statsPersonOnlineNone")}
+        </p>
+      )}
 
       {!person ? (
         <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">{t(locale, "statsPickPerson")}</p>
