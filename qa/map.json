@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-15T13:23:26.901Z",
+  "generatedAt": "2026-09-15T13:58:45.499Z",
   "routes": [
     {
       "route": "/cards",
@@ -3462,6 +3462,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/auth/report-access-server.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/auth/report-access.ts",
       "tested": true
     },
@@ -4034,6 +4038,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/reports/render/text-paths.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/reports/render/xlsx.ts",
       "tested": false
     },
@@ -4388,6 +4396,7 @@
       "src/lib/reports/audit-server.ts",
       "src/lib/reports/document.ts",
       "src/lib/reports/render/fonts.ts",
+      "src/lib/reports/render/text-paths.ts",
       "src/lib/reports/render/xlsx.ts",
       "src/lib/reports/vehicle/build-checks.ts",
       "src/lib/reports/vehicle/build-damage.ts",
