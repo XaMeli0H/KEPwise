@@ -113,7 +113,11 @@ create table public.fuel_statements (
   rows_known integer not null,
   uploaded_by uuid not null references auth.users (id) on delete restrict,
   uploaded_at timestamptz not null default now(),
-  unique (organization_id, file_sha256)
+  unique (organization_id, file_sha256),
+  -- Путь архива — только свой: служебная чистка 90 дней удаляет файл по этому пути ключом
+  -- сервиса, и произвольная строка здесь стёрла бы чужие файлы бакета.
+  constraint fuel_statements_archive_path_own check (
+    archive_path is null or archive_path = organization_id::text || '/fuel-statements/' || id::text || '.xlsx')
 );
 create index fuel_statements_org_idx on public.fuel_statements (organization_id, uploaded_at desc);
 alter table public.fuel_statements enable row level security;
@@ -146,6 +150,14 @@ begin
      row(old.id, old.organization_id, old.provider, old.file_name, old.file_sha256, old.period_from, old.period_to,
          old.rows_total, old.rows_new, old.rows_known, old.uploaded_by, old.uploaded_at) then
     raise exception 'fuel_statements: only archive_path is mutable' using errcode = '42501';
+  end if;
+  -- archive_path сессия пользователя только ставит, один раз и ровно свой путь. Обнулить нельзя:
+  -- иначе политика удаления файла без ссылки дала бы стереть исходник живой выписки. Обнуляет
+  -- только служебная чистка 90 дней (service_role выше).
+  if new.archive_path is distinct from old.archive_path
+     and (old.archive_path is not null
+       or new.archive_path is distinct from new.organization_id::text || '/fuel-statements/' || new.id::text || '.xlsx') then
+    raise exception 'fuel_statements: archive_path is set once to its own path' using errcode = '42501';
   end if;
   return new;
 end $$;
@@ -361,12 +373,18 @@ create policy "fuel statements read files" on storage.objects for select to auth
     and (public.try_cast_uuid((storage.foldername(name))[1]) in (select public.admin_org_ids())
       or public.try_cast_uuid((storage.foldername(name))[1]) in (select public.module_org_ids('fuel'))));
 drop policy if exists "fuel statements upload files" on storage.objects;
+-- Загрузка — только ровно <org>/fuel-statements/<id>.xlsx существующей выписки этой организации,
+-- у которой архива ещё нет: произвольное имя в папке не положить.
 create policy "fuel statements upload files" on storage.objects for insert to authenticated
   with check (bucket_id = 'imports'
     and (storage.foldername(name))[2] = 'fuel-statements'
     and public.try_cast_uuid((storage.foldername(name))[1]) in (select public.member_org_ids())
     and (public.try_cast_uuid((storage.foldername(name))[1]) in (select public.admin_org_ids())
-      or public.try_cast_uuid((storage.foldername(name))[1]) in (select public.edit_org_ids('fuel'))));
+      or public.try_cast_uuid((storage.foldername(name))[1]) in (select public.edit_org_ids('fuel')))
+    and exists (select 1 from public.fuel_statements s
+      where s.id = public.try_cast_uuid(split_part(storage.filename(name), '.', 1))
+        and s.archive_path is null
+        and name = s.organization_id::text || '/fuel-statements/' || s.id::text || '.xlsx'));
 drop policy if exists "fuel statements delete files" on storage.objects;
 create policy "fuel statements delete files" on storage.objects for delete to authenticated
   using (bucket_id = 'imports'
