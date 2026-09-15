@@ -164,6 +164,47 @@ describe("resolveTransaction", () => {
     expect(r).toMatchObject({ vehicle_id: "vX", resolution: "override", employee_id: "ionescu", card_id: "c1", price_id: "b2" });
   });
 
+  it("override on an unknown card is kept, price still computed", () => {
+    const r = resolveTransaction({ ...tx, card_number_raw: "999", vehicle_override_id: "vX" }, ctx);
+    expect(r).toEqual({ card_id: null, employee_id: null, vehicle_id: "vX", resolution: "override", price_id: "b2", net_price: 1.7719, net_amount: 111.81 });
+  });
+
+  it("known assignment history beats a start_known=false row; legacy row only as fallback", () => {
+    const c = {
+      ...ctx,
+      assignments: [
+        { employee_id: "ionescu", vehicle_id: "vLegacyB", assigned_at: "2026-09-16T00:00:00Z", released_at: null, start_known: false },
+        { employee_id: "ionescu", vehicle_id: "vKnownA", assigned_at: "2026-08-01T00:00:00Z", released_at: "2026-09-05T00:00:00Z", start_known: true },
+      ],
+    };
+    expect(resolveTransaction(tx, c).vehicle_id).toBe("vKnownA");
+    expect(resolveTransaction({ ...tx, occurred_at: "2026-09-10T10:00:00Z", occurred_local: "2026-09-10T12:00" }, c).vehicle_id).toBe("vLegacyB");
+  });
+
+  it("equal assigned_at: vehicle_id ascending breaks the tie", () => {
+    const c = {
+      ...ctx,
+      assignments: [
+        { employee_id: "ionescu", vehicle_id: "vZ", assigned_at: "2026-08-01T00:00:00Z", released_at: null, start_known: true },
+        { employee_id: "ionescu", vehicle_id: "vA", assigned_at: "2026-08-01T02:00:00+02:00", released_at: null, start_known: true },
+      ],
+    };
+    expect(resolveTransaction(tx, c).vehicle_id).toBe("vA");
+  });
+
+  it("archived cards: created_at compared as instants, not text", () => {
+    const c = {
+      ...ctx,
+      handovers: [],
+      cards: [
+        // Текстом «2025-06-01T01:00:00+02:00» > «2025-05-31T23:30:00Z», по времени это 23:00Z — раньше.
+        { id: "a-offset", card_number: "482682", status: "archived" as const, created_at: "2025-06-01T01:00:00+02:00" },
+        { id: "a-utc", card_number: "482682", status: "archived" as const, created_at: "2025-05-31T23:30:00Z" },
+      ],
+    };
+    expect(resolveTransaction(tx, c).card_id).toBe("a-utc");
+  });
+
   it("override without holder keeps employee null", () => {
     const r = resolveTransaction({ ...tx, vehicle_override_id: "vX" }, { ...ctx, handovers: [] });
     expect(r).toMatchObject({ vehicle_id: "vX", resolution: "override", employee_id: null, card_id: "c1" });

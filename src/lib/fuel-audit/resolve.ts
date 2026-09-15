@@ -8,7 +8,12 @@ export type ResolveHandover = { card_id: string; action: "issued" | "returned"; 
 export type ResolveAssignment = { employee_id: string; vehicle_id: string; assigned_at: string; released_at: string | null; start_known: boolean };
 /** Цены всех провайдеров организации; резолвер сам отбирает провайдера заправки (findPrice его не знает). */
 export type ResolvePrice = PriceRow & { provider: string };
-export type ResolveContext = { cards: ResolveCard[]; handovers: ResolveHandover[]; assignments: ResolveAssignment[]; prices: ResolvePrice[]; tz: string };
+export type ResolveContext = {
+  cards: ResolveCard[]; handovers: ResolveHandover[]; assignments: ResolveAssignment[]; prices: ResolvePrice[];
+  /** Пояс организации. Сейчас намеренно не используется: календарь берётся из occurred_local.
+   *  Оставлен для будущих правил по времени суток в поясе организации (интерфейс брифа). */
+  tz: string;
+};
 export type ResolveInput = Pick<
   FuelTransaction,
   "provider" | "card_number_raw" | "occurred_at" | "occurred_local" | "product" | "station_id" | "liters" | "vehicle_override_id"
@@ -39,7 +44,7 @@ function pickCard(cards: ResolveCard[], number: string): ResolveCard | null {
   const same = cards.filter((c) => c.card_number === number);
   const live = same.find((c) => c.status !== "archived");
   if (live) return live;
-  return [...same].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
+  return [...same].sort((a, b) => instant(b.created_at) - instant(a.created_at))[0] ?? null;
 }
 
 /**
@@ -65,17 +70,23 @@ function instant(iso: string): number {
 
 /**
  * Машина держателя на момент (решение 10): assigned_at <= момент < coalesce(released_at, ∞);
- * start_known = false — действует «с начала времён». Несколько совпадений — позднейшее assigned_at.
+ * start_known = false — действует «с начала времён».
+ * Известная история важнее (решение контролёра 14): строки start_known = false чистка 150 ставит
+ * моментом миграции тем, у кого не было открытой строки, а раньше у того же человека могла быть
+ * закрытая известная строка. Поэтому сначала совпадения с start_known = true, и только если их нет —
+ * с start_known = false. Внутри группы — позднейший assigned_at, при равенстве — vehicle_id по возрастанию.
  */
 function vehicleAt(assignments: ResolveAssignment[], employeeId: string, occurredAt: string): string | null {
   const at = instant(occurredAt);
-  let best: ResolveAssignment | null = null;
-  for (const a of assignments) {
-    if (a.employee_id !== employeeId) continue;
-    if (a.start_known && instant(a.assigned_at) > at) continue;
-    if (a.released_at !== null && at >= instant(a.released_at)) continue;
-    if (!best || instant(a.assigned_at) > instant(best.assigned_at)) best = a;
-  }
+  const matches = assignments.filter(
+    (a) =>
+      a.employee_id === employeeId &&
+      (!a.start_known || instant(a.assigned_at) <= at) &&
+      (a.released_at === null || at < instant(a.released_at)),
+  );
+  const pick = (group: ResolveAssignment[]) =>
+    [...group].sort((a, b) => instant(b.assigned_at) - instant(a.assigned_at) || (a.vehicle_id < b.vehicle_id ? -1 : a.vehicle_id > b.vehicle_id ? 1 : 0))[0];
+  const best = pick(matches.filter((a) => a.start_known)) ?? pick(matches.filter((a) => !a.start_known));
   return best?.vehicle_id ?? null;
 }
 
@@ -89,7 +100,11 @@ export function resolveTransaction(tx: ResolveInput, ctx: ResolveContext): Resol
     : { price_id: null, net_price: null, net_amount: null };
 
   const card = pickCard(ctx.cards, tx.card_number_raw);
-  if (!card) return { card_id: null, employee_id: null, vehicle_id: null, resolution: "no_card", ...priced };
+  if (!card) {
+    // Ручная привязка (решение 10) фиксирует машину и для незнакомой карты — не теряем её.
+    if (tx.vehicle_override_id) return { card_id: null, employee_id: null, vehicle_id: tx.vehicle_override_id, resolution: "override", ...priced };
+    return { card_id: null, employee_id: null, vehicle_id: null, resolution: "no_card", ...priced };
+  }
 
   const employee = holderAt(ctx.handovers, card.id, localDate);
   if (tx.vehicle_override_id) {
