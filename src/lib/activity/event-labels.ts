@@ -40,6 +40,7 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   addInspection: "actAddInspection",
   createTourForEmployee: "actCreateTour",
   saveServicePlanItem: "actSaveServicePlanItem",
+  reportExported: "actReportExported",
 };
 
 export type EventLabel =

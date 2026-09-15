@@ -50,13 +50,17 @@ describe("справочник действий", () => {
   it("каждое действие, которое пишет trackAction, описано словами", () => {
     // Иначе на экране владельца копится латиница вроде `replaceFuelCard`, и
     // статистику перестают читать. Имена собираем из кода, а не из памяти.
-    const dir = join(process.cwd(), "src/lib/actions");
+    // src/lib/reports — общий вход выгрузок (beginReportExport) пишет reportExported
+    // не из server action, а из маршрутов; без этой папки сторож его не видел бы.
     const names = new Set<string>();
-    for (const file of readdirSync(dir)) {
-      if (!file.endsWith(".ts") || file.endsWith(".test.ts")) continue;
-      const src = readFileSync(join(dir, file), "utf8");
-      for (const m of src.matchAll(/trackAction\(\s*[^,]+,\s*"([A-Za-z][A-Za-z0-9_]*)"/g)) {
-        names.add(m[1]);
+    for (const rel of ["src/lib/actions", "src/lib/reports"]) {
+      const dir = join(process.cwd(), rel);
+      for (const file of readdirSync(dir)) {
+        if (!file.endsWith(".ts") || file.endsWith(".test.ts")) continue;
+        const src = readFileSync(join(dir, file), "utf8");
+        for (const m of src.matchAll(/trackAction\(\s*[^,]+,\s*"([A-Za-z][A-Za-z0-9_]*)"/g)) {
+          names.add(m[1]);
+        }
       }
     }
     expect(names.size).toBeGreaterThan(0);
