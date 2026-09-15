@@ -51,6 +51,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelProductOther: "Sonstiges",
     docFileUploaded: "Datei hochgeladen",
     dismissalScanNotSaved: "Scan nicht gespeichert — füge ihn unter Dokumente manuell hinzu",
     dismissalScan: "Scan des Dokuments (optional)",
@@ -2224,6 +2225,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fuelProductOther: "Прочее",
     docFileUploaded: "Файл загружен",
     dismissalScanNotSaved: "Скан не сохранился — добавь его в документах вручную",
     dismissalScan: "Скан документа (необязательно)",
@@ -4397,6 +4399,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fuelProductOther: "Altele",
     docFileUploaded: "Fișier încărcat",
     dismissalScanNotSaved: "Scanarea nu s-a salvat — adaug-o manual la documente",
     dismissalScan: "Scanare document (opțional)",
@@ -6570,6 +6573,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fuelProductOther: "Other",
     docFileUploaded: "File uploaded",
     dismissalScanNotSaved: "Scan wasn't saved — add it under documents manually",
     dismissalScan: "Document scan (optional)",
@@ -8743,6 +8747,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fuelProductOther: "Diğer",
     docFileUploaded: "Dosya yüklendi",
     dismissalScanNotSaved: "Tarama kaydedilmedi — belgelere elle ekle",
     dismissalScan: "Belge taraması (isteğe bağlı)",
@@ -10916,6 +10921,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fuelProductOther: "Inne",
     docFileUploaded: "Plik przesłany",
     dismissalScanNotSaved: "Skan się nie zapisał — dodaj go ręcznie w dokumentach",
     dismissalScan: "Skan dokumentu (opcjonalnie)",

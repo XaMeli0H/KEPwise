@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { reconcile, summarize } from "./totals";
+
+const row = (o: Partial<Parameters<typeof summarize>[0][number]> = {}) => ({
+  liters: 50, product: "diesel" as const, pump_amount_gross: 110, net_amount: 86, price_id: "p", resolution: "resolved" as const, station_id: "s1", voided_at: null, ...o,
+});
+
+describe("summarize", () => {
+  it("splits by product, skips voided", () => {
+    const t = summarize([row(), row({ product: "adblue", liters: 10, net_amount: 8, station_id: "s2" }), row({ voided_at: "2026-09-01T00:00:00Z" })]);
+    expect(t).toMatchObject({ count: 2, netAmount: 94, grossPump: 220, stations: 2, voided: 1 });
+    expect(t.byProduct).toEqual([
+      { product: "diesel", liters: 50, netAmount: 86, count: 1 },
+      { product: "adblue", liters: 10, netAmount: 8, count: 1 },
+    ]);
+  });
+
+  it("orders byProduct by a fixed product order, not first appearance", () => {
+    const t = summarize([
+      row({ product: "other", liters: 5, net_amount: 4, station_id: "s3" }),
+      row({ product: "electric", liters: 20, net_amount: 6, station_id: "s4" }),
+      row({ product: "adblue", liters: 10, net_amount: 8, station_id: "s2" }),
+      row({ product: "diesel" }),
+      row({ product: "petrol", liters: 30, net_amount: 40, station_id: "s5" }),
+    ]);
+    expect(t.byProduct.map((p) => p.product)).toEqual(["diesel", "petrol", "electric", "adblue", "other"]);
+  });
+
+  it("never sums liters of different products into one number", () => {
+    const t = summarize([row(), row({ product: "adblue", liters: 10, net_amount: 8, station_id: "s2" })]);
+    expect(t).not.toHaveProperty("dieselLiters");
+    expect(t).not.toHaveProperty("otherLiters");
+    expect(t).not.toHaveProperty("liters");
+  });
+
+  it("counts unpriced and unresolved", () => {
+    const t = summarize([row({ price_id: null, net_amount: null }), row({ resolution: "no_holder" })]);
+    expect(t).toMatchObject({ unpriced: 1, unresolved: 1, netAmount: 86 });
+  });
+
+  it("resolution override does not count as unresolved", () => {
+    const t = summarize([row({ resolution: "override" })]);
+    expect(t.unresolved).toBe(0);
+  });
+
+  it("rounds money to cents", () => {
+    expect(summarize([row({ net_amount: 0.1 }), row({ net_amount: 0.2 })]).netAmount).toBe(0.3);
+  });
+
+  it("sums 176 values of 0.07 exactly, avoiding float drift", () => {
+    const rows = Array.from({ length: 176 }, () => row({ net_amount: 0.07 }));
+    expect(summarize(rows).netAmount).toBe(12.32);
+  });
+
+  it("returns zeroed totals and an empty byProduct list for no rows", () => {
+    const t = summarize([]);
+    expect(t).toMatchObject({ count: 0, netAmount: 0, grossPump: 0, stations: 0, unpriced: 0, unresolved: 0, voided: 0 });
+    expect(t.byProduct).toEqual([]);
+  });
+});
+
+describe("reconcile", () => {
+  it("diffs against invoice", () => {
+    const t = summarize([row({ net_amount: 100 }), row({ net_amount: 50.5 })]);
+    expect(reconcile(t, { net_total: 150, gross_total: 230 })).toEqual({ netDiff: 0.5, grossDiff: -10, unpricedCount: 0 });
+  });
+  it("null without invoice", () => {
+    expect(reconcile(summarize([row()]), null)).toEqual({ netDiff: null, grossDiff: null, unpricedCount: 0 });
+  });
+  it("grossDiff is null when the invoice has no gross total", () => {
+    const t = summarize([row()]);
+    expect(reconcile(t, { net_total: 86, gross_total: null })).toEqual({ netDiff: 0, grossDiff: null, unpricedCount: 0 });
+  });
+});
