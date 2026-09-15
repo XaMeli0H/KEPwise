@@ -51,6 +51,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dismissalScanNotSaved: "Scan nicht gespeichert — füge ihn unter Dokumente manuell hinzu",
+    dismissalScan: "Scan des Dokuments (optional)",
+    dismissEmployee: "Mitarbeiter kündigen",
     statsPersonOnlineNone: "Online: —",
     statsPersonOnline: "Online: {minutes} · {from}–{to} Uhr",
     statsOnlineDayHint: "Online = Zeit mit geöffneter App, in 10-Minuten-Fenstern gezählt; Tage bis 30 Tage zurück.",
@@ -2220,6 +2223,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dismissalScanNotSaved: "Скан не сохранился — добавь его в документах вручную",
+    dismissalScan: "Скан документа (необязательно)",
+    dismissEmployee: "Уволить сотрудника",
     statsPersonOnlineNone: "Онлайн: —",
     statsPersonOnline: "Онлайн: {minutes} · {from}–{to}",
     statsOnlineDayHint: "Онлайн — время с открытым приложением, окнами по 10 минут; дни — до 30 дней назад.",
@@ -4389,6 +4395,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dismissalScanNotSaved: "Scanarea nu s-a salvat — adaug-o manual la documente",
+    dismissalScan: "Scanare document (opțional)",
+    dismissEmployee: "Încetează contractul angajatului",
     statsPersonOnlineNone: "Online: —",
     statsPersonOnline: "Online: {minutes} · {from}–{to}",
     statsOnlineDayHint: "Online = timp cu aplicația deschisă, calculat în ferestre de 10 minute; zile — până la 30 de zile în urmă.",
@@ -6558,6 +6567,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dismissalScanNotSaved: "Scan wasn't saved — add it under documents manually",
+    dismissalScan: "Document scan (optional)",
+    dismissEmployee: "Dismiss employee",
     statsPersonOnlineNone: "Online: —",
     statsPersonOnline: "Online: {minutes} · {from}–{to}",
     statsOnlineDayHint: "Online = time with the app open, counted in 10-minute windows; days go back up to 30.",
@@ -8727,6 +8739,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dismissalScanNotSaved: "Tarama kaydedilmedi — belgelere elle ekle",
+    dismissalScan: "Belge taraması (isteğe bağlı)",
+    dismissEmployee: "Çalışanın işine son ver",
     statsPersonOnlineNone: "Çevrimiçi: —",
     statsPersonOnline: "Çevrimiçi: {minutes} · {from}–{to}",
     statsOnlineDayHint: "Online = uygulama açıkken geçen süre, 10 dakikalık pencerelerle sayılır; günler 30 güne kadar geriye gider.",
@@ -10896,6 +10911,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dismissalScanNotSaved: "Skan się nie zapisał — dodaj go ręcznie w dokumentach",
+    dismissalScan: "Skan dokumentu (opcjonalnie)",
+    dismissEmployee: "Zwolnij pracownika",
     statsPersonOnlineNone: "Online: —",
     statsPersonOnline: "Online: {minutes} · {from}–{to}",
     statsOnlineDayHint: "Online = czas z otwartą aplikacją, liczony w 10-minutowych oknach; dni do 30 dni wstecz.",

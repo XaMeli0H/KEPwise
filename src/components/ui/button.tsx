@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 import { Spinner } from "@/components/ui/spinner";
 
 const variants = {
@@ -9,6 +9,8 @@ const variants = {
 };
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
+  /** React 19: ref приходит обычным пропом и уходит на <button> через ...props. */
+  ref?: Ref<HTMLButtonElement>;
   variant?: keyof typeof variants;
   loading?: boolean;
 };

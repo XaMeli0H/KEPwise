@@ -18,6 +18,7 @@ import type { DocumentType, EmploymentType, TerminationType } from "@/types/data
 import { isTerminationType } from "@/lib/personnel/termination";
 import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { dismissalScanInput, employeeDocumentRow, type EmployeeDocumentInput } from "@/lib/personnel/document-row";
 
 async function requirePersonnelAccess() {
   const session = await getSessionContext();
@@ -65,35 +66,18 @@ function assertEmployeeFilePath(path: string, orgId: string, employeeId: string)
   }
 }
 
-export async function addEmployeeDocument(input: {
-  employee_id: string;
-  doc_type: DocumentType;
-  provider?: string | null;
-  number?: string | null;
-  issued_on?: string | null;
-  expires_on?: string | null;
-  file_path?: string | null;
-  retention_until?: string | null;
-}) {
+export async function addEmployeeDocument(input: EmployeeDocumentInput & { employee_id: string }) {
   const session = await requirePersonnelAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
   await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
   if (input.file_path) assertEmployeeFilePath(input.file_path, orgId, input.employee_id);
 
+  // Строку собирает общий employeeDocumentRow (тот же, что у скана увольнения);
+  // вызов .from() остаётся здесь, в теле действия, — по нему qa:map видит запись.
   const { data, error } = await supabase
     .from("employee_documents")
-    .insert({
-      organization_id: orgId,
-      employee_id: input.employee_id,
-      doc_type: input.doc_type,
-      provider: input.provider ?? null,
-      number: input.number ?? null,
-      issued_on: input.issued_on ?? null,
-      expires_on: input.expires_on ?? null,
-      file_path: input.file_path ?? null,
-      retention_until: input.retention_until ?? null,
-    })
+    .insert(employeeDocumentRow(orgId, input.employee_id, input))
     .select("id")
     .single();
   if (error) {
@@ -444,10 +428,15 @@ export async function archiveEmployee(input: {
   employed_until?: string;
   /** Основание ухода (146); без него — архив без увольнения (откат импорта). */
   termination_type?: TerminationType;
+  /** Скан документа об увольнении, уже загруженный в Storage (необязательно). */
+  document_path?: string;
 }) {
   const session = await requirePersonnelAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
+  // Чужой путь отбиваем до архива: иначе человек ушёл бы в архив, а отказ пришёл
+  // бы уже после — с полупроведённым увольнением.
+  if (input.document_path) assertEmployeeFilePath(input.document_path, orgId, input.id);
 
   // Ошибку чтения не глотаем: fallback на «сегодня» затёр бы вручную заданную дату.
   const { data: current, error: readError } = await supabase
@@ -458,21 +447,24 @@ export async function archiveEmployee(input: {
     .single();
   if (readError) throw new ActionError(explainDbError(readError));
 
+  const terminationType = isTerminationType(input.termination_type) ? input.termination_type : null;
+  // Дата увольнения питает расчёт среднегодовой численности PQ-KEP — фиксируем
+  // при архивации, но не затираем уже заполненную вручную дату.
+  const employedUntil: string =
+    input.employed_until ??
+    current?.employed_until ??
+    // В поясе фирмы: UTC до двух ночи по Берлину показывает вчера, и в
+    // кадровой карточке появлялась дата увольнения задним числом.
+    todayIn(session.organization!.timezone);
+
   const { data: archivedRows, error } = await supabase
     .from("employees")
     .update({
       archived_at: new Date().toISOString(),
       archived_by: session.userId,
       archive_reason: input.reason ?? null,
-      termination_type: isTerminationType(input.termination_type) ? input.termination_type : null,
-      // Дата увольнения питает расчёт среднегодовой численности PQ-KEP — фиксируем
-      // при архивации, но не затираем уже заполненную вручную дату.
-      employed_until:
-        input.employed_until ??
-        current?.employed_until ??
-        // В поясе фирмы: UTC до двух ночи по Берлину показывает вчера, и в
-        // кадровой карточке появлялась дата увольнения задним числом.
-        todayIn(session.organization!.timezone),
+      termination_type: terminationType,
+      employed_until: employedUntil,
     })
     .eq("id", input.id)
     .eq("organization_id", orgId)
@@ -497,6 +489,21 @@ export async function archiveEmployee(input: {
     t(resolveLocale(session.profile?.locale), "cardReturnedOnArchive"),
   );
 
+  // Скан — после архива: увольнение уже проведено, поэтому ошибку вставки не
+  // бросаем, а возвращаем флагом — карточка попросит добавить скан вручную.
+  let documentSaved = false;
+  let documentId: string | null = null;
+  if (input.document_path) {
+    const { data: doc, error: docError } = await supabase
+      .from("employee_documents")
+      .insert(employeeDocumentRow(orgId, input.id, dismissalScanInput(terminationType, employedUntil, input.document_path)))
+      .select("id")
+      .single();
+    documentSaved = !docError && !!doc;
+    documentId = doc?.id ?? null;
+    if (docError) console.error("archiveEmployee: dismissal scan insert failed", docError.message);
+  }
+
   await recordAuditEvent({
     organizationId: orgId,
     actorId: session.userId,
@@ -505,14 +512,20 @@ export async function archiveEmployee(input: {
     action: "archived",
     // Счётчики — только реально изменённые строки; `failed` — что осталось за
     // человеком, чтобы журнал не рапортовал возврат, которого не было.
-    payload: { reason: input.reason ?? null, released },
+    payload: {
+      reason: input.reason ?? null,
+      released,
+      ...(input.document_path
+        ? { dismissal_document: { path: input.document_path, saved: documentSaved, document_id: documentId } }
+        : {}),
+    },
   });
   await trackAction(session, "archiveEmployee", "ok");
   revalidatePath("/employees");
   revalidatePath(`/employees/${input.id}`);
   // Архив уже стоит — не бросаем, а возвращаем, что не освободилось: экран
   // должен сказать человеку, что машину или карту надо снять вручную.
-  return { notReleased: released.failed };
+  return { notReleased: released.failed, documentSaved };
 }
 
 export async function restoreEmployee(input: { id: string }) {

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-15T17:42:44.475Z",
+  "generatedAt": "2026-09-15T17:51:24.551Z",
   "routes": [
     {
       "route": "/cards",
@@ -931,9 +931,11 @@
       "name": "archiveEmployee",
       "file": "personnel.ts",
       "tables": [
-        "employees"
+        "employees",
+        "employee_documents"
       ],
       "ops": [
+        "insert",
         "update"
       ],
       "guard": "requirePersonnelAccess",
@@ -3875,6 +3877,10 @@
     },
     {
       "file": "src/lib/personnel/celebrations.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/document-row.ts",
       "tested": true
     },
     {

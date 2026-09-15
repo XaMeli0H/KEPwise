@@ -69,10 +69,13 @@ export function EmployeeDataActions({ employeeId }: { employeeId: string }) {
   return (
     <div className="flex flex-wrap gap-2">
       {error && <p className="w-full text-sm text-danger">{error}</p>}
-      <Button type="button" variant="secondary" onClick={onExport} disabled={pending}>
+      {/* Редкие действия — мелкими вторичными кнопками в один ряд: карточка не
+          должна заканчиваться тремя крупными кнопками. «Безвозвратно» — красным
+          текстом, но без заливки; настоящий шлагбаум — диалог подтверждения. */}
+      <Button type="button" variant="secondary" onClick={onExport} disabled={pending} className="min-h-9 px-3 text-xs">
         {t("exportData")}
       </Button>
-      <Button type="button" variant="danger" onClick={onDelete} disabled={pending}>
+      <Button type="button" variant="secondary" onClick={onDelete} disabled={pending} className="min-h-9 px-3 text-xs text-danger!">
         {t("deletePermanently")}
       </Button>
       {dialog}

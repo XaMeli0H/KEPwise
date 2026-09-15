@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
-import { archiveEmployee, restoreEmployee } from "@/lib/actions/personnel";
+import { restoreEmployee } from "@/lib/actions/personnel";
 import { setEmployeeDetails } from "@/lib/actions/employees";
 import { EmployeePhotoForm } from "@/components/personnel/employee-photo-form";
 import { getSignedUrl, getSignedUrls } from "@/lib/storage/client";
@@ -30,6 +30,7 @@ import { getHandoverHistory } from "@/lib/fleet/handover-history";
 import { absenceHistory } from "@/lib/personnel/absence-history";
 import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
 import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
+import { EmployeeDismissal } from "@/components/personnel/employee-dismissal";
 import { EmployeeVehicleForm } from "@/components/personnel/employee-vehicle-form";
 import { EmployeeTourForm } from "@/components/personnel/employee-tour-form";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -37,7 +38,7 @@ import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
 import { formatLicenceCategories } from "@/lib/personnel/licence";
-import { TERMINATION_KEY, isTerminationType } from "@/lib/personnel/termination";
+import { TERMINATION_KEY } from "@/lib/personnel/termination";
 import { formatDate, formatDateTime, todayIn } from "@/lib/i18n/datetime";
 import { authorNames } from "@/lib/auth/authors";
 import { parseMark } from "@/lib/personnel/onboarding-marks";
@@ -56,7 +57,6 @@ import type {
   JobRole,
   SickLeave,
 } from "@/types/database";
-import { TERMINATION_TYPES } from "@/types/database";
 
 const EMPLOYMENT_KEY: Record<EmploymentType, string> = {
   full_time: "fullTime",
@@ -74,7 +74,7 @@ export default async function EmployeeDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ edit?: string; add?: string; type?: string; move?: string; notReleased?: string }>;
+  searchParams: Promise<{ edit?: string; add?: string; type?: string; move?: string; notReleased?: string; scanNotSaved?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -830,6 +830,11 @@ export default async function EmployeeDetailPage({
           {t(locale, "archiveReleaseIncomplete")}
         </p>
       )}
+      {sp.scanNotSaved && e.archived_at && (
+        <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
+          {t(locale, "dismissalScanNotSaved")}
+        </p>
+      )}
 
       {canEdit && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
@@ -845,41 +850,8 @@ export default async function EmployeeDetailPage({
               </SubmitButton>
             </form>
           ) : (
-            <form
-              action={async (formData: FormData) => {
-                "use server";
-                const type = formData.get("termination_type");
-                const until = String(formData.get("employed_until") ?? "").trim();
-                const result = await archiveEmployee({
-                  id,
-                  termination_type: isTerminationType(type) ? type : undefined,
-                  employed_until: until || undefined,
-                });
-                // Архив состоялся, но что-то не снялось: говорим об этом на
-                // карточке, а не только в журнале (прогон /qa 14.09, находка C).
-                if (result?.notReleased?.length) redirect(`/employees/${id}?notReleased=1`);
-              }}
-            >
-              {/* Увольнение = архив с датой и основанием (146). Основание обязательно:
-                  без него отчёт по текучке и бухгалтерия не различат, кто ушёл сам. */}
-              <p className="text-sm font-semibold">{t(locale, "terminationType")}</p>
-              <div className="mt-2 space-y-2">
-                {TERMINATION_TYPES.map((k) => (
-                  <label key={k} className="flex items-center gap-2.5 text-sm">
-                    <input type="radio" name="termination_type" value={k} required className="size-4 accent-accent" />
-                    {t(locale, TERMINATION_KEY[k])}
-                  </label>
-                ))}
-              </div>
-              <div className="mt-3">
-                <Label htmlFor="terminate_until">{t(locale, "employedUntil")}</Label>
-                <Input id="terminate_until" name="employed_until" type="date" defaultValue={e.employed_until ?? today} required />
-              </div>
-              <p className="mt-2 text-xs text-muted-foreground">{t(locale, "terminateHint")}</p>
-              <SubmitButton variant="danger" className="mt-3 w-full">
-                {t(locale, "terminateEmployee")}
-              </SubmitButton>
-            </form>
+            // Двухшаговое увольнение: кнопка → компактная форма с основанием, датой и сканом.
+            <EmployeeDismissal orgId={orgId} employeeId={id} defaultDate={e.employed_until ?? today} />
           )}
           {/* Права субъекта данных (DSGVO Art. 15–17): выгрузка / безвозвратное удаление. */}
           <div className="mt-3 border-t border-border pt-3">
