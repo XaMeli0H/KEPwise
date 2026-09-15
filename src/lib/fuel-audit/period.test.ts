@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { invoicePeriodFor, previousPeriod, resolvePeriod, sameLastYear, periodFromSearch } from "./period";
+import { invoicePeriodFor, previousPeriod, resolvePeriod, sameLastYear, periodFromSearch, isIsoDate } from "./period";
 
 describe("invoicePeriodFor", () => {
   it("splits at the 15th", () => {
@@ -40,6 +40,10 @@ describe("resolvePeriod / previous / last year", () => {
     expect(sameLastYear(resolvePeriod("month", "2024-02-10"))).toMatchObject({ from: "2023-02-01", to: "2023-02-28" });
   });
 
+  it("same period last year keeps the from-to span across a leap-day clamp", () => {
+    expect(sameLastYear(resolvePeriod("custom", "x", { from: "2028-02-29", to: "2028-03-05" }))).toEqual({ from: "2027-02-28", to: "2027-03-05", preset: "custom" });
+  });
+
   it("periodFromSearch defaults to current invoice period", () => {
     expect(periodFromSearch({}, "2026-09-15")).toMatchObject({ from: "2026-09-01", to: "2026-09-15", preset: "invoice_1_15" });
     expect(periodFromSearch({ preset: "custom", from: "2026-08-01", to: "2026-08-31" }, "2026-09-15")).toMatchObject({ from: "2026-08-01", to: "2026-08-31" });
@@ -49,4 +53,19 @@ describe("resolvePeriod / previous / last year", () => {
   it("periodFromSearch swaps a reversed custom range", () => {
     expect(periodFromSearch({ preset: "custom", from: "2026-08-31", to: "2026-08-01" }, "2026-09-15")).toMatchObject({ from: "2026-08-01", to: "2026-08-31", preset: "custom" });
   });
+
+  it("periodFromSearch falls back to today's invoice period for a calendar-invalid anchor", () => {
+    expect(periodFromSearch({ anchor: "2026-13-40" }, "2026-09-15")).toEqual({ from: "2026-09-01", to: "2026-09-15", preset: "invoice_1_15" });
+  });
+
+  it("periodFromSearch falls back to the anchor's month for a calendar-invalid custom range", () => {
+    expect(periodFromSearch({ preset: "custom", from: "2026-02-30", to: "2026-03-10" }, "2026-09-15")).toEqual({ from: "2026-09-01", to: "2026-09-30", preset: "month" });
+  });
+});
+
+describe("isIsoDate", () => {
+  it("accepts a real leap day", () => expect(isIsoDate("2028-02-29")).toBe(true));
+  it("rejects a non-leap-year Feb 29", () => expect(isIsoDate("2026-02-29")).toBe(false));
+  it("rejects a malformed month/day", () => expect(isIsoDate("2026-13-40")).toBe(false));
+  it("accepts a well-formed date", () => expect(isIsoDate("2026-09-15")).toBe(true));
 });

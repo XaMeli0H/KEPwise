@@ -18,6 +18,14 @@ function daysBetween(a: string, b: string): number {
   return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
 }
 
+/** Форма ГГГГ-ММ-ДД и настоящая календарная дата (без переполнения месяца/дня через Date.UTC). */
+export function isIsoDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = parts(s);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+
 export function invoicePeriodFor(date: string): { from: string; to: string } {
   const [y, m, d] = parts(date);
   return d <= 15 ? { from: ymd(y, m, 1), to: ymd(y, m, 15) } : { from: ymd(y, m, 16), to: ymd(y, m, daysInMonth(y, m)) };
@@ -58,10 +66,9 @@ export function sameLastYear(p: Period): Period {
 }
 
 export function periodFromSearch(params: { preset?: string; anchor?: string; from?: string; to?: string }, today: string): Period {
-  const iso = /^\d{4}-\d{2}-\d{2}$/;
-  const anchor = params.anchor && iso.test(params.anchor) ? params.anchor : today;
+  const anchor = params.anchor && isIsoDate(params.anchor) ? params.anchor : today;
   const preset = PRESETS.includes(params.preset as PeriodPreset) ? (params.preset as PeriodPreset) : (parts(anchor)[2] <= 15 ? "invoice_1_15" : "invoice_16_end");
-  if (preset === "custom" && params.from && params.to && iso.test(params.from) && iso.test(params.to)) {
+  if (preset === "custom" && params.from && params.to && isIsoDate(params.from) && isIsoDate(params.to)) {
     return resolvePeriod("custom", anchor, { from: params.from, to: params.to });
   }
   return resolvePeriod(preset === "custom" ? "month" : preset, anchor);
