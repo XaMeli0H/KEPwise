@@ -3,6 +3,7 @@
 // Чистые функции — без базы и хранилища, проверяются на настоящих буферах sharp.
 import sharp from "sharp";
 import type { ImageRequest } from "@/lib/reports/vehicle/context";
+import { svgTextToPaths } from "@/lib/reports/render/text-paths";
 
 /**
  * Больше фото в одно досье не вшиваем: «показано N из M». Эскизы и подписи не считаются.
@@ -16,9 +17,17 @@ export async function downscalePhoto(input: Buffer): Promise<Buffer> {
   return sharp(input).rotate().resize(1200, 1200, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 70 }).toBuffer();
 }
 
+/**
+ * SVG, который уходит в sharp: надписи (номера меток) — контурами глифов. В серверной
+ * функции нет системных шрифтов, и librsvg нарисовал бы кружок без цифры (IS1).
+ */
+export function svgForRaster(svg: string): string {
+  return svgTextToPaths(svg);
+}
+
 /** Эскиз фургона: готовый SVG из renderSketchSvg → PNG для PDF. */
 export async function svgToPng(svg: string, width: number): Promise<Buffer> {
-  return sharp(Buffer.from(svg), { density: 200 }).resize({ width }).png().toBuffer();
+  return sharp(Buffer.from(svgForRaster(svg)), { density: 200 }).resize({ width }).png().toBuffer();
 }
 
 /**

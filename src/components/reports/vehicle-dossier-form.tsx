@@ -175,14 +175,13 @@ export function VehicleDossierForm({
   };
   /**
    * Касание или клик по строке: выбрать и свернуть список. Решает собственный клик
-   * строки (detail ≥ 1 или указатель мыши/пальца), а не клик, который label
-   * пересылает в радио (там detail бывает 0). Выбор ставится здесь же — список
-   * размонтируется раньше, чем пересланный клик дойдёт до радио. Стрелки клавиатуры
-   * меняют выбор через onChange радио и список не сворачивают.
+   * строки (detail ≥ 1 — у мыши, пальца и стилуса), а не клик, который label пересылает
+   * в радио (там detail = 0). Выбор ставится здесь же — список размонтируется раньше,
+   * чем пересланный клик дойдёт до радио. Стрелки клавиатуры меняют выбор через
+   * onChange радио и список не сворачивают.
    */
   const pickByPointer = (id: string, e: React.MouseEvent<HTMLLabelElement>) => {
-    const pointerType = (e.nativeEvent as PointerEvent).pointerType;
-    if (e.detail < 1 && !(pointerType === "mouse" || pointerType === "touch" || pointerType === "pen")) return;
+    if (e.detail < 1) return;
     pickVehicle(id);
     setPicking(false);
     setQuery("");
@@ -412,8 +411,11 @@ export function VehicleDossierForm({
         {/* Липкий низ: ошибка → кнопка → строка словами. У <main> оболочки pb-20 — место под
             плавающую плашку установки и кнопку ассистента; sticky этот отступ соблюдает, и
             панель стоит над ними, а не под ними. Меняется pb-20 в app-shell.tsx — меняй и тень. Чтобы в 80 px под панелью не просвечивал
-            список, тень той же заливки закрывает зазор до края экрана. */}
-        <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-card px-4 pb-3 pt-3 shadow-[0_5rem_0_0_var(--card)]">
+            список, тень той же заливки закрывает зазор до края экрана.
+            Заливка — bg-[var(--card)], а не bg-card: стили liquid / liquid_black перекрашивают
+            .bg-card в полупрозрачное стекло (globals.css), и поля формы просвечивали сквозь
+            кнопку посреди прокрутки (живой прогон 15.09). Сам --card во всех стилях непрозрачный. */}
+        <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-[var(--card)] px-4 pb-3 pt-3 shadow-[0_5rem_0_0_var(--card)]">
           <div role="status" aria-live="polite">
             {error && <p className="mb-2 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
           </div>

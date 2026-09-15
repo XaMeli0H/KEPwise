@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
-import { downscalePhoto, isCompanyStoragePath, mapLimit, MAX_PHOTOS, pickPhotos, signaturePng, svgToPng } from "./image-prep";
+import { downscalePhoto, isCompanyStoragePath, mapLimit, MAX_PHOTOS, pickPhotos, signaturePng, svgForRaster, svgToPng } from "./image-prep";
+import { renderSketchSvg } from "@/lib/report/sketch-svg";
+import type { DamageMark } from "@/types/vehicle-inspection";
 
 const ORG_A = "0a93e2c9-52a8-47aa-b731-2b27c07c59e2";
 const ORG_B = "c18a8293-3cd9-4364-bc1e-6f2e4d4086b2";
@@ -43,6 +45,55 @@ describe("подготовка картинок", () => {
     expect(meta.width).toBe(800);
     // Пропорция сохраняется; растеризация при density может дать ±1 px.
     expect(Math.abs(meta.height! - 400)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("номера меток на эскизе без системных шрифтов (IS1)", () => {
+  const mark = (x: number, y: number): DamageMark => ({ view: "left", zoneId: "z", label: "", markKind: "point", damageType: "scratch", points: [{ x, y }] });
+  const marks = [
+    { mark: mark(120, 60), num: 1 },
+    { mark: mark(260, 60), num: 2 },
+    { mark: mark(400, 60), num: 3 },
+  ];
+
+  it("в sharp уходит SVG без <text>: номера — контуры глифов", () => {
+    const svg = renderSketchSvg("left", marks);
+    expect(svg).toContain("<text"); // HTML-акт осмотра свои надписи сохраняет
+    const raster = svgForRaster(svg);
+    expect(raster).not.toMatch(/<text\b/);
+    // Три кружка — три группы белых контуров («1», «2», «3» — по одному глифу).
+    expect(raster.match(/<g fill="#fff"><path d="M/g)).toHaveLength(3);
+    // Остальная разметка не тронута.
+    expect(raster.replace(/<g fill="#fff">.*?<\/g>/g, "")).toBe(svg.replace(/<text\b[^>]*>[^<]*<\/text>/g, ""));
+  });
+
+  it("по центру кружка: text-anchor middle и central сохраняются", () => {
+    const raster = svgForRaster('<svg xmlns="http://www.w3.org/2000/svg"><text x="100" y="50" text-anchor="middle" dominant-baseline="central" fill="#fff" font-size="12">1</text></svg>');
+    const m = raster.match(/translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+) (-[\d.]+)\)/);
+    expect(m).not.toBeNull();
+    const [, tx, ty, sx, sy] = m!.map(Number);
+    // NotoSans-Bold: advance «1» = 572, capHeight = 714 при 1000 единиц на em.
+    expect(tx).toBeCloseTo(100 - (572 * 0.012) / 2, 2);
+    expect(ty).toBeCloseTo(50 + (714 * 0.012) / 2, 2);
+    expect(sx).toBeCloseTo(0.012, 3);
+    expect(sy).toBeCloseTo(-0.012, 3);
+  });
+
+  it("PNG получается, и внутри цветного кружка есть белая цифра", async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="#e11d48"/>' +
+      '<text x="50" y="50" text-anchor="middle" dominant-baseline="central" fill="#fff" font-size="48" font-weight="700">1</text></svg>';
+    const png = await svgToPng(svg, 200);
+    expect((await sharp(png).metadata()).format).toBe("png");
+    const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    // Центральная область 40×40 px: белые пиксели есть — цифра нарисована.
+    let white = 0;
+    for (let y = 80; y < 120; y++) {
+      for (let x = 80; x < 120; x++) {
+        const i = (y * info.width + x) * info.channels;
+        if (data[i] > 230 && data[i + 1] > 230 && data[i + 2] > 230) white++;
+      }
+    }
+    expect(white).toBeGreaterThan(100);
   });
 });
 
