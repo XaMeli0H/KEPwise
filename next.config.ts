@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Шрифты отчётов читаются с диска (src/lib/reports/render/fonts.ts, process.cwd()).
+  // Трассировка их не видит — путь собирается строкой, поэтому явно кладём в функцию
+  // маршрута досье. Проверка: .next/server/app/api/reports/vehicle-dossier/route.js.nft.json.
+  outputFileTracingIncludes: {
+    "/api/reports/vehicle-dossier": ["./src/lib/reports/render/fonts/*.ttf"],
+  },
   experimental: {
     // Keep visited route segments warm in the client Router Cache, so navigating
     // back to a section within the window is instant (no server round-trip).

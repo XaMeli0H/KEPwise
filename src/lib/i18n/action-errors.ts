@@ -34,6 +34,11 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errNoRightsHere",
   // Журнал выгрузки не записан — файл не отдан (fail-closed, спек досье § 9).
   "errReportAuditFailed",
+  // Выгрузка досье машины (/api/reports/vehicle-dossier): клиент получает { error: код }.
+  "rptErrParams",
+  "rptErrBuild",
+  "rptErrStorage",
+  "rptErrNoRight",
   "error",
 ]);
 
