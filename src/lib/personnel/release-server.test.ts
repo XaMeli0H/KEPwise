@@ -74,6 +74,8 @@ function world(opts: {
   /** Вставка в журнал передач падает. */
   journalFails?: boolean;
   revertFails?: boolean;
+  /** Начало открытой записи истории (по умолчанию давно). */
+  assignedAt?: string;
 } = {}): Script {
   const rows = (ids: string[] = []) => ids.map((id) => ({ id }));
   return (c) => {
@@ -81,6 +83,7 @@ function world(opts: {
     if (c.table === "employees") return ok(opts.archived === false ? [] : [{ id: EMP }]);
     if (c.op === "select") {
       if (c.table === "vehicles") return ok(rows(opts.vehicles));
+      if (c.table === "vehicle_assignments") return ok([{ id: `a-${String(c.filters.vehicle_id)}`, assigned_at: opts.assignedAt ?? "2026-09-01T08:00:00Z" }]);
       if (c.table === "fuel_cards") return ok(rows(opts.cards));
     }
     if (c.op === "update") {
@@ -117,6 +120,25 @@ describe("releaseEmployeeHoldings", () => {
     });
     // Открытая запись «кто за рулём» закрыта у обеих машин.
     expect(calls.filter((c) => c.table === "vehicle_assignments" && c.op === "update")).toHaveLength(2);
+  });
+
+  it("запись истории закрывается не раньше её начала — releasedAtFor (IS7)", async () => {
+    // Строка открыта моментом БД «в будущем» относительно часов сервера: released_at
+    // раньше assigned_at упёрся бы в страж 150.
+    const future = new Date(Date.now() + 60_000).toISOString();
+    const { db, calls } = fakeDb(world({ vehicles: ["v1"], assignedAt: future }));
+    await run(db);
+    const close = calls.find((c) => c.table === "vehicle_assignments" && c.op === "update");
+    expect(close?.body?.released_at).toBe(future);
+    expect(close?.filters).toMatchObject({ id: "a-v1", organization_id: ORG, vehicle_id: "v1", employee_id: EMP, released_at: { is: null } });
+  });
+
+  it("запись истории давно открыта — закрывается текущим моментом", async () => {
+    const before = Date.now();
+    const { db, calls } = fakeDb(world({ vehicles: ["v1"] }));
+    await run(db);
+    const close = calls.find((c) => c.table === "vehicle_assignments" && c.op === "update");
+    expect(Date.parse(String(close?.body?.released_at))).toBeGreaterThanOrEqual(before);
   });
 
   it("ничего не числится — ноль, а не ошибка", async () => {

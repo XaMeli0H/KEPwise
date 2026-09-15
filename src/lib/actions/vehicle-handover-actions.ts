@@ -9,6 +9,8 @@ import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
 import { getOpenVehicleDamageMarks, getOpenVehicleDamageMarksForReport } from "@/lib/fleet/damage-view";
 import { isValidMark } from "@/lib/fleet/damage-marks";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
+import { explainDbError } from "@/lib/actions/explain-error";
+import { ActionError } from "@/lib/actions/action-error";
 import { photoDataUrls } from "@/lib/report/photo-data-urls";
 import { orgDateStr } from "@/lib/report/report-date";
 import { resolveLocale } from "@/lib/i18n/messages";
@@ -188,7 +190,13 @@ async function createHandoverLeg(
         .update({ assigned_employee_id: assignedTo })
         .eq("id", p.vehicleId)
         .eq("organization_id", p.orgId);
-      await syncVehicleAssignment(supabase, p.orgId, p.vehicleId, assignedTo, p.createdBy);
+      // Отказ синка истории бросает ActionError; откат обязан дойти до подписей,
+      // осмотра и акта — иначе в Storage останутся подписи без строки (IS6).
+      try {
+        await syncVehicleAssignment(supabase, p.orgId, p.vehicleId, assignedTo, p.createdBy);
+      } catch (e) {
+        console.error("createHandoverLeg: история при откате не синхронизировалась", e instanceof Error ? e.message : e);
+      }
     }
     if (uploaded.length) {
       // Подписи — персональные данные: файл без строки в базе не найдёт уже
@@ -316,7 +324,15 @@ async function createHandoverLeg(
     return { error: assignError?.message ?? "assign_failed" };
   }
   assignedTo = (before?.assigned_employee_id as string | null) ?? null;
-  await syncVehicleAssignment(supabase, p.orgId, p.vehicleId, p.toEmployeeId, p.createdBy);
+  try {
+    await syncVehicleAssignment(supabase, p.orgId, p.vehicleId, p.toEmployeeId, p.createdBy);
+  } catch (e) {
+    // Машина уже переписана, а история — нет (IS6): откатываем всю ногу. Код ActionError
+    // уходит в результат, а не броском: replaceDriverVehicle после неудачной второй ноги
+    // ещё возвращает водителя на старую машину, и бросок этот шаг пропустил бы.
+    await rollback();
+    return { error: e instanceof ActionError ? e.digest : "error" };
+  }
 
   const { error: odoError } = await supabase.from("vehicle_odometer_entries").insert({
     organization_id: p.orgId,
@@ -551,9 +567,12 @@ export async function replaceDriverVehicle(
     // Ноль строк без ошибки — отказ политики/гонка, а не «уже снято»: молчать
     // нельзя, иначе архивная машина осталась бы висеть на водителе, которого
     // только что пересадили на новую, и флаг замены не снялся бы (спек § 6.5).
-    if (clearError || !cleared?.length) {
-      return { success: false, error: clearError?.message ?? "vehicle_not_found" };
+    if (clearError) {
+      // Сырой текст Postgres клиенту не отдаём (SG1): в лог — сервером, наружу — ключ словаря.
+      console.error("replaceDriverVehicle: архивная машина не освобождена", clearError.message);
+      return { success: false, error: explainDbError(clearError) };
     }
+    if (!cleared?.length) return { success: false, error: "vehicle_not_found" };
     // Водитель уже пересажен на новую машину (createHandoverLeg выше) — здесь
     // только закрываем открытую строку истории старой машины. Интерактивное
     // действие: отказ синка бросает ActionError, как и остальные шаги функции.

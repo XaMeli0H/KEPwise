@@ -39,6 +39,7 @@
 //     другого человека не задеть даже при гонке;
 //   • меняются ровно три поля и одна отметка истории, без произвольного патча.
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { releasedAtFor } from "@/lib/fleet/assignment-server";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -122,15 +123,31 @@ export async function releaseEmployeeHoldings(
     // Закрываем открытую запись истории: «кто был за рулём в дату X» не должно
     // обрываться молча. Сами, а не `syncVehicleAssignment`: там закрытие идёт по
     // одному id записи, а сервисному ключу нужен полный адрес.
-    const { error: historyError } = await db
+    // Момент — releasedAtFor (IS7): строка открыта моментом БД, часы сервера могут
+    // отставать, и released_at раньше assigned_at нарушил бы порядок истории.
+    const { data: openRows, error: openError } = await db
       .from("vehicle_assignments")
-      .update({ released_at: new Date().toISOString() })
+      .select("id, assigned_at")
       .eq("organization_id", orgId)
       .eq("vehicle_id", v.id)
       .eq("employee_id", employeeId)
-      .is("released_at", null)
-      .select("id");
-    if (historyError) fail("vehicleHistory");
+      .is("released_at", null);
+    if (openError) {
+      fail("vehicleHistory");
+      continue;
+    }
+    for (const row of openRows ?? []) {
+      const { error: historyError } = await db
+        .from("vehicle_assignments")
+        .update({ released_at: releasedAtFor(row.assigned_at) })
+        .eq("id", row.id)
+        .eq("organization_id", orgId)
+        .eq("vehicle_id", v.id)
+        .eq("employee_id", employeeId)
+        .is("released_at", null)
+        .select("id");
+      if (historyError) fail("vehicleHistory");
+    }
   }
 
   // ── Туры ────────────────────────────────────────────────────────────────

@@ -8,9 +8,12 @@
 // Журнал идёт ДО рендера и загрузки: незаписанная выгрузка не оставляет файла нигде.
 //
 // Сервисный ключ создаётся только после гарда и параметров. Граница — только из
-// сессии: разрешённые локации (allowedReportOrgIds) и компания session.company.id.
+// сессии: локации человека, где у его членства есть право «Отчёты»
+// (reportOrgIdsForUser, SG3), и компания session.company.id.
 // Из адреса берётся лишь id машины — сборщик ищет её внутри границы.
-import { allowedReportOrgIds, canExportReports } from "@/lib/auth/report-access";
+import { canExportReports } from "@/lib/auth/report-access";
+import type { reportOrgIdsForUser } from "@/lib/auth/report-access-server";
+import { REPORT_EXPORTED_ACTION } from "@/lib/activity/event-labels";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { ImageMap, ReportDocument } from "@/lib/reports/document";
@@ -43,6 +46,8 @@ const CONTENT_TYPE = {
 export type DossierExportDeps = {
   /** Фабрика, а не клиент: до гарда сервисный ключ не создаётся вовсе. */
   adminDb: () => AdminDb;
+  /** Локации с правом «Отчёты» в каждом членстве — читается сервисным ключом после гарда. */
+  reportOrgIds: typeof reportOrgIdsForUser;
   collect: typeof collectVehicleDossier;
   loadImages: typeof loadDossierImages;
   audit: typeof recordReportExport;
@@ -82,7 +87,9 @@ export async function exportVehicleDossier(
   }
   let data: Awaited<ReturnType<typeof collectVehicleDossier>>;
   try {
-    data = await deps.collect(db, { orgIds: allowedReportOrgIds(session), companyId: session.company.id }, params);
+    // Граница — локации, где у членства человека есть право, а не все его депо (SG3).
+    const orgIds = await deps.reportOrgIds(db, session);
+    data = await deps.collect(db, { orgIds, companyId: session.company.id }, params);
   } catch (e) {
     // Машина вне компании сессии — такой же «не найдено», как машина вне локаций:
     // подробности границы наружу не отдаём.
@@ -136,7 +143,7 @@ export async function exportVehicleDossier(
     },
   });
   if (!logged) return fail(503, "errReportAuditFailed");
-  await deps.track(session, "reportExported", "ok");
+  await deps.track(session, REPORT_EXPORTED_ACTION, "ok");
 
   let file: Buffer;
   try {
@@ -165,9 +172,12 @@ export async function exportVehicleDossier(
 
 /**
  * Пометки о фото перед рендером (решение контроллера 5): «показано N из M», когда
- * фото больше лимита, и «не загрузилось K», когда часть не скачалась. Пишутся в раздел
- * ДТП, а без него — в раздел передач (там тоже фото). Исходный документ не меняется.
+ * фото больше лимита, и «не загрузилось K», когда часть не скачалась. Пишутся в первый
+ * выбранный раздел из «повреждения → водители → хронология». Исходный документ не меняется.
  */
+/** Разделы с фото — в порядке, в котором пометка о фото ищет себе место. */
+const PHOTO_NOTE_SECTIONS = ["damage", "drivers", "timeline"] as const;
+
 export function withPhotoNotes(
   doc: ReportDocument,
   counts: { shownPhotos: number; totalPhotos: number; failedPhotos: string[] },
@@ -181,7 +191,9 @@ export function withPhotoNotes(
     notes.push({ kind: "note", text: tFormat(locale, "rptPhotosFailed", { n: counts.failedPhotos.length }) });
   }
   if (!notes.length) return doc;
-  const target = doc.sections.find((s) => s.id === "damage") ?? doc.sections.find((s) => s.id === "drivers");
+  // Фото приходят из повреждений, передач (водители) и хронологии — пометка встаёт в
+  // первый из этих разделов, что есть в документе (IS2).
+  const target = PHOTO_NOTE_SECTIONS.map((id) => doc.sections.find((s) => s.id === id)).find(Boolean);
   if (!target) return doc;
   return {
     ...doc,

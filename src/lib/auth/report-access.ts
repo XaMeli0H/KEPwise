@@ -15,14 +15,25 @@
 import type { SessionContext } from "@/types/database";
 import { hasModuleAccess, isAdmin } from "@/lib/auth/session";
 
+/** Членство даёт право «Отчёты»: владелец, админ или reports view/edit. Одно правило на активную локацию и на досье. */
+export function membershipGrantsReports(m: { is_owner: boolean; module_access: unknown }): boolean {
+  const access = (m.module_access ?? null) as Record<string, unknown> | null;
+  const level = access?.reports;
+  return Boolean(m.is_owner || access?.admin === "edit" || level === "view" || level === "edit");
+}
+
 export function canExportReports(session: SessionContext): boolean {
   if (session.isPlatformAdmin && session.observerMode) return session.supportMode;
   const m = session.membership;
   if (!m) return false;
-  const level = (m.module_access as Record<string, unknown> | null)?.reports;
-  return Boolean(m.is_owner || m.module_access?.admin === "edit" || level === "view" || level === "edit");
+  return membershipGrantsReports(m);
 }
 
+/**
+ * Граница выгрузок МОДУЛЕЙ (активная локация). Для досье машины, которое читает
+ * все локации человека, — reportOrgIdsForUser (report-access-server.ts): там права
+ * проверяются в каждой локации, здесь — нет.
+ */
 export function allowedReportOrgIds(session: SessionContext): string[] {
   if (session.isPlatformAdmin && session.observerMode) {
     return session.supportMode && session.organization ? [session.organization.id] : [];

@@ -1,11 +1,13 @@
 // Экран сборки досье машины (спек § 5.1, § 8). Гард — canExportReports; список машин —
-// сервисным ключом ПОСЛЕ гарда и строго по allowedReportOrgIds(session).
+// сервисным ключом ПОСЛЕ гарда и строго по локациям, где у членства человека есть право
+// «Отчёты» (reportOrgIdsForUser, SG3) — та же граница, что у маршрута выгрузки.
 // `?vehicle=` только предвыбирает машину, и только если она уже в этом списке:
 // адрес страницы границу не расширяет.
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { allowedReportOrgIds, canExportReports } from "@/lib/auth/report-access";
+import { canExportReports } from "@/lib/auth/report-access";
+import { reportOrgIdsForUser } from "@/lib/auth/report-access-server";
 import { depotLabel } from "@/lib/auth/active-org";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { LOCALE_LABELS, LOCALES, resolveLocale, t } from "@/lib/i18n/messages";
@@ -26,8 +28,9 @@ export default async function VehicleDossierPage({
   if (!session.organization || !session.company || !canExportReports(session)) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);
-  const orgIds = allowedReportOrgIds(session);
-  const [vehicles, sp] = await Promise.all([loadReportVehicles(createAdminClient(), orgIds), searchParams]);
+  const db = createAdminClient();
+  const [orgIds, sp] = await Promise.all([reportOrgIdsForUser(db, session), searchParams]);
+  const vehicles = await loadReportVehicles(db, orgIds);
 
   const wanted = Array.isArray(sp.vehicle) ? sp.vehicle[0] : sp.vehicle;
   const initialVehicleId = wanted && vehicles.some((v) => v.id === wanted) ? wanted : null;

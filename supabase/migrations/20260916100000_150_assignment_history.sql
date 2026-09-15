@@ -13,7 +13,7 @@
 -- а политика «assignments write» (032/116, for all) давала редактору автопарка или
 -- планирования править и удалять строки прямым запросом. Теперь: отдельные политики
 -- select / insert / update, delete отозван; страж на update пропускает только
--- закрытие (released_at null → момент не раньше assigned_at) и смену organization_id
+-- закрытие (released_at null → «сейчас» ±5 минут и не раньше assigned_at) и смену organization_id
 -- под флагом переезда kepwise.move. Страж на insert для сессии пользователя сам
 -- ставит start_known = true, assigned_at = now(), assigned_by = auth.uid(). Сервисный
 -- ключ и миграции (без JWT) проходят, как в стражах 149. Писатели приложения
@@ -69,12 +69,15 @@ begin
   if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', 'service_role') = 'service_role' then
     return new;
   end if;
-  if new.id <> old.id or new.vehicle_id <> old.vehicle_id or new.employee_id <> old.employee_id
-     or new.assigned_at <> old.assigned_at or new.assigned_by <> old.assigned_by
-     or new.comment <> old.comment or new.start_known <> old.start_known then
+  -- Сравнения только IS DISTINCT FROM: `<>` с NULL даёт NULL, и правка null → значение
+  -- (comment, assigned_by) проходила бы мимо стража молча.
+  if new.id is distinct from old.id or new.vehicle_id is distinct from old.vehicle_id
+     or new.employee_id is distinct from old.employee_id
+     or new.assigned_at is distinct from old.assigned_at or new.assigned_by is distinct from old.assigned_by
+     or new.comment is distinct from old.comment or new.start_known is distinct from old.start_known then
     raise exception 'vehicle_assignments: only closing is allowed' using errcode = '42501';
   end if;
-  if new.organization_id <> old.organization_id then
+  if new.organization_id is distinct from old.organization_id then
     if current_setting('kepwise.move', true) is distinct from 'on'
        or new.released_at is distinct from old.released_at then
       raise exception 'vehicle_assignments: organization_id is changed by move only' using errcode = '42501';
@@ -89,6 +92,12 @@ begin
   end if;
   if new.released_at is null or new.released_at < old.assigned_at then
     raise exception 'vehicle_assignments: released_at must not precede assigned_at' using errcode = '22023';
+  end if;
+  -- Закрытие из сессии пользователя — это «сейчас»: иначе редактор мог бы задним
+  -- числом укоротить печатную историю водителя. 5 минут — запас на расхождение часов
+  -- сервера приложения и базы (releasedAtFor берёт max(now, assigned_at)).
+  if new.released_at < now() - interval '5 minutes' or new.released_at > now() + interval '5 minutes' then
+    raise exception 'vehicle_assignments: released_at must be now' using errcode = '22023';
   end if;
   return new;
 end;

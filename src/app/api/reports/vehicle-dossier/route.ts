@@ -4,6 +4,7 @@
 // bucket report-exports (10 минут), ошибки — { error: код }.
 import { getSessionContext } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { reportOrgIdsForUser } from "@/lib/auth/report-access-server";
 import { trackAction } from "@/lib/activity/track-server";
 import { recordReportExport } from "@/lib/reports/audit-server";
 import { collectVehicleDossier } from "@/lib/reports/vehicle/collect-server";
@@ -20,6 +21,7 @@ export async function GET(request: Request) {
   const session = await getSessionContext();
   return exportVehicleDossier(session, new URL(request.url).searchParams, {
     adminDb: createAdminClient,
+    reportOrgIds: reportOrgIdsForUser,
     collect: collectVehicleDossier,
     loadImages: loadDossierImages,
     audit: recordReportExport,

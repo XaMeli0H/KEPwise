@@ -47,6 +47,7 @@ function fakeStorage(opts: { uploadError?: boolean; signError?: boolean; listed?
 function deps(over: Partial<DossierExportDeps> = {}, storage = fakeStorage()) {
   const d: DossierExportDeps = {
     adminDb: vi.fn(() => storage.db as never),
+    reportOrgIds: vi.fn(async (_db: unknown, s: SessionContext) => s.depots.map((d) => d.id)),
     collect: vi.fn(async () => dossierFixture()),
     loadImages: vi.fn(async () => ({ images: {}, shownPhotos: 0, totalPhotos: 0, failed: [], failedPhotos: [] })),
     audit: vi.fn(async () => true),
@@ -220,6 +221,26 @@ describe("exportVehicleDossier — успешная выгрузка", () => {
     expect((d.audit as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({ organizationId: "org2" });
   });
 
+  it("граница — локации с правом из reportOrgIds, а не все депо сессии (SG3)", async () => {
+    const storage = fakeStorage();
+    const { d } = deps({ reportOrgIds: vi.fn(async () => ["org1"]) }, storage);
+    const s = session({ depots: [{ id: "org1" }, { id: "org-no-right" }] as never });
+    const r = await exportVehicleDossier(s, q(), d);
+    expect(r.status).toBe(200);
+    expect(d.reportOrgIds).toHaveBeenCalledWith(storage.db, s);
+    expect(d.collect).toHaveBeenCalledWith(storage.db, { orgIds: ["org1"], companyId: "org1" }, expect.anything());
+  });
+
+  it("граница не прочиталась — 500 с кодом, сборщик не вызывается", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { d } = deps({ reportOrgIds: vi.fn(async () => { throw new Error("report org ids: boom"); }) });
+    const r = await exportVehicleDossier(session(), q(), d);
+    expect(r.status).toBe(500);
+    expect(await body(r)).toEqual({ error: "rptErrBuild" });
+    expect(d.collect).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
   it("Excel — без загрузки картинок, .xlsx и свой тип", async () => {
     const storage = fakeStorage();
     const { d } = deps({}, storage);
@@ -286,6 +307,32 @@ describe("withPhotoNotes", () => {
   it("без раздела ДТП пометка уходит в раздел передач, где тоже есть фото", () => {
     const out = withPhotoNotes(doc(["drivers"]), { shownPhotos: 0, totalPhotos: 0, failedPhotos: ["hphoto:1"] }, "ru");
     expect(out.sections[0].blocks[0]).toEqual({ kind: "note", text: "Не удалось загрузить фото: 1" });
+  });
+});
+
+describe("withPhotoNotes — только хронология (IS2)", () => {
+  const doc = (ids: string[]) =>
+    ({ sections: ids.map((id) => ({ id, title: id, internal: false, personal: false, blocks: [{ kind: "note", text: "x" }] })) }) as unknown as ReportDocument;
+
+  it("выбрана только хронология с фото — пометка в хронологии, а не теряется", () => {
+    const out = withPhotoNotes(doc(["summary", "timeline", "odometer"]), { shownPhotos: 200, totalPhotos: 230, failedPhotos: [] }, "ru");
+    expect(out.sections[1].blocks[0]).toEqual({ kind: "note", text: "Показано 200 из 230 фото" });
+    expect(out.sections[0].blocks).toHaveLength(1);
+    expect(out.sections[2].blocks).toHaveLength(1);
+  });
+
+  it("порядок поиска: повреждения → водители → хронология", () => {
+    const counts = { shownPhotos: 0, totalPhotos: 0, failedPhotos: ["p1"] };
+    const both = withPhotoNotes(doc(["timeline", "drivers"]), counts, "ru");
+    expect(both.sections[0].blocks).toHaveLength(1);
+    expect(both.sections[1].blocks).toHaveLength(2);
+    const all = withPhotoNotes(doc(["timeline", "drivers", "damage"]), counts, "ru");
+    expect(all.sections[2].blocks).toHaveLength(2);
+  });
+
+  it("ни одного раздела с фото — документ без изменений", () => {
+    const d = doc(["summary", "odometer"]);
+    expect(withPhotoNotes(d, { shownPhotos: 0, totalPhotos: 0, failedPhotos: ["p1"] }, "ru")).toBe(d);
   });
 });
 
