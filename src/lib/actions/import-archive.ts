@@ -25,6 +25,7 @@ import {
 } from "@/lib/import/rollback";
 import type { ImportRun } from "@/types/database";
 import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
+import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
 
 /** Таблицы, которые правит импорт, и модуль, дающий право их вернуть. */
 const MODULE_BY_TABLE = {
@@ -245,14 +246,37 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     for (const [key, value] of Object.entries(row.before)) {
       if (!SKIP_COLUMNS.has(key)) patch[key] = value;
     }
+    // Снимок ДО может вернуть машину прежнему водителю (задача assignVehicles
+    // закрепила нового) — читаем текущего ДО апдейта, чтобы после сравнить и
+    // отметить смену в истории так же, как любой другой путь (спек § 6.5).
+    let currentDriver: string | null = null;
+    const touchesDriver = row.table === "vehicles" && "assigned_employee_id" in patch;
+    if (touchesDriver) {
+      const { data: current } = await supabase
+        .from("vehicles")
+        .select("assigned_employee_id")
+        .eq("id", row.record_id)
+        .eq("organization_id", orgId)
+        .maybeSingle();
+      currentDriver = (current?.assigned_employee_id as string | null) ?? null;
+    }
     const { error } = await supabase
       .from(row.table)
       .update(patch)
       .eq("id", row.record_id)
       .eq("organization_id", orgId);
     // В список кладём КЛЮЧ объяснения, а не текст базы: его переведёт экран.
-    if (error) errors.push(explainDbError(error));
-    else restored += 1;
+    if (error) {
+      errors.push(explainDbError(error));
+    } else {
+      restored += 1;
+      if (touchesDriver) {
+        const nextDriver = (patch.assigned_employee_id as string | null) ?? null;
+        if (nextDriver !== currentDriver) {
+          await syncVehicleAssignment(supabase, orgId, row.record_id, nextDriver, session.userId);
+        }
+      }
+    }
   }
 
   // Созданные импортом — в архив, не в удаление: за строкой уже могли появиться
@@ -301,6 +325,12 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         .update({ is_archived: true, archived_at: now, status: "out_of_service" })
         .eq("id", row.record_id)
         .eq("organization_id", orgId));
+      // Машина заведена этим же импортом — в архив, как и archiveVehicle:
+      // открытое закрепление закрываем, иначе история держала бы висящую
+      // строку у машины, которой в парке больше нет.
+      if (!error) {
+        await syncVehicleAssignment(supabase, orgId, row.record_id, null, session.userId);
+      }
     } else if (row.table === "fuel_cards") {
       ({ error } = await supabase
         .from("fuel_cards")

@@ -542,11 +542,18 @@ export async function replaceDriverVehicle(
   }
 
   if (reason === "archive_replacement" && archivedVehicleId) {
-    await supabase
+    const { data: cleared, error: clearError } = await supabase
       .from("vehicles")
       .update({ replacement_suggested_vehicle_id: null, assigned_employee_id: null })
       .eq("id", archivedVehicleId)
-      .eq("organization_id", orgId);
+      .eq("organization_id", orgId)
+      .select("id");
+    // Водитель уже пересажен на новую машину (createHandoverLeg выше) — здесь
+    // только снимаем его со старой и закрываем открытую строку истории,
+    // иначе архивная машина «ездит» в досье по сей день (спек § 6.5).
+    if (!clearError && cleared?.length) {
+      await syncVehicleAssignment(supabase, orgId, archivedVehicleId, null, session.userId);
+    }
   }
 
   {

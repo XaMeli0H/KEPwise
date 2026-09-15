@@ -3,11 +3,26 @@
 // становится публичным action-id без гарда; здесь функция вызывается только
 // изнутри уже проверенных экшенов, гард не нужен и не должен дублироваться.
 import type { createClient } from "@/lib/supabase/server";
+import { ActionError } from "@/lib/actions/action-error";
+
+// Строка открывается моментом БД (`now()` триггера 150), а закрываем её часами
+// сервера — они могут разойтись на секунды. «Более раннее» released_at упёрлось
+// бы в тот же страж update, что запрещает released_at < assigned_at (150), и
+// закрытие тихо провалилось бы. Момент закрытия — не раньше, чем строка началась.
+export function releasedAtFor(assignedAt: string, now: Date = new Date()): string {
+  const assignedMs = new Date(assignedAt).getTime();
+  return new Date(Math.max(assignedMs, now.getTime())).toISOString();
+}
 
 // Ведёт историю назначений водителя (vehicle_assignments): при смене водителя
 // закрывает текущую открытую запись (released_at) и открывает новую. Это и есть
 // основа «кто был за рулём в дату X» — поэтому вызывается на каждом пути смены
 // (fleet.ts, replaceDriverVehicle в vehicle-handover-actions.ts).
+//
+// Закрытие и открытие — раздельные запросы (не транзакция), поэтому если
+// закрытие не прошло (гонка с другим действием, страж отклонил), новую строку
+// НЕ вставляем: иначе у машины на миг оказались бы две открытые строки, и
+// досье не сможет однозначно сказать, кто «сейчас» за рулём (спек § 6.5).
 export async function syncVehicleAssignment(
   supabase: Awaited<ReturnType<typeof createClient>>,
   orgId: string,
@@ -17,7 +32,7 @@ export async function syncVehicleAssignment(
 ) {
   const { data: open } = await supabase
     .from("vehicle_assignments")
-    .select("id, employee_id")
+    .select("id, employee_id, assigned_at")
     .eq("vehicle_id", vehicleId)
     .eq("organization_id", orgId)
     .is("released_at", null)
@@ -27,10 +42,14 @@ export async function syncVehicleAssignment(
   if (current === (newDriverId ?? null)) return; // без изменений
 
   if (open?.[0]) {
-    await supabase
+    const { data: closed, error } = await supabase
       .from("vehicle_assignments")
-      .update({ released_at: new Date().toISOString() })
-      .eq("id", open[0].id);
+      .update({ released_at: releasedAtFor(open[0].assigned_at) })
+      .eq("id", open[0].id)
+      .select("id");
+    if (error || !closed?.length) {
+      throw new ActionError("error");
+    }
   }
   if (newDriverId) {
     await supabase.from("vehicle_assignments").insert({

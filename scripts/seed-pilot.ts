@@ -664,9 +664,54 @@ async function main() {
       };
     });
 
-    const { error } = await supabase.from("vehicles").insert(vehicles);
+    const { data: insertedVehicles, error } = await supabase
+      .from("vehicles")
+      .insert(vehicles)
+      .select("id, assigned_employee_id");
     if (error) throw error;
     console.log("Inserted 35 vehicles");
+
+    // История закреплений (150): каждая машина с водителем получает открытую
+    // строку vehicle_assignments — сервисным ключом, мимо стража сессии, чтобы
+    // assigned_at был реальным «90 дней назад», а не моментом сида. Без этого
+    // раздел «Водители» в досье печатал бы водителя без единой строки истории.
+    const adminId = userIdByEmail.get("admin@kepwise.local")!;
+    const withDriver = (insertedVehicles ?? []).filter((v) => v.assigned_employee_id);
+    if (withDriver.length) {
+      const assignedAt = new Date(Date.now() - 90 * 86_400_000).toISOString();
+      const { error: histErr } = await supabase.from("vehicle_assignments").insert(
+        withDriver.map((v) => ({
+          organization_id: orgId,
+          vehicle_id: v.id,
+          employee_id: v.assigned_employee_id as string,
+          assigned_at: assignedAt,
+          assigned_by: adminId,
+          comment: "",
+          start_known: true,
+        })),
+      );
+      if (histErr) throw histErr;
+
+      // Первой машине с водителем — вторая, ЗАКРЫТАЯ строка другого водителя
+      // раньше по времени: раздел «Водители» должен показать смену, а не
+      // только того, кто закреплён сейчас.
+      const first = withDriver[0];
+      const priorDriver = employeeRows?.find((e) => e.id !== first.assigned_employee_id);
+      if (priorDriver) {
+        const { error: priorErr } = await supabase.from("vehicle_assignments").insert({
+          organization_id: orgId,
+          vehicle_id: first.id,
+          employee_id: priorDriver.id,
+          assigned_at: new Date(Date.now() - 200 * 86_400_000).toISOString(),
+          released_at: new Date(Date.now() - 91 * 86_400_000).toISOString(),
+          assigned_by: adminId,
+          comment: "",
+          start_known: true,
+        });
+        if (priorErr) throw priorErr;
+      }
+      console.log("Seeded vehicle_assignments history for", withDriver.length, "vehicles");
+    }
   }
 
   // ——— Страховки фирмы ———

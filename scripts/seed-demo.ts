@@ -461,45 +461,86 @@ async function main() {
     .eq("organization_id", orgId);
 
   if (!vehicleCount) {
-    const { error } = await supabase.from("vehicles").insert(
-      VANS.map((v, i) => {
-        const interval = 15000;
-        const odometer = 40000 + i * 8500;
-        return {
-          organization_id: orgId,
-          plate_number: `B-DT ${2001 + i}`,
-          vehicle_type: "van",
-          make: v.make,
-          model: v.model,
-          year: v.year,
-          fuel_type: v.fuel,
-          current_odometer: odometer,
-          last_service_odometer: odometer - (interval - v.kmLeft),
-          service_interval_km: interval,
-          status: v.status,
-          avg_fuel_consumption: v.fuel === "electric" ? null : 9.3 + (i % 4) * 0.5,
-          // Последняя машина — подменная: закреплённого водителя нет, и именно
-          // это делает её «свободной» на дашборде (stage.ts решает по водителю,
-          // а не по статусу). Без неё счётчик «Frei» показывал ноль.
-          assigned_employee_id:
-            i < VANS.length - 1 ? (emp(`F-${String(i + 1).padStart(2, "0")}`)?.id ?? null) : null,
-          gls_tour_number: `T${i + 1}`,
-          postal_code: `${10115 + i * 111}`,
-          geo_zone: i % 2 === 0 ? "Berlin" : "Brandenburg",
-          has_scanner: true,
-          has_fire_extinguisher: true,
-          has_cargo_net: i !== 2,
-          has_blaue_mappe: i !== 2,
-          has_warning_triangle: true,
-          has_first_aid_kit: true,
-          has_hand_truck: i !== 2,
-          has_safety_shoes: true,
-          has_safety_vest: true,
-        };
-      }),
-    );
+    const { data: insertedVans, error } = await supabase
+      .from("vehicles")
+      .insert(
+        VANS.map((v, i) => {
+          const interval = 15000;
+          const odometer = 40000 + i * 8500;
+          return {
+            organization_id: orgId,
+            plate_number: `B-DT ${2001 + i}`,
+            vehicle_type: "van",
+            make: v.make,
+            model: v.model,
+            year: v.year,
+            fuel_type: v.fuel,
+            current_odometer: odometer,
+            last_service_odometer: odometer - (interval - v.kmLeft),
+            service_interval_km: interval,
+            status: v.status,
+            avg_fuel_consumption: v.fuel === "electric" ? null : 9.3 + (i % 4) * 0.5,
+            // Последняя машина — подменная: закреплённого водителя нет, и именно
+            // это делает её «свободной» на дашборде (stage.ts решает по водителю,
+            // а не по статусу). Без неё счётчик «Frei» показывал ноль.
+            assigned_employee_id:
+              i < VANS.length - 1 ? (emp(`F-${String(i + 1).padStart(2, "0")}`)?.id ?? null) : null,
+            gls_tour_number: `T${i + 1}`,
+            postal_code: `${10115 + i * 111}`,
+            geo_zone: i % 2 === 0 ? "Berlin" : "Brandenburg",
+            has_scanner: true,
+            has_fire_extinguisher: true,
+            has_cargo_net: i !== 2,
+            has_blaue_mappe: i !== 2,
+            has_warning_triangle: true,
+            has_first_aid_kit: true,
+            has_hand_truck: i !== 2,
+            has_safety_shoes: true,
+            has_safety_vest: true,
+          };
+        }),
+      )
+      .select("id, assigned_employee_id");
     if (error) throw error;
     console.log("Inserted", VANS.length, "vehicles");
+
+    // История закреплений (150): без строки vehicle_assignments досье печатало
+    // бы водителя «ездящим по сей день», хотя история вообще не велась.
+    const withDriver = (insertedVans ?? []).filter((v) => v.assigned_employee_id);
+    if (withDriver.length) {
+      const assignedAt = new Date(Date.now() - 90 * 86_400_000).toISOString();
+      const { error: histErr } = await supabase.from("vehicle_assignments").insert(
+        withDriver.map((v) => ({
+          organization_id: orgId,
+          vehicle_id: v.id,
+          employee_id: v.assigned_employee_id as string,
+          assigned_at: assignedAt,
+          assigned_by: userId,
+          comment: "",
+          start_known: true,
+        })),
+      );
+      if (histErr) throw histErr;
+
+      // Первой машине с водителем — вторая, ЗАКРЫТАЯ строка предыдущего
+      // водителя: раздел «Водители» в досье должен показать смену.
+      const first = withDriver[0];
+      const priorDriver = employees?.find((e) => e.id !== first.assigned_employee_id);
+      if (priorDriver) {
+        const { error: priorErr } = await supabase.from("vehicle_assignments").insert({
+          organization_id: orgId,
+          vehicle_id: first.id,
+          employee_id: priorDriver.id,
+          assigned_at: new Date(Date.now() - 200 * 86_400_000).toISOString(),
+          released_at: new Date(Date.now() - 91 * 86_400_000).toISOString(),
+          assigned_by: userId,
+          comment: "",
+          start_known: true,
+        });
+        if (priorErr) throw priorErr;
+      }
+      console.log("Seeded vehicle_assignments history for", withDriver.length, "vehicles");
+    }
   }
 
   const { data: vehicles } = await supabase
@@ -1865,8 +1906,26 @@ async function main() {
             has_safety_vest: true,
           })),
         )
-        .select("id, gls_tour_number");
+        .select("id, gls_tour_number, assigned_employee_id");
       if (vErr) throw vErr;
+
+      // История закреплений (150): без неё досье площадки «Potsdam» печатало
+      // бы всех троих водителей «ездящими по сей день» без единой строки.
+      const depotWithDriver = (depotVans ?? []).filter((v) => v.assigned_employee_id);
+      if (depotWithDriver.length) {
+        const { error: depotHistErr } = await supabase.from("vehicle_assignments").insert(
+          depotWithDriver.map((v) => ({
+            organization_id: depotId,
+            vehicle_id: v.id,
+            employee_id: v.assigned_employee_id as string,
+            assigned_at: new Date(Date.now() - 60 * 86_400_000).toISOString(),
+            assigned_by: userId,
+            comment: "",
+            start_known: true,
+          })),
+        );
+        if (depotHistErr) throw depotHistErr;
+      }
 
       const { data: depotTours, error: tErr } = await supabase
         .from("tours")

@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule, isAdmin } from "@/lib/auth/session";
 import { resolvePostalZone } from "@/lib/fleet/geozone";
 import { findOrCreateTour } from "@/lib/tours/resolve";
-import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
+import { releasedAtFor, syncVehicleAssignment } from "@/lib/fleet/assignment-server";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
@@ -473,11 +473,27 @@ export async function archiveVehicle(vehicleId: string) {
   if (error) throw new Error(error.message);
 
   if (vehicle.assigned_employee_id) {
-    await supabase
+    const { data: open } = await supabase
       .from("vehicle_assignments")
-      .update({ released_at: new Date().toISOString() })
+      .select("id, assigned_at")
       .eq("vehicle_id", vehicleId)
-      .is("released_at", null);
+      .eq("organization_id", orgId)
+      .is("released_at", null)
+      .order("assigned_at", { ascending: false })
+      .limit(1);
+    if (open?.[0]) {
+      // Часы сервера могут отставать от now() строки — released_at не должен
+      // уйти раньше assigned_at, иначе страж update (150) отклонит закрытие,
+      // а машина уйдёт в архив с висящей открытой строкой истории.
+      const { data: closed, error: closeError } = await supabase
+        .from("vehicle_assignments")
+        .update({ released_at: releasedAtFor(open[0].assigned_at) })
+        .eq("id", open[0].id)
+        .select("id");
+      if (closeError || !closed?.length) {
+        throw new ActionError("error");
+      }
+    }
   }
 
   await supabase.from("vehicle_status_events").insert({

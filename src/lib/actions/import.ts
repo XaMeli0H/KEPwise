@@ -20,6 +20,7 @@ import { zoneLabelKey } from "@/lib/fleet/damage-marks";
 import { aggregateFuelMonths } from "@/lib/import/aggregate";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
+import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
 import {
   cardValues,
   employeeValues,
@@ -565,6 +566,12 @@ async function importVehiclesSection(
     }
     out.inserted++;
     out.created?.push({ id: inserted.id, label: fleet });
+    if (driverId) {
+      // Импорт закрепляет водителя тем же способом, что и форма/переезд —
+      // иначе досье машины показывало бы его «ездящим по сей день» без
+      // единой строки истории (спек § 6.5).
+      await syncVehicleAssignment(supabase, orgId, inserted.id as string, driverId, session.userId);
+    }
     {
       // Созданную строку отмечаем: при откате она уходит в архив, а не удаляется.
       const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "vehicles", inserted.id, archive.seq());
@@ -690,6 +697,7 @@ async function assignVehicles(
   rows: EmployeeCandidate[],
   errors: string[],
   archive: { runId: string | null | undefined; seq: () => number },
+  actorId: string,
 ): Promise<void> {
   const employees = await employeeMap(supabase, orgId);
   const vehicles = await vehicleMap(supabase, orgId);
@@ -706,12 +714,20 @@ async function assignVehicles(
     // вообще было, и прежнего водителя машине не вернёт (находка 14.09).
     const snapErr = await snapshotBefore(supabase, archive.runId, orgId, "vehicles", vehicleId, archive.seq());
     if (snapErr) errors.push(`${r.vehicle_ref}: ${snapErr}`);
-    const { error } = await supabase
+    const { data: assigned, error } = await supabase
       .from("vehicles")
       .update({ assigned_employee_id: employeeId })
       .eq("id", vehicleId)
-      .is("assigned_employee_id", null);
-    if (error) errors.push(`${r.vehicle_ref}: ${error.message}`);
+      .eq("organization_id", orgId)
+      .is("assigned_employee_id", null)
+      .select("id");
+    if (error) {
+      errors.push(`${r.vehicle_ref}: ${error.message}`);
+      continue;
+    }
+    // Ноль строк без ошибки — машину заняли раньше в этом же импорте (условие
+    // `is(assigned_employee_id, null)` не совпало) — закреплять нечего.
+    if (assigned?.length) await syncVehicleAssignment(supabase, orgId, vehicleId, employeeId, actorId);
   }
 }
 
@@ -1032,7 +1048,7 @@ export async function importAll(
   const employeesTouched =
     (summary.employees?.inserted ?? 0) + (summary.employees?.updated ?? 0);
   if (withVehicle.length && employeesTouched && summary.employees && canEditModule(session, "fleet")) {
-    await assignVehicles(supabase, orgId, withVehicle, summary.employees.errors, archive);
+    await assignVehicles(supabase, orgId, withVehicle, summary.employees.errors, archive, session.userId);
   }
 
   if (payload.cards.length) {
