@@ -41,6 +41,41 @@ export type VehicleHistory = {
 
 const day = (iso: string) => (iso ?? "").slice(0, 10);
 
+export type AssignmentRow = {
+  employee_id: string | null;
+  assigned_at: string;
+  released_at: string | null;
+  assigned_by: string | null;
+  start_known: boolean | null;
+};
+
+/**
+ * Строки истории по записям закрепления. Запись, перенесённая миграцией 150 из
+ * «текущего водителя» (start_known = false), честно пишет «начало не записано» вместо
+ * даты вставки — это дата миграции, а не дата, когда водитель сел за руль.
+ */
+export function assignmentEvents(
+  rows: AssignmentRow[],
+  nameById: Map<string, string>,
+  authorOf: (userId: unknown) => string | undefined,
+  locale: Locale,
+): VehicleHistoryEvent[] {
+  return rows.map((a) => {
+    const name = nameById.get(a.employee_id as string) ?? "—";
+    const from = a.start_known === false ? t(locale, "rptStartNotRecorded") : day(a.assigned_at);
+    const to = a.released_at ? day(a.released_at) : t(locale, "historyNow");
+    return {
+      sort: a.assigned_at,
+      date: from,
+      icon: "user",
+      // Кратко называем действие: из одного имени не ясно, что это смена водителя.
+      title: `${t(locale, "historyDriverChange")}: ${name}`,
+      detail: `${from} → ${to}`,
+      author: authorOf(a.assigned_by),
+    };
+  });
+}
+
 export async function getVehicleHistory(
   orgId: string,
   vehicleId: string,
@@ -59,7 +94,7 @@ export async function getVehicleHistory(
   const [assignments, statusEvents, inspections, damages, repairs, odo, employees, handovers] = await Promise.all([
     supabase
       .from("vehicle_assignments")
-      .select("employee_id, assigned_at, released_at, assigned_by")
+      .select("employee_id, assigned_at, released_at, assigned_by, start_known")
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId)
       .order("assigned_at", { ascending: false }),
@@ -129,38 +164,13 @@ export async function getVehicleHistory(
     authors.get((userId as string) ?? "") || undefined;
   const events: VehicleHistoryEvent[] = [];
 
-  // Назначения водителей — периоды (для «кто был за рулём в дату X»).
-  let hasOpenAssignment = false;
-  for (const a of assignments.data ?? []) {
-    const name = nameById.get(a.employee_id as string) ?? "—";
-    const from = day(a.assigned_at as string);
-    const to = a.released_at ? day(a.released_at as string) : t(locale, "historyNow");
-    if (!a.released_at) hasOpenAssignment = true;
-    events.push({
-      sort: a.assigned_at as string,
-      date: from,
-      icon: "user",
-      // Кратко называем действие: из одного имени не ясно, что это смена водителя.
-      title: `${t(locale, "historyDriverChange")}: ${name}`,
-      detail: `${from} → ${to}`,
-      author: authorOf(a.assigned_by),
-    });
-  }
-  // Если текущий водитель есть, но открытой записи назначения ещё нет (старые данные
-  // до журналирования) — показываем его как действующего, чтобы шапка была корректной.
+  // Назначения водителей — периоды (для «кто был за рулём в дату X»). После миграции 150
+  // у каждой машины с водителем есть открытая запись закрепления, поэтому отдельной
+  // строки «текущий водитель» больше нет — иначе водитель показывался бы дважды.
+  events.push(...assignmentEvents(assignments.data ?? [], nameById, authorOf, locale));
   const currentDriver = vehicle.assigned_employee_id
     ? nameById.get(vehicle.assigned_employee_id as string) ?? null
     : null;
-  if (currentDriver && !hasOpenAssignment) {
-    events.push({
-      sort: new Date().toISOString(),
-      date: t(locale, "historyNow"),
-      icon: "user",
-      title: `${t(locale, "driver")}: ${currentDriver}`,
-      // Дату «сейчас» уже показывает поле date — в detail её не дублируем.
-      detail: "",
-    });
-  }
 
   for (const s of statusEvents.data ?? []) {
     const et = s.event_type as string;

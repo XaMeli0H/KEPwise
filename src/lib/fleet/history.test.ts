@@ -1,0 +1,48 @@
+import { describe, expect, it, vi } from "vitest";
+
+// history.ts тянет серверный клиент Supabase (next/headers) — для чистой функции он не нужен.
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/auth/authors", () => ({ authorNames: vi.fn() }));
+
+import { assignmentEvents, type AssignmentRow } from "./history";
+import { t } from "@/lib/i18n/messages";
+
+const names = new Map([
+  ["e1", "Ion Popescu"],
+  ["e2", "Anna Kowalska"],
+]);
+const authorOf = (id: unknown) => (id === "u1" ? "Admin" : undefined);
+
+describe("assignmentEvents", () => {
+  it("открытая запись с неизвестным началом — одна строка, «начало не записано» вместо даты", () => {
+    const rows: AssignmentRow[] = [
+      { employee_id: "e1", assigned_at: "2026-09-16T10:00:00Z", released_at: null, assigned_by: null, start_known: false },
+    ];
+    const ev = assignmentEvents(rows, names, authorOf, "ru");
+    expect(ev).toHaveLength(1);
+    expect(ev[0].date).toBe(t("ru", "rptStartNotRecorded"));
+    expect(ev[0].detail).toBe(`${t("ru", "rptStartNotRecorded")} → ${t("ru", "historyNow")}`);
+    expect(ev[0].title).toBe(`${t("ru", "historyDriverChange")}: Ion Popescu`);
+    expect(ev[0].sort).toBe("2026-09-16T10:00:00Z");
+  });
+
+  it("известное начало и закрытая запись — даты как раньше, автор подставлен", () => {
+    const rows: AssignmentRow[] = [
+      { employee_id: "e2", assigned_at: "2026-03-01T08:00:00Z", released_at: "2026-05-02T09:00:00Z", assigned_by: "u1", start_known: true },
+    ];
+    const [ev] = assignmentEvents(rows, names, authorOf, "de");
+    expect(ev.date).toBe("2026-03-01");
+    expect(ev.detail).toBe("2026-03-01 → 2026-05-02");
+    expect(ev.author).toBe("Admin");
+  });
+
+  it("неизвестный сотрудник — прочерк, строк ровно по записям (без добавочной «сейчас»)", () => {
+    const rows: AssignmentRow[] = [
+      { employee_id: "x", assigned_at: "2026-01-01T00:00:00Z", released_at: null, assigned_by: null, start_known: true },
+    ];
+    const ev = assignmentEvents(rows, names, authorOf, "en");
+    expect(ev).toHaveLength(1);
+    expect(ev[0].title.endsWith(": —")).toBe(true);
+    expect(ev[0].detail).toBe(`2026-01-01 → ${t("en", "historyNow")}`);
+  });
+});
