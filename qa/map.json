@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-15T12:51:15.161Z",
+  "generatedAt": "2026-09-15T13:23:26.901Z",
   "routes": [
     {
       "route": "/cards",
@@ -3607,7 +3607,7 @@
     },
     {
       "file": "src/lib/fleet/history.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/fleet/last-handover.ts",
@@ -3691,6 +3691,10 @@
     },
     {
       "file": "src/lib/i18n/glossary.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/i18n/interpolate.ts",
       "tested": true
     },
     {
@@ -4343,7 +4347,6 @@
       "src/lib/fleet/damage-view.ts",
       "src/lib/fleet/geozone.ts",
       "src/lib/fleet/handover-history.ts",
-      "src/lib/fleet/history.ts",
       "src/lib/fleet/note-backfill.ts",
       "src/lib/fleet/occupancy.ts",
       "src/lib/fleet/photo-upload.ts",
