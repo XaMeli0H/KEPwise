@@ -29,14 +29,21 @@ const WRITE_BATCH = 20;
  * пересчёта. Лечится сам следующим пересчётом (импорт, сохранение цены, передачи карты). Для пилота
  * приемлемо.
  */
+export type RecomputeClient = Awaited<ReturnType<typeof createClient>>;
+
 export async function recomputeTransactions(
   orgId: string,
   tz: string,
-  opts: { ids?: string[] } = {},
+  /**
+   * `client` — только для вызова изнутри уже проверенного действия, которое само пишет журнал
+   * сервисным ключом (увольнение, release-server): у кадровика может не быть права fuel, и
+   * пересчёт его сессией тихо обновил бы ноль строк. По умолчанию — сессия пользователя.
+   */
+  opts: { ids?: string[]; client?: RecomputeClient } = {},
 ): Promise<{ updated: number; failed: number }> {
   if (opts.ids && opts.ids.length === 0) return { updated: 0, failed: 0 };
-  const supabase = await createClient();
-  const ctx = await loadResolveContext(orgId, tz);
+  const supabase = opts.client ?? await createClient();
+  const ctx = await loadResolveContext(orgId, tz, supabase);
 
   const idGroups: (string[] | null)[] = opts.ids ? chunk([...new Set(opts.ids)], IDS_PER_QUERY) : [null];
   const rows: Row[] = [];

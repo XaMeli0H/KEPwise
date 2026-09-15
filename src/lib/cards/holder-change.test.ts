@@ -1,5 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { CARD_CREATED_NOTE, IMPORT_HOLDER_NOTE, holderChangeHandovers } from "./holder-change";
+import { CARD_CREATED_NOTE, IMPORT_HOLDER_NOTE, holderChangeHandovers, statusReturnNote } from "./holder-change";
+
+describe("statusReturnNote", () => {
+  it("утеря, блокировка и архив снимают держателя — у каждого своя пометка", () => {
+    expect(statusReturnNote("lost")).toBe("Карта утеряна");
+    expect(statusReturnNote("blocked")).toBe("Карта заблокирована");
+    expect(statusReturnNote("archived")).toBe("Карта в архиве");
+  });
+
+  it("активная карта держателя не теряет", () => {
+    expect(statusReturnNote("active")).toBeNull();
+  });
+
+  it("вместе с holderChangeHandovers даёт один returned прежнему держателю", () => {
+    expect(holderChangeHandovers("e1", null, "2026-09-16", statusReturnNote("lost")!)).toEqual([
+      { action: "returned", employee_id: "e1", occurred_on: "2026-09-16", note: "Карта утеряна" },
+    ]);
+  });
+});
 
 describe("holderChangeHandovers", () => {
   const d = "2026-09-16";

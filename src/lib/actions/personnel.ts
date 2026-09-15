@@ -487,6 +487,7 @@ export async function archiveEmployee(input: {
     session.userId,
     todayIn(session.organization!.timezone),
     t(resolveLocale(session.profile?.locale), "cardReturnedOnArchive"),
+    session.organization!.timezone,
   );
 
   // Скан — после архива: увольнение уже проведено, поэтому ошибку вставки не

@@ -14,7 +14,7 @@ import { errorResult, trackAction } from "@/lib/activity/track-server";
 import type { FuelCardFuelType, FuelCardStatus, SessionContext } from "@/types/database";
 import { CARD_FUEL_TYPES } from "@/lib/cards/units";
 import { cardUniqueError } from "@/lib/cards/unique-error";
-import { CARD_CREATED_NOTE } from "@/lib/cards/holder-change";
+import { CARD_CREATED_NOTE, holderChangeHandovers, statusReturnNote } from "@/lib/cards/holder-change";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 
 /**
@@ -176,18 +176,58 @@ export async function setCardStatus(
   status: FuelCardStatus,
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireFuelAccess();
+  const orgId = session.organization!.id;
   const supabase = await createClient();
-  const patch: Record<string, unknown> = { status };
-  // Утерянная или заблокированная карта ни у кого не «на руках».
-  if (status === "lost" || status === "blocked" || status === "archived") {
-    patch.current_holder_id = null;
+  // Утерянная, заблокированная или архивная карта ни у кого не «на руках». Снятие держателя —
+  // тоже передача: без returned в журнале заправки по утерянной карте тихо приписались бы
+  // прежнему держателю (решение контролёра 22).
+  const returnNote = statusReturnNote(status);
+  if (!returnNote) {
+    const { data, error } = await supabase.from("fuel_cards").update({ status })
+      .eq("id", id).eq("organization_id", orgId).select("id");
+    if (error) return { ok: false, error: cardWriteError(error, "status") };
+    if (!data?.length) return { ok: false, error: "notFound" };
+    revalidatePath("/cards", "layout");
+    return { ok: true };
   }
-  const { error } = await supabase
-    .from("fuel_cards")
-    .update(patch)
-    .eq("id", id)
-    .eq("organization_id", session.organization!.id);
-  if (error) return { ok: false, error: error.message };
+
+  const { data: card, error: readErr } = await supabase.from("fuel_cards").select("current_holder_id")
+    .eq("id", id).eq("organization_id", orgId).maybeSingle();
+  if (readErr) return { ok: false, error: cardWriteError(readErr, "status read") };
+  if (!card) return { ok: false, error: "notFound" };
+  const prevHolder = (card.current_holder_id as string | null) ?? null;
+
+  // Условие на прежнего держателя: не снять выдачу, случившуюся между чтением и записью, и не
+  // записать возврат не тому человеку.
+  const base = supabase.from("fuel_cards").update({ status, current_holder_id: null })
+    .eq("id", id).eq("organization_id", orgId);
+  const { data: changed, error } = await (prevHolder
+    ? base.eq("current_holder_id", prevHolder)
+    : base.is("current_holder_id", null)).select("id");
+  if (error) return { ok: false, error: cardWriteError(error, "status") };
+  if (!changed?.length) return { ok: false, error: "errCardNotAvailable" };
+
+  if (prevHolder) {
+    const today = todayIn(session.organization!.timezone);
+    for (const h of holderChangeHandovers(prevHolder, null, today, returnNote)) {
+      const { error: hoErr } = await supabase.from("fuel_card_handovers").insert({
+        organization_id: orgId, card_id: id, ...h, recorded_by: session.userId,
+      });
+      if (hoErr) {
+        // Журнал append-only: карта без держателя и без возврата — дыра. Возвращаем держателя
+        // (статус остаётся), человек увидит ошибку и повторит.
+        console.error("[cards] status returned journal:", id, hoErr.message);
+        const { data: back, error: backErr } = await supabase.from("fuel_cards")
+          .update({ current_holder_id: prevHolder })
+          .eq("id", id).eq("organization_id", orgId).is("current_holder_id", null).select("id");
+        if (backErr || !back?.length) {
+          console.error("[cards] status holder restore failed, holder cleared without journal:", id, backErr?.message ?? "0 rows");
+        }
+        return { ok: false, error: "error" };
+      }
+    }
+    await recomputeAfterHandover(session);
+  }
   revalidatePath("/cards", "layout");
   return { ok: true };
 }

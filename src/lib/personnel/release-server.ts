@@ -40,6 +40,7 @@
 //   • меняются ровно три поля и одна отметка истории, без произвольного патча.
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { releasedAtFor } from "@/lib/fleet/assignment-server";
+import { recomputeTransactions, type RecomputeClient } from "@/lib/fuel-audit/recompute-server";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -75,6 +76,8 @@ export async function releaseEmployeeHoldings(
   today: string,
   /** Причина в журнале передач, на языке того, кто архивирует. */
   note: string,
+  /** Пояс компании — для пересчёта заправок после возврата карт. */
+  tz: string,
 ): Promise<ReleasedHoldings> {
   const released: ReleasedHoldings = { vehicles: 0, tours: 0, cards: 0, failed: [] };
   const fail = (step: ReleaseFailure) => {
@@ -210,6 +213,19 @@ export async function releaseEmployeeHoldings(
       .is("current_holder_id", null)
       .select("id");
     fail(!revertError && reverted?.length ? "cards" : "cardJournal");
+  }
+
+  // Журнал передач изменился — привязка заправок к водителю тоже (спек § 5.1, решение контролёра 22).
+  // Тем же сервисным клиентом, что и возврат: у кадровика может не быть права fuel. Пересчёт
+  // адресован организации (каждый запрос с organization_id) и пишет только производные поля.
+  // Провал увольнение не отменяет — только лог; «Пересчитать» догонит.
+  if (released.cards > 0) {
+    try {
+      const { failed } = await recomputeTransactions(orgId, tz, { client: db as unknown as RecomputeClient });
+      if (failed > 0) console.error("[release] fuel recompute after card return: failed rows", failed);
+    } catch (e) {
+      console.error("[release] fuel recompute after card return:", e);
+    }
   }
 
   return released;

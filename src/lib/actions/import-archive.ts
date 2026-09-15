@@ -321,6 +321,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
           session.userId,
           todayIn(session.organization!.timezone),
           t(resolveLocale(session.profile?.locale), "cardReturnedOnArchive"),
+          session.organization!.timezone,
         );
         // Человек в архиве, но что-то осталось за ним — откат не должен
         // рапортовать чистый успех. Ключ объяснения, его переведёт экран.

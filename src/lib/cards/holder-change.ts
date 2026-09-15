@@ -7,6 +7,18 @@ export const CARD_CREATED_NOTE = "При заведении карты";
 /** Пометка строк, записанных при смене держателя импортом файла. */
 export const IMPORT_HOLDER_NOTE = "Импорт файла";
 
+/**
+ * Пометка возврата, когда статус карты снимает держателя (решение контролёра 22). Иначе заправки
+ * по утерянной карте тихо приписались бы прежнему держателю — ровно тот случай, ради которого аудит.
+ * null — статус держателя не снимает.
+ */
+export function statusReturnNote(status: string): string | null {
+  if (status === "lost") return "Карта утеряна";
+  if (status === "blocked") return "Карта заблокирована";
+  if (status === "archived") return "Карта в архиве";
+  return null;
+}
+
 export type HolderHandoverRow = {
   action: "returned" | "issued";
   employee_id: string;

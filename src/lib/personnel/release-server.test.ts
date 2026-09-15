@@ -1,5 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
+import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
+
+// Пересчёт заправок — отдельный модуль со своим I/O; здесь проверяем только, что его зовут.
+vi.mock("@/lib/fuel-audit/recompute-server", () => ({
+  recomputeTransactions: vi.fn(async () => ({ updated: 0, failed: 0 })),
+}));
+const recompute = vi.mocked(recomputeTransactions);
+beforeEach(() => recompute.mockClear());
 
 // Поддельный клиент PostgREST. Записывает каждый запрос: таблицу, операцию,
 // фильтры и тело — и отвечает по сценарию. Главное отличие от прежней подделки:
@@ -102,7 +110,8 @@ function world(opts: {
   };
 }
 
-const run = (db: never) => releaseEmployeeHoldings(db, ORG, EMP, "user-1", "2026-09-14", "Сотрудник в архиве");
+const TZ = "Europe/Berlin";
+const run = (db: never) => releaseEmployeeHoldings(db, ORG, EMP, "user-1", "2026-09-14", "Сотрудник в архиве", TZ);
 
 describe("releaseEmployeeHoldings", () => {
   it("снимает машины, туры и карты и считает, сколько освободилось", async () => {
@@ -120,6 +129,21 @@ describe("releaseEmployeeHoldings", () => {
     });
     // Открытая запись «кто за рулём» закрыта у обеих машин.
     expect(calls.filter((c) => c.table === "vehicle_assignments" && c.op === "update")).toHaveLength(2);
+    // Возврат карты меняет привязку заправок — пересчёт тем же сервисным клиентом.
+    expect(recompute).toHaveBeenCalledTimes(1);
+    expect(recompute).toHaveBeenCalledWith(ORG, TZ, { client: db });
+  });
+
+  it("карта не снята — пересчёт не зовём", async () => {
+    const { db } = fakeDb(world({ vehicles: ["v1"], cards: ["c1"], journalFails: true }));
+    await run(db);
+    expect(recompute).not.toHaveBeenCalled();
+  });
+
+  it("провал пересчёта увольнение не отменяет", async () => {
+    recompute.mockRejectedValueOnce(new Error("down"));
+    const { db } = fakeDb(world({ cards: ["c1"] }));
+    expect(await run(db)).toEqual({ vehicles: 0, tours: 0, cards: 1, failed: [] });
   });
 
   it("запись истории закрывается не раньше её начала — releasedAtFor (IS7)", async () => {

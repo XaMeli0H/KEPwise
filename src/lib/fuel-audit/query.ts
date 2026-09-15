@@ -147,8 +147,13 @@ export async function getInvoice(orgId: string, provider: string, from: string, 
   return { ...inv, net_total: toNum(inv.net_total), gross_total: toNumOrNull(inv.gross_total) };
 }
 
-export async function loadResolveContext(orgId: string, tz: string): Promise<ResolveContext> {
-  const supabase = await createClient();
+export async function loadResolveContext(
+  orgId: string,
+  tz: string,
+  /** Клиент вызывающего пересчёта (см. recomputeTransactions); по умолчанию — сессия пользователя. */
+  client?: Awaited<ReturnType<typeof createClient>>,
+): Promise<ResolveContext> {
+  const supabase = client ?? await createClient();
   const [cards, handovers, assignments, prices] = await Promise.all([
     readAll<ResolveContext["cards"][number]>((from, to) =>
       supabase.from("fuel_cards").select("id, provider, card_number, status, created_at").eq("organization_id", orgId).order("id").range(from, to)),
