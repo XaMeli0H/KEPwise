@@ -303,7 +303,9 @@ export async function deleteStatement(id: string): Promise<{ ok: boolean; delete
   // выписку, только оставляет лишний файл: пишем в лог.
   const archivePath = st.archive_path as string | null;
   // Второй слой к ограничению 151: удаляем только ровно свой путь, иначе не трогаем бакет.
-  if (archivePath && archivePath !== fuelStatementArchivePath(orgId, id)) {
+  // Путь строим из id прочитанной строки, а не из аргумента: uuid в верхнем регистре прошёл бы
+  // выборку, но не сравнение строк, и файл остался бы в бакете.
+  if (archivePath && archivePath !== fuelStatementArchivePath(orgId, st.id as string)) {
     console.error("[fuel-statements] unexpected archive_path, file not removed:", id);
   } else if (archivePath) {
     const { data: removed, error: rmErr } = await supabase.storage.from("imports").remove([archivePath]);
