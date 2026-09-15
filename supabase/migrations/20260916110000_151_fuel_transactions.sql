@@ -105,7 +105,7 @@ create table public.fuel_statements (
   provider text not null,
   file_name text not null,
   file_sha256 text not null,
-  archive_path text,               -- бакет imports: fuel-statements/<org>/<id>.xlsx; null после чистки 90 дней
+  archive_path text,               -- бакет imports: <org>/fuel-statements/<id>.xlsx; null после чистки 90 дней
   period_from date not null,
   period_to date not null,
   rows_total integer not null,
@@ -344,5 +344,36 @@ begin
 end $$;
 revoke all on function public.delete_fuel_statement(uuid) from public, anon;
 grant execute on function public.delete_fuel_statement(uuid) to authenticated;
+
+-- ── Файлы выписок в бакете imports ────────────────────────────────────────────
+-- Путь: <org_id>/fuel-statements/<statement_id>.xlsx. Политики 106 пускают только листы
+-- импорта (can_use_import_sheet), и «fuel-statements» там не лист — без своих политик
+-- загрузка молча отказывала бы. Политики разрешающие, складываются с политиками 106.
+-- Чтение — у кого есть модуль fuel; запись — у кого право правки fuel.
+-- Удаление — только файла, на который уже не ссылается ни одна выписка: сначала
+-- delete_fuel_statement (30 дней), потом файл. Исходник живой выписки человеку не удалить —
+-- он улика; по сроку 90 дней файлы убирает ночной крон служебным ключом.
+drop policy if exists "fuel statements read files" on storage.objects;
+create policy "fuel statements read files" on storage.objects for select to authenticated
+  using (bucket_id = 'imports'
+    and (storage.foldername(name))[2] = 'fuel-statements'
+    and public.try_cast_uuid((storage.foldername(name))[1]) in (select public.member_org_ids())
+    and (public.try_cast_uuid((storage.foldername(name))[1]) in (select public.admin_org_ids())
+      or public.try_cast_uuid((storage.foldername(name))[1]) in (select public.module_org_ids('fuel'))));
+drop policy if exists "fuel statements upload files" on storage.objects;
+create policy "fuel statements upload files" on storage.objects for insert to authenticated
+  with check (bucket_id = 'imports'
+    and (storage.foldername(name))[2] = 'fuel-statements'
+    and public.try_cast_uuid((storage.foldername(name))[1]) in (select public.member_org_ids())
+    and (public.try_cast_uuid((storage.foldername(name))[1]) in (select public.admin_org_ids())
+      or public.try_cast_uuid((storage.foldername(name))[1]) in (select public.edit_org_ids('fuel'))));
+drop policy if exists "fuel statements delete files" on storage.objects;
+create policy "fuel statements delete files" on storage.objects for delete to authenticated
+  using (bucket_id = 'imports'
+    and (storage.foldername(name))[2] = 'fuel-statements'
+    and public.try_cast_uuid((storage.foldername(name))[1]) in (select public.member_org_ids())
+    and (public.try_cast_uuid((storage.foldername(name))[1]) in (select public.admin_org_ids())
+      or public.try_cast_uuid((storage.foldername(name))[1]) in (select public.edit_org_ids('fuel')))
+    and not exists (select 1 from public.fuel_statements s where s.archive_path = storage.objects.name));
 
 commit;
