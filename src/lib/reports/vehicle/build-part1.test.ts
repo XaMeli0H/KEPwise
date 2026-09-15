@@ -1,3 +1,4 @@
+import { cellText } from "@/lib/reports/document";
 import { describe, expect, it } from "vitest";
 import { messages } from "@/lib/i18n/messages";
 import { createPeople } from "@/lib/reports/people";
@@ -165,7 +166,9 @@ describe("водители", () => {
     });
     const tables = buildDrivers(data, { ...base, sections: ["drivers"] }, ctxFixture(true)).section.blocks.filter((b) => b.kind === "table");
     const h = tables[1];
-    expect(sp(h && h.kind === "table" ? h.rows[0] : null)).toEqual(["2026-06-30", "Petru Ionescu", "—", "52 000 km", "replaceReasonArchive", "—", "abc123"]);
+    expect(sp(h && h.kind === "table" ? h.rows[0].map(cellText) : null)).toEqual(["2026-06-30", "Petru Ionescu", "—", "52 000 km", "replaceReasonArchive", "—", "abc123"]);
+    // Для Excel — сырые числа: пробег числом, бак не внесён — null.
+    expect(h && h.kind === "table" ? [h.rows[0][3], h.rows[0][5]] : null).toMatchObject([{ n: 52000, fmt: "km" }, { n: null, fmt: "percent" }]);
   });
 });
 
@@ -260,7 +263,7 @@ describe("пробег", () => {
       return t && t.kind === "table" ? t.rows : [];
     };
     expect(rowsOf("pdf").length).toBe(3); // авг-телематика (последнее), ручное, сент-телематика
-    expect(sp(rowsOf("pdf")[0])).toEqual(["2026-08-15", "1 400 km", "rptSourceTelematics"]);
+    expect(sp(rowsOf("pdf")[0].map(cellText))).toEqual(["2026-08-15", "1 400 km", "rptSourceTelematics"]);
     expect(rowsOf("xlsx").length).toBe(4);
   });
   it("нет показаний — «в KEPwise не внесено»", () => {

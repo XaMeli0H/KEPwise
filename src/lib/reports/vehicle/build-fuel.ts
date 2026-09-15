@@ -3,7 +3,7 @@
 // сводки, суженное до одного месяца: второй формулы нет.
 import type { ReportSection } from "@/lib/reports/document";
 import { eventInPeriod } from "@/lib/reports/period";
-import { emptyBlock, emptyReason, sectionShell, type BuildContext } from "./context";
+import { emptyBlock, emptyReason, numCell, sectionShell, type BuildContext } from "./context";
 import type { VehicleDossierData } from "./data";
 import { fuelConsumption } from "./fuel";
 import type { DossierParams } from "./params";
@@ -21,15 +21,16 @@ export function buildFuel(data: VehicleDossierData, params: DossierParams, ctx: 
     return section;
   }
   const electric = data.vehicle.fuel_type === "electric";
-  const km = (n: number) => (n > 0 ? `${ctx.number(n)} ${ctx.tr("km")}` : "—");
-  const per100 = (n: number | null) => (n === null ? "—" : ctx.number(n, 1));
+  const km = (n: number) => numCell(n > 0 ? n : null, n > 0 ? `${ctx.number(n)} ${ctx.tr("km")}` : "—", "km");
+  const per100 = (n: number | null) => numCell(n, n === null ? "—" : ctx.number(n, 1), "decimal");
+  const amount = (n: number) => numCell(n, fuelAmount(ctx, n), "decimal");
   const table = rows.map((r) => {
     const month = r.period_month.slice(0, 10);
     const c = fuelConsumption(data.fuel, data.fuelBefore, { from: month, to: month });
-    return [ctx.month(r.period_month), fuelAmount(ctx, r.liters), km(c.km), per100(c.per100)];
+    return [ctx.month(r.period_month), amount(r.liters), km(c.km), per100(c.per100)];
   });
   const total = fuelConsumption(data.fuel, data.fuelBefore, params.period);
-  table.push([ctx.tr("rptColTotal"), fuelAmount(ctx, rows.reduce((sum, r) => sum + r.liters, 0)), km(total.km), per100(total.per100)]);
+  table.push([ctx.tr("rptColTotal"), amount(rows.reduce((sum, r) => sum + r.liters, 0)), km(total.km), per100(total.per100)]);
   section.blocks = [{
     kind: "table",
     columns: ["rptColMonth", electric ? "rptColKwh" : "rptColLiters", "rptColDistance", electric ? "rptColPer100Kwh" : "rptColPer100"].map((k) => ctx.tr(k)),

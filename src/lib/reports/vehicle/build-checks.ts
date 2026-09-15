@@ -1,7 +1,7 @@
 // Раздел «Проверки» (Fahrzeugkontrolle, спек § 6.2): событие по дате проверки.
 import type { ReportSection } from "@/lib/reports/document";
 import { eventInPeriod } from "@/lib/reports/period";
-import { emptyBlock, emptyReason, kmText, sectionShell, type BuildContext } from "./context";
+import { emptyBlock, emptyReason, kmCell, sectionShell, type BuildContext } from "./context";
 import type { VehicleDossierData } from "./data";
 import type { DossierParams } from "./params";
 
@@ -21,7 +21,7 @@ export function buildChecks(data: VehicleDossierData, params: DossierParams, ctx
   section.blocks = [{
     kind: "table",
     columns: ["rptColDate", "rptColOdometer", "rptColCondition", "rptColComment"].map((k) => ctx.tr(k)),
-    rows: checks.map((c) => [ctx.date(c.inspected_on), kmText(ctx, c.odometer), conditionText(c.condition), c.notes || "—"]),
+    rows: checks.map((c) => [ctx.date(c.inspected_on), kmCell(ctx, c.odometer), conditionText(c.condition), c.notes || "—"]),
   }];
   return section;
 }

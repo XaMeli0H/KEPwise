@@ -2,7 +2,7 @@
 // Всё, что зависит от языка и пояса, живёт здесь — построители остаются чистыми.
 import { intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
-import type { EmptyBlock, EmptyReason, ReportSection } from "@/lib/reports/document";
+import type { EmptyBlock, EmptyReason, NumCell, NumFormat, ReportSection } from "@/lib/reports/document";
 import type { createPeople } from "@/lib/reports/people";
 import { VEHICLE_SECTIONS, type VehicleSectionId } from "./params";
 
@@ -78,6 +78,16 @@ export function emptyReason(allRows: number, inPeriodRows: number): EmptyReason 
 export function sectionShell(id: VehicleSectionId, ctx: BuildContext): ReportSection {
   const def = VEHICLE_SECTIONS.find((s) => s.id === id)!;
   return { id, title: ctx.tr(def.titleKey), internal: def.internal, personal: def.personal, blocks: [] };
+}
+
+/** Числовая ячейка таблицы: сырое число для Excel и готовый текст для PDF. */
+export function numCell(n: number | null, text: string, fmt: NumFormat): NumCell {
+  return { n, text, fmt };
+}
+
+/** Пробег ячейкой: текст — kmText, число — только внесённый пробег. */
+export function kmCell(ctx: BuildContext, km: number | null): NumCell {
+  return numCell(km ? km : null, kmText(ctx, km), "km");
 }
 
 /** Пробег с единицей; 0 и пусто — «не внесён», а не «0 км». */

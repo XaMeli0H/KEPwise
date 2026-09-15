@@ -2,11 +2,23 @@
 // Оформления нет — только то, что нужно для работы с цифрами: жирная шапка, закреплённая
 // первая шапка, числа — числами, ширина колонок по содержимому. Картинок в Excel нет.
 import ExcelJS from "exceljs";
-import type { ReportBlock, ReportDocument, ReportSection } from "@/lib/reports/document";
+import type { NumFormat, ReportBlock, ReportDocument, ReportSection } from "@/lib/reports/document";
 
 /** Предел длины имени листа в формате xlsx. */
 const SHEET_NAME_MAX = 31;
 const AMBER = "FFB45309";
+
+/**
+ * Формат числовых ячеек. Процент бака хранится как 80, а не 0,8 — поэтому знак процента
+ * литералом, а не «0 %» (тот умножил бы на 100). Даты остаются текстом в языке документа.
+ */
+const NUM_FMT: Record<NumFormat, string> = {
+  money: '#,##0.00 "€"',
+  km: "#,##0",
+  decimal: "0.0",
+  percent: '0" %"',
+  integer: "0",
+};
 
 /** Запрещённые в имени листа знаки → пробел; апостроф по краям Excel тоже не принимает. */
 function cleanSheetName(s: string): string {
@@ -86,12 +98,17 @@ function addBlock(ws: ExcelJS.Worksheet, doc: ReportDocument, b: ReportBlock, he
       if (b.title) ws.addRow([b.title]).font = { bold: true, italic: true };
       header(b.columns);
       for (const r of b.rows) {
-        ws.addRow(r.map((v, i) => {
-          if (v === null) return "";
-          // Число остаётся числом только в числовой колонке; строка «12» в текстовой — текстом.
+        const row = ws.addRow(r.map((v, i) => {
+          // Не внесено — пустая ячейка, а не текст «—»: сумма в Excel по колонке не ломается.
+          if (v === null) return null;
+          if (typeof v === "object") return v.n;
+          // Голое число остаётся числом только в числовой колонке; в текстовой — текстом.
           if (b.numeric?.[i] && typeof v === "number") return v;
           return typeof v === "number" ? String(v) : v;
         }));
+        r.forEach((v, i) => {
+          if (v !== null && typeof v === "object" && v.n !== null) row.getCell(i + 1).numFmt = NUM_FMT[v.fmt];
+        });
       }
       ws.addRow([]);
       return;

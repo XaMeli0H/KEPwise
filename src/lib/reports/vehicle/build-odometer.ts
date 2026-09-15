@@ -2,7 +2,7 @@
 // месяца (иначе ~1500 строк за пять лет), ручные и передачи — все; в Excel — все.
 import type { ReportSection } from "@/lib/reports/document";
 import { eventInPeriod } from "@/lib/reports/period";
-import { emptyBlock, emptyReason, kmText, sectionShell, type BuildContext } from "./context";
+import { emptyBlock, emptyReason, kmCell, sectionShell, type BuildContext } from "./context";
 import type { OdometerRow, VehicleDossierData } from "./data";
 import type { DossierParams } from "./params";
 
@@ -32,7 +32,7 @@ export function buildOdometer(data: VehicleDossierData, params: DossierParams, c
   section.blocks = [{
     kind: "table",
     columns: ["rptColDate", "rptColOdometer", "rptColSource"].map((k) => ctx.tr(k)),
-    rows: rows.map((r) => [ctx.date(r.recorded_at), kmText(ctx, r.odometer), ctx.tr(SOURCE_KEY[r.source])]),
+    rows: rows.map((r) => [ctx.date(r.recorded_at), kmCell(ctx, r.odometer), ctx.tr(SOURCE_KEY[r.source])]),
   }];
   return section;
 }

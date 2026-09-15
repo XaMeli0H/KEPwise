@@ -1,3 +1,4 @@
+import { cellText, type TableCell } from "@/lib/reports/document";
 import { describe, expect, it } from "vitest";
 import { messages } from "@/lib/i18n/messages";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
@@ -20,8 +21,9 @@ import { VEHICLE_SECTIONS, type DossierParams, type VehicleSectionId } from "./p
 const sp = (v: unknown) => JSON.stringify(v).replace(/[  ]/g, " ");
 
 const base: DossierParams = { vehicleId: "veh", period: { from: null, to: null }, locale: "ru", format: "pdf", attachments: "none", showNames: false, sections: [] };
-const tablesOf = (sec: { blocks: { kind: string }[] }) => sec.blocks.filter((b) => b.kind === "table") as unknown as { title?: string; columns: string[]; rows: (string | number | null)[][] }[];
-const rowsOf = (sec: { blocks: { kind: string }[] }) => tablesOf(sec)[0]?.rows ?? [];
+const tablesOf = (sec: { blocks: { kind: string }[] }) => sec.blocks.filter((b) => b.kind === "table") as unknown as { title?: string; columns: string[]; rows: TableCell[][] }[];
+// Текст ячеек — то, что печатает PDF; сырые числа проверяются отдельно.
+const rowsOf = (sec: { blocks: { kind: string }[] }) => (tablesOf(sec)[0]?.rows ?? []).map((r) => r.map(cellText));
 const ALL: VehicleSectionId[] = VEHICLE_SECTIONS.map((s) => s.id);
 
 const repair = (over: Partial<VehicleDossierData["repairs"][number]> = {}) => ({ id: "r1", occurred_on: "2026-05-01", description: "Öl", status: "done", labor_cost: 100, odometer: null, invoice_number: "", is_external: false, service_name: "", ...over });
@@ -49,6 +51,9 @@ describe("ремонты", () => {
     expect(json).toContain("120,00 €");
     // Плановый ремонт без цены — прочерк, а не «0 €».
     expect(rows[1].slice(4, 7)).toEqual(["—", "—", "—"]);
+    // Excel: суммы — числа, без цены — пустая ячейка.
+    expect(tablesOf(sec)[0].rows[0].slice(4, 7)).toMatchObject([{ n: 20, fmt: "money" }, { n: 100, fmt: "money" }, { n: 120, fmt: "money" }]);
+    expect(tablesOf(sec)[0].rows[1][6]).toMatchObject({ n: null, fmt: "money" });
   });
   it("нет ремонтов / не в периоде", () => {
     expect(buildRepairs(dossierFixture(), base, ctxFixture()).blocks[0]).toMatchObject({ kind: "empty", reason: "not_recorded" });
@@ -66,6 +71,7 @@ describe("топливо", () => {
     const sec = buildFuel(data, { ...base, period: { from: "2026-08-01", to: null }, sections: ["fuel"] }, ctxFixture());
     expect(sec.internal).toBe(true);
     expect(sp(rowsOf(sec)[0])).toContain("12,0"); // 120 л / 1000 км × 100
+    expect(tablesOf(sec)[0].rows[0].slice(1)).toMatchObject([{ n: 120, fmt: "decimal" }, { n: 1000, fmt: "km" }, { n: 12, fmt: "decimal" }]);
   });
   it("месяц без пробега не теряет литры — то же правило, что у плитки", () => {
     const data = dossierFixture({ fuel: [
@@ -295,6 +301,7 @@ describe("документ целиком", () => {
     const { document } = buildVehicleDossier(dossierFixture(), base, ctxFixture());
     expect([document.summaryTitle, document.factsTitle, document.internalShort, document.photoUnavailable]).toEqual(["rptSummary", "rptFactsTitle", "rptInternalShort", "rptPhotoUnavailable"]);
     expect(document.timelineColumns).toEqual(["rptColDate", "rptColType", "rptColText"]);
+    expect(document.subjectShort).toBe("B-KP 1001 · № K-001");
   });
   it("период в шапке: вся история или границы", () => {
     const whole = buildVehicleDossier(dossierFixture(), base, ctxFixture()).document;

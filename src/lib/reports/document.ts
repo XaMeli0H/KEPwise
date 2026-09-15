@@ -9,12 +9,26 @@ export type Tile = { label: string; value: string; note?: string; tone?: "alert"
 export type ImageRef = { key: string; caption?: string };
 
 export type KeyValueBlock = { kind: "kv"; rows: KeyValue[] };
+/** Формат числа: Excel пишет число с numFmt, PDF печатает text. */
+export type NumFormat = "km" | "money" | "decimal" | "percent" | "integer";
+/**
+ * Числовая ячейка: n — сырое число (null — не внесено: в Excel пустая ячейка), text — ровно
+ * то, что печатает PDF в языке документа. Число и текст строит построитель одним правилом.
+ */
+export type NumCell = { n: number | null; text: string; fmt: NumFormat };
+export type TableCell = string | number | null | NumCell;
+
+/** Текст ячейки для печати и сравнения: у числовой — её text. */
+export function cellText(v: TableCell): string | number | null {
+  return v !== null && typeof v === "object" ? v.text : v;
+}
+
 export type TableBlock = {
   kind: "table";
   /** Подпись над таблицей, когда в разделе их несколько. */
   title?: string;
   columns: string[];
-  rows: (string | number | null)[][];
+  rows: TableCell[][];
   numeric?: boolean[];
 };
 
@@ -51,6 +65,8 @@ export type ReportDocument = {
   locale: import("@/lib/i18n/messages").Locale;
   title: string;
   subject: string;
+  /** Короткая строка машины для шапки страниц: госномер · номер в парке. */
+  subjectShort: string;
   period: string;
   generatedAt: string;
   company: string;

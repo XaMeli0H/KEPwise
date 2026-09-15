@@ -3,9 +3,11 @@
 // (.superpowers/sdd/2026-09-15-reports-hub-vehicle-dossier/pdf-design-notes.md).
 // Рендерер про машину ничего не знает: только блоки документа и картинки по ключам.
 import React from "react";
-import { Circle, Document, G, Image, Link, Page, Polygon, Rect, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
-import type {
-  ImageBlock, ImageMap, ImageRef, KeyValueBlock, ReportBlock, ReportDocument, ReportSection, TableBlock, TimelineBlock, TimelineItem, TimelineTone,
+import { Document, Image, Link, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import {
+  cellText,
+  type ImageBlock, type ImageMap, type ImageRef, type KeyValueBlock, type ReportBlock, type ReportDocument, type ReportSection,
+  type TableBlock, type TimelineBlock, type TimelineItem, type TimelineTone,
 } from "@/lib/reports/document";
 import { REPORT_FONT_STACK, REPORT_SYMBOLS, registerReportFonts } from "./fonts";
 
@@ -61,8 +63,16 @@ const s = StyleSheet.create({
   tocLeader: { flexGrow: 1, borderBottomWidth: 1, borderBottomColor: C.leader, borderBottomStyle: "dotted", marginHorizontal: 5, marginTop: 5 },
   tocPage: { ...LH, width: 20, textAlign: "right", fontSize: 9, fontFeatureSettings: TNUM },
   badge: { fontSize: 6.5, fontWeight: 700, color: C.badgeText, backgroundColor: C.badgeBg, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, letterSpacing: 0.3 },
-  pageHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
-  pageHeaderRight: { maxWidth: "70%", alignItems: "flex-end" },
+  pageHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 },
+  pageHeaderRight: { alignItems: "flex-end" },
+  // Место под пометку INTERN есть всегда: высота шапки одинакова во всех проходах.
+  badgeSlot: { height: 12, marginTop: 2, alignItems: "flex-end" },
+  // Одна строка всегда: высота шапки не должна зависеть от прохода (см. renderPdf).
+  // Узлы с render — без lineHeight: react-pdf 4.9 выбрасывает такой текст при раскладке.
+  pageMeta: { width: CONTENT_W * 0.7, fontSize: 7.5, color: C.muted, textAlign: "right", maxLines: 1, textOverflow: "ellipsis" },
+  section: { marginBottom: 6 },
+  // Заголовок раздела — узел с render (маячок страницы), поэтому интервал отступами, без lineHeight.
+  sectionLabel: { fontSize: BODY * 0.82, fontWeight: 700, color: C.accent, letterSpacing: 0.55, paddingTop: 8, paddingBottom: 7 },
   block: { marginBottom: 12 },
   subheading: { ...LH, fontSize: 8.5, fontWeight: 700, marginBottom: 4 },
   muted: { ...LH, fontSize: 8.5, color: C.muted },
@@ -90,13 +100,21 @@ const s = StyleSheet.create({
   placeholderText: { ...LH, fontSize: 6.5, color: C.muted, textAlign: "center" },
 });
 
-/** Номера первых страниц разделов: null — оглавление без номеров. */
-type ContentsMode = { kind: "numbers"; pages: Map<string, number> } | { kind: "blank" } | { kind: "plain" };
+/** Где раздел начался и закончился — по финальной раскладке react-pdf. */
+type PageMap = { start: Map<string, number>; end: Map<string, number> };
+const emptyPageMap = (): PageMap => ({ start: new Map(), end: new Map() });
 
-type Ctx = { doc: ReportDocument; images: ImageMap; upper: (s: string) => string };
+/**
+ * Проход рендера. layout — только раскладка: картинки заменены пустыми блоками той же
+ * геометрии, в оглавлении пустые номера той же ширины. final — номера и заголовки разделов
+ * в шапке по карте прохода layout. plain — запасной: без номеров и без заголовков в шапке.
+ */
+type Pass = { kind: "layout" } | { kind: "final"; pages: PageMap } | { kind: "plain" };
+
+type Ctx = { doc: ReportDocument; images: ImageMap; upper: (s: string) => string; pass: Pass; track: PageMap };
 
 /** Стрелки (U+2190–21FF) — знаки, которых нет в Noto Sans; берутся из Noto Sans Symbols. */
-const SYMBOL_CHARS = /([\u2190-\u21ff]+)/;
+const SYMBOL_CHARS = /([←-⇿]+)/;
 
 /**
  * Текст со стрелками: стрелка — вложенный Text запасного шрифта размером 0.82 от строки.
@@ -118,24 +136,19 @@ function assertNever(x: never): never {
   throw new Error(`pdf: unknown block ${JSON.stringify(x)}`);
 }
 
-/** Логотип KEPwise. Рисуется примитивами PDF, а не PNG из SVG: у SVG надпись — <text>
- *  шрифтом Geist, а в серверной функции системных шрифтов нет, надпись пропала бы. */
-function Logo({ width }: { width: number }) {
-  const k = width / 300;
+/**
+ * Логотип — только словесный знак «KEPwise» с синей точкой (решение владельца: знак «K» рядом
+ * со словом читался как двойной логотип). Рисуется шрифтом отчёта, а не PNG из SVG: в SVG
+ * надпись — <text> шрифтом Geist, а в серверной функции системных шрифтов нет.
+ */
+function Logo({ fontSize }: { fontSize: number }) {
+  const text = { fontSize, fontWeight: 700, letterSpacing: -fontSize * 0.04, lineHeight: 1 } as const;
+  const dot = fontSize * 0.22;
   return (
-    <View style={{ width, height: 64 * k }}>
-      <Svg viewBox="0 0 300 64" width={width} height={64 * k} style={{ position: "absolute", left: 0, top: 0 }}>
-        <G transform="translate(0 4) scale(.11)">
-          <Rect x={126} y={140} width={44} height={236} fill={C.ink} />
-          <Polygon points="170,235 256,140 310,140 212,256 314,376 256,376 170,278" fill={C.ink} />
-          <Circle cx={392} cy={144} r={48} fill={C.accent} />
-        </G>
-      </Svg>
-      <View style={{ position: "absolute", left: 66 * k, top: 10 * k, flexDirection: "row", alignItems: "flex-end" }}>
-        <Text style={{ fontSize: 40 * k, fontWeight: 700, letterSpacing: -1.6 * k, lineHeight: 1, color: C.ink }}>KEP</Text>
-        <Text style={{ fontSize: 40 * k, fontWeight: 700, letterSpacing: -1.6 * k, lineHeight: 1, color: C.wise }}>wise</Text>
-        <View style={{ width: 9 * k, height: 9 * k, borderRadius: 4.5 * k, backgroundColor: C.accent, marginLeft: 2.5 * k, marginBottom: 4.5 * k }} />
-      </View>
+    <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
+      <Text style={[text, { color: C.ink }]}>KEP</Text>
+      <Text style={[text, { color: C.wise }]}>wise</Text>
+      <View style={{ width: dot, height: dot, borderRadius: dot / 2, backgroundColor: C.accent, marginLeft: fontSize * 0.06, marginBottom: fontSize * 0.11 }} />
     </View>
   );
 }
@@ -156,14 +169,14 @@ function Footer({ doc }: { doc: ReportDocument }) {
   );
 }
 
-function SummaryPage({ ctx, contents }: { ctx: Ctx; contents: ContentsMode }) {
-  const { doc } = ctx;
+function SummaryPage({ ctx }: { ctx: Ctx }) {
+  const { doc, pass } = ctx;
   const factRows: ReportDocument["summary"]["facts"][] = [];
   for (let i = 0; i < doc.summary.facts.length; i += 2) factRows.push(doc.summary.facts.slice(i, i + 2));
   return (
     <Page size="A4" style={s.page} wrap>
       <View style={s.headerRow}>
-        <Logo width={CONTENT_W * 0.3} />
+        <Logo fontSize={24} />
         <View>
           <Text style={s.meta}>{doc.company}</Text>
           <Text style={s.meta}>{doc.generatedAt}</Text>
@@ -215,10 +228,10 @@ function SummaryPage({ ctx, contents }: { ctx: Ctx; contents: ContentsMode }) {
                 <Text>{sec.title}</Text>
               </Link>
               {sec.internal ? <Text style={[s.badge, { marginLeft: 5 }]}>{ctx.upper(doc.internalShort)}</Text> : null}
-              {contents.kind === "plain" ? null : (
+              {pass.kind === "plain" ? null : (
                 <>
                   <View style={s.tocLeader} />
-                  <Text style={s.tocPage}>{contents.kind === "numbers" ? String(contents.pages.get(sec.id) ?? "") : ""}</Text>
+                  <Text style={s.tocPage}>{pass.kind === "final" ? String(pass.pages.start.get(sec.id) ?? "") : ""}</Text>
                 </>
               )}
             </View>
@@ -230,34 +243,82 @@ function SummaryPage({ ctx, contents }: { ctx: Ctx; contents: ContentsMode }) {
   );
 }
 
-function SectionPage({ ctx, sec, track }: { ctx: Ctx; sec: ReportSection; track: Map<string, number> }) {
-  const { doc } = ctx;
+/** Разделы, которые есть на странице (по карте прохода layout). */
+function sectionsOnPage(doc: ReportDocument, pages: PageMap, page: number): ReportSection[] {
+  return doc.sections.filter((sec) => (pages.start.get(sec.id) ?? Infinity) <= page && page <= (pages.end.get(sec.id) ?? -Infinity));
+}
+
+/**
+ * Пометка «внутреннее» в шапке страницы (спек § 5.3). final — только на страницах, где есть
+ * внутренний раздел; plain (карта не сошлась) — на всех страницах разделов, если внутренний
+ * раздел в документе есть: лишняя пометка безопаснее пропущенной. layout — место без текста.
+ */
+function internalOnPage(doc: ReportDocument, pass: Pass, page: number): boolean {
+  if (pass.kind === "final") return sectionsOnPage(doc, pass.pages, page).some((sec) => sec.internal);
+  if (pass.kind === "plain") return doc.sections.some((sec) => sec.internal);
+  return false;
+}
+
+/**
+ * Разделы идут потоком на одной странице с переносом: пустая машина — не 12 страниц по
+ * строке. Сводка остаётся отдельной первой страницей.
+ */
+function SectionsPage({ ctx }: { ctx: Ctx }) {
+  const { doc, pass } = ctx;
   return (
     <Page size="A4" style={s.page} wrap>
       <View style={s.pageHeader} fixed>
-        <Logo width={CONTENT_W * 0.22} />
+        <Logo fontSize={15} />
         <View style={s.pageHeaderRight}>
-          <Text style={s.meta}>{doc.subject} · {sec.title}</Text>
-          {/* Пометка «внутреннее» — на каждой странице раздела (спек § 5.3), не только в конструкторе. */}
-          {sec.internal ? <Text style={[s.badge, { marginTop: 3 }]}>{doc.internalMark}</Text> : null}
+          <Text
+            style={s.pageMeta}
+            render={({ pageNumber }) => {
+              const titles = pass.kind === "final" ? sectionsOnPage(doc, pass.pages, pageNumber).map((sec) => sec.title) : [];
+              return [doc.subjectShort, ...titles].join(" · ");
+            }}
+          />
+          <View
+            style={s.badgeSlot}
+            render={({ pageNumber }) => (internalOnPage(doc, pass, pageNumber) ? <Text style={s.badge}>{doc.internalMark}</Text> : null)}
+          />
         </View>
       </View>
-      <View id={`sec-${sec.id}`}>
-        {/* Невидимый маячок: на финальной раскладке react-pdf сообщает, на какой странице начался раздел. */}
-        <Text
-          style={{ fontSize: 1 }}
-          render={({ pageNumber }) => {
-            track.set(sec.id, pageNumber);
-            return null;
-          }}
-        />
-        <Label ctx={ctx}>{sec.title}</Label>
-      </View>
-      {sec.blocks.map((b, i) => (
-        <Block key={i} ctx={ctx} block={b} />
+      {doc.sections.map((sec) => (
+        <SectionView key={sec.id} ctx={ctx} sec={sec} />
       ))}
       <Footer doc={doc} />
     </Page>
+  );
+}
+
+function SectionView({ ctx, sec }: { ctx: Ctx; sec: ReportSection }) {
+  const { track } = ctx;
+  return (
+    <View id={`sec-${sec.id}`} style={s.section}>
+      {/* Пустой элемент до заголовка: react-pdf переносит элемент по minPresenceAhead, только
+          если перед ним в том же контейнере что-то есть («перенос улучшит присутствие»). */}
+      <View />
+      {/* Заголовок раздела — он же маячок страницы для оглавления; не остаётся один внизу страницы. */}
+      <Text
+        style={s.sectionLabel}
+        minPresenceAhead={70}
+        render={({ pageNumber }) => {
+          track.start.set(sec.id, pageNumber);
+          return ctx.upper(sec.title);
+        }}
+      />
+      {sec.blocks.map((b, i) => (
+        <Block key={i} ctx={ctx} block={b} />
+      ))}
+      {/* Маячок конца раздела: для шапки страницы (какие разделы на ней). */}
+      <Text
+        style={{ fontSize: 1 }}
+        render={({ pageNumber }) => {
+          track.end.set(sec.id, pageNumber);
+          return null;
+        }}
+      />
+    </View>
   );
 }
 
@@ -300,7 +361,10 @@ function columnWidths(block: TableBlock): string[] {
   const weights = block.columns.map((c, i) => {
     const headerWord = Math.max(...c.split(/\s+/).map((w) => w.length));
     let cell = 0;
-    for (const r of block.rows.slice(0, 200)) cell = Math.max(cell, r[i] === null || r[i] === undefined ? 1 : String(r[i]).length);
+    for (const r of block.rows.slice(0, 200)) {
+      const v = r[i] === undefined ? null : cellText(r[i]);
+      cell = Math.max(cell, v === null ? 1 : String(v).length);
+    }
     // Длинный текст не забирает всю ширину: «80 %» в узкой колонке не должно переноситься.
     return Math.min(32, Math.max(3, headerWord, cell)) + 3;
   });
@@ -313,7 +377,10 @@ function Table({ block }: { block: TableBlock }) {
   const align = (i: number) => (block.numeric?.[i] ? { textAlign: "right" as const, fontFeatureSettings: TNUM } : {});
   return (
     <View style={s.block}>
-      {block.title ? <Text style={s.subheading} minPresenceAhead={48}>{block.title}</Text> : null}
+      {/* Пустой элемент первым: без него minPresenceAhead у подписи не срабатывает (см. SectionView).
+          Без подписи — невидимый держатель: шапка таблицы не остаётся одна внизу страницы. */}
+      <View />
+      {block.title ? <Text style={s.subheading} minPresenceAhead={48}>{block.title}</Text> : <View minPresenceAhead={40} />}
       <View>
         {/* Шапка fixed внутри таблицы — повторяется на каждой странице, куда переехала таблица. */}
         <View style={s.thead} fixed>
@@ -323,9 +390,10 @@ function Table({ block }: { block: TableBlock }) {
         </View>
         {block.rows.map((r, ri) => (
           <View key={ri} style={s.tr} wrap={false}>
-            {r.map((v, i) => (
-              <Text key={i} style={[s.td, { width: widths[i] }, align(i)]}>{v === null || v === "" ? "—" : sym(String(v), 8)}</Text>
-            ))}
+            {r.map((cell, i) => {
+              const v = cellText(cell);
+              return <Text key={i} style={[s.td, { width: widths[i] }, align(i)]}>{v === null || v === "" ? "—" : sym(String(v), 8)}</Text>;
+            })}
           </View>
         ))}
       </View>
@@ -364,8 +432,8 @@ function TimelineRow({ ctx, item }: { ctx: Ctx; item: TimelineItem }) {
         {item.text ? <Text style={s.tlText}>{sym(item.text, 8.5)}</Text> : null}
         {hasImages ? (
           <View style={s.grid}>
-            {item.images!.map((ref) => (
-              <Figure key={ref.key} ctx={ctx} image={ref} width={TIMELINE_BODY_W * (kindOf(ref.key) === "sketch" ? 0.34 : 0.22)} />
+            {item.images!.map((ref, i) => (
+              <Figure key={`${i}-${ref.key}`} ctx={ctx} image={ref} width={TIMELINE_BODY_W * (kindOf(ref.key) === "sketch" ? 0.34 : 0.22)} />
             ))}
           </View>
         ) : null}
@@ -383,12 +451,13 @@ function TimelineRow({ ctx, item }: { ctx: Ctx; item: TimelineItem }) {
 function Images({ ctx, block }: { ctx: Ctx; block: ImageBlock }) {
   return (
     <View style={s.block}>
+      <View />
       {block.title ? <Text style={s.subheading} minPresenceAhead={80}>{block.title}</Text> : null}
       <View style={s.grid}>
-        {block.images.map((ref) => {
+        {block.images.map((ref, i) => {
           const kind = kindOf(ref.key);
           const width = CONTENT_W * (kind === "sketch" ? 0.48 : kind === "signature" ? 0.3 : 0.235) - 6;
-          return <Figure key={ref.key} ctx={ctx} image={ref} width={width} />;
+          return <Figure key={`${i}-${ref.key}`} ctx={ctx} image={ref} width={width} />;
         })}
       </View>
     </View>
@@ -418,6 +487,7 @@ function Figure({ ctx, image, width }: { ctx: Ctx; image: ImageRef; width: numbe
   const kind = kindOf(image.key);
   const img = ctx.images[image.key];
   const inner = kind === "sketch" ? width - 6.5 : width;
+  // Размер считается одинаково во всех проходах: фото 4:3, эскиз и подпись — по заголовку PNG.
   let height: number;
   if (kind === "photo") height = width * 0.75;
   else {
@@ -425,6 +495,9 @@ function Figure({ ctx, image, width }: { ctx: Ctx; image: ImageRef; width: numbe
     const ratio = size ? size.h / size.w : kind === "sketch" ? 0.5 : 0.4;
     height = kind === "signature" ? Math.min(inner * ratio, 48) : inner * ratio;
   }
+  // Проход layout: пустой блок той же геометрии вместо картинки — pdfkit не встраивает
+  // 200 JPEG ради раскладки, которая идёт в мусор.
+  const layoutOnly = ctx.pass.kind === "layout";
   let body: React.ReactNode;
   if (!img) {
     // Не скачалось — серая плашка, документ собирается дальше (спек § 7).
@@ -438,8 +511,10 @@ function Figure({ ctx, image, width }: { ctx: Ctx; image: ImageRef; width: numbe
     body =
       kind === "sketch" ? (
         <View style={[s.sketchFrame, { width }]}>
-          <Image src={src} style={{ width: inner, height, objectFit: "contain" }} />
+          {layoutOnly ? <View style={{ width: inner, height }} /> : <Image src={src} style={{ width: inner, height, objectFit: "contain" }} />}
         </View>
+      ) : layoutOnly ? (
+        <View style={{ width, height }} />
       ) : kind === "photo" ? (
         <Image src={src} style={{ width, height, objectFit: "cover", borderRadius: 4 }} />
       ) : (
@@ -455,41 +530,47 @@ function Figure({ ctx, image, width }: { ctx: Ctx; image: ImageRef; width: numbe
 }
 /* eslint-enable jsx-a11y/alt-text */
 
-function ReportPdf({ doc, images, contents, track }: { doc: ReportDocument; images: ImageMap; contents: ContentsMode; track: Map<string, number> }) {
+function ReportPdf({ doc, images, pass, track }: { doc: ReportDocument; images: ImageMap; pass: Pass; track: PageMap }) {
   const lang = doc.locale === "en" ? "en-GB" : doc.locale;
-  const ctx: Ctx = { doc, images, upper: (x) => x.toLocaleUpperCase(lang) };
+  const ctx: Ctx = { doc, images, upper: (x) => x.toLocaleUpperCase(lang), pass, track };
   return (
     <Document title={`${doc.title} · ${doc.subject}`} author={doc.company} creator="KEPwise" producer="KEPwise" language={lang}>
-      <SummaryPage ctx={ctx} contents={contents} />
-      {doc.sections.map((sec) => (
-        <SectionPage key={sec.id} ctx={ctx} sec={sec} track={track} />
-      ))}
+      <SummaryPage ctx={ctx} />
+      {doc.sections.length > 0 ? <SectionsPage ctx={ctx} /> : null}
     </Document>
   );
 }
 
-function samePages(a: Map<string, number>, b: Map<string, number>): boolean {
-  return a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
+function samePages(a: PageMap, b: PageMap): boolean {
+  const same = (x: Map<string, number>, y: Map<string, number>) => x.size === y.size && [...x].every(([k, v]) => y.get(k) === v);
+  return same(a.start, b.start) && same(a.end, b.end);
 }
 
 /**
- * Номера страниц в оглавлении — два прохода. Первый раскладывает документ с пустыми
- * номерами той же ширины и записывает, где начался каждый раздел; второй печатает эти
- * номера и записывает снова. Совпало — номера верные. Не совпало (оглавление сдвинуло
- * раскладку) — третий проход без номеров: неверный номер хуже отсутствующего.
+ * Номера страниц в оглавлении и заголовки разделов в шапке — два прохода. Первый (layout)
+ * только раскладывает: картинки — пустые блоки той же геометрии, номера — пустые той же
+ * ширины; записывает, на каких страницах начался и закончился каждый раздел. Второй печатает
+ * по этой карте и записывает её снова. Совпало — номера верные. Не совпало — третий проход
+ * без номеров и заголовков в шапке: неверный номер хуже отсутствующего.
+ * `onPass` — замер времени прохода (скрипт проверки), в работе не нужен.
  */
-export async function renderPdf(doc: ReportDocument, images: ImageMap): Promise<Buffer> {
+export async function renderPdf(doc: ReportDocument, images: ImageMap, onPass?: (pass: Pass["kind"], ms: number) => void): Promise<Buffer> {
   registerReportFonts();
-  const render = (contents: ContentsMode, track: Map<string, number>) =>
-    renderToBuffer(<ReportPdf doc={doc} images={images} contents={contents} track={track} />);
-  if (doc.sections.length === 0) return render({ kind: "plain" }, new Map());
+  const render = async (pass: Pass, track: PageMap) => {
+    const t0 = performance.now();
+    const buf = await renderToBuffer(<ReportPdf doc={doc} images={images} pass={pass} track={track} />);
+    onPass?.(pass.kind, performance.now() - t0);
+    return buf;
+  };
+  if (doc.sections.length === 0) return render({ kind: "plain" }, emptyPageMap());
 
-  const first = new Map<string, number>();
-  await render({ kind: "blank" }, first);
-  if (first.size === doc.sections.length) {
-    const second = new Map<string, number>();
-    const buf = await render({ kind: "numbers", pages: first }, second);
-    if (samePages(first, second)) return buf;
+  const layout = emptyPageMap();
+  await render({ kind: "layout" }, layout);
+  const complete = (m: PageMap) => m.start.size === doc.sections.length && m.end.size === doc.sections.length;
+  if (complete(layout)) {
+    const check = emptyPageMap();
+    const buf = await render({ kind: "final", pages: layout }, check);
+    if (samePages(layout, check)) return buf;
   }
-  return render({ kind: "plain" }, new Map());
+  return render({ kind: "plain" }, emptyPageMap());
 }

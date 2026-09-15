@@ -3,7 +3,7 @@
 // (build-summary.ts): иначе число на плитке расходилось бы со строками раздела.
 import type { ReportSection } from "@/lib/reports/document";
 import { eventInPeriod } from "@/lib/reports/period";
-import { emptyBlock, emptyReason, kmText, sectionShell, type BuildContext } from "./context";
+import { emptyBlock, emptyReason, kmCell, numCell, sectionShell, type BuildContext } from "./context";
 import type { VehicleDossierData } from "./data";
 import type { DossierParams } from "./params";
 
@@ -28,7 +28,7 @@ export function buildRepairs(data: VehicleDossierData, params: DossierParams, ct
     return section;
   }
   // Ноль — «не внесено», а не «0 €»: у запланированного ремонта цены ещё нет.
-  const money = (n: number) => (n > 0 ? ctx.money(n) : "—");
+  const money = (n: number) => numCell(n > 0 ? n : null, n > 0 ? ctx.money(n) : "—", "money");
   let partsSum = 0;
   let laborSum = 0;
   const rows = repairs.map((r) => {
@@ -39,7 +39,7 @@ export function buildRepairs(data: VehicleDossierData, params: DossierParams, ct
     return [
       ctx.date(r.occurred_on),
       work || "—",
-      kmText(ctx, r.odometer),
+      kmCell(ctx, r.odometer),
       repairStatusText(ctx, r.status),
       money(parts),
       money(r.labor_cost),
