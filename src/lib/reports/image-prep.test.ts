@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
-import { downscalePhoto, isCompanyStoragePath, mapLimit, MAX_PHOTOS, pickPhotos, signaturePng, svgForRaster, svgToPng } from "./image-prep";
+import { downscalePhoto, isCompanyStoragePath, mapLimit, MAX_PHOTO_BYTES, MAX_PHOTOS, pickPhotos, signaturePng, svgForRaster, svgToPng, takePhotosWithinBudget } from "./image-prep";
 import { renderSketchSvg } from "@/lib/report/sketch-svg";
 import type { DamageMark } from "@/types/vehicle-inspection";
 
@@ -171,5 +171,43 @@ describe("ограниченная параллельность", () => {
   });
   it("пустой вход — пустой результат", async () => {
     expect(await mapLimit([], 6, async (x: number) => x)).toEqual([]);
+  });
+});
+
+describe("бюджет байтов фото (FR1)", () => {
+  const img = (n: number) => ({ data: Buffer.alloc(n) });
+  it("35 MB", () => {
+    expect(MAX_PHOTO_BYTES).toBe(35 * 1024 * 1024);
+  });
+  it("берёт по порядку, пока сумма ≤ бюджета; перешагнувшее и всё после — не берётся, следующие пачки не качаются", async () => {
+    const calls: number[] = [];
+    const sizes = [10, 10, 10, 10, 10, 10];
+    const out = await takePhotosWithinBudget(sizes.map((_, i) => i), 2, 25, async (i) => (calls.push(i), img(sizes[i])));
+    expect(out.taken.map((t) => t.item)).toEqual([0, 1]);
+    expect(out).toMatchObject({ bytes: 20, overBudget: true });
+    expect(calls.sort()).toEqual([0, 1, 2, 3]);
+  });
+  it("ровно в бюджет — входит", async () => {
+    const out = await takePhotosWithinBudget([0, 1, 2], 3, 30, async () => img(10));
+    expect(out).toMatchObject({ bytes: 30, overBudget: false });
+    expect(out.taken).toHaveLength(3);
+  });
+  it("мелкое позднее фото не «перепрыгивает» крупное раннее", async () => {
+    const sizes = [10, 30, 1];
+    const out = await takePhotosWithinBudget([0, 1, 2], 3, 25, async (i) => img(sizes[i]));
+    expect(out.taken.map((t) => t.item)).toEqual([0]);
+  });
+  it("отказ и null — в taken без байтов; порядок не зависит от задержек", async () => {
+    const delays = [5, 0, 3, 1];
+    const out = await takePhotosWithinBudget([0, 1, 2, 3], 4, 100, async (i) => {
+      await new Promise((r) => setTimeout(r, delays[i]));
+      if (i === 1) throw new Error("boom");
+      return i === 2 ? null : img(10);
+    });
+    expect(out.taken.map((t) => [t.item, t.image ? t.image.data.length : null])).toEqual([[0, 10], [1, null], [2, null], [3, 10]]);
+    expect(out.bytes).toBe(20);
+  });
+  it("пустой вход", async () => {
+    expect(await takePhotosWithinBudget([], 6, 10, async () => img(1))).toEqual({ taken: [], bytes: 0, overBudget: false });
   });
 });

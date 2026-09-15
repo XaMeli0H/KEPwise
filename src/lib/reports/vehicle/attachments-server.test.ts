@@ -4,6 +4,7 @@ import sharp from "sharp";
 import type { AdminDb } from "./collect-server";
 import type { ImageRequest } from "./context";
 import type { DamageMarkRow } from "./data";
+import { downscalePhoto } from "@/lib/reports/image-prep";
 import { loadDossierImages } from "./attachments-server";
 import { sketchMarks } from "./sketch-marks";
 
@@ -128,5 +129,40 @@ describe("загрузка вложений досье", () => {
     expect(stats.calls).toHaveLength(201);
     expect(stats.peak).toBeLessThanOrEqual(6);
     expect(stats.peak).toBeGreaterThan(1);
+  });
+
+  it("бюджет байтов (FR1): фото по порядку, пока уменьшенные JPEG укладываются; дальше — «не показаны», без загрузки", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const one = await jpeg(1600, 1200);
+    const size = (await downscalePhoto(one)).length;
+    const files: Record<string, Buffer | "error"> = {};
+    const requests: ImageRequest[] = [{ kind: "sketch", key: "sketch:i1:rear", view: "rear", markIds: [] }];
+    for (let i = 0; i < 20; i++) {
+      files[`damage-photos:${ORG}/p${i}.jpg`] = i === 1 ? "error" : one;
+      requests.push({ kind: "photo", bucket: "damage-photos", key: `photo:${i}`, path: `${ORG}/p${i}.jpg` });
+    }
+    const { db, stats } = fakeDb(files);
+    // Бюджет на 2,5 фото: p0 входит, p1 не скачалось (слот занят, байтов нет), p2 входит,
+    // p3 перешагнул бы бюджет — с него и дальше фото в досье нет.
+    const res = await loadDossierImages(db, [ORG], requests, [], { photoBytes: Math.floor(size * 2.5) });
+    expect(Object.keys(res.images).sort()).toEqual(["photo:0", "photo:2", "sketch:i1:rear"]);
+    expect(res).toMatchObject({ shownPhotos: 3, totalPhotos: 20, failed: ["photo:1"], failedPhotos: ["photo:1"] });
+    // Качается только первая пачка (6 фото), следующие — нет.
+    expect(stats.calls.filter((c) => c.startsWith("damage-photos:"))).toHaveLength(6);
+    expect(stats.peak).toBeLessThanOrEqual(6);
+
+    // Детерминированно: тот же вход — тот же набор.
+    const again = await loadDossierImages(fakeDb(files).db, [ORG], requests, [], { photoBytes: Math.floor(size * 2.5) });
+    expect(Object.keys(again.images).sort()).toEqual(Object.keys(res.images).sort());
+  });
+
+  it("бюджет по умолчанию — 35 MB: обычное досье его не касается", async () => {
+    const one = await jpeg(10, 10);
+    const { db } = fakeDb({ [`damage-photos:${ORG}/a.jpg`]: one, [`damage-photos:${ORG}/b.jpg`]: one });
+    const res = await loadDossierImages(db, [ORG], [
+      { kind: "photo", bucket: "damage-photos", key: "photo:a", path: `${ORG}/a.jpg` },
+      { kind: "photo", bucket: "damage-photos", key: "photo:b", path: `${ORG}/b.jpg` },
+    ], []);
+    expect(res).toMatchObject({ shownPhotos: 2, totalPhotos: 2, failed: [] });
   });
 });

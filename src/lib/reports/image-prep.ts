@@ -7,10 +7,18 @@ import { svgTextToPaths } from "@/lib/reports/render/text-paths";
 
 /**
  * Больше фото в одно досье не вшиваем: «показано N из M». Эскизы и подписи не считаются.
- * Не поднимать между делом: все фото держатся в памяти до рендера PDF — на лимите это
- * ~60 MB уменьшенных JPEG плюс исходники в загрузке, в серверной функции Vercel.
+ * Не поднимать между делом: все фото держатся в памяти до рендера PDF, в серверной
+ * функции Vercel. Второй предел — байтовый (MAX_PHOTO_BYTES).
  */
 export const MAX_PHOTOS = 200;
+
+/**
+ * Бюджет уменьшенных JPEG в одном досье. Готовый PDF кладётся в Storage, а лимит
+ * загрузки там 50 MB (бакет report-exports, 150): 200 «тяжёлых» фото давали ~80 MB
+ * и падали уже после журнала и рендера. 35 MB фото + эскизы, подписи и текст
+ * оставляют запас. Фото сверх бюджета не вшиваются и считаются «не показанными».
+ */
+export const MAX_PHOTO_BYTES = 35 * 1024 * 1024;
 
 /** Фото в досье: длинная сторона ≤ 1200 px, JPEG 70 % (спек § 7). rotate() — по EXIF. */
 export async function downscalePhoto(input: Buffer): Promise<Buffer> {
@@ -85,4 +93,42 @@ export async function mapLimit<T, R>(
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
   return results;
+}
+
+/** Исход одного фото внутри бюджета: картинка или отказ загрузки (null). */
+export type BudgetedPhoto<T, R> = { item: T; image: R | null };
+
+/**
+ * Фото по порядку запросов, пока уменьшенные JPEG укладываются в `budget` байт.
+ * Качаем пачками по `concurrency` с сохранением порядка: решение о бюджете принимается
+ * строго по порядку запросов, поэтому одно и то же досье всегда даёт один и тот же
+ * набор фото, как бы ни легли сетевые задержки. Фото, которое перешагнуло бы бюджет,
+ * не берётся, и дальше не берётся ни одно (иначе мелкие поздние фото «перепрыгивали»
+ * бы крупные ранние); следующие пачки не качаются вовсе.
+ * `taken` — обработанный префикс (картинка или отказ); всё после него — вне бюджета.
+ * Отказ загрузки место в бюджете не занимает, но слот «показано» занимает, как раньше.
+ */
+export async function takePhotosWithinBudget<T, R extends { data: Buffer }>(
+  items: T[],
+  concurrency: number,
+  budget: number,
+  load: (item: T) => Promise<R | null>,
+): Promise<{ taken: BudgetedPhoto<T, R>[]; bytes: number; overBudget: boolean }> {
+  const taken: BudgetedPhoto<T, R>[] = [];
+  let bytes = 0;
+  const size = Math.max(1, concurrency);
+  for (let start = 0; start < items.length; start += size) {
+    const batch = items.slice(start, start + size);
+    const results = await mapLimit(batch, size, load);
+    for (let i = 0; i < batch.length; i++) {
+      const res = results[i];
+      const image = res.ok ? res.value : null;
+      if (image) {
+        if (bytes + image.data.length > budget) return { taken, bytes, overBudget: true };
+        bytes += image.data.length;
+      }
+      taken.push({ item: batch[i], image });
+    }
+  }
+  return { taken, bytes, overBudget: false };
 }
