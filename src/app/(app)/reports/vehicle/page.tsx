@@ -1,0 +1,51 @@
+// Экран сборки досье машины (спек § 5.1, § 8). Гард — canExportReports; список машин —
+// сервисным ключом ПОСЛЕ гарда и строго по allowedReportOrgIds(session).
+// `?vehicle=` только предвыбирает машину, и только если она уже в этом списке:
+// адрес страницы границу не расширяет.
+import { redirect } from "next/navigation";
+import { getSessionContext } from "@/lib/auth/session";
+import { homePath } from "@/lib/auth/home";
+import { allowedReportOrgIds, canExportReports } from "@/lib/auth/report-access";
+import { depotLabel } from "@/lib/auth/active-org";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { LOCALE_LABELS, LOCALES, resolveLocale, t } from "@/lib/i18n/messages";
+import { VEHICLE_SECTIONS } from "@/lib/reports/vehicle/params";
+import { loadReportVehicles } from "@/lib/reports/vehicle/vehicles-server";
+import { VehicleDossierForm } from "@/components/reports/vehicle-dossier-form";
+
+export default async function VehicleDossierPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const session = await getSessionContext();
+  if (!session) redirect("/login");
+  // Без организации и без права — в свой раздел, а не на жёсткий адрес (петля /fleet ↔ /login).
+  if (!session.organization || !canExportReports(session)) redirect(homePath(session));
+
+  const locale = resolveLocale(session.profile?.locale);
+  const orgIds = allowedReportOrgIds(session);
+  const [vehicles, sp] = await Promise.all([loadReportVehicles(createAdminClient(), orgIds), searchParams]);
+
+  const wanted = Array.isArray(sp.vehicle) ? sp.vehicle[0] : sp.vehicle;
+  const initialVehicleId = wanted && vehicles.some((v) => v.id === wanted) ? wanted : null;
+  // Название локации у машины — только когда локаций больше одной: иначе это шум.
+  const locations =
+    orgIds.length > 1
+      ? Object.fromEntries(
+          session.depots.filter((d) => orgIds.includes(d.id)).map((d) => [d.id, depotLabel(d, t(locale, "depotHead"))]),
+        )
+      : null;
+
+  return (
+    <VehicleDossierForm
+      title={t(locale, "rptVehicleDossier")}
+      vehicles={vehicles}
+      locations={locations}
+      initialVehicleId={initialVehicleId}
+      sections={VEHICLE_SECTIONS}
+      languages={LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }))}
+      timezone={session.organization.timezone ?? null}
+    />
+  );
+}

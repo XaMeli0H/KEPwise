@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-15T09:24:58.613Z",
+  "generatedAt": "2026-09-15T12:51:15.161Z",
   "routes": [
     {
       "route": "/cards",
@@ -437,6 +437,13 @@
     {
       "route": "/reports",
       "file": "src/app/(app)/reports/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/reports/vehicle",
+      "file": "src/app/(app)/reports/vehicle/page.tsx",
       "params": [],
       "modules": [],
       "redirects": true
@@ -3991,11 +3998,147 @@
       "tested": false
     },
     {
+      "file": "src/lib/reports/document.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/reports/export-db-server.ts",
       "tested": true
     },
     {
+      "file": "src/lib/reports/image-prep.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/labels.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/people.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/period.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/reports/registry.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/render/fonts.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/render/xlsx.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/attachments-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/vehicle/build-checks.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/build-damage.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/build-documents.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/build-drivers.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/build-fuel.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/build-insurance.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/build-odometer.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/build-repairs.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/build-service-plan.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/build-statuses.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/build-summary.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/build-timeline.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/build.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/collect-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/context.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/data.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/dossier-query.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/vehicle/export-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/vehicle/file-name.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/vehicle/fixtures.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/fuel.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/mark-numbers.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/params.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/vehicle/sketch-marks.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/vehicle/summary-line.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/vehicle/vehicles-server.ts",
       "tested": true
     },
     {
@@ -4240,6 +4383,29 @@
       "src/lib/report/report-date.ts",
       "src/lib/report/sketch-svg.ts",
       "src/lib/reports/audit-server.ts",
+      "src/lib/reports/document.ts",
+      "src/lib/reports/render/fonts.ts",
+      "src/lib/reports/render/xlsx.ts",
+      "src/lib/reports/vehicle/build-checks.ts",
+      "src/lib/reports/vehicle/build-damage.ts",
+      "src/lib/reports/vehicle/build-documents.ts",
+      "src/lib/reports/vehicle/build-drivers.ts",
+      "src/lib/reports/vehicle/build-fuel.ts",
+      "src/lib/reports/vehicle/build-insurance.ts",
+      "src/lib/reports/vehicle/build-odometer.ts",
+      "src/lib/reports/vehicle/build-repairs.ts",
+      "src/lib/reports/vehicle/build-service-plan.ts",
+      "src/lib/reports/vehicle/build-statuses.ts",
+      "src/lib/reports/vehicle/build-summary.ts",
+      "src/lib/reports/vehicle/build-timeline.ts",
+      "src/lib/reports/vehicle/build.ts",
+      "src/lib/reports/vehicle/collect-server.ts",
+      "src/lib/reports/vehicle/context.ts",
+      "src/lib/reports/vehicle/data.ts",
+      "src/lib/reports/vehicle/fixtures.ts",
+      "src/lib/reports/vehicle/fuel.ts",
+      "src/lib/reports/vehicle/mark-numbers.ts",
+      "src/lib/reports/vehicle/sketch-marks.ts",
       "src/lib/responsibilities/query.ts",
       "src/lib/site.ts",
       "src/lib/storage/client.ts",

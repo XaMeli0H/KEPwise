@@ -13,14 +13,20 @@
 // от левого края и «Сохранить».
 export function FocusScreen({
   title,
+  subtitle,
   children,
 }: {
   title: string;
+  /** Строка под заголовком — к чему относится экран (например, выбранная машина). */
+  subtitle?: string | null;
   children: React.ReactNode;
 }) {
   return (
     <div className="space-y-3">
-      <h1 className="min-w-0 truncate text-lg font-semibold">{title}</h1>
+      <div className="min-w-0">
+        <h1 className="min-w-0 truncate text-lg font-semibold">{title}</h1>
+        {subtitle && <p className="truncate text-xs text-muted-foreground">{subtitle}</p>}
+      </div>
       {children}
     </div>
   );
