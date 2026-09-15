@@ -6,7 +6,7 @@
 // действие в разметке замкнуло функцию из области компонента: `npm run build`
 // прошёл, карточка документов сотрудника не открывалась вовсе.
 //
-// Четыре прохода по маршрутам из qa/map.json:
+// Проходы по маршрутам из qa/map.json:
 //   • сотрудник с правами        — страницы открываются;
 //   • сотрудник без части прав    — уводит редиректом, а не падает;
 //   • организация только для чтения — ни одной пятисотки от «Сохранить»
@@ -152,6 +152,18 @@ const PASSES = [
     },
     after: (org) => psql(`update organization_members set module_access = '${saved.petru}' where organization_id = '${org}' and user_id = ${PETRU}`),
   },
+  {
+    // Право «Отчёты» без прав на модули (спек досье § 8): хаб и досье открываются,
+    // а страницы модулей по-прежнему уводят — право не расширяет доступ к экранам.
+    org: "GLS Pilot", email: "petru@kepwise.local", label: "только отчёты",
+    renders: ["/reports", "/reports/vehicle"],
+    redirects: ["/fleet", "/fuel", "/maintenance", "/complaints", "/scheduling"],
+    before: (org) => {
+      saved.petruReports = psql(`select module_access from organization_members where organization_id = '${org}' and user_id = ${PETRU}`);
+      psql(`update organization_members set module_access = '{"reports":"view"}' where organization_id = '${org}' and user_id = ${PETRU}`);
+    },
+    after: (org) => psql(`update organization_members set module_access = '${saved.petruReports}' where organization_id = '${org}' and user_id = ${PETRU}`),
+  },
 ];
 
 // Кабинет живёт на админском хосте: QA_ADMIN_BASE_URL=http://admin.localhost:3100
@@ -221,6 +233,17 @@ for (const pass of PASSES) {
       // аккаунту /platform отдаёт 404 намеренно — это не поломка.
       if (route.startsWith("/platform") && status === 404) continue;
       if (navigations > 6) { problems.push({ account: pass.label, route, kind: "петля редиректов", detail: `${navigations} навигаций` }); continue; }
+      // Ожидания прохода: страница с правом должна отрисоваться на своём адресе,
+      // без права — увести в другое место (а не отдать экран или 500).
+      const landed = new URL(page.url()).pathname;
+      if (pass.renders?.includes(route) && landed !== route) {
+        problems.push({ account: pass.label, route, kind: "не открылась под правом", detail: `увело на ${landed}` });
+        continue;
+      }
+      if (pass.redirects?.includes(route) && landed === route) {
+        problems.push({ account: pass.label, route, kind: "открылась без права", detail: `HTTP ${status}` });
+        continue;
+      }
       const real = errors.filter((t) => !/favicon|beforeinstallprompt|Download the React DevTools/i.test(t));
       if (real.length) problems.push({ account: pass.label, route, kind: "ошибка в консоли", detail: real[0] });
 
