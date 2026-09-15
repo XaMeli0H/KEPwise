@@ -7,26 +7,9 @@ import { asOfDate, eventInPeriod } from "@/lib/reports/period";
 import { kmText, type BuildContext } from "./context";
 import { assignmentsInPeriod, currentDriverWithoutAssignment, handoversInPeriod } from "./build-drivers";
 import { inspectionsInPeriod } from "./build-damage";
-import type { FuelRow, VehicleDossierData } from "./data";
+import type { VehicleDossierData } from "./data";
+import { fuelConsumption } from "./fuel";
 import type { DossierParams } from "./params";
-
-/** Средний расход за период на 100 км; литры месяца — на путь от итога прошлого месяца. */
-export function consumptionPer100(data: VehicleDossierData, params: DossierParams): number | null {
-  const rows = new Map<string, FuelRow>();
-  if (data.fuelBefore) rows.set(data.fuelBefore.period_month, data.fuelBefore);
-  for (const r of data.fuel) rows.set(r.period_month, r);
-  let prevOdo: number | null = null;
-  let km = 0;
-  let liters = 0;
-  for (const r of [...rows.values()].sort((a, b) => a.period_month.localeCompare(b.period_month))) {
-    if (eventInPeriod(r.period_month, params.period) && r.odometer !== null && prevOdo !== null && r.odometer > prevOdo) {
-      km += r.odometer - prevOdo;
-      liters += r.liters;
-    }
-    if (r.odometer !== null) prevOdo = r.odometer;
-  }
-  return km > 0 ? (liters * 100) / km : null;
-}
 
 export function buildSummary(data: VehicleDossierData, params: DossierParams, ctx: BuildContext): ReportDocument["summary"] {
   const p = params.period;
@@ -83,7 +66,7 @@ export function buildSummary(data: VehicleDossierData, params: DossierParams, ct
     tiles.push(tile);
   }
   if (params.sections.includes("fuel")) {
-    const avg = consumptionPer100(data, params);
+    const avg = fuelConsumption(data.fuel, data.fuelBefore, p).per100;
     const unit = ctx.tr(v.fuel_type === "electric" ? "fuelKwh" : "fuelLitersUnit");
     tiles.push({ label: ctx.tr("rptTileConsumption"), value: avg === null ? nr : `${ctx.number(avg, 1)} ${unit}` });
   }

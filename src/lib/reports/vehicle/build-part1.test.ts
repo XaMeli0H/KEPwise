@@ -7,6 +7,7 @@ import { buildDrivers } from "./build-drivers";
 import { buildDamage } from "./build-damage";
 import { buildOdometer } from "./build-odometer";
 import { emptyReason, makeContext, type BuildContext } from "./context";
+import { fuelConsumption } from "./fuel";
 import type { DossierParams } from "./params";
 import type { VehicleDossierData } from "./data";
 
@@ -114,7 +115,7 @@ describe("водители", () => {
     { id: "2", employee_id: "a", assigned_at: "2026-09-15T00:00:00Z", released_at: null, start_known: false },
   ];
   it("без галочки имён — «Водитель N», начало не записано подписано", () => {
-    const sec = buildDrivers(dossierFixture({ assignments }), { ...base, sections: ["drivers"] }, ctxFixture(false));
+    const sec = buildDrivers(dossierFixture({ assignments }), { ...base, sections: ["drivers"] }, ctxFixture(false)).section;
     const table = sec.blocks.find((b) => b.kind === "table");
     expect(table && table.kind === "table" ? table.rows.map((r) => r[0]) : []).toEqual(["Водитель 1", "Водитель 2"]);
     expect(table && table.kind === "table" ? table.rows[1][1] : null).toBe("rptStartNotRecorded");
@@ -125,7 +126,7 @@ describe("водители", () => {
       { id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: null, start_known: true },
       { id: "2", employee_id: "a", assigned_at: "2026-03-01T08:00:00Z", released_at: null, start_known: true },
     ];
-    const sec = buildDrivers(dossierFixture({ assignments: overlap }), { ...base, sections: ["drivers"] }, ctxFixture(true));
+    const sec = buildDrivers(dossierFixture({ assignments: overlap }), { ...base, sections: ["drivers"] }, ctxFixture(true)).section;
     const t = sec.blocks.find((b) => b.kind === "table");
     expect(t && t.kind === "table" ? t.rows.some((r) => r.includes("rptOverlap")) : false).toBe(true);
   });
@@ -134,21 +135,21 @@ describe("водители", () => {
       { id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-03-01T08:00:00Z", start_known: true },
       { id: "2", employee_id: "a", assigned_at: "2026-03-01T08:00:00Z", released_at: null, start_known: true },
     ];
-    const sec = buildDrivers(dossierFixture({ assignments: seq }), { ...base, sections: ["drivers"] }, ctxFixture(true));
+    const sec = buildDrivers(dossierFixture({ assignments: seq }), { ...base, sections: ["drivers"] }, ctxFixture(true)).section;
     expect(JSON.stringify(sec)).not.toContain("rptOverlap");
   });
   it("удалённый по ст. 17 — обезличен при любой галочке", () => {
-    const sec = buildDrivers(dossierFixture({ assignments: [{ id: "1", employee_id: "x", assigned_at: "2026-01-01T00:00:00Z", released_at: null, start_known: true }] }), { ...base, sections: ["drivers"] }, ctxFixture(true));
+    const sec = buildDrivers(dossierFixture({ assignments: [{ id: "1", employee_id: "x", assigned_at: "2026-01-01T00:00:00Z", released_at: null, start_known: true }] }), { ...base, sections: ["drivers"] }, ctxFixture(true)).section;
     const t = sec.blocks.find((b) => b.kind === "table");
     expect(t && t.kind === "table" ? t.rows[0][0] : null).toBe("сотрудник удалён");
   });
   it("нет закреплений вовсе — «в KEPwise не внесено»", () => {
-    const sec = buildDrivers(dossierFixture(), { ...base, sections: ["drivers"] }, ctxFixture());
+    const sec = buildDrivers(dossierFixture(), { ...base, sections: ["drivers"] }, ctxFixture()).section;
     expect(sec.blocks).toEqual([{ kind: "empty", reason: "not_recorded", text: "rptEmptyNotRecorded" }]);
   });
   it("текущий водитель без открытого закрепления — «начало не записано»", () => {
     const data = dossierFixture({ vehicle: { ...dossierFixture().vehicle, assigned_employee_id: "a" } });
-    const t = buildDrivers(data, { ...base, sections: ["drivers"] }, ctxFixture(true)).blocks.find((b) => b.kind === "table");
+    const t = buildDrivers(data, { ...base, sections: ["drivers"] }, ctxFixture(true)).section.blocks.find((b) => b.kind === "table");
     expect(t && t.kind === "table" ? t.rows : []).toEqual([["Anna Nowak", "rptStartNotRecorded", "ongoing", ""]]);
   });
   it("передачи — причина, пробег, бак и SHA-256 акта; пустое не печатается как null", () => {
@@ -157,7 +158,7 @@ describe("водители", () => {
       handovers: [{ id: "h1", from_employee_id: "b", to_employee_id: null, odometer_km: 52000, reason: "archive_replacement", reason_note: null, fuel_percent: null, submitted_at: "2026-06-30T17:00:00Z" }],
       handoverHashes: [{ handover_id: "h1", report_html_sha256: "abc123" }],
     });
-    const tables = buildDrivers(data, { ...base, sections: ["drivers"] }, ctxFixture(true)).blocks.filter((b) => b.kind === "table");
+    const tables = buildDrivers(data, { ...base, sections: ["drivers"] }, ctxFixture(true)).section.blocks.filter((b) => b.kind === "table");
     const h = tables[1];
     expect(sp(h && h.kind === "table" ? h.rows[0] : null)).toEqual(["2026-06-30", "Petru Ionescu", "—", "52 000 km", "replaceReasonArchive", "—", "abc123"]);
   });
@@ -249,6 +250,8 @@ describe("ключи построителей части 1 есть в слов�
       completions: (["ours", "third_party", "unknown"] as const).map((fault, i) => ({ inspection_id: `i${i}`, fault, culprit_employee_id: "a", other_party_name: "M", other_party_plate: "P", other_party_insurer: "I", repair_cost_estimate: 10 })),
       marks: (["light", "medium", "severe"] as const).flatMap((severity, i) => (["front", "rear", "left", "right", "top"] as const).map((view) => ({ id: `m${i}${view}`, inspection_id: `i${i}`, view, zone_id: "", label: "", severity, comment: "c", photo_url: "p", damage_type: ["scratch", "dent", "chip", "glass_crack", "rust", "other"][i], mark_kind: "zone", points: null }))),
       damageRepairs: [{ id: "dr1", repaired_at: "2026-08-10", actual_cost: 50, note: "n", mark_ids: ["m0front"] }],
+      handoverPhotos: [{ id: "hp1", handover_id: "h0", photo_path: "org/handover/h0/1.jpg", note: "n" }],
+      handoverSignatures: [{ id: "hs1", parent_id: "h0", role: "driver", signer_employee_id: "a", signature_path: "org/handover/h0/driver.png", signed_at: "2026-05-01T08:00:00Z" }],
       odometer: (["manual", "telematics", "handover"] as const).map((source, i) => ({ odometer: 1000 + i, recorded_at: `2026-0${i + 1}-15T08:00:00Z`, source })),
       repairs: [{ id: "r1", occurred_on: "2026-05-01", description: "Öl", status: "done", labor_cost: 100, odometer: null, invoice_number: "", is_external: false, service_name: "" }],
       repairParts: [{ repair_id: "r1", name: "Filter", cost: 20 }],
@@ -260,6 +263,7 @@ describe("ключи построителей части 1 есть в слов�
     for (const showNames of [false, true]) {
       for (const format of ["pdf", "xlsx"] as const) {
         const p: DossierParams = { ...base, format, showNames, attachments: "all", sections: ["repairs", "fuel"] };
+        buildDrivers({ ...data, assignments: [] }, p, recording(showNames));
         const ctx = recording(showNames);
         buildSummary(data, p, ctx);
         buildSummary(dossierFixture(), p, ctx);
@@ -274,5 +278,92 @@ describe("ключи построителей части 1 есть в слов�
     expect(used.size).toBeGreaterThan(30);
     const missing = [...used].filter((k) => !(k in messages.de));
     expect(missing).toEqual([]);
+  });
+});
+
+describe("фиксы раунда 1", () => {
+  const inspections = [{ id: "i1", status: "submitted", created_at: "2026-07-28T10:00:00Z", submitted_at: "2026-07-28T11:00:00Z" }, { id: "i2", status: "submitted", created_at: "2026-07-29T10:00:00Z", submitted_at: "2026-07-29T11:00:00Z" }];
+  const completions = [{ inspection_id: "i1", fault: "ours" as const, culprit_employee_id: null, other_party_name: "", other_party_plate: "", other_party_insurer: "", repair_cost_estimate: 1200 }];
+  const marks = (["i1", "i2"] as const).map((insp) => ({ id: `m-${insp}`, inspection_id: insp, view: "rear", zone_id: "", label: "1", severity: null, comment: null, photo_url: null, damage_type: null, mark_kind: "point", points: null }));
+  const damageRepairs = [{ id: "dr1", repaired_at: "2026-08-10", actual_cost: 900, note: null, mark_ids: ["m-i1", "m-i2"] }];
+
+  it("деньги в повреждениях — только при разделе «Ремонты и расходы»", () => {
+    const d = dossierFixture({ inspections, completions, marks, damageRepairs });
+    const without = JSON.stringify(buildDamage(d, { ...base, sections: ["damage"] }, ctxFixture()).section);
+    expect(without).not.toContain("rptEstimate");
+    expect(without).not.toContain("rptColCost");
+    expect(without).not.toContain("€");
+    const withMoney = JSON.stringify(buildDamage(d, { ...base, sections: ["damage", "repairs"] }, ctxFixture()).section);
+    expect(withMoney).toContain("rptEstimate");
+    expect(withMoney).toContain("rptColCost");
+    expect(withMoney).toContain("€");
+  });
+
+  it("ремонт, закрывший метки двух осмотров, печатается один раз", () => {
+    const d = dossierFixture({ inspections, completions, marks, damageRepairs });
+    const blocks = buildDamage(d, { ...base, sections: ["damage"] }, ctxFixture()).section.blocks;
+    const repairs = blocks.filter((b) => b.kind === "kv" && b.rows[0].label === "dmgBodyRepair");
+    expect(repairs.length).toBe(1);
+  });
+
+  it("водители: у таблиц есть заголовки", () => {
+    const d = dossierFixture({
+      assignments: [{ id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: null, start_known: true }],
+      handovers: [{ id: "h1", from_employee_id: "b", to_employee_id: "a", odometer_km: 1000, reason: "scheduled", reason_note: null, fuel_percent: 80, submitted_at: "2026-05-01T08:00:00Z" }],
+    });
+    const titles = buildDrivers(d, { ...base, sections: ["drivers"] }, ctxFixture()).section.blocks.map((b) => (b.kind === "table" ? b.title : undefined));
+    expect(titles).toEqual(["rptTableAssignments", "rptTableHandovers"]);
+  });
+
+  it("водители: фото актов — только при «all», подписи — с галочкой имён и не удалённого", () => {
+    const d = dossierFixture({
+      handovers: [{ id: "h1", from_employee_id: "b", to_employee_id: "x", odometer_km: 1000, reason: "scheduled", reason_note: null, fuel_percent: 80, submitted_at: "2026-05-01T08:00:00Z" }],
+      handoverPhotos: [{ id: "p1", handover_id: "h1", photo_path: "org/handover/h1/1.jpg", note: null }],
+      handoverSignatures: [
+        { id: "s1", parent_id: "h1", role: "from", signer_employee_id: "b", signature_path: "org/handover/h1/from.png", signed_at: "2026-05-01T08:00:00Z" },
+        { id: "s2", parent_id: "h1", role: "to", signer_employee_id: "x", signature_path: "org/handover/h1/to.png", signed_at: "2026-05-01T08:00:00Z" },
+      ],
+    });
+    const p = { ...base, sections: ["drivers" as const] };
+    expect(buildDrivers(d, p, ctxFixture(true)).images).toEqual([]);
+    expect(buildDrivers(d, { ...p, attachments: "sketches" }, ctxFixture(false)).images).toEqual([]);
+    expect(buildDrivers(d, { ...p, attachments: "sketches", showNames: true }, ctxFixture(true)).images).toEqual([
+      { kind: "signature", bucket: "signatures", key: "hsig:s1", path: "org/handover/h1/from.png" },
+    ]);
+    const all = buildDrivers(d, { ...p, attachments: "all", showNames: true }, ctxFixture(true));
+    expect(all.images).toEqual([
+      { kind: "photo", bucket: "damage-photos", key: "hphoto:p1", path: "org/handover/h1/1.jpg" },
+      { kind: "signature", bucket: "signatures", key: "hsig:s1", path: "org/handover/h1/from.png" },
+    ]);
+    const refs = all.section.blocks.flatMap((b) => (b.kind === "images" ? b.images.map((i) => i.key) : []));
+    expect(refs).toEqual(["hphoto:p1", "hsig:s1"]);
+  });
+
+  it("закрепление без записанного начала попадает в более ранний период", () => {
+    const d = dossierFixture({ assignments: [{ id: "1", employee_id: "a", assigned_at: "2026-09-15T00:00:00Z", released_at: null, start_known: false }] });
+    const t = buildDrivers(d, { ...base, period: { from: "2026-03-01", to: "2026-03-31" }, sections: ["drivers"] }, ctxFixture()).section.blocks.find((b) => b.kind === "table");
+    expect(t && t.kind === "table" ? t.rows : []).toEqual([["Водитель 1", "rptStartNotRecorded", "ongoing", ""]]);
+  });
+
+  it("расход: литры месяца без пробега не теряются, путь следующего месяца покрывает оба", () => {
+    const fuel = [
+      { period_month: "2026-07-01", odometer: 10000, liters: 90 },
+      { period_month: "2026-08-01", odometer: null, liters: 100 },
+      { period_month: "2026-09-01", odometer: 12000, liters: 110 },
+      { period_month: "2026-10-01", odometer: null, liters: 50 },
+    ];
+    const r = fuelConsumption(fuel, null, { from: "2026-08-01", to: null });
+    expect(r).toEqual({ km: 2000, liters: 210, per100: 10.5 });
+    // Хвост без закрывающего пробега не считается; нет опорной точки — нет расхода.
+    expect(fuelConsumption([{ period_month: "2026-08-01", odometer: null, liters: 100 }], null, { from: null, to: null }).per100).toBeNull();
+    // Итог до периода — опора для первого месяца.
+    expect(fuelConsumption([{ period_month: "2026-09-01", odometer: 11000, liters: 80 }], { period_month: "2026-08-01", odometer: 10000, liters: 70 }, { from: "2026-09-01", to: null }).per100).toBe(8);
+  });
+
+  it("дата без времени — день как есть, метка времени — в поясе компании", () => {
+    // UTC+14: полдень UTC здесь уже следующий день — прежний приём T12:00Z сдвигал бы дату.
+    const ctx = makeContext("de", "Pacific/Kiritimati", "2026-09-15", createPeople(fixturePeople, { showNames: false, driverWord: "Fahrer", deletedWord: "gelöscht", unknownWord: "—" }));
+    expect(ctx.date("2026-08-03")).toBe("03.08.2026");
+    expect(ctx.date("2026-08-03T11:00:00Z")).toBe("04.08.2026");
   });
 });

@@ -6,6 +6,11 @@ import type { EmptyBlock, EmptyReason, ReportSection } from "@/lib/reports/docum
 import type { createPeople } from "@/lib/reports/people";
 import { VEHICLE_SECTIONS, type VehicleSectionId } from "./params";
 
+/** Что вшить в документ: построитель только перечисляет, загрузка — в задаче вложений. */
+export type ImageRequest =
+  | { key: string; bucket: "damage-photos" | "signatures"; path: string; kind: "photo" | "signature" }
+  | { key: string; kind: "sketch"; view: string; markIds: string[] };
+
 export type BuildContext = {
   tr: (key: string, params?: Record<string, string | number>) => string;
   /** Дата в языке документа; timestamptz — в поясе компании. */
@@ -27,11 +32,13 @@ export type BuildContext = {
 export function makeContext(locale: Locale, timezone: string, today: string, people: BuildContext["people"]): BuildContext {
   const intl = intlLocale(locale);
   const df = new Intl.DateTimeFormat(intl, { timeZone: timezone, day: "2-digit", month: "2-digit", year: "numeric" });
+  // Дата без времени — календарный день как есть: форматируем в UTC, пояс её не сдвигает.
+  const dfDate = new Intl.DateTimeFormat(intl, { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" });
   const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });
   const money = new Intl.NumberFormat(intl, { style: "currency", currency: "EUR" });
   return {
     tr: (key, params) => (params ? tFormat(locale, key, params) : t(locale, key)),
-    date: (iso) => (iso ? df.format(new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso)) : "—"),
+    date: (iso) => (iso ? (iso.length === 10 ? dfDate.format(new Date(`${iso}T00:00:00Z`)) : df.format(new Date(iso))) : "—"),
     number: (n, digits = 0) => new Intl.NumberFormat(intl, { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(n),
     money: (n) => money.format(n),
     day: (iso) => {

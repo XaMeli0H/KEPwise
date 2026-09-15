@@ -10,6 +10,8 @@ export type ImageRef = { key: string; caption?: string };
 export type KeyValueBlock = { kind: "kv"; rows: KeyValue[] };
 export type TableBlock = {
   kind: "table";
+  /** Подпись над таблицей, когда в разделе их несколько. */
+  title?: string;
   columns: string[];
   rows: (string | number | null)[][];
   numeric?: boolean[];

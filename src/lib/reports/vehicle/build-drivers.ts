@@ -1,9 +1,9 @@
 // Раздел «Водители и передачи» (спек § 6.3). Главный источник — закрепления, акты
 // передач дополняют. Имена — только через ctx.people: правило имён и ст. 17 там.
-import type { ReportBlock, ReportSection } from "@/lib/reports/document";
+import type { ImageRef, ReportBlock, ReportSection } from "@/lib/reports/document";
 import { HANDOVER_REASON_KEY } from "@/lib/reports/labels";
 import { eventInPeriod, stateIntersects } from "@/lib/reports/period";
-import { emptyBlock, emptyReason, kmText, sectionShell, type BuildContext } from "./context";
+import { emptyBlock, emptyReason, kmText, sectionShell, type BuildContext, type ImageRequest } from "./context";
 import type { AssignmentRow, VehicleDossierData } from "./data";
 import type { DossierParams } from "./params";
 
@@ -21,7 +21,9 @@ export function currentDriverWithoutAssignment(data: VehicleDossierData, params:
 
 export function assignmentsInPeriod(data: VehicleDossierData, params: DossierParams, ctx: BuildContext): AssignmentRow[] {
   return data.assignments
-    .filter((a) => stateIntersects(ctx.day(a.assigned_at), ctx.day(a.released_at), params.period))
+    // Начало не записано — неизвестно, а не «с даты записи»: assigned_at у такой строки —
+    // момент заплаты истории, и закрепление иначе выпало бы из периода до неё.
+    .filter((a) => stateIntersects(a.start_known ? ctx.day(a.assigned_at) : null, ctx.day(a.released_at), params.period))
     .sort((a, b) => Date.parse(a.assigned_at) - Date.parse(b.assigned_at));
 }
 
@@ -33,8 +35,9 @@ export function handoversInPeriod(data: VehicleDossierData, params: DossierParam
 
 const bounds = (a: AssignmentRow) => [Date.parse(a.assigned_at), a.released_at ? Date.parse(a.released_at) : Infinity] as const;
 
-export function buildDrivers(data: VehicleDossierData, params: DossierParams, ctx: BuildContext): ReportSection {
+export function buildDrivers(data: VehicleDossierData, params: DossierParams, ctx: BuildContext): { section: ReportSection; images: ImageRequest[] } {
   const section = sectionShell("drivers", ctx);
+  const images: ImageRequest[] = [];
   const rows = assignmentsInPeriod(data, params, ctx);
   const virtualId = currentDriverWithoutAssignment(data, params, ctx);
 
@@ -63,14 +66,14 @@ export function buildDrivers(data: VehicleDossierData, params: DossierParams, ct
   // Ни закреплений, ни передач за всё время — один честный текст на весь раздел.
   if (assignReason === "not_recorded" && handoverReason === "not_recorded") {
     section.blocks = [emptyBlock(ctx, "not_recorded")];
-    return section;
+    return { section, images };
   }
 
   const blocks: ReportBlock[] = [];
   blocks.push(
     assignReason
       ? emptyBlock(ctx, assignReason, ctx.tr("rptPartAssignments"))
-      : { kind: "table", columns: ["rptColDriver", "rptColFrom", "rptColTo", "rptColNote"].map((k) => ctx.tr(k)), rows: assignmentRows },
+      : { kind: "table", title: ctx.tr("rptTableAssignments"), columns: ["rptColDriver", "rptColFrom", "rptColTo", "rptColNote"].map((k) => ctx.tr(k)), rows: assignmentRows },
   );
   if (handoverReason) {
     blocks.push(emptyBlock(ctx, handoverReason, ctx.tr("rptPartHandovers")));
@@ -78,6 +81,7 @@ export function buildDrivers(data: VehicleDossierData, params: DossierParams, ct
     const hash = new Map(data.handoverHashes.map((h) => [h.handover_id, h.report_html_sha256]));
     blocks.push({
       kind: "table",
+      title: ctx.tr("rptTableHandovers"),
       columns: ["rptColDate", "rptColFrom", "rptColTo", "rptColOdometer", "rptColReason", "rptColFuel", "rptColHash"].map((k) => ctx.tr(k)),
       rows: handovers.map((h) => {
         const reason = ctx.tr(HANDOVER_REASON_KEY[h.reason] ?? "replaceReasonOther");
@@ -92,7 +96,34 @@ export function buildDrivers(data: VehicleDossierData, params: DossierParams, ct
         ];
       }),
     });
+    // Вложения актов — после таблицы, подпись картинки = дата акта (строка таблицы).
+    // Фото — только на уровне «Схемы и фото»; подписи — с галочкой имён, при любом
+    // уровне кроме «без», и никогда — удалённого по ст. 17 (как у осмотров).
+    if (params.attachments !== "none") {
+      const photos: ImageRef[] = [];
+      const sigs: ImageRef[] = [];
+      for (const h of handovers) {
+        const when = ctx.date(h.submitted_at);
+        if (params.attachments === "all") {
+          for (const ph of data.handoverPhotos.filter((x) => x.handover_id === h.id)) {
+            const key = `hphoto:${ph.id}`;
+            images.push({ kind: "photo", bucket: "damage-photos", key, path: ph.photo_path });
+            photos.push({ key, caption: ph.note ? `${when} — ${ph.note}` : when });
+          }
+        }
+        if (params.showNames) {
+          for (const sg of data.handoverSignatures.filter((x) => x.parent_id === h.id)) {
+            if (ctx.people.isDeleted(sg.signer_employee_id)) continue;
+            const key = `hsig:${sg.id}`;
+            images.push({ kind: "signature", bucket: "signatures", key, path: sg.signature_path });
+            sigs.push({ key, caption: sg.signer_employee_id ? `${when} — ${ctx.people.name(sg.signer_employee_id)}` : when });
+          }
+        }
+      }
+      if (photos.length) blocks.push({ kind: "images", title: ctx.tr("dmgPhoto"), images: photos });
+      if (sigs.length) blocks.push({ kind: "images", title: ctx.tr("dmgStepSignatures"), images: sigs });
+    }
   }
   section.blocks = blocks;
-  return section;
+  return { section, images };
 }

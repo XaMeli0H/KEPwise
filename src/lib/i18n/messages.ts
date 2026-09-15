@@ -49,6 +49,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    rptTableHandovers: "Übergaben",
+    rptTableAssignments: "Zuordnungen",
     rptSecOdometer: "Kilometerstand",
     rptSecDamage: "Unfälle und Schäden",
     rptSecDrivers: "Fahrer und Übergaben",
@@ -2077,6 +2079,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    rptTableHandovers: "Акты передачи",
+    rptTableAssignments: "Закрепления",
     rptSecOdometer: "Пробег",
     rptSecDamage: "ДТП и повреждения",
     rptSecDrivers: "Водители и передачи",
@@ -4105,6 +4109,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    rptTableHandovers: "Procese-verbale de predare",
+    rptTableAssignments: "Atribuiri",
     rptSecOdometer: "Kilometraj",
     rptSecDamage: "Accidente și daune",
     rptSecDrivers: "Șoferi și predări",
@@ -6133,6 +6139,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    rptTableHandovers: "Handovers",
+    rptTableAssignments: "Assignments",
     rptSecOdometer: "Odometer",
     rptSecDamage: "Accidents and damage",
     rptSecDrivers: "Drivers and handovers",
@@ -8161,6 +8169,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    rptTableHandovers: "Teslim tutanakları",
+    rptTableAssignments: "Atamalar",
     rptSecOdometer: "Kilometre",
     rptSecDamage: "Kazalar ve hasarlar",
     rptSecDrivers: "Sürücüler ve teslimler",
@@ -10189,6 +10199,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    rptTableHandovers: "Protokoły przekazania",
+    rptTableAssignments: "Przypisania",
     rptSecOdometer: "Przebieg",
     rptSecDamage: "Wypadki i szkody",
     rptSecDrivers: "Kierowcy i przekazania",

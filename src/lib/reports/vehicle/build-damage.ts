@@ -6,13 +6,11 @@ import type { ImageRef, KeyValue, ReportBlock, ReportSection } from "@/lib/repor
 import { FAULT_KEY } from "@/lib/reports/labels";
 import { eventInPeriod } from "@/lib/reports/period";
 import type { DamageType, VehicleView } from "@/types/vehicle-inspection";
-import { emptyBlock, emptyReason, sectionShell, type BuildContext } from "./context";
+import { emptyBlock, emptyReason, sectionShell, type BuildContext, type ImageRequest } from "./context";
 import type { DamageInspectionRow, DamageMarkRow, DamageRepairRow, VehicleDossierData } from "./data";
 import type { DossierParams } from "./params";
 
-export type ImageRequest =
-  | { key: string; bucket: "damage-photos" | "signatures"; path: string; kind: "photo" | "signature" }
-  | { key: string; kind: "sketch"; view: string; markIds: string[] };
+export type { ImageRequest } from "./context";
 
 const SEVERITY_KEY: Record<string, string> = {
   light: "rptSeverityLight",
@@ -43,11 +41,13 @@ function zoneText(ctx: BuildContext, m: DamageMarkRow): string {
   return m.label || "—";
 }
 
-function repairKv(ctx: BuildContext, r: DamageRepairRow, hashes: VehicleDossierData["damageHashes"]): ReportBlock {
-  const rows: KeyValue[] = [
-    { label: ctx.tr("dmgBodyRepair"), value: ctx.date(r.repaired_at) },
-    { label: ctx.tr("rptColCost"), value: r.actual_cost === null ? ctx.tr("rptNotRecorded") : ctx.money(r.actual_cost) },
-  ];
+// Деньги (оценка и фактическая стоимость) — только при отмеченном разделе «Ремонты и
+// расходы»: иначе цены уехали бы получателю через раздел, который цен не обещает.
+function repairKv(ctx: BuildContext, r: DamageRepairRow, hashes: VehicleDossierData["damageHashes"], showMoney: boolean): ReportBlock {
+  const rows: KeyValue[] = [{ label: ctx.tr("dmgBodyRepair"), value: ctx.date(r.repaired_at) }];
+  if (showMoney) {
+    rows.push({ label: ctx.tr("rptColCost"), value: r.actual_cost === null ? ctx.tr("rptNotRecorded") : ctx.money(r.actual_cost) });
+  }
   if (r.note) rows.push({ label: ctx.tr("rptColComment"), value: r.note });
   const hash = hashes.filter((h) => h.repair_id === r.id).at(-1);
   if (hash) rows.push({ label: ctx.tr("rptColHash"), value: hash.sha256 });
@@ -72,6 +72,8 @@ export function buildDamage(data: VehicleDossierData, params: DossierParams, ctx
   }
 
   const nr = ctx.tr("rptNotRecorded");
+  const showMoney = params.sections.includes("repairs");
+  const printedRepairs = new Set<string>();
   const blocks: ReportBlock[] = [];
   for (const insp of shown) {
     const done = data.completions.find((c) => c.inspection_id === insp.id);
@@ -81,7 +83,9 @@ export function buildDamage(data: VehicleDossierData, params: DossierParams, ctx
       { label: ctx.tr("dmgFault"), value: ctx.tr(FAULT_KEY[done?.fault ?? "unknown"]) },
     ];
     if (done?.culprit_employee_id) rows.push({ label: ctx.tr("dmgStepCulprit"), value: ctx.people.name(done.culprit_employee_id) });
-    rows.push({ label: ctx.tr("rptEstimate"), value: done?.repair_cost_estimate == null ? nr : ctx.money(done.repair_cost_estimate) });
+    if (showMoney) {
+      rows.push({ label: ctx.tr("rptEstimate"), value: done?.repair_cost_estimate == null ? nr : ctx.money(done.repair_cost_estimate) });
+    }
     if (params.showNames && done) {
       if (done.other_party_name) rows.push({ label: ctx.tr("dmgOtherParty"), value: done.other_party_name });
       if (done.other_party_plate) rows.push({ label: ctx.tr("dmgOtherPlate"), value: done.other_party_plate });
@@ -138,11 +142,14 @@ export function buildDamage(data: VehicleDossierData, params: DossierParams, ctx
     }
 
     const markIds = new Set(marks.map((m) => m.id));
+    // Один ремонт может закрыть метки нескольких осмотров — печатается один раз, под первым.
     for (const r of data.damageRepairs.filter((x) => x.mark_ids.some((id) => markIds.has(id)))) {
-      blocks.push(repairKv(ctx, r, data.damageHashes));
+      if (printedRepairs.has(r.id)) continue;
+      printedRepairs.add(r.id);
+      blocks.push(repairKv(ctx, r, data.damageHashes, showMoney));
     }
   }
-  for (const r of orphanRepairs) blocks.push(repairKv(ctx, r, data.damageHashes));
+  for (const r of orphanRepairs) blocks.push(repairKv(ctx, r, data.damageHashes, showMoney));
   section.blocks = blocks;
   return { section, images };
 }
