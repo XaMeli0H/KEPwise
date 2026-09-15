@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    errReportAuditFailed: "Der Export konnte nicht im Protokoll vermerkt werden – deshalb gibt es keine Datei. Bitte gleich noch einmal versuchen.",
     helpReportsRisk: "Die Person sieht in Berichten auch das, wofür sie kein eigenes Recht hat",
     helpReportsOpens: "Akten und Exporte aus allen Bereichen, auch Kosten, Fahrerdaten und Krankmeldungen",
     reportsNav: "Berichte",
@@ -2009,6 +2010,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    errReportAuditFailed: "Выгрузку не удалось записать в журнал, поэтому файл не выдан. Попробуй ещё раз чуть позже.",
     helpReportsRisk: "Человек увидит в отчётах то, на что у него нет отдельного права",
     helpReportsOpens: "Досье и выгрузки по всем разделам, включая расходы, данные водителей и больничные",
     reportsNav: "Отчёты",
@@ -3969,6 +3971,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    errReportAuditFailed: "Exportul nu a putut fi înregistrat în jurnal, așa că fișierul nu a fost emis. Încearcă din nou puțin mai târziu.",
     helpReportsRisk: "Persoana va vedea în rapoarte și lucruri pentru care nu are drept propriu",
     helpReportsOpens: "Dosare și exporturi din toate secțiunile, inclusiv costuri, date despre șoferi și concediu medical",
     reportsNav: "Rapoarte",
@@ -5929,6 +5932,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    errReportAuditFailed: "The export could not be recorded in the log, so no file was issued. Please try again shortly.",
     helpReportsRisk: "The person will also see things in reports they have no separate right to.",
     helpReportsOpens: "Dossiers and exports across all sections, including costs, driver data and sick leave",
     reportsNav: "Reports",
@@ -7889,6 +7893,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    errReportAuditFailed: "Dışa aktarma günlüğe kaydedilemedi, bu yüzden dosya verilmedi. Biraz sonra tekrar dene.",
     helpReportsRisk: "Kişi raporlarda kendi ayrı hakkı olmayan şeyleri de görecek",
     helpReportsOpens: "Maliyetler, sürücü verileri ve istirahat raporları dahil tüm bölümlerden dosyalar ve dışa aktarımlar",
     reportsNav: "Raporlar",
@@ -9849,6 +9854,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    errReportAuditFailed: "Nie udało się zapisać eksportu w dzienniku, więc plik nie został wydany. Spróbuj ponownie za chwilę.",
     helpReportsRisk: "Osoba zobaczy w raportach też to, do czego nie ma osobnego uprawnienia",
     helpReportsOpens: "Akta i eksporty ze wszystkich sekcji, w tym koszty, dane kierowców i zwolnienia lekarskie",
     reportsNav: "Raporty",

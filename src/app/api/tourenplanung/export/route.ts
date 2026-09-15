@@ -1,9 +1,10 @@
 // GET /api/tourenplanung/export?week=YYYY-MM-DD — лист недели в Excel.
-// Тот же расчёт, что у экрана «Лист»; права те же, что у страницы.
+// Тот же расчёт, что у экрана «Лист». Доступ — право scheduling или «Отчёты»
+// (читатель и журнал выгрузки — beginReportExport, спек досье § 4, § 9).
 import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
-import { createClient } from "@/lib/supabase/server";
+import { getSessionContext } from "@/lib/auth/session";
+import { beginReportExport } from "@/lib/reports/export-db-server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { t } from "@/lib/i18n/messages";
 import { buildBoard } from "@/lib/tourenplanung/board";
@@ -16,15 +17,23 @@ const REASON_DE: Record<string, string> = { vacation: "Urlaub", unpaid: "unbezah
 
 export async function GET(req: Request) {
   const session = await getSessionContext();
-  if (!session?.organization) return new NextResponse("Unauthorized", { status: 401 });
-  if (!isAdmin(session) && !hasModuleAccess(session, "scheduling")) return new NextResponse("Forbidden", { status: 403 });
+  if (!session) return new NextResponse("Unauthorized", { status: 401 });
+  if (!session.organization) return new NextResponse("Forbidden", { status: 403 });
   const org = session.organization;
   const today = todayIn(org.timezone);
   const vacationWeek = session.company?.vacation_week ?? org.vacation_week ?? "mon_fri";
   const week = resolveWeek(new URL(req.url).searchParams.get("week") ?? undefined, today, vacationWeek);
   const days = weekDays(week, vacationWeek);
-  const supabase = await createClient();
-  const { input } = await loadWeek(supabase, org.id, days, today);
+  const start = await beginReportExport(session, {
+    module: "scheduling",
+    report: "tourenplanung_export",
+    details: { format: "xlsx", week },
+  });
+  if (!start.ok) return start.response;
+  const { input } = await loadWeek(start.db, start.orgId, days, today);
+  // Больничные провайдеру не отдаются никогда (038, ст. 9 DSGVO). Сейчас его читатель —
+  // обычный клиент и RLS их не вернёт; фильтр — второй замок на случай смены читателя.
+  if (session.isPlatformAdmin) input.absences = input.absences.filter((a) => a.reason !== "sick");
   const sheet = buildSheet(buildBoard(input));
   const dl = (idx: number[]) => dayIndexLabel(idx, days, "de");
   const kw = isoWeekNumber(week);

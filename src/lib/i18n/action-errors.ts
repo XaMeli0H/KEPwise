@@ -32,6 +32,8 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errAdminProtected",
   "errMemberOtherLocation",
   "errNoRightsHere",
+  // Журнал выгрузки не записан — файл не отдан (fail-closed, спек досье § 9).
+  "errReportAuditFailed",
   "error",
 ]);
 

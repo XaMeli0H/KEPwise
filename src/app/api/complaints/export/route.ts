@@ -1,21 +1,22 @@
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext } from "@/lib/auth/session";
 import { getComplaints } from "@/lib/complaints/query";
 import { typeLabel, glsLabel, internalLabel } from "@/lib/complaints/labels";
 import { buildWorkbook, xlsxResponse } from "@/lib/export/workbook";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { companyFileName } from "@/lib/export/file-name";
+import { beginReportExport } from "@/lib/reports/export-db-server";
 
+// Доступ — право claims или «Отчёты»: читатель и журнал выгрузки выбирает
+// beginReportExport (спек досье § 4, § 9). Не записан журнал — файла нет.
 export async function GET() {
   const session = await getSessionContext();
-  if (
-    !session?.organization ||
-    (!isAdmin(session) && !hasModuleAccess(session, "claims"))
-  ) {
-    return new Response("Forbidden", { status: 403 });
-  }
+  if (!session) return new Response("Unauthorized", { status: 401 });
+  if (!session.organization) return new Response("Forbidden", { status: 403 });
+  const start = await beginReportExport(session, { module: "claims", report: "complaints_export", details: { format: "xlsx" } });
+  if (!start.ok) return start.response;
 
   const locale = resolveLocale(session.profile?.locale);
-  const rows = await getComplaints(session.organization.id);
+  const rows = await getComplaints(start.orgId, null, start.db);
 
   const headers = [
     t(locale, "repairDate"),

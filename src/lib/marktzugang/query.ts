@@ -1,6 +1,7 @@
 // src/lib/marktzugang/query.ts — Marktzugang (§§ 4–6 PostG) evidence aggregation
 // over fleet (M1) + personnel (M6). Единственный I/O-файл модуля.
 import { createClient } from "@/lib/supabase/server";
+import type { ReportDb } from "@/lib/reports/export-db-server";
 import type { VehicleClass, EmploymentType } from "@/types/database";
 import { headcountOn } from "./headcount";
 import type { HeadcountEmployee, Headcounts } from "./headcount";
@@ -38,8 +39,8 @@ const EMPTY_TYPES: Record<EmploymentType, number> = {
   unknown: 0,
 };
 
-export async function getMarktzugangSummary(orgId: string): Promise<MarktzugangSummary> {
-  const supabase = await createClient();
+export async function getMarktzugangSummary(orgId: string, db?: ReportDb): Promise<MarktzugangSummary> {
+  const supabase = db ?? (await createClient());
 
   const summaryResults = await Promise.all([
     supabase
@@ -88,8 +89,8 @@ export async function getMarktzugangSummary(orgId: string): Promise<MarktzugangS
 
 // ——— Marktzugang: профиль фирмы (Anbieterverzeichnis, § 6 PostG) ———
 
-export async function getMaProfile(orgId: string): Promise<MaCompanyProfile | null> {
-  const supabase = await createClient();
+export async function getMaProfile(orgId: string, db?: ReportDb): Promise<MaCompanyProfile | null> {
+  const supabase = db ?? (await createClient());
   const { data, error } = await supabase
     .from("ma_company_profiles")
     .select("*")
@@ -107,8 +108,8 @@ export type MaHeadcountData = {
   unknownCount: number;
 };
 
-export async function getMaHeadcount(orgId: string, today: string): Promise<MaHeadcountData> {
-  const supabase = await createClient();
+export async function getMaHeadcount(orgId: string, today: string, db?: ReportDb): Promise<MaHeadcountData> {
+  const supabase = db ?? (await createClient());
 
   // Явный limit: дефолтный кап supabase (1000) молча занизил бы численность;
   // 2000 с запасом покрывает KEP-фирму любого реального размера.
@@ -152,8 +153,8 @@ export type MaNachweiseData = {
   gueterkraftRequired: boolean;
 };
 
-export async function getMaNachweise(orgId: string): Promise<MaNachweiseData> {
-  const supabase = await createClient();
+export async function getMaNachweise(orgId: string, db?: ReportDb): Promise<MaNachweiseData> {
+  const supabase = db ?? (await createClient());
   const results = await Promise.all([
     supabase
       .from("ma_documents")
@@ -177,8 +178,8 @@ export async function getMaNachweise(orgId: string): Promise<MaNachweiseData> {
 
 // ——— Marktzugang: субподрядчики — PostG обязывает проверять их надёжность ———
 
-export async function getMaSubcontractors(orgId: string): Promise<MaSubcontractor[]> {
-  const supabase = await createClient();
+export async function getMaSubcontractors(orgId: string, db?: ReportDb): Promise<MaSubcontractor[]> {
+  const supabase = db ?? (await createClient());
   const { data, error } = await supabase
     .from("ma_subcontractors")
     .select("*")

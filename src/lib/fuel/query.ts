@@ -2,6 +2,7 @@
 // Server-side reads + aggregation for the fuel module. Imported by server
 // components. RLS scopes rows to the caller's organization.
 import { createClient } from "@/lib/supabase/server";
+import type { ReportDb } from "@/lib/reports/export-db-server";
 import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
@@ -102,8 +103,8 @@ export function computeRows(
   return rows;
 }
 
-async function loadOrg(orgId: string, sinceIso?: string) {
-  const supabase = await createClient();
+async function loadOrg(orgId: string, sinceIso?: string, db?: ReportDb) {
+  const supabase = db ?? (await createClient());
   const [{ data: vehicles }, { data: entries }] = await Promise.all([
     supabase
       .from("vehicles")
@@ -197,8 +198,8 @@ export async function getFuelMonthsByVehicle(
 }
 
 /** Flat per-month rows across all vehicles — for the CSV export. */
-export async function getFuelReport(orgId: string) {
-  const { vehicles, entries } = await loadOrg(orgId);
+export async function getFuelReport(orgId: string, db?: ReportDb) {
+  const { vehicles, entries } = await loadOrg(orgId, undefined, db);
   const byVehicle = groupByVehicle(entries);
   const out: (FuelMonthRow & {
     fleetNumber: string;

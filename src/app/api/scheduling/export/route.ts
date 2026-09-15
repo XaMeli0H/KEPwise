@@ -1,36 +1,40 @@
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
-import { createClient } from "@/lib/supabase/server";
+import { getSessionContext } from "@/lib/auth/session";
 import { readAll } from "@/lib/supabase/paged";
-import { buildWorkbook, xlsxResponse, type Cell } from "@/lib/export/workbook";
+import { buildWorkbook, xlsxResponse } from "@/lib/export/workbook";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { companyFileName } from "@/lib/export/file-name";
+import { beginReportExport } from "@/lib/reports/export-db-server";
+import { schedulingExportRows, type LeaveRow, type SickRow } from "@/lib/scheduling/export-rows";
 
-const TYPE_KEY: Record<string, string> = {
-  vacation: "vacation",
-  unpaid: "unpaid",
-  other: "otherLeave",
-};
-
+// Доступ — право scheduling или «Отчёты»: читатель и журнал выгрузки выбирает
+// beginReportExport (спек досье § 4, § 9). Больничные по праву «Отчёты» входят
+// (решение 12), провайдеру — никогда (038): правило в schedulingExportRows.
 export async function GET() {
   const session = await getSessionContext();
-  if (
-    !session?.organization ||
-    (!isAdmin(session) && !hasModuleAccess(session, "scheduling"))
-  ) {
-    return new Response("Forbidden", { status: 403 });
-  }
+  if (!session) return new Response("Unauthorized", { status: 401 });
+  if (!session.organization) return new Response("Forbidden", { status: 403 });
+  const start = await beginReportExport(session, { module: "scheduling", report: "scheduling_export", details: { format: "xlsx" } });
+  if (!start.ok) return start.response;
 
   const locale = resolveLocale(session.profile?.locale);
-  const supabase = await createClient();
-  const orgId = session.organization.id;
+  const { db, orgId } = start;
 
   // Отпуска и больничные — растущие таблицы: читаем страницами, иначе PostgREST
   // молча отдаст первую тысячу, и файл для расчёта зарплаты уйдёт неполным,
   // выглядя целым (прогон 11.09: потеряны отпуска 290 сотрудников из 322).
+  // Сотрудники — тоже страницами: у сервисного ключа нет потолка RLS, а фирма на
+  // тысячу с лишним человек иначе получила бы «—» вместо имён.
   const [{ data: employees }, { data: leaves }, { data: sick }] = await Promise.all([
-    supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
     readAll((from, to) =>
-      supabase
+      db
+        .from("employees")
+        .select("id, full_name")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to),
+    ),
+    readAll((from, to) =>
+      db
         .from("leaves")
         .select("employee_id, leave_type, starts_on, ends_on, status")
         .eq("organization_id", orgId)
@@ -39,7 +43,7 @@ export async function GET() {
         .range(from, to),
     ),
     readAll((from, to) =>
-      supabase
+      db
         .from("sick_leaves")
         .select("employee_id, starts_on, ends_on")
         .eq("organization_id", orgId)
@@ -49,24 +53,13 @@ export async function GET() {
     ),
   ]);
 
-  const nameById = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
-
-  const rows: Cell[][] = [];
-  // Провайдеру больничные не отдаются — файл без пометки выглядел бы полным.
-  if (session.isPlatformAdmin) rows.push([t(locale, "sickProviderBlocked"), "", "", "", ""]);
-  for (const l of leaves ?? []) {
-    rows.push([
-      nameById.get(l.employee_id) ?? "—",
-      t(locale, TYPE_KEY[l.leave_type] ?? "otherLeave"),
-      l.starts_on,
-      l.ends_on,
-      t(locale, l.status === "approved" ? "statusApproved" : "statusPlanned"),
-    ]);
-  }
-  for (const s of sick ?? []) {
-    rows.push([nameById.get(s.employee_id) ?? "—", t(locale, "onSick"), s.starts_on, s.ends_on, ""]);
-  }
-  rows.sort((a, b) => String(a[2] ?? "").localeCompare(String(b[2] ?? "")));
+  const rows = schedulingExportRows({
+    leaves: (leaves ?? []) as LeaveRow[],
+    sick: (sick ?? []) as SickRow[],
+    names: new Map((employees ?? []).map((e) => [e.id as string, e.full_name as string])),
+    isProvider: session.isPlatformAdmin,
+    tr: (k) => t(locale, k),
+  });
 
   const headers = [
     t(locale, "name"),

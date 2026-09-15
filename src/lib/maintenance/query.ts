@@ -1,6 +1,7 @@
 // src/lib/maintenance/query.ts
 // Server-side reads for the maintenance module. RLS scopes to the org.
 import { createClient } from "@/lib/supabase/server";
+import type { ReportDb } from "@/lib/reports/export-db-server";
 import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
@@ -33,8 +34,9 @@ export type VehicleOption = {
 export async function getRepairs(
   orgId: string,
   range?: DateRange | null,
+  db?: ReportDb,
 ): Promise<RepairListItem[]> {
-  const supabase = await createClient();
+  const supabase = db ?? (await createClient());
   const { data: repairs } = await readAll((from, to) => {
     let query = supabase
       .from("repairs")

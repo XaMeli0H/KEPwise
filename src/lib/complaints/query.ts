@@ -1,5 +1,6 @@
 // src/lib/complaints/query.ts
 import { createClient } from "@/lib/supabase/server";
+import type { ReportDb } from "@/lib/reports/export-db-server";
 import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
 import type { Complaint } from "@/types/database";
@@ -19,8 +20,8 @@ function nowIso() {
   return new Date().toISOString();
 }
 
-async function loadDrivers(orgId: string): Promise<Map<string, string>> {
-  const supabase = await createClient();
+async function loadDrivers(orgId: string, db?: ReportDb): Promise<Map<string, string>> {
+  const supabase = db ?? (await createClient());
   const { data } = await supabase
     .from("employees")
     .select("id, full_name")
@@ -31,8 +32,9 @@ async function loadDrivers(orgId: string): Promise<Map<string, string>> {
 export async function getComplaints(
   orgId: string,
   range?: DateRange | null,
+  db?: ReportDb,
 ): Promise<ComplaintListItem[]> {
-  const supabase = await createClient();
+  const supabase = db ?? (await createClient());
   const { data } = await readAll((from, to) => {
     let query = supabase
       .from("complaints")
@@ -43,7 +45,7 @@ export async function getComplaints(
     if (range) query = query.gte("occurred_on", range.from).lte("occurred_on", range.to);
     return query;
   });
-  const drivers = await loadDrivers(orgId);
+  const drivers = await loadDrivers(orgId, db);
   const authors = await authorNames(supabase, (data ?? []).map((c) => c.recorded_by));
   const now = nowIso();
   return ((data ?? []) as Complaint[]).map((c) => ({

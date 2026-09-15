@@ -8,6 +8,7 @@ import { isDocRequired, latestByType, nachweisStatus, nachweisValidUntil } from 
 import type { NachweisStatus } from "@/lib/marktzugang/nachweise";
 import { getMaHeadcount, getMaNachweise, getMaProfile, getMarktzugangSummary } from "@/lib/marktzugang/query";
 import type { MarktzugangSummary } from "@/lib/marktzugang/query";
+import type { ReportDb } from "@/lib/reports/export-db-server";
 import { MA_DOCUMENT_TYPES } from "@/types/database";
 import type { MaCompanyProfile, MaDocumentType } from "@/types/database";
 
@@ -33,12 +34,13 @@ export async function buildMarktzugangReport(
   orgId: string,
   orgName: string,
   today: string,
+  db?: ReportDb,
 ): Promise<MarktzugangReportData> {
   const [profile, summary, headcountData, nachweiseData] = await Promise.all([
-    getMaProfile(orgId),
-    getMarktzugangSummary(orgId),
-    getMaHeadcount(orgId, today),
-    getMaNachweise(orgId),
+    getMaProfile(orgId, db),
+    getMarktzugangSummary(orgId, db),
+    getMaHeadcount(orgId, today, db),
+    getMaNachweise(orgId, db),
   ]);
 
   // Заявление уже подано, только если профиль есть и его статус сдвинулся с
