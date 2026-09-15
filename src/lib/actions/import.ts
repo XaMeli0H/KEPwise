@@ -30,7 +30,7 @@ import {
 } from "@/lib/import/insert-values";
 import { clearPatch } from "@/lib/import/clearing";
 import { cardUniqueError } from "@/lib/cards/unique-error";
-import { CARD_CREATED_NOTE, IMPORT_HOLDER_NOTE, holderChangeHandovers, type HolderHandoverRow } from "@/lib/cards/holder-change";
+import { CARD_CREATED_NOTE_KEY, IMPORT_HOLDER_NOTE_KEY, holderChangeHandovers, type HolderHandoverRow } from "@/lib/cards/holder-change";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 import { explainDbError } from "./explain-error";
 import { isJobRole } from "@/lib/personnel/job-roles";
@@ -126,11 +126,21 @@ function section(): SectionSummary {
   return { inserted: 0, skipped: 0, duplicates: [], errors: [], created: [] };
 }
 
-async function employeeMap(supabase: Db, orgId: string): Promise<Map<string, string>> {
-  const { data } = await supabase
+async function employeeMap(
+  supabase: Db,
+  orgId: string,
+  /**
+   * Только работающие. Карту нельзя выдать уволенному: форма это запрещает
+   * (`recordHandover` → `errCardNotAvailable`), а файл раньше мог — и записывал такую выдачу
+   * в журнал передач (решение контролёра 23).
+   */
+  opts: { activeOnly?: boolean } = {},
+): Promise<Map<string, string>> {
+  const query = supabase
     .from("employees")
     .select("id, full_name, employee_code")
     .eq("organization_id", orgId);
+  const { data } = await (opts.activeOnly ? query.is("archived_at", null) : query);
   const map = new Map<string, string>();
   for (const e of data ?? []) {
     for (const k of nameRefKeys(e.full_name)) map.set(k, e.id);
@@ -616,15 +626,20 @@ async function importCardsSection(
   supabase: Db,
   session: SessionContext,
   rows: FuelCardCandidate[],
-  employees: Map<string, string>,
   archive: { runId: string | null | undefined; seq: () => number },
 ): Promise<SectionSummary> {
   const out = section();
   const orgId = session.organization!.id;
   const today = todayIn(session.organization!.timezone);
+  const locale = resolveLocale(session.profile?.locale);
+  // Пометки журнала — на языке того, кто загрузил файл (как у увольнения).
+  const noteImport = t(locale, IMPORT_HOLDER_NOTE_KEY);
+  const noteCreated = t(locale, CARD_CREATED_NOTE_KEY);
+  // Держателя ищем только среди работающих: уволенному карту не выдают.
+  const employees = await employeeMap(supabase, orgId, { activeOnly: true });
 
-  const { data: existing, error: existingErr } = await readAll<{ id: string; card_number: string | null; current_holder_id: string | null }>(
-    (from, to) => supabase.from("fuel_cards").select("id, card_number, current_holder_id")
+  const { data: existing, error: existingErr } = await readAll<{ id: string; card_number: string | null; status: string; current_holder_id: string | null }>(
+    (from, to) => supabase.from("fuel_cards").select("id, card_number, status, current_holder_id")
       .eq("organization_id", orgId).order("id").range(from, to),
   );
   if (existingErr) {
@@ -635,12 +650,14 @@ async function importCardsSection(
   }
   const taken = new Set(existing.map((c) => norm(c.card_number ?? "")));
   const holderOf = new Map(existing.map((c) => [c.id, c.current_holder_id]));
+  const statusOf = new Map(existing.map((c) => [c.id, c.status]));
   const seen = new Set<string>();
   let handoversWritten = 0;
 
   /**
    * Строки журнала — по одной и по порядку: в один день резолвер заправок берёт созданную
    * последней, а пакетная вставка дала бы returned и issued равный created_at.
+   * false — журнал не записался; вызывающий обязан вернуть держателя как было.
    */
   const writeHandovers = async (cardId: string, number: string, list: HolderHandoverRow[]) => {
     for (const h of list) {
@@ -652,11 +669,15 @@ async function importCardsSection(
       });
       if (hoErr) {
         out.errors.push(`${number}: ${why(session, hoErr)}`);
-        return;
+        return false;
       }
       handoversWritten++;
     }
+    return true;
   };
+
+  /** Держателя принимает только активная карта — то же правило, что в форме передачи. */
+  const holderAllowed = (status: string | undefined) => (status ?? "active") === "active";
 
   for (const r of rows) {
     const number = r.card_number?.trim();
@@ -667,8 +688,15 @@ async function importCardsSection(
     if (r.update && r.record_id) {
       // Держатель — и при обновлении: раньше колонка «Водитель» работала только
       // для новых карт, и повторная загрузка оставляла все карты без держателя.
-      const holderId = r.holder_ref ? employees.get(norm(r.holder_ref)) : undefined;
+      let holderId = r.holder_ref ? employees.get(norm(r.holder_ref)) : undefined;
+      // Уволенного в активной карте нет — сообщаем и держателя не ставим.
       if (r.holder_ref && !holderId) out.errors.push(`${number}: employee not found — ${r.holder_ref}`);
+      // Статус после этой же строки файла: утерянная, заблокированная или архивная карта
+      // держателя не принимает — то же правило, что в мастере передачи.
+      if (holderId && !holderAllowed(r.status ?? statusOf.get(r.record_id))) {
+        out.errors.push(`${number}: ${t(locale, "errCardNotAvailable")}`);
+        holderId = undefined;
+      }
       const err = await updateRow(supabase, "fuel_cards", orgId, r.record_id, {
         card_number: number,
         label: r.label,
@@ -687,12 +715,27 @@ async function importCardsSection(
       } else {
         out.updated = (out.updated ?? 0) + 1;
         out.created?.push({ id: r.record_id, label: number });
+        if (r.status) statusOf.set(r.record_id, r.status);
         // Смена держателя файлом — тоже передача (решение контролёра 21): резолвер заправок
         // знает держателя только по журналу. Пустая ячейка держателя не меняет (updateRow).
         if (holderId && holderOf.has(r.record_id)) {
-          await writeHandovers(r.record_id, number,
-            holderChangeHandovers(holderOf.get(r.record_id) ?? null, holderId, today, IMPORT_HOLDER_NOTE));
-          holderOf.set(r.record_id, holderId);
+          const prev = holderOf.get(r.record_id) ?? null;
+          const ok = await writeHandovers(r.record_id, number,
+            holderChangeHandovers(prev, holderId, today, noteImport));
+          if (ok) {
+            holderOf.set(r.record_id, holderId);
+          } else {
+            // Журнал не записался — карта не должна остаться за новым держателем без записи.
+            // Условие на нового держателя: чужую свежую выдачу не перетираем.
+            const { data: back, error: backErr } = await supabase.from("fuel_cards")
+              .update({ current_holder_id: prev })
+              .eq("id", r.record_id).eq("organization_id", orgId)
+              .eq("current_holder_id", holderId).select("id");
+            if (backErr || !back?.length) {
+              out.errors.push(`${number}: ${why(session, backErr)}`);
+              console.error("[import] card holder restore failed:", r.record_id, backErr?.message ?? "0 rows");
+            }
+          }
         }
       }
       continue;
@@ -704,13 +747,19 @@ async function importCardsSection(
       continue;
     }
     seen.add(key);
-    const holderId = r.holder_ref ? employees.get(norm(r.holder_ref)) : undefined;
+    let holderId = r.holder_ref ? employees.get(norm(r.holder_ref)) : undefined;
     if (r.holder_ref && !holderId) {
       out.errors.push(`${number}: employee not found — ${r.holder_ref}`);
     }
+    if (holderId && !holderAllowed(r.status)) {
+      out.errors.push(`${number}: ${t(locale, "errCardNotAvailable")}`);
+      holderId = undefined;
+    }
+    // Карта заводится БЕЗ держателя: его ставит запись issued ниже — как в форме (addCard).
+    // Иначе провал журнала оставил бы карту за человеком без строки о выдаче.
     const { data: inserted, error } = await supabase
       .from("fuel_cards")
-      .insert(cardValues(orgId, r, number, holderId))
+      .insert(cardValues(orgId, r, number, undefined))
       .select("id")
       .single();
     if (error || !inserted) {
@@ -725,8 +774,18 @@ async function importCardsSection(
       // Решение 14 (151): карта с держателем получает строку issued датой заведения — как в форме.
       // Без неё резолвер заправок не знает, с какого дня карта у водителя. Подписи нет: это
       // запись о держателе при заведении, а не передача под подпись.
-      await writeHandovers(inserted.id as string, number,
-        holderChangeHandovers(null, holderId, today, CARD_CREATED_NOTE));
+      const ok = await writeHandovers(inserted.id as string, number,
+        holderChangeHandovers(null, holderId, today, noteCreated));
+      // Держателя ставим только после записи в журнал: порядок как в addCard.
+      if (ok) {
+        const { data: held, error: holdErr } = await supabase.from("fuel_cards")
+          .update({ current_holder_id: holderId })
+          .eq("id", inserted.id).eq("organization_id", orgId).select("id");
+        if (holdErr || !held?.length) {
+          out.errors.push(`${number}: ${why(session, holdErr)}`);
+          console.error("[import] card holder set failed:", inserted.id, holdErr?.message ?? "0 rows");
+        }
+      }
     }
     {
       // Созданную строку отмечаем: при откате она уходит в архив, а не удаляется.
@@ -1098,9 +1157,10 @@ export async function importAll(
       : denied(payload.employees);
   }
 
-  // Карта сотрудников — после их импорта (для закрепления водителей и отпусков)
+  // Карта сотрудников — после их импорта (для закрепления водителей и отпусков).
+  // Карты топлива свою карту сотрудников строят сами: им нужны только работающие.
   const employees =
-    payload.vehicles.length || payload.leaves.length || payload.cards.length
+    payload.vehicles.length || payload.leaves.length
       ? await employeeMap(supabase, orgId)
       : new Map<string, string>();
 
@@ -1123,7 +1183,7 @@ export async function importAll(
 
   if (payload.cards.length) {
     summary.cards = canEditModule(session, "fuel")
-      ? await importCardsSection(supabase, session, payload.cards, employees, archive)
+      ? await importCardsSection(supabase, session, payload.cards, archive)
       : denied(payload.cards);
   }
 

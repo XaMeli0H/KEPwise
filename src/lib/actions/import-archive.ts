@@ -26,6 +26,8 @@ import {
 import type { ImportRun } from "@/types/database";
 import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
+import { IMPORT_ROLLBACK_NOTE_KEY, holderChangeHandovers } from "@/lib/cards/holder-change";
+import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 
 /** Таблицы, которые правит импорт, и модуль, дающий право их вернуть. */
 const MODULE_BY_TABLE = {
@@ -237,6 +239,12 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   const errors: string[] = [];
   let restored = 0;
   let archived = 0;
+  // Возврат снимка карты меняет держателя — а держателя заправок резолвер читает ТОЛЬКО по
+  // журналу передач (решение контролёра 23). Без записи карта показывала бы одного человека,
+  // журнал — другого, а заправки остались бы за вторым.
+  const rollbackNote = t(resolveLocale(session.profile?.locale), IMPORT_ROLLBACK_NOTE_KEY);
+  const rollbackToday = todayIn(session.organization!.timezone);
+  let cardHandovers = 0;
 
   // Возврат идёт в обратном порядке: если одну строку импорт трогал дважды,
   // последним применится самый ранний снимок — то есть исходное состояние.
@@ -259,6 +267,19 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         .eq("organization_id", orgId)
         .maybeSingle();
       currentDriver = (current?.assigned_employee_id as string | null) ?? null;
+    }
+    // То же для держателя карты: читаем текущего ДО апдейта, чтобы после отметить смену
+    // в журнале передач — тем же способом, что и любая другая смена держателя.
+    let currentHolder: string | null = null;
+    const touchesHolder = row.table === "fuel_cards" && "current_holder_id" in patch;
+    if (touchesHolder) {
+      const { data: current } = await supabase
+        .from("fuel_cards")
+        .select("current_holder_id")
+        .eq("id", row.record_id)
+        .eq("organization_id", orgId)
+        .maybeSingle();
+      currentHolder = (current?.current_holder_id as string | null) ?? null;
     }
     const { error } = await supabase
       .from(row.table)
@@ -283,6 +304,34 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
           }
         }
       }
+      if (touchesHolder) {
+        const nextHolder = (patch.current_holder_id as string | null) ?? null;
+        // Строки журнала — по одной и по порядку: в один день резолвер берёт созданную последней.
+        for (const h of holderChangeHandovers(currentHolder, nextHolder, rollbackToday, rollbackNote)) {
+          const { error: hoErr } = await supabase.from("fuel_card_handovers").insert({
+            organization_id: orgId,
+            card_id: row.record_id,
+            ...h,
+            recorded_by: session.userId,
+          });
+          // Карта уже возвращена — отказ журнала не обрывает откат остальных строк.
+          if (hoErr) {
+            errors.push(explainDbError(hoErr));
+            break;
+          }
+          cardHandovers += 1;
+        }
+      }
+    }
+  }
+
+  // Журнал передач изменился — привязка заправок к водителю тоже (спек § 5.1). Провал пересчёта
+  // откат не отменяет: его догонит «Пересчитать».
+  if (cardHandovers > 0) {
+    try {
+      await recomputeTransactions(orgId, session.organization!.timezone);
+    } catch (e) {
+      console.error("[import-archive] fuel recompute after card holder rollback:", e);
     }
   }
 

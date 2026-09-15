@@ -40,7 +40,11 @@ export async function setStationShortName(id: string, shortName: string): Promis
     console.error("[fuel-transactions] station short name:", error.message);
     return { ok: false, error: "error" };
   }
-  if (!data?.length) return { ok: false, error: "notFound" };
+  if (!data?.length) {
+    await trackAction(session, "setFuelStationShortName", errorResult("notFound"));
+    return { ok: false, error: "notFound" };
+  }
+  await trackAction(session, "setFuelStationShortName", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true };
 }
@@ -59,13 +63,15 @@ export async function overrideVehicle(
   const supabase = await createClient();
 
   if (vehicleId) {
-    const { data: vehicle, error } = await supabase.from("vehicles").select("id")
+    // Архивная машина привязку не принимает: её нет ни в списках, ни в отчётах — привязка к ней
+    // спрятала бы заправку из сумм так же, как отсутствие привязки.
+    const { data: vehicle, error } = await supabase.from("vehicles").select("id, is_archived")
       .eq("id", vehicleId).eq("organization_id", orgId).maybeSingle();
     if (error) {
       console.error("[fuel-transactions] vehicle read:", error.message);
       return { ok: false, error: "error" };
     }
-    if (!vehicle) return { ok: false, error: "notFound" };
+    if (!vehicle || vehicle.is_archived) return { ok: false, error: "notFound" };
   }
 
   const { data: before, error: readErr } = await supabase.from("fuel_transactions")
@@ -105,10 +111,17 @@ export async function overrideVehicle(
     });
   } catch (e) {
     console.error("[fuel-transactions] override audit failed, reverting:", txId, e);
-    const { data: reverted, error: revErr } = await supabase.from("fuel_transactions").update({
+    // Откат — только своей правки: если между записью и журналом кто-то привязал строку заново,
+    // его привязка останется (она со своим событием), а не будет затёрта нашим откатом.
+    const revert = supabase.from("fuel_transactions").update({
       vehicle_override_id: before.vehicle_override_id, override_note: before.override_note,
       override_by: before.override_by, override_at: before.override_at,
-    }).eq("id", txId).eq("organization_id", orgId).select("id");
+    }).eq("id", txId).eq("organization_id", orgId);
+    // Узнаём ровно нашу запись: при установке — наш автор и наша машина, при снятии — пустая
+    // привязка без автора (то, что записали мы). Иначе откат затёр бы чужую свежую привязку.
+    const { data: reverted, error: revErr } = await (vehicleId
+      ? revert.eq("override_by", session.userId).eq("vehicle_override_id", vehicleId)
+      : revert.is("override_by", null).is("vehicle_override_id", null)).select("id");
     if (revErr || !reverted?.length) {
       console.error("[fuel-transactions] override revert failed, unaudited override left:", txId, revErr?.message ?? "0 rows");
     }

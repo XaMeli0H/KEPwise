@@ -14,7 +14,8 @@ import { errorResult, trackAction } from "@/lib/activity/track-server";
 import type { FuelCardFuelType, FuelCardStatus, SessionContext } from "@/types/database";
 import { CARD_FUEL_TYPES } from "@/lib/cards/units";
 import { cardUniqueError } from "@/lib/cards/unique-error";
-import { CARD_CREATED_NOTE, holderChangeHandovers, statusReturnNote } from "@/lib/cards/holder-change";
+import { CARD_CREATED_NOTE_KEY, holderChangeHandovers, statusReturnNoteKey } from "@/lib/cards/holder-change";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 
 /**
@@ -130,7 +131,7 @@ export async function addCard(
       action: "issued",
       employeeId: holderId,
       occurredOn: todayIn(session.organization!.timezone),
-      note: CARD_CREATED_NOTE,
+      note: t(resolveLocale(session.profile?.locale), CARD_CREATED_NOTE_KEY),
     });
     holderSaved = handover.ok;
     // Карта уже заведена — не отменяем; экран предложит выдать её мастером передачи.
@@ -181,7 +182,8 @@ export async function setCardStatus(
   // Утерянная, заблокированная или архивная карта ни у кого не «на руках». Снятие держателя —
   // тоже передача: без returned в журнале заправки по утерянной карте тихо приписались бы
   // прежнему держателю (решение контролёра 22).
-  const returnNote = statusReturnNote(status);
+  const returnNoteKey = statusReturnNoteKey(status);
+  const returnNote = returnNoteKey ? t(resolveLocale(session.profile?.locale), returnNoteKey) : null;
   if (!returnNote) {
     const { data, error } = await supabase.from("fuel_cards").update({ status })
       .eq("id", id).eq("organization_id", orgId).select("id");
@@ -304,7 +306,10 @@ async function recordHandover(
     const { error: upErr } = await supabase.storage
       .from("signatures")
       .upload(path, png, { contentType: "image/png", upsert: false });
-    if (upErr) return { ok: false, error: upErr.message };
+    if (upErr) {
+      console.error("[cards] signature upload:", upErr.message);
+      return { ok: false, error: "error" };
+    }
     signaturePath = path;
   }
 
@@ -318,16 +323,25 @@ async function recordHandover(
     note: input.note?.trim() ?? "",
     recorded_by: session.userId,
   });
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    console.error("[cards] handover insert:", error.message);
+    return { ok: false, error: "error" };
+  }
 
   // Текущий держатель — производная от последней передачи, но храним на карте
   // ради быстрых списков (как assigned_employee_id у машин).
-  const { error: cardErr } = await supabase
+  // `.select("id")`: ноль строк без ошибки — отказ политики, и без проверки заведение карты
+  // отрапортовало бы holderSaved: true при карте на базе.
+  const { data: cardRows, error: cardErr } = await supabase
     .from("fuel_cards")
     .update({ current_holder_id: input.action === "issued" ? input.employeeId : null })
     .eq("id", input.cardId)
-    .eq("organization_id", orgId);
-  if (cardErr) return { ok: false, error: cardErr.message };
+    .eq("organization_id", orgId)
+    .select("id");
+  if (cardErr || !cardRows?.length) {
+    console.error("[cards] handover holder update:", cardErr?.message ?? "0 rows");
+    return { ok: false, error: "error" };
+  }
 
   await recomputeAfterHandover(session);
   revalidatePath("/cards", "layout");
@@ -357,6 +371,18 @@ async function replaceFuelCardInner(input: {
   await assertOwned(supabase, "employees", input.employeeId, orgId, "notFound");
   if (input.oldCardId === input.newCardId) return { ok: false, error: "errCardNotAvailable" };
 
+  // Метка переезжает на новую карту (решение 13) — но чужую метку не затираем: у новой карты
+  // своя метка означает своё место в листе. Проверяем ДО замены, чтобы не оставить журнал
+  // записанным, а метку — нет; человек сначала освободит метку.
+  const { data: labels, error: labelErr } = await supabase.from("fuel_cards").select("id, label")
+    .eq("organization_id", orgId).in("id", [input.oldCardId, input.newCardId]);
+  if (labelErr) {
+    console.error("[cards] replace label precheck:", labelErr.message);
+    return { ok: false, error: "error" };
+  }
+  const labelOf = (id: string) => (labels?.find((c) => c.id === id)?.label as string | null) ?? "";
+  if (labelOf(input.oldCardId) && labelOf(input.newCardId)) return { ok: false, error: "cardLabelTaken" };
+
   let signaturePath: string | null = null;
   if (input.signatureDataUrl) {
     const png = parseSignatureDataUrl(input.signatureDataUrl);
@@ -365,7 +391,10 @@ async function replaceFuelCardInner(input: {
     const { error: upErr } = await supabase.storage
       .from("signatures")
       .upload(path, png, { contentType: "image/png", upsert: false });
-    if (upErr) return { ok: false, error: upErr.message };
+    if (upErr) {
+      console.error("[cards] replace signature upload:", upErr.message);
+      return { ok: false, error: "error" };
+    }
     signaturePath = path;
   }
 
@@ -414,6 +443,18 @@ async function moveCardLabel(
   const label = (old.label as string | null) ?? "";
   if (!label) return true;
 
+  // Второй слой к проверке до замены: чужую непустую метку не затираем никогда.
+  const { data: fresh, error: freshErr } = await supabase.from("fuel_cards").select("label")
+    .eq("id", newCardId).eq("organization_id", orgId).maybeSingle();
+  if (freshErr || !fresh) {
+    console.error("[cards] replace label target read:", freshErr?.message ?? "not found");
+    return false;
+  }
+  if (((fresh.label as string | null) ?? "") !== "") {
+    console.error("[cards] replace label target already labeled:", newCardId);
+    return false;
+  }
+
   const { data: cleared, error: clearErr } = await supabase.from("fuel_cards").update({ label: "" })
     .eq("id", oldCardId).eq("organization_id", orgId).select("id");
   if (clearErr || !cleared?.length) {
@@ -424,9 +465,11 @@ async function moveCardLabel(
     .eq("id", newCardId).eq("organization_id", orgId).select("id");
   if (setErr || !set?.length) {
     console.error("[cards] replace label set:", setErr?.message ?? "0 rows");
-    const { error: backErr } = await supabase.from("fuel_cards").update({ label })
-      .eq("id", oldCardId).eq("organization_id", orgId);
-    if (backErr) console.error("[cards] replace label restore:", oldCardId, backErr.message);
+    const { data: back, error: backErr } = await supabase.from("fuel_cards").update({ label })
+      .eq("id", oldCardId).eq("organization_id", orgId).select("id");
+    if (backErr || !back?.length) {
+      console.error("[cards] replace label restore:", oldCardId, backErr?.message ?? "0 rows");
+    }
     return false;
   }
   return true;

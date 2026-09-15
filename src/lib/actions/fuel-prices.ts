@@ -12,6 +12,7 @@ import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/sess
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 import { isIsoDate, isUuid, parseMoney, parseNetPrice } from "@/lib/fuel-audit/validate";
+import { recordAuditEvent } from "@/lib/audit/log";
 import type { FuelProduct, SessionContext } from "@/types/database";
 
 const PRODUCTS: readonly FuelProduct[] = ["diesel", "petrol", "electric", "adblue", "other"];
@@ -36,6 +37,32 @@ function cleanProvider(value: unknown): string {
 
 function cleanText(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+/** Колонки цены для журнала: событие должно показывать, что именно поменяли в деньгах. */
+const PRICE_COLUMNS = "id, provider, product, valid_from, valid_to, station_id, net_price, note";
+const INVOICE_COLUMNS = "id, provider, period_from, period_to, invoice_no, net_total, gross_total, note, created_by";
+
+/**
+ * Событие в audit_log. Цена и итог счёта влияют на деньги, поэтому «кто и на что поменял» должно
+ * остаться (решение 23). Сама строка уже записана: провал журнала её не отменяет — иначе правка
+ * цены зависела бы от таблицы журнала. Пишем в лог сервера, чтобы пропуск не был тихим.
+ */
+async function auditMoney(
+  session: SessionContext,
+  entityType: "fuel_price" | "fuel_invoice",
+  entityId: string,
+  action: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await recordAuditEvent({
+      organizationId: session.organization!.id, actorId: session.userId,
+      entityType, entityId, action, payload,
+    });
+  } catch (e) {
+    console.error(`[fuel-prices] audit ${action} failed:`, entityId, e);
+  }
 }
 
 async function recompute(session: SessionContext): Promise<boolean> {
@@ -83,6 +110,19 @@ export async function savePrice(id: string | null, input: PriceInput): Promise<R
     if (!station || String(station.provider).toLowerCase() !== provider) return { ok: false, error: "notFound" };
   }
 
+  // Прежние значения — до записи: после неё сравнивать уже не с чем.
+  let before: Record<string, unknown> | null = null;
+  if (id) {
+    const { data: old, error: oldErr } = await supabase.from("fuel_prices").select(PRICE_COLUMNS)
+      .eq("id", id).eq("organization_id", orgId).maybeSingle();
+    if (oldErr) {
+      console.error("[fuel-prices] before read:", oldErr.message);
+      return { ok: false, error: "error" };
+    }
+    if (!old) return { ok: false, error: "notFound" };
+    before = old as Record<string, unknown>;
+  }
+
   const row = {
     provider, product: input.product, valid_from: input.validFrom, valid_to: input.validTo,
     station_id: input.stationId, net_price: netPrice, note: cleanText(input.note, NOTE_MAX),
@@ -99,6 +139,8 @@ export async function savePrice(id: string | null, input: PriceInput): Promise<R
   // Ноль строк без ошибки — чужая/несуществующая цена или отказ RLS.
   if (!data?.length) return { ok: false, error: "notFound" };
 
+  await auditMoney(session, "fuel_price", data[0].id as string, id ? "price_updated" : "price_created",
+    { before, after: row });
   const recomputed = await recompute(session);
   await trackAction(session, "saveFuelPrice", "ok");
   revalidatePath("/fuel", "layout");
@@ -109,8 +151,10 @@ export async function deletePrice(id: string): Promise<Result> {
   const session = await requireFuelEdit();
   if (!isUuid(id)) return { ok: false, error: "notFound" };
   const supabase = await createClient();
+  // Удалённую цену в журнал целиком: восстановить её можно только руками, и по одному id
+  // непонятно, что именно потеряли.
   const { data, error } = await supabase.from("fuel_prices").delete()
-    .eq("id", id).eq("organization_id", session.organization.id).select("id");
+    .eq("id", id).eq("organization_id", session.organization.id).select(PRICE_COLUMNS);
   if (error) {
     console.error("[fuel-prices] delete:", error.message);
     await trackAction(session, "deleteFuelPrice", errorResult(error.code));
@@ -118,6 +162,7 @@ export async function deletePrice(id: string): Promise<Result> {
   }
   if (!data?.length) return { ok: false, error: "notFound" };
 
+  await auditMoney(session, "fuel_price", id, "price_deleted", { deleted: data[0] });
   const recomputed = await recompute(session);
   await trackAction(session, "deleteFuelPrice", "ok");
   revalidatePath("/fuel", "layout");
@@ -148,10 +193,28 @@ export async function saveInvoice(input: InvoiceInput): Promise<Result> {
     if (grossTotal === null) return { ok: false, error: "fuelInvoiceBadValue" };
   }
   const supabase = await createClient();
+  const orgId = session.organization.id;
+  const provider = cleanProvider(input.provider);
+
+  // Прежний итог — до записи: upsert перезапишет строку, а событие должно показать, с чего на что.
+  // У fuel_invoices (151) нет колонки updated_by, поэтому автор первой записи сохраняется как есть:
+  // кто поменял — видно по журналу, а не по строке.
+  const { data: old, error: oldErr } = await supabase.from("fuel_invoices").select(INVOICE_COLUMNS)
+    .eq("organization_id", orgId).eq("provider", provider)
+    .eq("period_from", input.periodFrom).eq("period_to", input.periodTo).maybeSingle();
+  if (oldErr) {
+    console.error("[fuel-prices] invoice before read:", oldErr.message);
+    return { ok: false, error: "error" };
+  }
+
+  const after = {
+    period_from: input.periodFrom, period_to: input.periodTo,
+    invoice_no: cleanText(input.invoiceNo, INVOICE_NO_MAX),
+    net_total: netTotal, gross_total: grossTotal, note: cleanText(input.note, NOTE_MAX),
+  };
   const { data, error } = await supabase.from("fuel_invoices").upsert({
-    organization_id: session.organization.id, provider: cleanProvider(input.provider),
-    period_from: input.periodFrom, period_to: input.periodTo, invoice_no: cleanText(input.invoiceNo, INVOICE_NO_MAX),
-    net_total: netTotal, gross_total: grossTotal, note: cleanText(input.note, NOTE_MAX), created_by: session.userId,
+    organization_id: orgId, provider, ...after,
+    created_by: (old?.created_by as string | null) ?? session.userId,
   }, { onConflict: "organization_id,provider,period_from,period_to" }).select("id");
   if (error) {
     console.error("[fuel-prices] invoice save:", error.message);
@@ -159,6 +222,8 @@ export async function saveInvoice(input: InvoiceInput): Promise<Result> {
     return { ok: false, error: "error" };
   }
   if (!data?.length) return { ok: false, error: "error" };
+  await auditMoney(session, "fuel_invoice", data[0].id as string, old ? "invoice_updated" : "invoice_created",
+    { before: old, after: { provider, ...after } });
   await trackAction(session, "saveFuelInvoice", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true };
