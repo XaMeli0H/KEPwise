@@ -7,7 +7,23 @@ import { collectVehicleDossier } from "./collect-server";
 type Call = { table: string; filters: [string, string, unknown][] };
 type Reply = { data: unknown; error: { message: string } | null };
 
-function fakeDb(vehicleOrg: string | null, reply: (table: string) => Reply = () => ({ data: [], error: null })) {
+const ok = (data: unknown): Reply => ({ data, error: null });
+const ORGS = ["org-a", "org-b", "co"].map((id) => ({ id, name: id, location_name: null, parent_id: id === "co" ? null : "co", timezone: "Europe/Berlin" }));
+
+/** По одной строке на каждого родителя — чтобы второй круг запросов действительно выполнялся. */
+function world(table: string): Reply {
+  switch (table) {
+    case "organizations": return ok(ORGS);
+    case "vehicle_handovers": return ok([{ id: "h1" }]);
+    case "vehicle_damage_inspections": return ok([{ id: "i1" }]);
+    case "repairs": return ok([{ id: "r1" }]);
+    case "vehicle_damage_repairs": return ok([{ id: "dr1" }]);
+    case "import_row_snapshots": return ok([{ run_id: "run1" }]);
+    default: return ok([]);
+  }
+}
+
+function fakeDb(vehicleOrg: string | null, reply: (table: string) => Reply | undefined = () => undefined) {
   const calls: Call[] = [];
   const builder = (table: string) => {
     const call: Call = { table, filters: [] };
@@ -20,10 +36,10 @@ function fakeDb(vehicleOrg: string | null, reply: (table: string) => Reply = () 
       lt: chain("lt"), or: (expr: string) => { call.filters.push(["or", "", expr]); return b; },
       not: (col: string, _op: string, val: unknown) => { call.filters.push(["not", col, val]); return b; },
       maybeSingle: async () => ({
-        data: table === "vehicles" && vehicleOrg ? { id: "veh", organization_id: vehicleOrg, assigned_employee_id: null, is_archived: false } : null,
+        data: table === "vehicles" && vehicleOrg ? { id: "veh", organization_id: vehicleOrg, assigned_employee_id: null, is_archived: true } : null,
         error: null,
       }),
-      then: (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(reply(table)).then(res, rej),
+      then: (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(reply(table) ?? world(table)).then(res, rej),
     });
     return b;
   };
@@ -34,17 +50,29 @@ const params = {
   vehicleId: "veh", period: { from: null, to: null }, locale: "de" as const, format: "pdf" as const,
   attachments: "none" as const, showNames: false, sections: [],
 };
+const COMPANY_ORGS = ["org-a", "org-b", "co"];
+const SECOND_ROUND = [
+  "vehicle_handover_signatures", "vehicle_handover_photos", "vehicle_handover_report_hashes",
+  "vehicle_damage_marks", "vehicle_damage_inspection_completions", "vehicle_damage_signatures",
+  "vehicle_damage_report_hashes", "vehicle_damage_repair_items", "repair_parts",
+];
 
 describe("сборщик досье: граница", () => {
   it("машина вне разрешённых локаций — null, дальше запросов нет", async () => {
     const { db, calls } = fakeDb(null);
-    expect(await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "org-a" }, params)).toBeNull();
+    expect(await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "co" }, params)).toBeNull();
     expect(calls.map((c) => c.table)).toEqual(["vehicles"]);
+  });
+
+  it("нет разрешённых локаций — null без единого запроса", async () => {
+    const { db, calls } = fakeDb("org-a");
+    expect(await collectVehicleDossier(db, { orgIds: [], companyId: "co" }, params)).toBeNull();
+    expect(calls).toEqual([]);
   });
 
   it("первый запрос машины ограничен разрешёнными локациями", async () => {
     const { db, calls } = fakeDb("org-a");
-    await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "org-a" }, params);
+    await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "co" }, params);
     expect(calls[0].table).toBe("vehicles");
     expect(calls[0].filters).toContainEqual(["in", "organization_id", ["org-a"]]);
     expect(calls[0].filters).toContainEqual(["eq", "id", "veh"]);
@@ -52,9 +80,9 @@ describe("сборщик досье: граница", () => {
 
   it("каждый запрос дочерних таблиц машины несёт организацию", async () => {
     const { db, calls } = fakeDb("org-a");
-    await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "org-a" }, params);
+    await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "co" }, params);
     const scoped = calls.slice(1).filter((c) => !["organizations", "service_plan_items", "vehicle_service_points"].includes(c.table));
-    expect(scoped.length).toBeGreaterThan(10);
+    expect(scoped.length).toBeGreaterThan(20);
     for (const c of scoped) {
       expect(c.filters.some(([, col]) => col === "organization_id"), `${c.table} без organization_id`).toBe(true);
     }
@@ -62,12 +90,48 @@ describe("сборщик досье: граница", () => {
 
   it("строки машины — по организации самой машины, а не по всем разрешённым", async () => {
     const { db, calls } = fakeDb("org-b");
-    await collectVehicleDossier(db, { orgIds: ["org-a", "org-b"], companyId: "org-a" }, params);
+    await collectVehicleDossier(db, { orgIds: ["org-a", "org-b"], companyId: "co" }, params);
     const byVehicle = calls.slice(1).filter((c) => c.filters.some(([op, col]) => op === "eq" && col === "vehicle_id"));
     const vehicleScoped = byVehicle.filter((c) => c.table !== "vehicle_service_points");
     expect(vehicleScoped.length).toBeGreaterThan(8);
     for (const c of vehicleScoped) {
       expect(c.filters, c.table).toContainEqual(["eq", "organization_id", "org-b"]);
+    }
+  });
+
+  it("второй круг (подписи, фото, хеши, отметки, позиции, запчасти) — по организации машины", async () => {
+    const { db, calls } = fakeDb("org-b");
+    await collectVehicleDossier(db, { orgIds: ["org-a", "org-b"], companyId: "co" }, params);
+    for (const t of SECOND_ROUND) {
+      const c = calls.find((x) => x.table === t);
+      expect(c, `${t} не запрошена`).toBeDefined();
+      expect(c!.filters, t).toContainEqual(["eq", "organization_id", "org-b"]);
+    }
+  });
+
+  it("хеши актов — и по осмотрам, и по ремонтам повреждений", async () => {
+    const { db, calls } = fakeDb("org-a");
+    await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "co" }, params);
+    const c = calls.find((x) => x.table === "vehicle_damage_report_hashes")!;
+    expect(c.filters).toContainEqual(["or", "", "inspection_id.in.(i1),repair_id.in.(dr1)"]);
+  });
+
+  it("хеши: пустая половина не попадает в or, обе пустые — запроса нет", async () => {
+    const noRepairs = fakeDb("org-a", (t) => (t === "vehicle_damage_repairs" ? ok([]) : undefined));
+    await collectVehicleDossier(noRepairs.db, { orgIds: ["org-a"], companyId: "co" }, params);
+    expect(noRepairs.calls.find((x) => x.table === "vehicle_damage_report_hashes")!.filters).toContainEqual(["or", "", "inspection_id.in.(i1)"]);
+    const neither = fakeDb("org-a", (t) => (t === "vehicle_damage_repairs" || t === "vehicle_damage_inspections" ? ok([]) : undefined));
+    await collectVehicleDossier(neither.db, { orgIds: ["org-a"], companyId: "co" }, params);
+    expect(neither.calls.some((x) => x.table === "vehicle_damage_report_hashes")).toBe(false);
+  });
+
+  it("имена, журнал переездов и импорт — по организациям компании", async () => {
+    const { db, calls } = fakeDb("org-a");
+    await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "co" }, params);
+    for (const t of ["employees", "audit_log", "import_row_snapshots", "import_runs"]) {
+      const c = calls.find((x) => x.table === t);
+      expect(c, `${t} не запрошена`).toBeDefined();
+      expect(c!.filters, t).toContainEqual(["in", "organization_id", COMPANY_ORGS]);
     }
   });
 
@@ -80,9 +144,16 @@ describe("сборщик досье: граница", () => {
     expect(calls.find((c) => c.table === "insurance_policies")?.filters).toContainEqual(["in", "organization_id", ["org-a"]]);
   });
 
+  it("компания не та, что у машины, — ошибка, а не чужой регламент", async () => {
+    const other = fakeDb("org-a", (t) => (t === "organizations" ? ok([{ id: "co2", name: "X", location_name: null, parent_id: null, timezone: "Europe/Berlin" }]) : undefined));
+    await expect(collectVehicleDossier(other.db, { orgIds: ["org-a"], companyId: "co2" }, params)).rejects.toThrow("dossier: scope: vehicle org not in company");
+    const missing = fakeDb("org-a", (t) => (t === "organizations" ? ok([]) : undefined));
+    await expect(collectVehicleDossier(missing.db, { orgIds: ["org-a"], companyId: "co" }, params)).rejects.toThrow("dossier: scope: vehicle org not in company");
+  });
+
   it("ошибка запроса не превращается в пустой раздел", async () => {
-    const { db } = fakeDb("org-a", (t) => (t === "repairs" ? { data: null, error: { message: "boom" } } : { data: [], error: null }));
-    await expect(collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "org-a" }, params)).rejects.toThrow("dossier: repairs: boom");
+    const { db } = fakeDb("org-a", (t) => (t === "repairs" ? { data: null, error: { message: "boom" } } : undefined));
+    await expect(collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "co" }, params)).rejects.toThrow("dossier: repairs: boom");
   });
 
   it("ошибка поиска машины — ошибка, а не «машина не найдена»", async () => {
@@ -93,23 +164,21 @@ describe("сборщик досье: граница", () => {
         return t === "vehicles" ? { ...b, select: () => ({ eq: () => ({ in: () => ({ maybeSingle: async () => ({ data: null, error: { message: "down" } }) }) }) }) } : b;
       },
     } as never;
-    await expect(collectVehicleDossier(broken, { orgIds: ["org-a"], companyId: "org-a" }, params)).rejects.toThrow("dossier: vehicles: down");
+    await expect(collectVehicleDossier(broken, { orgIds: ["org-a"], companyId: "co" }, params)).rejects.toThrow("dossier: vehicles: down");
   });
 
   it("переезд из журнала обеих локаций — одна строка, а не две", async () => {
     const payload = { from: "org-b", to: "org-a" };
     const { db } = fakeDb("org-a", (t) =>
       t === "audit_log"
-        ? { data: [
+        ? ok([
             { created_at: "2026-09-10T08:00:00.999+00:00", payload },
             { created_at: "2026-09-10T08:00:01.004+00:00", payload },
             { created_at: "2026-09-12T09:00:00+00:00", payload: { from: "org-a", to: "org-b" } },
             { created_at: "2026-09-12T09:00:00.010+00:00", payload: { from: "org-a", to: "org-b" } },
-          ], error: null }
-        : t === "organizations"
-          ? { data: [{ id: "org-a", name: "A", location_name: null, parent_id: null, timezone: "Europe/Berlin" }], error: null }
-          : { data: [], error: null });
-    const data = await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "org-a" }, params);
+          ])
+        : undefined);
+    const data = await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "co" }, params);
     expect(data?.moves).toEqual([
       { created_at: "2026-09-10T08:00:00.999+00:00", from: "org-b", to: "org-a" },
       { created_at: "2026-09-12T09:00:00+00:00", from: "org-a", to: "org-b" },

@@ -24,6 +24,15 @@ describe("parseDossierParams", () => {
     expect(parseDossierParams(q(`vehicle=${V}&from=2026-13-01`), "de")).toEqual({ error: "period" });
     expect(parseDossierParams(q(`vehicle=${V}&from=2026-09-02&to=2026-09-01`), "de")).toEqual({ error: "period" });
   });
+  it("несуществующий день календаря — ошибка периода", () => {
+    expect(parseDossierParams(q(`vehicle=${V}&from=2026-02-31`), "de")).toEqual({ error: "period" });
+    expect(parseDossierParams(q(`vehicle=${V}&to=2026-04-31`), "de")).toEqual({ error: "period" });
+    const leap = parseDossierParams(q(`vehicle=${V}&from=2028-02-29`), "de");
+    expect("error" in leap ? leap : leap.period.from).toBe("2028-02-29");
+  });
+  it("неизвестный формат — ошибка", () => {
+    expect(parseDossierParams(q(`vehicle=${V}&format=docx`), "de")).toEqual({ error: "format" });
+  });
   it("язык только из шести", () => {
     const p = parseDossierParams(q(`vehicle=${V}&locale=fr`), "pl");
     expect("error" in p ? null : p.locale).toBe("pl");

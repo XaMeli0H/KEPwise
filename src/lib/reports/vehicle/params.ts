@@ -39,7 +39,16 @@ export const VEHICLE_SECTIONS: readonly {
 ];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ISO = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Настоящая календарная дата: 2026-02-31 форму проходит, но такого дня нет. */
+function isIsoDate(v: string): boolean {
+  const m = ISO.exec(v);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const x = new Date(Date.UTC(y, mo - 1, d));
+  return x.getUTCFullYear() === y && x.getUTCMonth() === mo - 1 && x.getUTCDate() === d;
+}
 
 export function parseDossierParams(
   q: URLSearchParams,
@@ -49,7 +58,7 @@ export function parseDossierParams(
   if (!UUID.test(vehicleId)) return { error: "vehicle" };
   const from = q.get("from") || null;
   const to = q.get("to") || null;
-  if ((from && !ISO.test(from)) || (to && !ISO.test(to)) || (from && to && from > to)) return { error: "period" };
+  if ((from && !isIsoDate(from)) || (to && !isIsoDate(to)) || (from && to && from > to)) return { error: "period" };
   const fmt = q.get("format") ?? "pdf";
   if (fmt !== "pdf" && fmt !== "xlsx") return { error: "format" };
   const loc = q.get("locale");

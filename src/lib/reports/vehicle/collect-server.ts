@@ -45,6 +45,8 @@ export function dedupeMoves(rows: { created_at: string; payload: Row | null }[])
 }
 
 export async function collectVehicleDossier(db: AdminDb, scope: DossierScope, params: DossierParams): Promise<VehicleDossierData | null> {
+  // Нет разрешённых локаций — нечего и искать; `in.()` PostgREST не разобрал бы.
+  if (scope.orgIds.length === 0) return null;
   const { data: vehicle, error: vehicleError } = await db
     .from("vehicles")
     .select("id, organization_id, fleet_number, plate_number, make, model, year, vin, current_odometer, status, fuel_type, assigned_employee_id, is_archived, archived_at, created_at")
@@ -92,8 +94,10 @@ export async function collectVehicleDossier(db: AdminDb, scope: DossierScope, pa
   const iIds = inspectionRows.map((i) => i.id);
   const rIds = repairRows.map((r) => r.id);
   const drIds = dRepairRows.map((r) => r.id);
-  // Без организаций компании фильтр `in.()` пуст — PostgREST ответил бы ошибкой разбора.
-  if (!companyOrgIds.includes(org)) companyOrgIds.push(org);
+  const hashFilter = [iIds.length ? `inspection_id.in.(${iIds.join(",")})` : "", drIds.length ? `repair_id.in.(${drIds.join(",")})` : ""].filter(Boolean).join(",");
+  // Регламент и имя компании читаются по scope.companyId — он обязан быть компанией
+  // проверенной машины. Иначе чужой регламент и «пустое имя, Берлин» молча попали бы в досье.
+  if (!company || !companyOrgIds.includes(org)) throw new Error("dossier: scope: vehicle org not in company");
 
   // Второй круг: дочерние строки по id родителей первого круга. Пустые id — без
   // запроса (PostgREST на `in.()` отвечает ошибкой разбора).
@@ -104,7 +108,8 @@ export async function collectVehicleDossier(db: AdminDb, scope: DossierScope, pa
     iIds.length ? page((f, t) => db.from("vehicle_damage_marks").select("id, inspection_id, view, zone_id, label, severity, comment, photo_url, damage_type, mark_kind, points").eq("organization_id", org).in("inspection_id", iIds).order("created_at").order("id").range(f, t)) : none,
     iIds.length ? page((f, t) => db.from("vehicle_damage_inspection_completions").select("inspection_id, fault, culprit_employee_id, other_party_name, other_party_plate, other_party_insurer, repair_cost_estimate").eq("organization_id", org).in("inspection_id", iIds).order("created_at").order("id").range(f, t)) : none,
     iIds.length ? page((f, t) => db.from("vehicle_damage_signatures").select("id, inspection_id, role, signer_employee_id, signature_path, signed_at").eq("organization_id", org).in("inspection_id", iIds).order("signed_at").order("id").range(f, t)) : none,
-    iIds.length ? page((f, t) => db.from("vehicle_damage_report_hashes").select("inspection_id, sha256").eq("organization_id", org).in("inspection_id", iIds).order("created_at").order("id").range(f, t)) : none,
+    // Хеши актов осмотров и актов ремонта повреждений; пустой список id в or не кладём.
+    hashFilter ? page((f, t) => db.from("vehicle_damage_report_hashes").select("inspection_id, repair_id, sha256").eq("organization_id", org).or(hashFilter).order("created_at").order("id").range(f, t)) : none,
     // Позиции ремонтов повреждений — по id ремонтов (у позиции нет vehicle_id).
     drIds.length ? page((f, t) => db.from("vehicle_damage_repair_items").select("repair_id, mark_id").eq("organization_id", org).in("repair_id", drIds).order("id").range(f, t)) : none,
     rIds.length ? page((f, t) => db.from("repair_parts").select("repair_id, name, cost").eq("organization_id", org).in("repair_id", rIds).order("created_at").order("id").range(f, t)) : none,
@@ -153,7 +158,7 @@ export async function collectVehicleDossier(db: AdminDb, scope: DossierScope, pa
     completions: must<CompletionRow>("vehicle_damage_inspection_completions", completions),
     damageSignatures: toSig(must<Row>("vehicle_damage_signatures", dSigs), "inspection_id"),
     damageRepairs: dRepairRows.map((r) => ({ ...r, mark_ids: itemRows.filter((i) => i.repair_id === r.id).map((i) => i.mark_id) })),
-    damageHashes: must<{ inspection_id: string | null; sha256: string }>("vehicle_damage_report_hashes", dHashes),
+    damageHashes: must<{ inspection_id: string | null; repair_id: string | null; sha256: string }>("vehicle_damage_report_hashes", dHashes),
     odometer: must<OdometerRow>("vehicle_odometer_entries", odometer),
     repairs: repairRows,
     repairParts: must<RepairPartRow>("repair_parts", parts),

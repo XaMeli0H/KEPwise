@@ -63,7 +63,8 @@ export type VehicleDossierData = {
   completions: CompletionRow[];
   damageSignatures: SignatureRow[];
   damageRepairs: DamageRepairRow[];
-  damageHashes: { inspection_id: string | null; sha256: string }[];
+  /** Хеш акта осмотра (inspection_id) или акта ремонта повреждения (repair_id). */
+  damageHashes: { inspection_id: string | null; repair_id: string | null; sha256: string }[];
   odometer: OdometerRow[];
   repairs: RepairRow[];
   repairParts: RepairPartRow[];
