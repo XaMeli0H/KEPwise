@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SessionContext } from "@/types/database";
 import type { ReportDocument } from "@/lib/reports/document";
+import { DossierScopeError } from "./collect-server";
 import { dossierFixture } from "./fixtures";
 import { exportVehicleDossier, removeStaleExports, withPhotoNotes, type DossierExportDeps } from "./export-server";
 
@@ -85,7 +86,20 @@ describe("exportVehicleDossier — отказы", () => {
     const r = await exportVehicleDossier(session(), q("vehicle=not-a-uuid"), d);
     expect(r.status).toBe(400);
     expect(await body(r)).toEqual({ error: "rptErrParams" });
+    expect(d.adminDb).not.toHaveBeenCalled();
     expect(d.collect).not.toHaveBeenCalled();
+  });
+
+  it("сервисный клиент не создался (нет ключа) — 500 JSON с кодом", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { d } = deps({ adminDb: vi.fn(() => { throw new Error("SUPABASE_SERVICE_ROLE_KEY is not configured"); }) });
+    const r = await exportVehicleDossier(session(), q(), d);
+    expect(r.status).toBe(500);
+    expect(r.headers.get("content-type")).toContain("application/json");
+    expect(await body(r)).toEqual({ error: "rptErrBuild" });
+    expect(d.collect).not.toHaveBeenCalled();
+    expect(spy.mock.calls.flat().join(" ")).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
+    spy.mockRestore();
   });
 
   it("машина не найдена в границе — 404", async () => {
@@ -97,7 +111,7 @@ describe("exportVehicleDossier — отказы", () => {
   });
 
   it("машина не из компании сессии — 404, а не 500", async () => {
-    const { d } = deps({ collect: vi.fn(async () => { throw new Error("dossier: scope: vehicle org not in company"); }) });
+    const { d } = deps({ collect: vi.fn(async () => { throw new DossierScopeError(); }) });
     const r = await exportVehicleDossier(session(), q(), d);
     expect(r.status).toBe(404);
     expect(await body(r)).toEqual({ error: "notFound" });
@@ -192,6 +206,18 @@ describe("exportVehicleDossier — успешная выгрузка", () => {
     expect(uploadOpts).toMatchObject({ contentType: "application/pdf", upsert: false });
     expect(storage.calls.sign[0]).toEqual(["org1/dossier/11111111-2222-4333-8444-555555555555.pdf", 600, { download: "Fahrzeugakte_B-KP-1001_2026-09-15.pdf" }]);
     expect(storage.calls.list[0][0]).toBe("org1/dossier");
+  });
+
+  it("машина в другой локации компании — путь, очистка и журнал по организации машины", async () => {
+    const storage = fakeStorage();
+    const base = dossierFixture();
+    const { d } = deps({ collect: vi.fn(async () => dossierFixture({ vehicle: { ...base.vehicle, organization_id: "org2" } })) }, storage);
+    const r = await exportVehicleDossier(session({ depots: [{ id: "org1" }, { id: "org2" }] as never }), q(), d);
+    expect(r.status).toBe(200);
+    expect(d.collect).toHaveBeenCalledWith(storage.db, { orgIds: ["org1", "org2"], companyId: "org1" }, expect.anything());
+    expect(String(storage.calls.upload[0][0]).startsWith("org2/dossier/")).toBe(true);
+    expect(storage.calls.list[0][0]).toBe("org2/dossier");
+    expect((d.audit as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({ organizationId: "org2" });
   });
 
   it("Excel — без загрузки картинок, .xlsx и свой тип", async () => {

@@ -20,7 +20,7 @@ import type { recordReportExport } from "@/lib/reports/audit-server";
 import type { SessionContext } from "@/types/database";
 import type { loadDossierImages } from "./attachments-server";
 import { buildVehicleDossier } from "./build";
-import type { AdminDb, collectVehicleDossier } from "./collect-server";
+import { DossierScopeError, type AdminDb, type collectVehicleDossier } from "./collect-server";
 import { makeContext } from "./context";
 import { dossierFileName } from "./file-name";
 import { parseDossierParams } from "./params";
@@ -60,8 +60,6 @@ function fail(status: number, code: string): Response {
   return Response.json({ error: code }, { status, headers: { "cache-control": "private, no-store" } });
 }
 
-const SCOPE_MISMATCH = "dossier: scope:";
-
 export async function exportVehicleDossier(
   session: SessionContext | null,
   query: URLSearchParams,
@@ -73,16 +71,23 @@ export async function exportVehicleDossier(
   const params = parseDossierParams(query, resolveLocale(session.profile?.locale));
   if ("error" in params) return fail(400, "rptErrParams");
 
-  const db = deps.adminDb();
+  let db: AdminDb;
+  try {
+    db = deps.adminDb();
+  } catch (e) {
+    // Нет сервисного ключа или адреса — JSON с кодом, а не голый 500. В лог — только
+    // имя ошибки: текст конструктора клиента может нести конфигурацию.
+    console.error("[reports/vehicle-dossier] admin client:", e instanceof Error ? e.name : "unknown");
+    return fail(500, "rptErrBuild");
+  }
   let data: Awaited<ReturnType<typeof collectVehicleDossier>>;
   try {
     data = await deps.collect(db, { orgIds: allowedReportOrgIds(session), companyId: session.company.id }, params);
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
     // Машина вне компании сессии — такой же «не найдено», как машина вне локаций:
     // подробности границы наружу не отдаём.
-    if (message.startsWith(SCOPE_MISMATCH)) return fail(404, "notFound");
-    console.error("[reports/vehicle-dossier] collect:", message);
+    if (e instanceof DossierScopeError) return fail(404, "notFound");
+    console.error("[reports/vehicle-dossier] collect:", e instanceof Error ? e.message : String(e));
     return fail(500, "rptErrBuild");
   }
   if (!data) return fail(404, "notFound");

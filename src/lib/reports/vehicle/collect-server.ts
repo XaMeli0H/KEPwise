@@ -23,6 +23,17 @@ import type {
 export type AdminDb = ReturnType<typeof createAdminClient>;
 export type DossierScope = { orgIds: string[]; companyId: string };
 
+/**
+ * Машина нашлась в разрешённых локациях, но её организация не из компании сессии.
+ * Маршрут отвечает на это 404 (как на машину вне границы) — по классу, а не по тексту.
+ */
+export class DossierScopeError extends Error {
+  constructor() {
+    super("dossier: scope: vehicle org not in company");
+    this.name = "DossierScopeError";
+  }
+}
+
 type Rows = { data: unknown[] | null; error: { message: string } | null };
 type Row = Record<string, unknown>;
 
@@ -97,7 +108,7 @@ export async function collectVehicleDossier(db: AdminDb, scope: DossierScope, pa
   const hashFilter = [iIds.length ? `inspection_id.in.(${iIds.join(",")})` : "", drIds.length ? `repair_id.in.(${drIds.join(",")})` : ""].filter(Boolean).join(",");
   // Регламент и имя компании читаются по scope.companyId — он обязан быть компанией
   // проверенной машины. Иначе чужой регламент и «пустое имя, Берлин» молча попали бы в досье.
-  if (!company || !companyOrgIds.includes(org)) throw new Error("dossier: scope: vehicle org not in company");
+  if (!company || !companyOrgIds.includes(org)) throw new DossierScopeError();
 
   // Второй круг: дочерние строки по id родителей первого круга. Пустые id — без
   // запроса (PostgREST на `in.()` отвечает ошибкой разбора).

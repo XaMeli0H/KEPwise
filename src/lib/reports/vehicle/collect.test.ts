@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectVehicleDossier } from "./collect-server";
+import { collectVehicleDossier, DossierScopeError } from "./collect-server";
 
 // Подделка клиента PostgREST: записывает фильтры каждого запроса (приём из
 // src/lib/personnel/release-server.test.ts). Сервисный ключ обходит RLS, поэтому
@@ -146,9 +146,10 @@ describe("сборщик досье: граница", () => {
 
   it("компания не та, что у машины, — ошибка, а не чужой регламент", async () => {
     const other = fakeDb("org-a", (t) => (t === "organizations" ? ok([{ id: "co2", name: "X", location_name: null, parent_id: null, timezone: "Europe/Berlin" }]) : undefined));
+    await expect(collectVehicleDossier(other.db, { orgIds: ["org-a"], companyId: "co2" }, params)).rejects.toBeInstanceOf(DossierScopeError);
     await expect(collectVehicleDossier(other.db, { orgIds: ["org-a"], companyId: "co2" }, params)).rejects.toThrow("dossier: scope: vehicle org not in company");
     const missing = fakeDb("org-a", (t) => (t === "organizations" ? ok([]) : undefined));
-    await expect(collectVehicleDossier(missing.db, { orgIds: ["org-a"], companyId: "co" }, params)).rejects.toThrow("dossier: scope: vehicle org not in company");
+    await expect(collectVehicleDossier(missing.db, { orgIds: ["org-a"], companyId: "co" }, params)).rejects.toBeInstanceOf(DossierScopeError);
   });
 
   it("ошибка запроса не превращается в пустой раздел", async () => {
