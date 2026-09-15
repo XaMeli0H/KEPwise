@@ -47,14 +47,26 @@ export async function getRepairs(
     if (range) query = query.gte("occurred_on", range.from).lte("occurred_on", range.to);
     return query;
   });
-  const { data: parts } = await supabase
-    .from("repair_parts")
-    .select("repair_id, cost")
-    .eq("organization_id", orgId);
-  const { data: vehicles } = await supabase
-    .from("vehicles")
-    .select("id, fleet_number, plate_number, make, model, year")
-    .eq("organization_id", orgId);
+  // Запчасти и машины — растущие таблицы: страницами, иначе за тысячей строк сумма
+  // запчастей и номер машины молча пропадали бы из списка ремонтов.
+  const [{ data: parts }, { data: vehicles }] = await Promise.all([
+    readAll((from, to) =>
+      supabase
+        .from("repair_parts")
+        .select("repair_id, cost")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to),
+    ),
+    readAll((from, to) =>
+      supabase
+        .from("vehicles")
+        .select("id, fleet_number, plate_number, make, model, year")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
 
   const vMap = new Map((vehicles ?? []).map((v) => [v.id, v]));
   const partsByRepair = new Map<string, number>();

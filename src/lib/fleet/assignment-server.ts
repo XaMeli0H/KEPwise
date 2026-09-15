@@ -23,7 +23,9 @@ export function releasedAtFor(assignedAt: string, now: Date = new Date()): strin
 // закрытие не прошло (гонка с другим действием, страж отклонил), новую строку
 // НЕ вставляем: иначе у машины на миг оказались бы две открытые строки, и
 // досье не сможет однозначно сказать, кто «сейчас» за рулём (спек § 6.5).
-// Обе ветки (закрытие и вставка) при отказе бросают ActionError — вызывающий
+// Обе ветки (закрытие и вставка) при отказе бросают ActionError("errVehicleHistory")
+// — свой код, а не общий «error»: человек видит, что не записалась именно история
+// водителей, и что стоит повторить. Вызывающий
 // решает сам: интерактивное действие (archiveVehicle, replaceDriverVehicle)
 // пусть бросает дальше как есть, а батч по строкам файла (импорт, откат) обязан
 // ловить здесь же и продолжать со следующей строкой, не теряя уже собранное.
@@ -52,7 +54,7 @@ export async function syncVehicleAssignment(
       .eq("id", open[0].id)
       .select("id");
     if (error || !closed?.length) {
-      throw new ActionError("error");
+      throw new ActionError("errVehicleHistory");
     }
   }
   if (newDriverId) {
@@ -67,7 +69,7 @@ export async function syncVehicleAssignment(
       })
       .select("id");
     if (insertError || !inserted?.length) {
-      throw new ActionError("error");
+      throw new ActionError("errVehicleHistory");
     }
   }
 }

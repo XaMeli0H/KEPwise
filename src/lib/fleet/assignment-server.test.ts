@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { releasedAtFor } from "./assignment-server";
+import { ActionError } from "@/lib/actions/action-error";
+import { actionErrorKey } from "@/lib/i18n/action-errors";
+import { t } from "@/lib/i18n/messages";
+import { releasedAtFor, syncVehicleAssignment } from "./assignment-server";
 
 // Расхождение часов: строка открывается моментом БД (now() триггера 150), а
 // закрываем её часами сервера. Если сервер отстал, released_at не должен
@@ -22,5 +25,61 @@ describe("releasedAtFor", () => {
   it("момент в момент — тоже не раньше", () => {
     const assignedAt = new Date("2026-09-15T12:00:00.000Z").toISOString();
     expect(releasedAtFor(assignedAt, new Date(assignedAt))).toBe(assignedAt);
+  });
+});
+
+type Result = { data: unknown; error: { message: string } | null };
+
+/** Поддельный клиент: цепочка методов возвращает себя, await отдаёт заданный результат. */
+function fakeSupabase(r: { open: unknown[]; closed?: Result; inserted?: Result }) {
+  const ops: string[] = [];
+  const chain = (op: string, result: Result | undefined) => {
+    ops.push(op);
+    const c: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "is", "order", "limit"]) c[m] = () => c;
+    c.then = (resolve: (v: Result) => unknown) => Promise.resolve(result ?? { data: null, error: null }).then(resolve);
+    return c;
+  };
+  const client = {
+    from: () => ({
+      select: () => chain("select", { data: r.open, error: null }),
+      update: () => chain("update", r.closed),
+      insert: () => chain("insert", r.inserted),
+    }),
+  };
+  return { client: client as never, ops };
+}
+
+const caught = async (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
+
+describe("syncVehicleAssignment — свой код ошибки (FR4)", () => {
+  const open = [{ id: "row1", employee_id: "e1", assigned_at: "2026-09-01T00:00:00Z" }];
+
+  it("закрытие отказало (0 строк) — errVehicleHistory, новая строка не вставляется", async () => {
+    const { client, ops } = fakeSupabase({ open, closed: { data: [], error: null } });
+    const e = await caught(syncVehicleAssignment(client, "org", "veh", "e2", "u1"));
+    expect(e).toBeInstanceOf(ActionError);
+    expect((e as ActionError).digest).toBe("errVehicleHistory");
+    expect(ops).toEqual(["select", "update"]);
+  });
+
+  it("вставка отказала — errVehicleHistory", async () => {
+    const { client } = fakeSupabase({ open: [], inserted: { data: null, error: { message: "denied" } } });
+    const e = await caught(syncVehicleAssignment(client, "org", "veh", "e2", "u1"));
+    expect((e as ActionError).digest).toBe("errVehicleHistory");
+  });
+
+  it("успех и «без изменений» — без ошибки", async () => {
+    const same = fakeSupabase({ open });
+    await expect(syncVehicleAssignment(same.client, "org", "veh", "e1", "u1")).resolves.toBeUndefined();
+    expect(same.ops).toEqual(["select"]);
+    const ok = fakeSupabase({ open, closed: { data: [{ id: "row1" }], error: null }, inserted: { data: [{ id: "row2" }], error: null } });
+    await expect(syncVehicleAssignment(ok.client, "org", "veh", "e2", "u1")).resolves.toBeUndefined();
+    expect(ok.ops).toEqual(["select", "update", "insert"]);
+  });
+
+  it("код известен клиенту и переведён во всех языках", () => {
+    expect(actionErrorKey("errVehicleHistory")).toBe("errVehicleHistory");
+    for (const l of ["de", "ru", "ro", "en", "tr", "pl"] as const) expect(t(l, "errVehicleHistory")).not.toBe("errVehicleHistory");
   });
 });

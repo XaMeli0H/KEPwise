@@ -51,6 +51,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    errVehicleHistory: "Fahrerhistorie konnte nicht gespeichert werden — versuch es noch einmal",
+    rptEndNotRecorded: "Ende nicht erfasst",
     rptErrDateFuture: "Das Datum liegt in der Zukunft — wähle spätestens heute.",
     rptPickDates: "Gib mindestens ein Datum an",
     rptLineRange: "vom {from} bis {to}",
@@ -2213,6 +2215,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    errVehicleHistory: "Не удалось записать историю водителей — попробуй ещё раз",
+    rptEndNotRecorded: "Конец не записан",
     rptErrDateFuture: "Дата в будущем — выбери не позже сегодняшнего дня.",
     rptPickDates: "Укажи хотя бы одну дату",
     rptLineRange: "с {from} по {to}",
@@ -4375,6 +4379,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    errVehicleHistory: "Istoricul șoferilor nu a putut fi salvat — încearcă din nou",
+    rptEndNotRecorded: "Sfârșit neînregistrat",
     rptErrDateFuture: "Data este în viitor — alege cel târziu azi.",
     rptPickDates: "Alege cel puțin o dată",
     rptLineRange: "de la {from} până la {to}",
@@ -6537,6 +6543,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    errVehicleHistory: "Couldn't save the driver history — try again",
+    rptEndNotRecorded: "End not recorded",
     rptErrDateFuture: "The date is in the future — pick today at the latest.",
     rptPickDates: "Set at least one date",
     rptLineRange: "{from} to {to}",
@@ -8699,6 +8707,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    errVehicleHistory: "Sürücü geçmişi kaydedilemedi — tekrar dene",
+    rptEndNotRecorded: "Bitiş kayıtlı değil",
     rptErrDateFuture: "Tarih gelecekte — en geç bugünü seç.",
     rptPickDates: "En az bir tarih seç",
     rptLineRange: "{from} – {to}",
@@ -10861,6 +10871,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    errVehicleHistory: "Nie udało się zapisać historii kierowców — spróbuj jeszcze raz",
+    rptEndNotRecorded: "Koniec nie zapisany",
     rptErrDateFuture: "Data jest w przyszłości — wybierz najpóźniej dzisiaj.",
     rptPickDates: "Podaj co najmniej jedną datę",
     rptLineRange: "od {from} do {to}",

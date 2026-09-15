@@ -39,6 +39,8 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "rptErrBuild",
   "rptErrStorage",
   "rptErrNoRight",
+  // История водителей не записалась (syncVehicleAssignment): закрытие или вставка отказали.
+  "errVehicleHistory",
   "error",
 ]);
 

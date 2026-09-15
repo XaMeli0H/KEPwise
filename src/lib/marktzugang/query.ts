@@ -1,6 +1,7 @@
 // src/lib/marktzugang/query.ts — Marktzugang (§§ 4–6 PostG) evidence aggregation
 // over fleet (M1) + personnel (M6). Единственный I/O-файл модуля.
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import type { ReportDb } from "@/lib/reports/export-db-server";
 import type { VehicleClass, EmploymentType } from "@/types/database";
 import { headcountOn } from "./headcount";
@@ -111,18 +112,21 @@ export type MaHeadcountData = {
 export async function getMaHeadcount(orgId: string, today: string, db?: ReportDb): Promise<MaHeadcountData> {
   const supabase = db ?? (await createClient());
 
-  // Явный limit: дефолтный кап supabase (1000) молча занизил бы численность;
-  // 2000 с запасом покрывает KEP-фирму любого реального размера.
+  // Страницами через readAll: кап PostgREST (1000 строк, статус 200) молча занизил
+  // бы численность, а архивные сотрудники копятся годами.
   // ВАЖНО: без фильтра archived_at — история нужна для прошлых лет. headcountOn
   // использует archived_at как запасную дату ухода для расчёта числа занятых НА
   // ДАТУ; если добавить сюда .is("archived_at", null), уволенные сотрудники
   // тихо выпадут из выборки и headcountOn больше не сможет учесть их для дат
   // до увольнения — расчёт молча сломается для прошлых периодов.
-  const { data: employees, error } = await supabase
-    .from("employees")
-    .select("employment_type, employed_since, employed_until, archived_at")
-    .eq("organization_id", orgId)
-    .limit(2000);
+  const { data: employees, error } = await readAll((from, to) =>
+    supabase
+      .from("employees")
+      .select("employment_type, employed_since, employed_until, archived_at")
+      .eq("organization_id", orgId)
+      .order("id")
+      .range(from, to),
+  );
   if (error) throw new Error(error.message);
 
   // Явный маппинг вместо каста: связь select-строки и HeadcountEmployee
