@@ -8,6 +8,10 @@
 -- Решение: функции переезда закрывают открытое закрепление в момент переезда; разовая
 -- чистка закрывает висящие строки и заводит «начало не записано» у машин с водителем
 -- без открытой строки. start_known = false — такая строка честно подписывается в досье.
+-- Конец закрытой чисткой строки берётся из журнала: самый ранний переезд машины со
+-- снятием водителя (payload driver_unassigned = true) после начала строки по всем
+-- локациям компании. Не нашёлся — конец = момент миграции и end_known = false:
+-- досье пишет «конец не записан», а не выдуманную дату (спек § 6.5).
 --
 -- Защита истории: таблица становится печатной историей водителей на 10 лет (HGB),
 -- а политика «assignments write» (032/116, for all) давала редактору автопарка или
@@ -15,7 +19,7 @@
 -- select / insert / update, delete отозван; страж на update пропускает только
 -- закрытие (released_at null → «сейчас» ±5 минут и не раньше assigned_at) и смену organization_id
 -- под флагом переезда kepwise.move. Страж на insert для сессии пользователя сам
--- ставит start_known = true, assigned_at = now(), assigned_by = auth.uid(). Сервисный
+-- ставит start_known = end_known = true, assigned_at = now(), assigned_by = auth.uid(). Сервисный
 -- ключ и миграции (без JWT) проходят, как в стражах 149. Писатели приложения
 -- (syncVehicleAssignment, release-server, архив машины) только вставляют и закрывают.
 --
@@ -34,16 +38,20 @@ set local lock_timeout = '5s';
 
 alter table public.vehicle_assignments
   add column if not exists start_known boolean not null default true;
+alter table public.vehicle_assignments
+  add column if not exists end_known boolean not null default true;
 
 comment on column public.vehicle_assignments.start_known is
   'false — строка заведена миграцией 150 для водителя, закреплённого без записи истории (импорт, сид); assigned_at тогда момент миграции, а не реальное начало.';
+comment on column public.vehicle_assignments.end_known is
+  'false — строку закрыла чистка миграции 150, не найдя в журнале переезда со снятием водителя; released_at тогда момент миграции, а не реальный конец.';
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('report-exports', 'report-exports', false, 104857600,
+values ('report-exports', 'report-exports', false, 52428800,
         array['application/pdf', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
 on conflict (id) do update
   set public = false,
-      file_size_limit = excluded.file_size_limit,
+      file_size_limit = 52428800,
       allowed_mime_types = excluded.allowed_mime_types;
 
 -- ── Права на историю закреплений ─────────────────────────────────────────────
@@ -74,7 +82,8 @@ begin
   if new.id is distinct from old.id or new.vehicle_id is distinct from old.vehicle_id
      or new.employee_id is distinct from old.employee_id
      or new.assigned_at is distinct from old.assigned_at or new.assigned_by is distinct from old.assigned_by
-     or new.comment is distinct from old.comment or new.start_known is distinct from old.start_known then
+     or new.comment is distinct from old.comment or new.start_known is distinct from old.start_known
+     or new.end_known is distinct from old.end_known then
     raise exception 'vehicle_assignments: only closing is allowed' using errcode = '42501';
   end if;
   if new.organization_id is distinct from old.organization_id then
@@ -120,6 +129,7 @@ begin
     return new;
   end if;
   new.start_known := true;
+  new.end_known := true;
   new.assigned_at := now();
   new.released_at := null;
   if auth.uid() is not null then
@@ -357,20 +367,31 @@ end;
 $$;
 
 -- ── Разовая чистка ────────────────────────────────────────────────────────────
--- 1. Открытые строки, чей водитель уже не за машиной: закрыть. Момент — последний
---    moved_location машины из журнала той же организации не раньше начала строки,
---    иначе момент миграции; и в любом случае не раньше assigned_at.
+-- 1. Открытые строки, чей водитель уже не за машиной: закрыть. Момент — САМЫЙ РАННИЙ
+--    переезд машины со снятием водителя (moved_location, payload driver_unassigned =
+--    true) не раньше начала строки. Журнал ищется по всем локациям компании: переезд
+--    пишется и в старую, и в новую локацию (depots.ts), а строка могла уехать с машиной.
+--    Переезд с сохранённым водителем строку не закрывает — его пропускаем. Не нашёлся
+--    — момент миграции и end_known = false; в любом случае не раньше assigned_at.
+with ends as (
+  select a.id,
+         (select min(l.created_at) from public.audit_log l
+           where l.organization_id in (select public.company_org_ids((
+                   select coalesce(o.parent_id, o.id) from public.organizations o where o.id = a.organization_id)))
+             and l.entity_type = 'vehicle' and l.entity_id = a.vehicle_id
+             and l.action = 'moved_location'
+             and (l.payload ->> 'driver_unassigned')::boolean
+             and l.created_at >= a.assigned_at) as moved_at
+    from public.vehicle_assignments a
+    join public.vehicles v on v.id = a.vehicle_id
+   where a.released_at is null
+     and v.assigned_employee_id is distinct from a.employee_id
+)
 update public.vehicle_assignments a
-   set released_at = greatest(a.assigned_at, coalesce((
-         select max(l.created_at) from public.audit_log l
-          where l.organization_id = a.organization_id
-            and l.entity_type = 'vehicle' and l.entity_id = a.vehicle_id
-            and l.action = 'moved_location' and l.created_at >= a.assigned_at),
-         now()))
-  from public.vehicles v
- where v.id = a.vehicle_id
-   and a.released_at is null
-   and (v.assigned_employee_id is distinct from a.employee_id);
+   set released_at = greatest(a.assigned_at, coalesce(e.moved_at, now())),
+       end_known = e.moved_at is not null
+  from ends e
+ where e.id = a.id;
 
 -- 2. Машина с водителем без открытой строки: завести «начало не записано».
 --    assigned_by not null (auth.users) — берём активного владельца компании машины

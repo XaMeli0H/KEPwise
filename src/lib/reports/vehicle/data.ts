@@ -11,7 +11,7 @@ export type VehicleRow = {
   status: string; fuel_type: "diesel" | "petrol" | "electric"; assigned_employee_id: string | null;
   is_archived: boolean; archived_at: string | null; created_at: string;
 };
-export type AssignmentRow = { id: string; employee_id: string; assigned_at: string; released_at: string | null; start_known: boolean };
+export type AssignmentRow = { id: string; employee_id: string; assigned_at: string; released_at: string | null; start_known: boolean; end_known: boolean };
 export type HandoverRow = {
   id: string; from_employee_id: string | null; to_employee_id: string | null; odometer_km: number;
   reason: string; reason_note: string | null; fuel_percent: number | null; submitted_at: string | null;

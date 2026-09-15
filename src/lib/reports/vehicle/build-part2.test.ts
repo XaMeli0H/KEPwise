@@ -323,7 +323,7 @@ describe("ключи досье есть в словаре", () => {
       return { ...c, tr: (key, params) => { used.add(key); return c.tr(key, params); } };
     };
     const data: VehicleDossierData = dossierFixture({
-      assignments: [{ id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-02-10T08:00:00Z", start_known: true }],
+      assignments: [{ id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-02-10T08:00:00Z", start_known: true, end_known: true }],
       handovers: [{ id: "h1", from_employee_id: null, to_employee_id: "b", odometer_km: 1000, reason: "accident", reason_note: "x", fuel_percent: 50, submitted_at: "2026-05-01T08:00:00Z" }],
       handoverSignatures: [{ id: "hs1", parent_id: "h1", role: "to", signer_employee_id: "b", signature_path: "b.png", signed_at: "2026-05-01T08:00:00Z" }],
       inspections: [{ id: "i1", status: "submitted", created_at: "2026-06-01T08:00:00Z", submitted_at: null }],
@@ -373,8 +373,8 @@ describe("фиксы раунда 1 (задача 10)", () => {
     const data = dossierFixture({
       vehicle: { ...dossierFixture().vehicle, assigned_employee_id: "a" },
       assignments: [
-        { id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-02-10T08:00:00Z", start_known: true },
-        { id: "2", employee_id: "a", assigned_at: "2026-06-01T08:00:00Z", released_at: null, start_known: true },
+        { id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-02-10T08:00:00Z", start_known: true, end_known: true },
+        { id: "2", employee_id: "a", assigned_at: "2026-06-01T08:00:00Z", released_at: null, start_known: true, end_known: true },
       ],
     });
     const { document } = buildVehicleDossier(data, { ...base, period: { from: "2026-06-01", to: null }, sections: ["timeline", "drivers"] }, ctxFixture());
@@ -437,8 +437,8 @@ describe("фиксы раунда 1 (задача 10)", () => {
   it("хронология: передача и смена закрепления в ту же минуту — одна строка; раздел водителей закрепления сохраняет", () => {
     const data = dossierFixture({
       assignments: [
-        { id: "1", employee_id: "a", assigned_at: "2026-03-01T08:00:00Z", released_at: "2026-05-01T08:00:20Z", start_known: true },
-        { id: "2", employee_id: "b", assigned_at: "2026-05-01T08:00:40Z", released_at: null, start_known: true },
+        { id: "1", employee_id: "a", assigned_at: "2026-03-01T08:00:00Z", released_at: "2026-05-01T08:00:20Z", start_known: true, end_known: true },
+        { id: "2", employee_id: "b", assigned_at: "2026-05-01T08:00:40Z", released_at: null, start_known: true, end_known: true },
       ],
       handovers: [{ id: "h1", from_employee_id: "a", to_employee_id: "b", odometer_km: 5000, reason: "scheduled", reason_note: null, fuel_percent: null, submitted_at: "2026-05-01T08:00:30Z" }],
     });
@@ -447,6 +447,17 @@ describe("фиксы раунда 1 (задача 10)", () => {
     expect(tl.items.map((i) => i.kindLabel)).toEqual(["rptEvAssigned", "handoverHistoryEntry"]);
     const { document } = buildVehicleDossier(data, p, ctxFixture());
     expect(rowsOf(document.sections.find((s) => s.id === "drivers")!)).toHaveLength(2);
+  });
+
+  it("хронология: конец без записи (end_known = false) — не событие, начало остаётся", () => {
+    const data = dossierFixture({
+      assignments: [{ id: "1", employee_id: "a", assigned_at: "2026-03-01T08:00:00Z", released_at: "2026-09-16T12:00:00Z", start_known: true, end_known: false }],
+    });
+    const tl = buildTimeline(data, { ...base, sections: ["timeline"] as VehicleSectionId[] }, ctxFixture()).blocks[0] as unknown as { items: { kindLabel: string }[] };
+    expect(tl.items.map((i) => i.kindLabel)).toEqual(["rptEvAssigned"]);
+    const known = dossierFixture({ assignments: [{ ...data.assignments[0], end_known: true }] });
+    const tl2 = buildTimeline(known, { ...base, sections: ["timeline"] as VehicleSectionId[] }, ctxFixture()).blocks[0] as unknown as { items: { kindLabel: string }[] };
+    expect(tl2.items.map((i) => i.kindLabel)).toEqual(["rptEvAssigned", "rptEvReleased"]);
   });
 
   it("хронология: осмотр печатается тем же моментом, по которому сортируется", () => {

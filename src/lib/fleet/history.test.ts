@@ -16,7 +16,7 @@ const authorOf = (id: unknown) => (id === "u1" ? "Admin" : undefined);
 describe("assignmentEvents", () => {
   it("открытая запись с неизвестным началом — одна строка, «начало не записано» вместо даты", () => {
     const rows: AssignmentRow[] = [
-      { employee_id: "e1", assigned_at: "2026-09-16T10:00:00Z", released_at: null, assigned_by: null, start_known: false },
+      { employee_id: "e1", assigned_at: "2026-09-16T10:00:00Z", released_at: null, assigned_by: null, start_known: false, end_known: true },
     ];
     const ev = assignmentEvents(rows, names, authorOf, "ru");
     expect(ev).toHaveLength(1);
@@ -28,7 +28,7 @@ describe("assignmentEvents", () => {
 
   it("известное начало и закрытая запись — даты как раньше, автор подставлен", () => {
     const rows: AssignmentRow[] = [
-      { employee_id: "e2", assigned_at: "2026-03-01T08:00:00Z", released_at: "2026-05-02T09:00:00Z", assigned_by: "u1", start_known: true },
+      { employee_id: "e2", assigned_at: "2026-03-01T08:00:00Z", released_at: "2026-05-02T09:00:00Z", assigned_by: "u1", start_known: true, end_known: true },
     ];
     const [ev] = assignmentEvents(rows, names, authorOf, "de");
     expect(ev.date).toBe("2026-03-01");
@@ -38,11 +38,20 @@ describe("assignmentEvents", () => {
 
   it("неизвестный сотрудник — прочерк, строк ровно по записям (без добавочной «сейчас»)", () => {
     const rows: AssignmentRow[] = [
-      { employee_id: "x", assigned_at: "2026-01-01T00:00:00Z", released_at: null, assigned_by: null, start_known: true },
+      { employee_id: "x", assigned_at: "2026-01-01T00:00:00Z", released_at: null, assigned_by: null, start_known: true, end_known: true },
     ];
     const ev = assignmentEvents(rows, names, authorOf, "en");
     expect(ev).toHaveLength(1);
     expect(ev[0].title.endsWith(": —")).toBe(true);
     expect(ev[0].detail).toBe(`2026-01-01 → ${t("en", "historyNow")}`);
+  });
+
+  it("конец не записан (end_known = false) — подпись вместо даты закрытия", () => {
+    const rows: AssignmentRow[] = [
+      { employee_id: "e2", assigned_at: "2026-03-01T08:00:00Z", released_at: "2026-09-16T12:00:00Z", assigned_by: null, start_known: true, end_known: false },
+    ];
+    const [ev] = assignmentEvents(rows, names, authorOf, "de");
+    expect(ev.detail).toBe(`2026-03-01 → ${t("de", "rptEndNotRecorded")}`);
+    expect(t("de", "rptEndNotRecorded")).toBe("Ende nicht erfasst");
   });
 });

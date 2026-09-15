@@ -47,12 +47,15 @@ export type AssignmentRow = {
   released_at: string | null;
   assigned_by: string | null;
   start_known: boolean | null;
+  end_known: boolean | null;
 };
 
 /**
  * Строки истории по записям закрепления. Запись, перенесённая миграцией 150 из
  * «текущего водителя» (start_known = false), честно пишет «начало не записано» вместо
- * даты вставки — это дата миграции, а не дата, когда водитель сел за руль.
+ * даты вставки — это дата миграции, а не дата, когда водитель сел за руль. Так же
+ * строка, закрытая чисткой 150 без записи о переезде (end_known = false), пишет
+ * «конец не записан» вместо даты закрытия.
  */
 export function assignmentEvents(
   rows: AssignmentRow[],
@@ -63,7 +66,9 @@ export function assignmentEvents(
   return rows.map((a) => {
     const name = nameById.get(a.employee_id as string) ?? "—";
     const from = a.start_known === false ? t(locale, "rptStartNotRecorded") : day(a.assigned_at);
-    const to = a.released_at ? day(a.released_at) : t(locale, "historyNow");
+    const to = a.released_at
+      ? a.end_known === false ? t(locale, "rptEndNotRecorded") : day(a.released_at)
+      : t(locale, "historyNow");
     return {
       sort: a.assigned_at,
       date: from,
@@ -94,7 +99,7 @@ export async function getVehicleHistory(
   const [assignments, statusEvents, inspections, damages, repairs, odo, employees, handovers] = await Promise.all([
     supabase
       .from("vehicle_assignments")
-      .select("employee_id, assigned_at, released_at, assigned_by, start_known")
+      .select("employee_id, assigned_at, released_at, assigned_by, start_known, end_known")
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId)
       .order("assigned_at", { ascending: false }),

@@ -23,7 +23,9 @@ export function assignmentsInPeriod(data: VehicleDossierData, params: DossierPar
   return data.assignments
     // Начало не записано — неизвестно, а не «с даты записи»: assigned_at у такой строки —
     // момент заплаты истории, и закрепление иначе выпало бы из периода до неё.
-    .filter((a) => stateIntersects(a.start_known ? ctx.day(a.assigned_at) : null, ctx.day(a.released_at), params.period))
+    // Конец не записан (end_known = false, чистка 150) — так же неизвестен: released_at
+    // у такой строки — момент миграции, а не день, когда водитель слез с машины.
+    .filter((a) => stateIntersects(a.start_known ? ctx.day(a.assigned_at) : null, a.end_known ? ctx.day(a.released_at) : null, params.period))
     .sort((a, b) => Date.parse(a.assigned_at) - Date.parse(b.assigned_at));
 }
 
@@ -53,7 +55,7 @@ export function buildDrivers(data: VehicleDossierData, params: DossierParams, ct
   const assignmentRows: string[][] = rows.map((a, i) => [
     ctx.people.name(a.employee_id),
     a.start_known ? ctx.date(a.assigned_at) : ctx.tr("rptStartNotRecorded"),
-    a.released_at ? ctx.date(a.released_at) : ctx.tr("ongoing"),
+    a.released_at ? (a.end_known ? ctx.date(a.released_at) : ctx.tr("rptEndNotRecorded")) : ctx.tr("ongoing"),
     overlaps[i] ? ctx.tr("rptOverlap") : "",
   ]);
   if (virtualId) assignmentRows.push([ctx.people.name(virtualId), ctx.tr("rptStartNotRecorded"), ctx.tr("ongoing"), ""]);

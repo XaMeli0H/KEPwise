@@ -40,12 +40,12 @@ export function buildTimeline(data: VehicleDossierData, params: DossierParams, c
   const coveredByHandover = (employeeId: string, at: string) =>
     submitted.some((h) => minute(h.submitted_at!) === minute(at) && (h.from_employee_id === employeeId || h.to_employee_id === employeeId));
 
-  // Закрепления: начало без записи — не событие (дата неизвестна).
+  // Закрепления: начало или конец без записи — не событие (дата неизвестна).
   for (const a of data.assignments) {
     if (a.start_known && !coveredByHandover(a.employee_id, a.assigned_at)) {
       add(a.assigned_at, () => ({ kindLabel: ctx.tr("rptEvAssigned"), text: ctx.people.name(a.employee_id) }));
     }
-    if (a.released_at && !coveredByHandover(a.employee_id, a.released_at)) {
+    if (a.released_at && a.end_known && !coveredByHandover(a.employee_id, a.released_at)) {
       add(a.released_at, () => ({ kindLabel: ctx.tr("rptEvReleased"), text: ctx.people.name(a.employee_id) }));
     }
   }

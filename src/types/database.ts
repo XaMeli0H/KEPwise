@@ -590,6 +590,7 @@ export interface VehicleAssignment {
   assigned_by: string;
   comment: string;
   start_known: boolean;
+  end_known: boolean;
 }
 
 export type VehicleTaskStatus = "open" | "done";

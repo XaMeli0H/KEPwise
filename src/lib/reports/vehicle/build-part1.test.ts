@@ -97,7 +97,7 @@ describe("сводка", () => {
     const data = dossierFixture({
       vehicle: { ...dossierFixture().vehicle, status: "active", assigned_employee_id: "a", organization_id: "org2" },
       statusEvents: [{ previous_status: "active", new_status: "in_maintenance", event_type: "status_change", created_at: "2026-07-01T08:00:00Z" }, { previous_status: "in_maintenance", new_status: "active", event_type: "status_change", created_at: "2026-09-01T08:00:00Z" }],
-      assignments: [{ id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-08-31T17:00:00Z", start_known: true }, { id: "2", employee_id: "a", assigned_at: "2026-09-01T08:00:00Z", released_at: null, start_known: true }],
+      assignments: [{ id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-08-31T17:00:00Z", start_known: true, end_known: true }, { id: "2", employee_id: "a", assigned_at: "2026-09-01T08:00:00Z", released_at: null, start_known: true, end_known: true }],
       moves: [{ created_at: "2026-09-05T10:00:00Z", from: "org1", to: "org2" }],
       odometer: [{ odometer: 70000, recorded_at: "2026-07-15T08:00:00Z", source: "manual" }, { odometer: 71000, recorded_at: "2026-08-02T08:00:00Z", source: "manual" }, { odometer: 84000, recorded_at: "2026-09-10T08:00:00Z", source: "manual" }],
       documents: [{ doc_type: "tuv_hu", number: null, issued_on: "2025-05-01", expires_on: "2027-05-01", file_path: null }],
@@ -117,8 +117,8 @@ describe("сводка", () => {
 
 describe("водители", () => {
   const assignments = [
-    { id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-06-30T17:00:00Z", start_known: true },
-    { id: "2", employee_id: "a", assigned_at: "2026-09-15T00:00:00Z", released_at: null, start_known: false },
+    { id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-06-30T17:00:00Z", start_known: true, end_known: true },
+    { id: "2", employee_id: "a", assigned_at: "2026-09-15T00:00:00Z", released_at: null, start_known: false, end_known: true },
   ];
   it("без галочки имён — «Водитель N», начало не записано подписано", () => {
     const sec = buildDrivers(dossierFixture({ assignments }), { ...base, sections: ["drivers"] }, ctxFixture(false)).section;
@@ -127,10 +127,29 @@ describe("водители", () => {
     expect(table && table.kind === "table" ? table.rows[1][1] : null).toBe("rptStartNotRecorded");
     expect(sec.personal).toBe(true);
   });
+  it("конец не записан (end_known = false, чистка 150): вместо даты — подпись, конец в периоде неизвестен", () => {
+    const closedByCleanup = [{ id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-09-16T12:00:00Z", start_known: true, end_known: false }];
+    const late = { ...base, sections: ["drivers" as const], period: { from: "2026-10-01", to: "2026-10-31" } };
+    const sec = buildDrivers(dossierFixture({ assignments: closedByCleanup }), late, ctxFixture(true)).section;
+    const table = sec.blocks.find((b) => b.kind === "table");
+    expect(table && table.kind === "table" ? table.rows[0].slice(1, 3) : null).toEqual(["2026-01-10", "rptEndNotRecorded"]);
+    // Тот же конец, но записанный, — в октябрьский период не попадает.
+    const known = buildDrivers(dossierFixture({ assignments: [{ ...closedByCleanup[0], end_known: true }] }), late, ctxFixture(true)).section;
+    expect(known.blocks.some((b) => b.kind === "table")).toBe(false);
+  });
+  it("водитель на дату в сводке по-прежнему считается по released_at и при end_known = false", () => {
+    const data = dossierFixture({
+      vehicle: { ...dossierFixture().vehicle, assigned_employee_id: null },
+      assignments: [{ id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-03-01T08:00:00Z", start_known: true, end_known: false }],
+    });
+    const fact = (to: string) => buildSummary(data, { ...base, period: { from: null, to } }, ctxFixture(true)).facts.find((f) => f.label === "driver")?.value;
+    expect(fact("2026-02-01")).toBe("Petru Ionescu");
+    expect(fact("2026-04-01")).not.toBe("Petru Ionescu");
+  });
   it("пересекающиеся закрепления помечены", () => {
     const overlap = [
-      { id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: null, start_known: true },
-      { id: "2", employee_id: "a", assigned_at: "2026-03-01T08:00:00Z", released_at: null, start_known: true },
+      { id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: null, start_known: true, end_known: true },
+      { id: "2", employee_id: "a", assigned_at: "2026-03-01T08:00:00Z", released_at: null, start_known: true, end_known: true },
     ];
     const sec = buildDrivers(dossierFixture({ assignments: overlap }), { ...base, sections: ["drivers"] }, ctxFixture(true)).section;
     const t = sec.blocks.find((b) => b.kind === "table");
@@ -138,14 +157,14 @@ describe("водители", () => {
   });
   it("смена водителя в ту же минуту — не пересечение", () => {
     const seq = [
-      { id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-03-01T08:00:00Z", start_known: true },
-      { id: "2", employee_id: "a", assigned_at: "2026-03-01T08:00:00Z", released_at: null, start_known: true },
+      { id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-03-01T08:00:00Z", start_known: true, end_known: true },
+      { id: "2", employee_id: "a", assigned_at: "2026-03-01T08:00:00Z", released_at: null, start_known: true, end_known: true },
     ];
     const sec = buildDrivers(dossierFixture({ assignments: seq }), { ...base, sections: ["drivers"] }, ctxFixture(true)).section;
     expect(JSON.stringify(sec)).not.toContain("rptOverlap");
   });
   it("удалённый по ст. 17 — обезличен при любой галочке", () => {
-    const sec = buildDrivers(dossierFixture({ assignments: [{ id: "1", employee_id: "x", assigned_at: "2026-01-01T00:00:00Z", released_at: null, start_known: true }] }), { ...base, sections: ["drivers"] }, ctxFixture(true)).section;
+    const sec = buildDrivers(dossierFixture({ assignments: [{ id: "1", employee_id: "x", assigned_at: "2026-01-01T00:00:00Z", released_at: null, start_known: true, end_known: true }] }), { ...base, sections: ["drivers"] }, ctxFixture(true)).section;
     const t = sec.blocks.find((b) => b.kind === "table");
     expect(t && t.kind === "table" ? t.rows[0][0] : null).toBe("сотрудник удалён");
   });
@@ -282,7 +301,7 @@ describe("ключи построителей части 1 есть в слов�
     };
     const data: VehicleDossierData = dossierFixture({
       vehicle: { ...dossierFixture().vehicle, is_archived: true, archived_at: "2026-09-01T08:00:00Z", assigned_employee_id: "a" },
-      assignments: [{ id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: null, start_known: false }, { id: "2", employee_id: "a", assigned_at: "2026-03-01T08:00:00Z", released_at: "2026-04-01T08:00:00Z", start_known: true }],
+      assignments: [{ id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: null, start_known: false, end_known: true }, { id: "2", employee_id: "a", assigned_at: "2026-03-01T08:00:00Z", released_at: "2026-04-01T08:00:00Z", start_known: true, end_known: true }],
       handovers: ["scheduled", "accident", "breakdown", "reassignment", "other", "archive_replacement"].map((reason, i) => ({ id: `h${i}`, from_employee_id: "a", to_employee_id: "b", odometer_km: 1000 + i, reason, reason_note: "x", fuel_percent: 50, submitted_at: "2026-05-01T08:00:00Z" })),
       inspections: ["ours", "third_party", "unknown"].map((_, i) => ({ id: `i${i}`, status: "submitted", created_at: "2026-07-28T10:00:00Z", submitted_at: null })),
       completions: (["ours", "third_party", "unknown"] as const).map((fault, i) => ({ inspection_id: `i${i}`, fault, culprit_employee_id: "a", other_party_name: "M", other_party_plate: "P", other_party_insurer: "I", repair_cost_estimate: 10 })),
@@ -346,7 +365,7 @@ describe("фиксы раунда 1", () => {
 
   it("водители: у таблиц есть заголовки", () => {
     const d = dossierFixture({
-      assignments: [{ id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: null, start_known: true }],
+      assignments: [{ id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: null, start_known: true, end_known: true }],
       handovers: [{ id: "h1", from_employee_id: "b", to_employee_id: "a", odometer_km: 1000, reason: "scheduled", reason_note: null, fuel_percent: 80, submitted_at: "2026-05-01T08:00:00Z" }],
     });
     const titles = buildDrivers(d, { ...base, sections: ["drivers"] }, ctxFixture()).section.blocks.map((b) => (b.kind === "table" ? b.title : undefined));
@@ -378,7 +397,7 @@ describe("фиксы раунда 1", () => {
   });
 
   it("закрепление без записанного начала попадает в более ранний период", () => {
-    const d = dossierFixture({ assignments: [{ id: "1", employee_id: "a", assigned_at: "2026-09-15T00:00:00Z", released_at: null, start_known: false }] });
+    const d = dossierFixture({ assignments: [{ id: "1", employee_id: "a", assigned_at: "2026-09-15T00:00:00Z", released_at: null, start_known: false, end_known: true }] });
     const t = buildDrivers(d, { ...base, period: { from: "2026-03-01", to: "2026-03-31" }, sections: ["drivers"] }, ctxFixture()).section.blocks.find((b) => b.kind === "table");
     expect(t && t.kind === "table" ? t.rows : []).toEqual([["Водитель 1", "rptStartNotRecorded", "ongoing", ""]]);
   });
