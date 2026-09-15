@@ -12,11 +12,23 @@
 -- Функции переписаны целиком: move_vehicle_to_location — из 132,
 -- move_employee_to_location — из 135 (последние определения); изменены только
 -- места, помеченные «150». Права на функции (132) create or replace сохраняет.
+--
+-- Бакет report-exports: досье машины с фото весит больше лимита ответа функции,
+-- поэтому файл кладётся в Storage, а человек получает подписанную ссылку. Отдельно
+-- от reports (046) намеренно: там снимки хэш-журнала — неизменяемые улики, читаемые
+-- участниками организации; досье же временное, пишет, подписывает и удаляет через
+-- 24 ч только route handler сервисным ключом после гарда. Политик на storage.objects
+-- для authenticated/anon у бакета нет.
 begin;
 set local lock_timeout = '5s';
 
 alter table public.vehicle_assignments
   add column if not exists start_known boolean not null default true;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('report-exports', 'report-exports', false, 104857600,
+        array['application/pdf', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
+on conflict (id) do nothing;
 
 comment on column public.vehicle_assignments.start_known is
   'false — строка заведена миграцией 150 для водителя, закреплённого без записи истории (импорт, сид); assigned_at тогда момент миграции, а не реальное начало.';
@@ -252,20 +264,37 @@ update public.vehicle_assignments a
    and (v.assigned_employee_id is distinct from a.employee_id);
 
 -- 2. Машина с водителем без открытой строки: завести «начало не записано».
---    assigned_by — владелец компании машины (not null, auth.users): первый по дате
---    владелец среди локаций компании. Машина компании без владельца строку не получит.
-insert into public.vehicle_assignments (organization_id, vehicle_id, employee_id, assigned_at, assigned_by, comment, start_known)
-select v.organization_id, v.id, v.assigned_employee_id, now(), o.user_id, 'Миграция 150: начало не записано', false
+--    assigned_by not null (auth.users) — берём владельца компании машины (первый по
+--    дате среди её локаций), а без владельца — самого раннего активного админа
+--    (module_access.admin = 'edit'). Нет ни того, ни другого — машину пропускаем
+--    и сообщаем числом в notice.
+create temp table m150_candidates on commit drop as
+select v.organization_id, v.id as vehicle_id, v.assigned_employee_id as employee_id, o.user_id
   from public.vehicles v
   join public.organizations org on org.id = v.organization_id
-  join lateral (
+  left join lateral (
     select m.user_id from public.organization_members m
      where m.organization_id in (select public.company_org_ids(coalesce(org.parent_id, org.id)))
-       and m.is_owner
-     order by m.created_at limit 1
+       and (m.is_owner or (m.is_active and m.module_access ->> 'admin' = 'edit'))
+     order by m.is_owner desc, m.created_at
+     limit 1
   ) o on true
  where v.assigned_employee_id is not null
    and not exists (select 1 from public.vehicle_assignments a
                     where a.vehicle_id = v.id and a.released_at is null);
+
+do $$
+declare v_skipped integer;
+begin
+  select count(*) into v_skipped from m150_candidates where user_id is null;
+  if v_skipped > 0 then
+    raise notice 'Миграция 150: пропущено машин без владельца и активного админа компании: %', v_skipped;
+  end if;
+end $$;
+
+insert into public.vehicle_assignments (organization_id, vehicle_id, employee_id, assigned_at, assigned_by, comment, start_known)
+select organization_id, vehicle_id, employee_id, now(), user_id, 'Миграция 150: начало не записано', false
+  from m150_candidates
+ where user_id is not null;
 
 commit;
