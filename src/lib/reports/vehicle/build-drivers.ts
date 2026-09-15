@@ -23,9 +23,10 @@ export function assignmentsInPeriod(data: VehicleDossierData, params: DossierPar
   return data.assignments
     // Начало не записано — неизвестно, а не «с даты записи»: assigned_at у такой строки —
     // момент заплаты истории, и закрепление иначе выпало бы из периода до неё.
-    // Конец не записан (end_known = false, чистка 150) — так же неизвестен: released_at
-    // у такой строки — момент миграции, а не день, когда водитель слез с машины.
-    .filter((a) => stateIntersects(a.start_known ? ctx.day(a.assigned_at) : null, a.end_known ? ctx.day(a.released_at) : null, params.period))
+    // Конец не записан (end_known = false, чистка 150) — всё равно жёсткая верхняя
+    // граница: чистка закрывает строку, только если водитель на момент миграции уже не
+    // за машиной. Точный день неизвестен, поэтому меняется лишь подпись, не период.
+    .filter((a) => stateIntersects(a.start_known ? ctx.day(a.assigned_at) : null, ctx.day(a.released_at), params.period))
     .sort((a, b) => Date.parse(a.assigned_at) - Date.parse(b.assigned_at));
 }
 

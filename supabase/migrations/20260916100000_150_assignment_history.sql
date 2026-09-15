@@ -380,7 +380,9 @@ with ends as (
                    select coalesce(o.parent_id, o.id) from public.organizations o where o.id = a.organization_id)))
              and l.entity_type = 'vehicle' and l.entity_id = a.vehicle_id
              and l.action = 'moved_location'
-             and (l.payload ->> 'driver_unassigned')::boolean
+             -- Сравнение jsonb, а не приведение: небулево значение в журнале не должно
+             -- ронять миграцию — такая запись просто не в счёт.
+             and l.payload -> 'driver_unassigned' = 'true'::jsonb
              and l.created_at >= a.assigned_at) as moved_at
     from public.vehicle_assignments a
     join public.vehicles v on v.id = a.vehicle_id

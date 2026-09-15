@@ -127,15 +127,22 @@ describe("водители", () => {
     expect(table && table.kind === "table" ? table.rows[1][1] : null).toBe("rptStartNotRecorded");
     expect(sec.personal).toBe(true);
   });
-  it("конец не записан (end_known = false, чистка 150): вместо даты — подпись, конец в периоде неизвестен", () => {
+  it("конец не записан (end_known = false, чистка 150): подпись вместо даты, но released_at — жёсткая граница периода", () => {
     const closedByCleanup = [{ id: "1", employee_id: "b", assigned_at: "2026-01-10T08:00:00Z", released_at: "2026-09-16T12:00:00Z", start_known: true, end_known: false }];
-    const late = { ...base, sections: ["drivers" as const], period: { from: "2026-10-01", to: "2026-10-31" } };
-    const sec = buildDrivers(dossierFixture({ assignments: closedByCleanup }), late, ctxFixture(true)).section;
-    const table = sec.blocks.find((b) => b.kind === "table");
-    expect(table && table.kind === "table" ? table.rows[0].slice(1, 3) : null).toEqual(["2026-01-10", "rptEndNotRecorded"]);
-    // Тот же конец, но записанный, — в октябрьский период не попадает.
-    const known = buildDrivers(dossierFixture({ assignments: [{ ...closedByCleanup[0], end_known: true }] }), late, ctxFixture(true)).section;
-    expect(known.blocks.some((b) => b.kind === "table")).toBe(false);
+    const period = (from: string, to: string) => ({ ...base, sections: ["drivers" as const], period: { from, to } });
+    // Сентябрь содержит released_at — строка есть, с подписью вместо даты.
+    const sep = buildDrivers(dossierFixture({ assignments: closedByCleanup }), period("2026-09-01", "2026-09-30"), ctxFixture(true)).section;
+    const table = sep.blocks.find((b) => b.kind === "table");
+    expect(table && table.kind === "table" ? table.rows.map((r) => r.slice(1, 3)) : null).toEqual([["2026-01-10", "rptEndNotRecorded"]]);
+    expect(buildSummary(dossierFixture({ assignments: closedByCleanup }), period("2026-09-01", "2026-09-30"), ctxFixture(true)).tiles.find((t) => t.label === "rptTileDrivers")?.value).toBe(ctxFixture(true).number(1));
+    // Октябрь и позже — после released_at: строки нет.
+    for (const [from, to] of [["2026-10-01", "2026-10-31"], ["2030-01-01", "2030-12-31"]]) {
+      const later = buildDrivers(dossierFixture({ assignments: closedByCleanup }), period(from, to), ctxFixture(true)).section;
+      expect(later.blocks.some((b) => b.kind === "table")).toBe(false);
+      // Плитка «Водители» берёт тот же assignmentsInPeriod — строка вне периода не считается.
+      const tile = buildSummary(dossierFixture({ assignments: closedByCleanup }), period(from, to), ctxFixture(true)).tiles.find((t) => t.label === "rptTileDrivers");
+      expect(tile?.value).toBe(ctxFixture(true).number(0));
+    }
   });
   it("водитель на дату в сводке по-прежнему считается по released_at и при end_known = false", () => {
     const data = dossierFixture({
