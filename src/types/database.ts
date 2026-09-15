@@ -577,6 +577,21 @@ export interface VehicleDocument {
   updated_at: string;
 }
 
+// История закреплений водителя за машиной (vehicle_assignments). released_at null —
+// закрепление открыто. start_known = false — строка заведена миграцией 150 без
+// реального начала: assigned_at тогда момент миграции, досье так и подписывает.
+export interface VehicleAssignment {
+  id: string;
+  organization_id: string;
+  vehicle_id: string;
+  employee_id: string;
+  assigned_at: string;
+  released_at: string | null;
+  assigned_by: string;
+  comment: string;
+  start_known: boolean;
+}
+
 export type VehicleTaskStatus = "open" | "done";
 export type VehicleTaskType =
   | "tires"
