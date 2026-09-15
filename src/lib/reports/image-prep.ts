@@ -4,7 +4,11 @@
 import sharp from "sharp";
 import type { ImageRequest } from "@/lib/reports/vehicle/context";
 
-/** Больше фото в одно досье не вшиваем: «показано N из M». Эскизы и подписи не считаются. */
+/**
+ * Больше фото в одно досье не вшиваем: «показано N из M». Эскизы и подписи не считаются.
+ * Не поднимать между делом: все фото держатся в памяти до рендера PDF — на лимите это
+ * ~60 MB уменьшенных JPEG плюс исходники в загрузке, в серверной функции Vercel.
+ */
 export const MAX_PHOTOS = 200;
 
 /** Фото в досье: длинная сторона ≤ 1200 px, JPEG 70 % (спек § 7). rotate() — по EXIF. */
@@ -49,14 +53,25 @@ export function pickPhotos(requests: ImageRequest[]): { allowed: Set<string>; to
   return { allowed: new Set(photos.slice(0, MAX_PHOTOS).map((p) => p.key)), total: photos.length };
 }
 
-/** map с не более чем `limit` задачами одновременно; результаты — в порядке входа. */
-export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
+/**
+ * map с не более чем `limit` задачами одновременно; результаты — в порядке входа.
+ * Отказ fn не рвёт остальные задачи: на его месте — `{ ok: false, error }`.
+ */
+export async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<({ ok: true; value: R } | { ok: false; error: unknown })[]> {
+  const results = new Array<{ ok: true; value: R } | { ok: false; error: unknown }>(items.length);
   let next = 0;
   const worker = async () => {
     while (next < items.length) {
       const i = next++;
-      results[i] = await fn(items[i], i);
+      try {
+        results[i] = { ok: true, value: await fn(items[i], i) };
+      } catch (error) {
+        results[i] = { ok: false, error };
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));

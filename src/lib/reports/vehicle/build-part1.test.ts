@@ -6,6 +6,7 @@ import { buildSummary } from "./build-summary";
 import { buildDrivers } from "./build-drivers";
 import { buildDamage } from "./build-damage";
 import { buildOdometer } from "./build-odometer";
+import { sketchMarks } from "./sketch-marks";
 import { emptyReason, makeContext, type BuildContext } from "./context";
 import { fuelConsumption } from "./fuel";
 import type { DossierParams } from "./params";
@@ -205,6 +206,36 @@ describe("повреждения", () => {
     });
     const s = JSON.stringify(buildDamage(d, { ...base, sections: ["damage"] }, ctxFixture()).section);
     for (const part of ["dmgFaultThird", "hash-i1", "hash-dr1", "damageTypeDent", "rptSeverityMedium", "viewRear", "Водитель 1"]) expect(s).toContain(part);
+  });
+  it("колонка «№» таблицы совпадает с номером метки на эскизе", () => {
+    const many = [
+      { ...marks[0], id: "a1", view: "front" },
+      { ...marks[0], id: "b1", inspection_id: "i2", view: "rear" },
+      { ...marks[0], id: "a2", view: "rear" },
+      { ...marks[0], id: "a3", view: "front", mark_kind: "line", points: [{ x: 1, y: 1 }, { x: 5, y: 5 }] },
+      { ...marks[0], id: "b2", inspection_id: "i2", view: "left" },
+    ];
+    const insp2 = [...inspections, { id: "i2", status: "submitted", created_at: "2026-07-29T10:00:00Z", submitted_at: "2026-07-29T11:00:00Z" }];
+    const d = dossierFixture({ inspections: insp2, completions, marks: many });
+    const { section } = buildDamage(d, { ...base, attachments: "sketches", sections: ["damage"] }, ctxFixture());
+    const tables = section.blocks.filter((b) => b.kind === "table" && b.columns[0] === "rptColMarkNo");
+    expect(tables).toHaveLength(2);
+    const tableNo = new Map<string, string>();
+    const perInspection = [many.filter((m) => m.inspection_id === "i1"), many.filter((m) => m.inspection_id === "i2")];
+    tables.forEach((t, ti) => {
+      if (t.kind !== "table") return;
+      t.rows.forEach((row, ri) => tableNo.set(perInspection[ti][ri].id, String(row[0])));
+    });
+    const sketch = new Map<string, string>();
+    for (const view of ["front", "rear", "left"]) {
+      for (const insp of ["i1", "i2"]) {
+        const ids = many.filter((m) => m.inspection_id === insp && m.view === view).map((m) => m.id);
+        const nums = sketchMarks(d.marks, ids);
+        ids.forEach((id, k) => sketch.set(id, String(nums[k].num)));
+      }
+    }
+    expect(Object.fromEntries(tableNo)).toEqual({ a1: "1", a2: "2", a3: "3", b1: "1", b2: "2" });
+    expect(Object.fromEntries(sketch)).toEqual(Object.fromEntries(tableNo));
   });
   it("осмотров нет в периоде — «за период записей нет»", () => {
     const { section } = buildDamage(dossierFixture({ inspections, completions, marks }), { ...base, period: { from: "2026-09-01", to: "2026-09-30" }, sections: ["damage"] }, ctxFixture());

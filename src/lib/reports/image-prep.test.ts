@@ -108,7 +108,15 @@ describe("ограниченная параллельность", () => {
       return n * 2;
     });
     expect(peak).toBe(6);
-    expect(out).toEqual(Array.from({ length: 20 }, (_, i) => i * 2));
+    expect(out).toEqual(Array.from({ length: 20 }, (_, i) => ({ ok: true, value: i * 2 })));
+  });
+  it("отказ одной задачи не рвёт остальные и не бросает", async () => {
+    const boom = new Error("boom");
+    const out = await mapLimit([1, 2, 3, 4], 2, async (n) => {
+      if (n === 2) throw boom;
+      return n;
+    });
+    expect(out).toEqual([{ ok: true, value: 1 }, { ok: false, error: boom }, { ok: true, value: 3 }, { ok: true, value: 4 }]);
   });
   it("пустой вход — пустой результат", async () => {
     expect(await mapLimit([], 6, async (x: number) => x)).toEqual([]);

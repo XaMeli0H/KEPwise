@@ -9,6 +9,7 @@ import type { DamageType, VehicleView } from "@/types/vehicle-inspection";
 import { emptyBlock, emptyReason, sectionShell, type BuildContext, type ImageRequest } from "./context";
 import type { DamageInspectionRow, DamageMarkRow, DamageRepairRow, VehicleDossierData } from "./data";
 import type { DossierParams } from "./params";
+import { markNumbers } from "./mark-numbers";
 
 export type { ImageRequest } from "./context";
 
@@ -77,6 +78,8 @@ export function buildDamage(data: VehicleDossierData, params: DossierParams, ctx
   const nr = ctx.tr("rptNotRecorded");
   const showMoney = params.sections.includes("repairs");
   const printedRepairs = new Set<string>();
+  // Номер строки = номер метки на эскизе (одно правило — markNumbers).
+  const numbers = markNumbers(data.marks);
   const blocks: ReportBlock[] = [];
   for (const insp of shown) {
     const done = data.completions.find((c) => c.inspection_id === insp.id);
@@ -102,8 +105,9 @@ export function buildDamage(data: VehicleDossierData, params: DossierParams, ctx
     if (marks.length) {
       blocks.push({
         kind: "table",
-        columns: ["rptColView", "rptColZone", "rptColDamageType", "rptColSeverity", "rptColComment"].map((k) => ctx.tr(k)),
+        columns: ["rptColMarkNo", "rptColView", "rptColZone", "rptColDamageType", "rptColSeverity", "rptColComment"].map((k) => ctx.tr(k)),
         rows: marks.map((m) => [
+          String(numbers.get(m.id) ?? ""),
           viewLabel(ctx, m.view),
           zoneText(ctx, m),
           m.damage_type && DAMAGE_TYPE_LABEL_KEYS[m.damage_type as DamageType] ? ctx.tr(DAMAGE_TYPE_LABEL_KEYS[m.damage_type as DamageType]) : "—",

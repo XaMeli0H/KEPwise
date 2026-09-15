@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    rptColMarkNo: "Nr.",
     rptOverdueSince: "überfällig seit {date}",
     rptAsOfToday: "Stand heute",
     rptColPer100Kwh: "kWh / 100 km",
@@ -2153,6 +2154,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    rptColMarkNo: "№",
     rptOverdueSince: "просрочено с {date}",
     rptAsOfToday: "на сегодня",
     rptColPer100Kwh: "кВт·ч на 100 км",
@@ -4257,6 +4259,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    rptColMarkNo: "Nr.",
     rptOverdueSince: "depășit din {date}",
     rptAsOfToday: "situația de azi",
     rptColPer100Kwh: "kWh / 100 km",
@@ -6361,6 +6364,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    rptColMarkNo: "No.",
     rptOverdueSince: "overdue since {date}",
     rptAsOfToday: "as of today",
     rptColPer100Kwh: "kWh / 100 km",
@@ -8465,6 +8469,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    rptColMarkNo: "No.",
     rptOverdueSince: "{date} tarihinden beri gecikmiş",
     rptAsOfToday: "bugün itibarıyla",
     rptColPer100Kwh: "kWh / 100 km",
@@ -10569,6 +10574,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    rptColMarkNo: "Nr",
     rptOverdueSince: "przekroczono od {date}",
     rptAsOfToday: "stan na dziś",
     rptColPer100Kwh: "kWh / 100 km",

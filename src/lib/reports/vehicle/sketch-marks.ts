@@ -3,6 +3,7 @@
 // ронять эскиз, а неизвестный вид — рисовать чужую схему.
 import type { DamageMark, DamageSeverity, DamageType, MarkKind, SketchPoint, VehicleView } from "@/types/vehicle-inspection";
 import type { DamageMarkRow } from "./data";
+import { markNumbers } from "./mark-numbers";
 
 const VIEWS: readonly VehicleView[] = ["front", "rear", "left", "right", "top"];
 const MARK_KINDS: readonly MarkKind[] = ["zone", "point", "line", "stroke"];
@@ -30,18 +31,18 @@ function asPoints(value: unknown): SketchPoint[] | null {
 }
 
 /**
- * Метки одного эскиза с номерами. Номер — позиция метки среди ВСЕХ меток её осмотра
- * (порядок таблицы раздела повреждений и файл-отчёта осмотра), а не внутри вида:
- * «3» на эскизе = третья строка таблицы.
+ * Метки одного эскиза с номерами из markNumbers — того же правила, что у колонки «№»
+ * таблицы повреждений. `all` — НЕотфильтрованный data.marks, иначе номера съедут.
  */
 export function sketchMarks(all: DamageMarkRow[], markIds: string[]): { mark: DamageMark; num: number }[] {
   const wanted = new Set(markIds);
+  const numbers = markNumbers(all);
   const out: { mark: DamageMark; num: number }[] = [];
   for (const row of all) {
     if (!wanted.has(row.id)) continue;
     const view = asVehicleView(row.view);
     if (!view) continue;
-    const num = all.filter((m) => m.inspection_id === row.inspection_id).findIndex((m) => m.id === row.id) + 1;
+    const num = numbers.get(row.id) ?? 0;
     out.push({
       num,
       mark: {

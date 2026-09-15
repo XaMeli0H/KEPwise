@@ -75,6 +75,7 @@ describe("загрузка вложений досье", () => {
 
     expect(Object.keys(res.images).sort()).toEqual(["hsig:s1", "photo:m1", "sketch:i1:rear"]);
     expect(res.failed).toEqual(["hphoto:x", "hphoto:y"]);
+    expect(res.failedPhotos).toEqual(["hphoto:x", "hphoto:y"]);
     expect(stats.calls.some((c) => c.includes(FOREIGN))).toBe(false);
     expect(res).toMatchObject({ shownPhotos: 3, totalPhotos: 3 });
 
@@ -100,6 +101,8 @@ describe("загрузка вложений досье", () => {
     ], [mark("m1")]);
     expect(res.images).toEqual({});
     expect(res.failed).toEqual(["photo:a", "photo:b", "sig:c", "sketch:i1:bottom"]);
+    expect(res.failedPhotos).toEqual(["photo:a", "photo:b"]);
+    expect(res).toMatchObject({ shownPhotos: 2, totalPhotos: 2 });
   });
 
   it("лимит 200 по всем фото вместе: лишние не качаются, параллельно не больше 6", async () => {
@@ -118,7 +121,7 @@ describe("загрузка вложений досье", () => {
     }
     const { db, stats } = fakeDb(files);
     const res = await loadDossierImages(db, [ORG], requests, []);
-    expect(res).toMatchObject({ shownPhotos: 200, totalPhotos: 220, failed: [] });
+    expect(res).toMatchObject({ shownPhotos: 200, totalPhotos: 220, failed: [], failedPhotos: [] });
     expect(Object.keys(res.images)).toHaveLength(201);
     expect(res.images["hphoto:69"]).toBeDefined();
     expect(res.images["hphoto:70"]).toBeUndefined();
