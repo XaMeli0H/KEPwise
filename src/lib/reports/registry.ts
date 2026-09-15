@@ -22,9 +22,13 @@ export const REPORTS: ReportEntry[] = [
 ];
 
 export function visibleReports(session: SessionContext): ReportEntry[] {
-  if (canExportReports(session) || isAdmin(session)) return REPORTS;
-  if (session.isPlatformAdmin) return REPORTS; // наблюдатель: строки видны, выгрузка — только в сессии поддержки
-  return REPORTS.filter((r) => r.module !== null && hasModuleAccess(session, r.module));
+  // Наблюдатель провайдера: строки видны, выгрузка — только в сессии поддержки.
+  if (session.isPlatformAdmin && session.observerMode) return REPORTS;
+  if (canExportReports(session)) return REPORTS;
+  // Досье (module === null) — только по праву «Отчёты» (canExportReports). isAdmin и
+  // hasModuleAccess пропускают платформенного админа и в СВОЕЙ организации, где он
+  // обычный член (IS3): досье ему без «Отчётов» не показываем, выгрузки модулей — по праву модуля.
+  return REPORTS.filter((r) => r.module !== null && (isAdmin(session) || hasModuleAccess(session, r.module)));
 }
 
 export function showReportsHub(session: SessionContext): boolean {
@@ -43,15 +47,14 @@ export type ReportAvailability = "open" | "soon" | "support_only";
  *
  * - "soon" — обещанного экрана ещё нет (`soon` или пустой `href`); это сильнее
  *   наблюдателя — «скоро» не становится живой ссылкой ни при какой сессии.
- * - "support_only" — строка видна, но выгрузка закрыта: наблюдатель провайдера
- *   без открытой сессии поддержки (весь хаб — массовая выгрузка данных
- *   клиента, это не то же самое, что посмотреть экран), либо (запасной случай)
- *   право «Отчёты» не покрывает досье, а до этой строки всё равно дошли.
+ * - "support_only" — строка видна, но выгрузка закрыта: ТОЛЬКО наблюдатель провайдера
+ *   без открытой сессии поддержки (весь хаб — массовая выгрузка данных клиента,
+ *   это не то же самое, что посмотреть экран). Человек без права на досье строку
+ *   досье не получает вовсе — это решает visibleReports, а не пометка (IS3).
  * - "open" — обычная ссылка.
  */
 export function rowAvailability(session: SessionContext, row: ReportEntry): ReportAvailability {
   if (row.soon || !row.href) return "soon";
   if (session.isPlatformAdmin && session.observerMode && !session.supportMode) return "support_only";
-  if (row.module === null && !canExportReports(session)) return "support_only";
   return "open";
 }

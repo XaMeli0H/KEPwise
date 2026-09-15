@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { chooseExportReader } from "@/lib/auth/report-access";
 import { recordReportExport } from "@/lib/reports/audit-server";
 import { trackAction } from "@/lib/activity/track-server";
+import { REPORT_EXPORTED_ACTION } from "@/lib/activity/event-labels";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import type { SessionContext } from "@/types/database";
 
@@ -67,6 +68,6 @@ export async function beginReportExport(
   }
   // Статистика активности (спек § 9: действие — в справочнике). trackAction не кидает и
   // молчит для провайдера; журнал выгрузки уже записан, так что файл от неё не зависит.
-  await trackAction(session, "reportExported", "ok");
+  await trackAction(session, REPORT_EXPORTED_ACTION, "ok");
   return { ok: true, orgId: org.id, db: access.db, reader: access.reader };
 }

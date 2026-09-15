@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { describeEvent, ACTION_LABEL_KEYS } from "@/lib/activity/event-labels";
+import { describeEvent, ACTION_LABEL_KEYS, ACTION_NAME_CONSTANTS } from "@/lib/activity/event-labels";
 import { messages } from "@/lib/i18n/messages";
 
 describe("describeEvent", () => {
@@ -36,6 +36,44 @@ describe("describeEvent", () => {
   });
 });
 
+/**
+ * Имена действий из исходника: `trackAction(сессия, "имя"` и `deps.track(сессия, "имя"`
+ * (маршрут досье получает trackAction зависимостью). Вместо строки — константа из
+ * ACTION_NAME_CONSTANTS; незнакомый идентификатор возвращается как `?ИМЯ`, чтобы сторож
+ * упал, а не пропустил вызов молча.
+ */
+function trackedActionNames(src: string): string[] {
+  const out: string[] = [];
+  const re = /\b(?:trackAction|deps\.track)\(\s*[^,]+,\s*(?:"([A-Za-z][A-Za-z0-9_]*)"|([A-Za-z_][A-Za-z0-9_]*))/g;
+  for (const m of src.matchAll(re)) {
+    if (m[1]) out.push(m[1]);
+    else out.push(ACTION_NAME_CONSTANTS[m[2]] ?? `?${m[2]}`);
+  }
+  return out;
+}
+
+function sourceFiles(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) files.push(...sourceFiles(full));
+    else if (/\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry)) files.push(full);
+  }
+  return files;
+}
+
+describe("сторож имён действий", () => {
+  it("видит строку, константу и вызов через deps.track", () => {
+    expect(trackedActionNames('await trackAction(session, "recordOdometer", "ok")')).toEqual(["recordOdometer"]);
+    expect(trackedActionNames("await deps.track(session, REPORT_EXPORTED_ACTION, \"ok\")")).toEqual(["reportExported"]);
+    expect(trackedActionNames('await deps.track(session, "somethingNew", "ok")')).toEqual(["somethingNew"]);
+  });
+  it("неописанное имя и незнакомая константа не проходят проверку", () => {
+    const names = trackedActionNames('deps.track(s, "somethingNew", "ok"); trackAction(s, MYSTERY_ACTION, "ok")');
+    expect(names.filter((n) => !(n in ACTION_LABEL_KEYS))).toEqual(["somethingNew", "?MYSTERY_ACTION"]);
+  });
+});
+
 describe("справочник действий", () => {
   it("у каждого описания есть текст во всех локалях", () => {
     const missing: string[] = [];
@@ -50,19 +88,21 @@ describe("справочник действий", () => {
   it("каждое действие, которое пишет trackAction, описано словами", () => {
     // Иначе на экране владельца копится латиница вроде `replaceFuelCard`, и
     // статистику перестают читать. Имена собираем из кода, а не из памяти.
-    // src/lib/reports — общий вход выгрузок (beginReportExport) пишет reportExported
-    // не из server action, а из маршрутов; без этой папки сторож его не видел бы.
+    // src/lib/reports — выгрузки пишут reportExported не из server action, а из маршрутов:
+    // общий вход (export-db-server.ts) и досье машины во вложенной vehicle/ через
+    // deps.track. Обход рекурсивный — без него вызов досье сторож не видел (IS4).
     const names = new Set<string>();
+    const perFile = new Map<string, string[]>();
     for (const rel of ["src/lib/actions", "src/lib/reports"]) {
-      const dir = join(process.cwd(), rel);
-      for (const file of readdirSync(dir)) {
-        if (!file.endsWith(".ts") || file.endsWith(".test.ts")) continue;
-        const src = readFileSync(join(dir, file), "utf8");
-        for (const m of src.matchAll(/trackAction\(\s*[^,]+,\s*"([A-Za-z][A-Za-z0-9_]*)"/g)) {
-          names.add(m[1]);
-        }
+      for (const file of sourceFiles(join(process.cwd(), rel))) {
+        const found = trackedActionNames(readFileSync(file, "utf8"));
+        if (found.length) perFile.set(file.slice(process.cwd().length + 1), found);
+        for (const n of found) names.add(n);
       }
     }
+    // Оба входа выгрузок действительно найдены — иначе сторож проверял бы пустоту.
+    expect(perFile.get("src/lib/reports/export-db-server.ts")).toContain("reportExported");
+    expect(perFile.get("src/lib/reports/vehicle/export-server.ts")).toContain("reportExported");
     expect(names.size).toBeGreaterThan(0);
     const undescribed = [...names].filter((n) => !(n in ACTION_LABEL_KEYS)).sort();
     expect(

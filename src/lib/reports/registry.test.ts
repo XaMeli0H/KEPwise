@@ -80,6 +80,29 @@ describe("доступность строки хаба (rowAvailability)", () =>
       expect(rowAvailability(observerInSupport, r), `строка ${r.id}`).toBe(r.soon ? "soon" : "open");
     }
   });
+  it("платформенный админ в СВОЕЙ организации без «Отчётов» и админа — строк досье нет, support_only нет (IS3)", () => {
+    const own = s({ fuel: "view" }, { isPlatformAdmin: true, observerMode: false, supportMode: false });
+    const rows = visibleReports(own);
+    // Выгрузки модулей платформенному админу открывает hasModuleAccess, как и сами экраны модулей.
+    expect(rows.map((r) => r.id)).toEqual(REPORTS.filter((r) => r.module !== null).map((r) => r.id));
+    expect(rows.some((r) => r.group === "dossier")).toBe(false);
+    for (const r of rows) expect(rowAvailability(own, r)).toBe("open");
+  });
+  it("платформенный админ в своей организации с правом «Отчёты» — досье открыто", () => {
+    const own = s({ reports: "view" }, { isPlatformAdmin: true, observerMode: false, supportMode: false });
+    const dossier = REPORTS.find((r) => r.id === "vehicle_dossier")!;
+    expect(visibleReports(own)).toContain(dossier);
+    expect(rowAvailability(own, dossier)).toBe("open");
+  });
+  it("support_only — только наблюдателю без сессии поддержки, никому больше", () => {
+    const sessions = [
+      s({ fuel: "view" }),
+      s({ reports: "view" }),
+      s({ fuel: "view" }, { isPlatformAdmin: true }),
+      s({}, { membership: null, isPlatformAdmin: true, observerMode: true, supportMode: true }),
+    ];
+    for (const sess of sessions) for (const r of REPORTS) expect(rowAvailability(sess, r)).not.toBe("support_only");
+  });
   it("обычный член с правом модуля видит свою выгрузку открытой", () => {
     const fuelMember = s({ fuel: "view" });
     const fuelRow = REPORTS.find((r) => r.id === "fuel_export")!;

@@ -21,6 +21,16 @@ import { pathLabelKey } from "@/lib/activity/aggregate";
  * экране владельца копится латиница вроде `replaceFuelCard`, и статистику
  * перестают читать.
  */
+/**
+ * Имя действия «выгрузка отчёта» — одно на оба входа: общий вход выгрузок модулей
+ * (reports/export-db-server.ts) и маршрут досье машины (reports/vehicle/export-server.ts,
+ * через deps.track). Константа, а не две строки: сторож видит оба вызова (IS4).
+ */
+export const REPORT_EXPORTED_ACTION = "reportExported";
+
+/** Константы имён действий, которые сторож event-labels.test.ts умеет подставить. */
+export const ACTION_NAME_CONSTANTS: Record<string, string> = { REPORT_EXPORTED_ACTION };
+
 export const ACTION_LABEL_KEYS: Record<string, string> = {
   addCardHandover: "actAddCardHandover",
   addCard: "actAddCard",
@@ -40,7 +50,7 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   addInspection: "actAddInspection",
   createTourForEmployee: "actCreateTour",
   saveServicePlanItem: "actSaveServicePlanItem",
-  reportExported: "actReportExported",
+  [REPORT_EXPORTED_ACTION]: "actReportExported",
 };
 
 export type EventLabel =
