@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { invoicePeriodFor, previousPeriod, resolvePeriod, sameLastYear, periodFromSearch } from "./period";
+
+describe("invoicePeriodFor", () => {
+  it("splits at the 15th", () => {
+    expect(invoicePeriodFor("2026-08-03")).toEqual({ from: "2026-08-01", to: "2026-08-15" });
+    expect(invoicePeriodFor("2026-08-16")).toEqual({ from: "2026-08-16", to: "2026-08-31" });
+    expect(invoicePeriodFor("2026-02-20")).toEqual({ from: "2026-02-16", to: "2026-02-28" });
+  });
+
+  it("handles a leap year February", () => {
+    expect(invoicePeriodFor("2028-02-20")).toEqual({ from: "2028-02-16", to: "2028-02-29" });
+  });
+});
+
+describe("resolvePeriod / previous / last year", () => {
+  it("invoice presets", () => {
+    expect(resolvePeriod("invoice_16_end", "2026-08-20")).toEqual({ from: "2026-08-16", to: "2026-08-31", preset: "invoice_16_end" });
+    expect(previousPeriod(resolvePeriod("invoice_1_15", "2026-08-20"))).toEqual({ from: "2026-07-16", to: "2026-07-31", preset: "invoice_16_end" });
+    expect(previousPeriod(resolvePeriod("invoice_16_end", "2026-08-20"))).toEqual({ from: "2026-08-01", to: "2026-08-15", preset: "invoice_1_15" });
+  });
+
+  it("invoice_1_15 previousPeriod crosses a year boundary", () => {
+    expect(previousPeriod(resolvePeriod("invoice_1_15", "2026-01-10"))).toEqual({ from: "2025-12-16", to: "2025-12-31", preset: "invoice_16_end" });
+  });
+
+  it("month/quarter/year", () => {
+    expect(resolvePeriod("month", "2026-08-20")).toMatchObject({ from: "2026-08-01", to: "2026-08-31" });
+    expect(resolvePeriod("quarter", "2026-08-20")).toMatchObject({ from: "2026-07-01", to: "2026-09-30" });
+    expect(resolvePeriod("year", "2026-08-20")).toMatchObject({ from: "2026-01-01", to: "2026-12-31" });
+    expect(previousPeriod(resolvePeriod("month", "2026-01-10"))).toMatchObject({ from: "2025-12-01", to: "2025-12-31" });
+  });
+
+  it("custom keeps length", () => {
+    expect(previousPeriod(resolvePeriod("custom", "x", { from: "2026-08-10", to: "2026-08-19" }))).toMatchObject({ from: "2026-07-31", to: "2026-08-09" });
+  });
+
+  it("same period last year", () => {
+    expect(sameLastYear(resolvePeriod("invoice_16_end", "2026-08-20"))).toMatchObject({ from: "2025-08-16", to: "2025-08-31" });
+    expect(sameLastYear(resolvePeriod("month", "2024-02-10"))).toMatchObject({ from: "2023-02-01", to: "2023-02-28" });
+  });
+
+  it("periodFromSearch defaults to current invoice period", () => {
+    expect(periodFromSearch({}, "2026-09-15")).toMatchObject({ from: "2026-09-01", to: "2026-09-15", preset: "invoice_1_15" });
+    expect(periodFromSearch({ preset: "custom", from: "2026-08-01", to: "2026-08-31" }, "2026-09-15")).toMatchObject({ from: "2026-08-01", to: "2026-08-31" });
+    expect(periodFromSearch({ preset: "nonsense" }, "2026-09-16")).toMatchObject({ preset: "invoice_16_end" });
+  });
+
+  it("periodFromSearch swaps a reversed custom range", () => {
+    expect(periodFromSearch({ preset: "custom", from: "2026-08-31", to: "2026-08-01" }, "2026-09-15")).toMatchObject({ from: "2026-08-01", to: "2026-08-31", preset: "custom" });
+  });
+});

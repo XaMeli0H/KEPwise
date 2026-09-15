@@ -1,0 +1,68 @@
+// src/lib/fuel-audit/period.ts — периоды аудита: счёт Hoyer 1–15 / 16–конец, месяц, квартал, год, свой.
+// Даты — ISO-строки включительно, без Date-объектов на границах (полночь по Берлину — не UTC).
+
+export type PeriodPreset = "invoice_1_15" | "invoice_16_end" | "month" | "quarter" | "year" | "custom";
+export type Period = { from: string; to: string; preset: PeriodPreset };
+const PRESETS: PeriodPreset[] = ["invoice_1_15", "invoice_16_end", "month", "quarter", "year", "custom"];
+
+const pad = (n: number) => String(n).padStart(2, "0");
+function ymd(y: number, m: number, d: number): string { return `${y}-${pad(m)}-${pad(d)}`; }
+function parts(iso: string): [number, number, number] { const [y, m, d] = iso.split("-").map(Number); return [y, m, d]; }
+export function daysInMonth(y: number, m: number): number { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+export function addDays(iso: string, n: number): string {
+  const [y, m, d] = parts(iso); const t = new Date(Date.UTC(y, m - 1, d + n));
+  return ymd(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
+}
+function daysBetween(a: string, b: string): number {
+  const [y1, m1, d1] = parts(a); const [y2, m2, d2] = parts(b);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+}
+
+export function invoicePeriodFor(date: string): { from: string; to: string } {
+  const [y, m, d] = parts(date);
+  return d <= 15 ? { from: ymd(y, m, 1), to: ymd(y, m, 15) } : { from: ymd(y, m, 16), to: ymd(y, m, daysInMonth(y, m)) };
+}
+
+export function resolvePeriod(preset: PeriodPreset, anchor: string, custom?: { from: string; to: string }): Period {
+  const [y, m] = parts(anchor);
+  switch (preset) {
+    case "invoice_1_15": return { from: ymd(y, m, 1), to: ymd(y, m, 15), preset };
+    case "invoice_16_end": return { from: ymd(y, m, 16), to: ymd(y, m, daysInMonth(y, m)), preset };
+    case "month": return { from: ymd(y, m, 1), to: ymd(y, m, daysInMonth(y, m)), preset };
+    case "quarter": { const q = Math.floor((m - 1) / 3) * 3 + 1; return { from: ymd(y, q, 1), to: ymd(y, q + 2, daysInMonth(y, q + 2)), preset }; }
+    case "year": return { from: ymd(y, 1, 1), to: ymd(y, 12, 31), preset };
+    case "custom": {
+      const from = custom?.from ?? anchor; const to = custom?.to ?? anchor;
+      return from <= to ? { from, to, preset } : { from: to, to: from, preset };
+    }
+  }
+}
+
+export function previousPeriod(p: Period): Period {
+  const [y, m] = parts(p.from);
+  switch (p.preset) {
+    case "invoice_1_15": { const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1; return { from: ymd(py, pm, 16), to: ymd(py, pm, daysInMonth(py, pm)), preset: "invoice_16_end" }; }
+    case "invoice_16_end": return { from: ymd(y, m, 1), to: ymd(y, m, 15), preset: "invoice_1_15" };
+    case "month": return resolvePeriod("month", addDays(p.from, -1));
+    case "quarter": return resolvePeriod("quarter", addDays(p.from, -1));
+    case "year": return resolvePeriod("year", addDays(p.from, -1));
+    case "custom": { const len = daysBetween(p.from, p.to) + 1; return { from: addDays(p.from, -len), to: addDays(p.from, -1), preset: "custom" }; }
+  }
+}
+
+export function sameLastYear(p: Period): Period {
+  const [y, m, d] = parts(p.from);
+  const from = ymd(y - 1, m, Math.min(d, daysInMonth(y - 1, m)));
+  if (p.preset === "custom") { const len = daysBetween(p.from, p.to); return { from, to: addDays(from, len), preset: "custom" }; }
+  return resolvePeriod(p.preset, from);
+}
+
+export function periodFromSearch(params: { preset?: string; anchor?: string; from?: string; to?: string }, today: string): Period {
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  const anchor = params.anchor && iso.test(params.anchor) ? params.anchor : today;
+  const preset = PRESETS.includes(params.preset as PeriodPreset) ? (params.preset as PeriodPreset) : (parts(anchor)[2] <= 15 ? "invoice_1_15" : "invoice_16_end");
+  if (preset === "custom" && params.from && params.to && iso.test(params.from) && iso.test(params.to)) {
+    return resolvePeriod("custom", anchor, { from: params.from, to: params.to });
+  }
+  return resolvePeriod(preset === "custom" ? "month" : preset, anchor);
+}
