@@ -7,8 +7,9 @@ import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule, isAdmin } from "@/lib/auth/session";
 import { resolvePostalZone } from "@/lib/fleet/geozone";
 import { findOrCreateTour } from "@/lib/tours/resolve";
-import { releasedAtFor, syncVehicleAssignment } from "@/lib/fleet/assignment-server";
+import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
+import { explainDbError } from "./explain-error";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import type {
@@ -470,30 +471,14 @@ export async function archiveVehicle(vehicleId: string) {
     .eq("id", vehicleId)
     .eq("organization_id", orgId);
 
-  if (error) throw new Error(error.message);
+  if (error) throw new ActionError(explainDbError(error));
 
+  // Машина уже архивирована строкой выше — этот шаг только закрывает открытую
+  // историю. Интерактивное действие (не батч): если закрытие не пройдёт
+  // (гонка, страж отклонил), syncVehicleAssignment бросит ActionError и
+  // человек увидит отказ, но архивация машины к этому моменту уже необратима.
   if (vehicle.assigned_employee_id) {
-    const { data: open } = await supabase
-      .from("vehicle_assignments")
-      .select("id, assigned_at")
-      .eq("vehicle_id", vehicleId)
-      .eq("organization_id", orgId)
-      .is("released_at", null)
-      .order("assigned_at", { ascending: false })
-      .limit(1);
-    if (open?.[0]) {
-      // Часы сервера могут отставать от now() строки — released_at не должен
-      // уйти раньше assigned_at, иначе страж update (150) отклонит закрытие,
-      // а машина уйдёт в архив с висящей открытой строкой истории.
-      const { data: closed, error: closeError } = await supabase
-        .from("vehicle_assignments")
-        .update({ released_at: releasedAtFor(open[0].assigned_at) })
-        .eq("id", open[0].id)
-        .select("id");
-      if (closeError || !closed?.length) {
-        throw new ActionError("error");
-      }
-    }
+    await syncVehicleAssignment(supabase, orgId, vehicleId, null, session.userId);
   }
 
   await supabase.from("vehicle_status_events").insert({

@@ -10,6 +10,18 @@ import { join } from "node:path";
  * Правило: файл, где в `.update({...})` или `.insert({...})` таблицы vehicles есть
  * `assigned_employee_id`, обязан упоминать `syncVehicleAssignment` или
  * `vehicle_assignments`. Грубо, но ловит новый путь в тот же день.
+ *
+ * Слепые зоны (сознательно, ради простоты регекса — проверено на 15.09):
+ *   — `.insert(переменная)` / `.insert(массив.map(...))` не матчатся вовсе
+ *     (нужен литеральный `{` сразу после `insert(`/`update(`) — так прошли
+ *     мимо сторожа оба сида (`seed-pilot.ts`, `seed-demo.ts`), их пришлось
+ *     проверять и чинить руками, без сторожа;
+ *   — окна `{0,200}` между `from("vehicles")` и `.update(/.insert(`, и `{0,400}`
+ *     до `assigned_employee_id` — запись дальше этих окон не матчится;
+ *   — проверка идёт на уровне ФАЙЛА целиком: как только где-то в файле
+ *     встретится `syncVehicleAssignment` или `vehicle_assignments` (хоть в
+ *     соседней несвязанной функции), весь файл считается «ведёт историю» —
+ *     конкретная строка записи с этим не сверяется.
  */
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

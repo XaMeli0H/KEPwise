@@ -548,12 +548,16 @@ export async function replaceDriverVehicle(
       .eq("id", archivedVehicleId)
       .eq("organization_id", orgId)
       .select("id");
-    // Водитель уже пересажен на новую машину (createHandoverLeg выше) — здесь
-    // только снимаем его со старой и закрываем открытую строку истории,
-    // иначе архивная машина «ездит» в досье по сей день (спек § 6.5).
-    if (!clearError && cleared?.length) {
-      await syncVehicleAssignment(supabase, orgId, archivedVehicleId, null, session.userId);
+    // Ноль строк без ошибки — отказ политики/гонка, а не «уже снято»: молчать
+    // нельзя, иначе архивная машина осталась бы висеть на водителе, которого
+    // только что пересадили на новую, и флаг замены не снялся бы (спек § 6.5).
+    if (clearError || !cleared?.length) {
+      return { success: false, error: clearError?.message ?? "vehicle_not_found" };
     }
+    // Водитель уже пересажен на новую машину (createHandoverLeg выше) — здесь
+    // только закрываем открытую строку истории старой машины. Интерактивное
+    // действие: отказ синка бросает ActionError, как и остальные шаги функции.
+    await syncVehicleAssignment(supabase, orgId, archivedVehicleId, null, session.userId);
   }
 
   {

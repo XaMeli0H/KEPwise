@@ -694,9 +694,17 @@ async function main() {
 
       // Первой машине с водителем — вторая, ЗАКРЫТАЯ строка другого водителя
       // раньше по времени: раздел «Водители» должен показать смену, а не
-      // только того, кто закреплён сейчас.
+      // только того, кто закреплён сейчас. Прежний водитель — обязательно
+      // job_role='driver' (не офисный сотрудник, который мог попасть в первые
+      // 15 employeeRows — он машину никогда не водил).
       const first = withDriver[0];
-      const priorDriver = employeeRows?.find((e) => e.id !== first.assigned_employee_id);
+      const { data: driverEmployees } = await supabase
+        .from("employees")
+        .select("id")
+        .eq("organization_id", orgId)
+        .eq("job_role", "driver")
+        .limit(20);
+      const priorDriver = driverEmployees?.find((e) => e.id !== first.assigned_employee_id);
       if (priorDriver) {
         const { error: priorErr } = await supabase.from("vehicle_assignments").insert({
           organization_id: orgId,

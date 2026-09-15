@@ -569,8 +569,13 @@ async function importVehiclesSection(
     if (driverId) {
       // Импорт закрепляет водителя тем же способом, что и форма/переезд —
       // иначе досье машины показывало бы его «ездящим по сей день» без
-      // единой строки истории (спек § 6.5).
-      await syncVehicleAssignment(supabase, orgId, inserted.id as string, driverId, session.userId);
+      // единой строки истории (спек § 6.5). Это тоже батч по строкам файла —
+      // отказ синка не должен обрывать разбор остальных машин.
+      try {
+        await syncVehicleAssignment(supabase, orgId, inserted.id as string, driverId, session.userId);
+      } catch (e) {
+        out.errors.push(`${fleet}: ${e instanceof Error ? e.message : "error"}`);
+      }
     }
     {
       // Созданную строку отмечаем: при откате она уходит в архив, а не удаляется.
@@ -727,7 +732,16 @@ async function assignVehicles(
     }
     // Ноль строк без ошибки — машину заняли раньше в этом же импорте (условие
     // `is(assigned_employee_id, null)` не совпало) — закреплять нечего.
-    if (assigned?.length) await syncVehicleAssignment(supabase, orgId, vehicleId, employeeId, actorId);
+    if (assigned?.length) {
+      // syncVehicleAssignment бросает ActionError при отказе (гонка, страж) —
+      // это батч по строкам файла: одна неудачная строка не должна обрывать
+      // весь импорт и терять уже собранные errors/summary для остальных.
+      try {
+        await syncVehicleAssignment(supabase, orgId, vehicleId, employeeId, actorId);
+      } catch (e) {
+        errors.push(`${r.vehicle_ref}: ${e instanceof Error ? e.message : "error"}`);
+      }
+    }
   }
 }
 

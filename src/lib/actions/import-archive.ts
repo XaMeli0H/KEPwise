@@ -273,7 +273,14 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       if (touchesDriver) {
         const nextDriver = (patch.assigned_employee_id as string | null) ?? null;
         if (nextDriver !== currentDriver) {
-          await syncVehicleAssignment(supabase, orgId, row.record_id, nextDriver, session.userId);
+          // Строка уже восстановлена — отказ синка истории (гонка, страж)
+          // не должен оборвать откат остальных строк и потерять restored/errors,
+          // собранные до сих пор. Отмечаем и идём дальше.
+          try {
+            await syncVehicleAssignment(supabase, orgId, row.record_id, nextDriver, session.userId);
+          } catch (e) {
+            errors.push(e instanceof Error ? e.message : "error");
+          }
         }
       }
     }
@@ -327,9 +334,15 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         .eq("organization_id", orgId));
       // Машина заведена этим же импортом — в архив, как и archiveVehicle:
       // открытое закрепление закрываем, иначе история держала бы висящую
-      // строку у машины, которой в парке больше нет.
+      // строку у машины, которой в парке больше нет. Машина уже архивирована
+      // (апдейт выше прошёл) — отказ закрытия истории не должен обрушить
+      // остаток отката (батч по строкам), поэтому ловим отдельно.
       if (!error) {
-        await syncVehicleAssignment(supabase, orgId, row.record_id, null, session.userId);
+        try {
+          await syncVehicleAssignment(supabase, orgId, row.record_id, null, session.userId);
+        } catch (e) {
+          errors.push(e instanceof Error ? e.message : "error");
+        }
       }
     } else if (row.table === "fuel_cards") {
       ({ error } = await supabase

@@ -23,6 +23,10 @@ export function releasedAtFor(assignedAt: string, now: Date = new Date()): strin
 // закрытие не прошло (гонка с другим действием, страж отклонил), новую строку
 // НЕ вставляем: иначе у машины на миг оказались бы две открытые строки, и
 // досье не сможет однозначно сказать, кто «сейчас» за рулём (спек § 6.5).
+// Обе ветки (закрытие и вставка) при отказе бросают ActionError — вызывающий
+// решает сам: интерактивное действие (archiveVehicle, replaceDriverVehicle)
+// пусть бросает дальше как есть, а батч по строкам файла (импорт, откат) обязан
+// ловить здесь же и продолжать со следующей строкой, не теряя уже собранное.
 export async function syncVehicleAssignment(
   supabase: Awaited<ReturnType<typeof createClient>>,
   orgId: string,
@@ -52,12 +56,18 @@ export async function syncVehicleAssignment(
     }
   }
   if (newDriverId) {
-    await supabase.from("vehicle_assignments").insert({
-      organization_id: orgId,
-      vehicle_id: vehicleId,
-      employee_id: newDriverId,
-      assigned_by: actorId,
-      comment: "",
-    });
+    const { data: inserted, error: insertError } = await supabase
+      .from("vehicle_assignments")
+      .insert({
+        organization_id: orgId,
+        vehicle_id: vehicleId,
+        employee_id: newDriverId,
+        assigned_by: actorId,
+        comment: "",
+      })
+      .select("id");
+    if (insertError || !inserted?.length) {
+      throw new ActionError("error");
+    }
   }
 }

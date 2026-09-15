@@ -523,9 +523,15 @@ async function main() {
       if (histErr) throw histErr;
 
       // Первой машине с водителем — вторая, ЗАКРЫТАЯ строка предыдущего
-      // водителя: раздел «Водители» в досье должен показать смену.
+      // водителя: раздел «Водители» в досье должен показать смену. Прежний
+      // водитель — обязательно job_role='driver' (не Büro-сотрудник).
       const first = withDriver[0];
-      const priorDriver = employees?.find((e) => e.id !== first.assigned_employee_id);
+      const { data: driverEmployees } = await supabase
+        .from("employees")
+        .select("id")
+        .eq("organization_id", orgId)
+        .eq("job_role", "driver");
+      const priorDriver = driverEmployees?.find((e) => e.id !== first.assigned_employee_id);
       if (priorDriver) {
         const { error: priorErr } = await supabase.from("vehicle_assignments").insert({
           organization_id: orgId,
