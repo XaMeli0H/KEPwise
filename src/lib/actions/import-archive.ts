@@ -345,6 +345,8 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         }
       }
     } else if (row.table === "fuel_cards") {
+      // Строки журнала передач, записанные импортом (issued при заведении), остаются: журнал
+      // append-only, а архивная карта вне сумм и правил аудита (решение контролёра 21).
       ({ error } = await supabase
         .from("fuel_cards")
         .update({ status: "archived" })

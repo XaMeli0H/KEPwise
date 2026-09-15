@@ -30,6 +30,8 @@ import {
 } from "@/lib/import/insert-values";
 import { clearPatch } from "@/lib/import/clearing";
 import { cardUniqueError } from "@/lib/cards/unique-error";
+import { CARD_CREATED_NOTE, IMPORT_HOLDER_NOTE, holderChangeHandovers, type HolderHandoverRow } from "@/lib/cards/holder-change";
+import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 import { explainDbError } from "./explain-error";
 import { isJobRole } from "@/lib/personnel/job-roles";
 import {
@@ -619,13 +621,42 @@ async function importCardsSection(
 ): Promise<SectionSummary> {
   const out = section();
   const orgId = session.organization!.id;
+  const today = todayIn(session.organization!.timezone);
 
-  const { data: existing } = await supabase
-    .from("fuel_cards")
-    .select("card_number")
-    .eq("organization_id", orgId);
-  const taken = new Set((existing ?? []).map((c) => norm(c.card_number ?? "")));
+  const { data: existing, error: existingErr } = await readAll<{ id: string; card_number: string | null; current_holder_id: string | null }>(
+    (from, to) => supabase.from("fuel_cards").select("id, card_number, current_holder_id")
+      .eq("organization_id", orgId).order("id").range(from, to),
+  );
+  if (existingErr) {
+    // Без списка карт не узнать ни дублей, ни прежнего держателя — журнал передач разошёлся бы.
+    out.errors.push(why(session, existingErr));
+    out.skipped += rows.length;
+    return out;
+  }
+  const taken = new Set(existing.map((c) => norm(c.card_number ?? "")));
+  const holderOf = new Map(existing.map((c) => [c.id, c.current_holder_id]));
   const seen = new Set<string>();
+  let handoversWritten = 0;
+
+  /**
+   * Строки журнала — по одной и по порядку: в один день резолвер заправок берёт созданную
+   * последней, а пакетная вставка дала бы returned и issued равный created_at.
+   */
+  const writeHandovers = async (cardId: string, number: string, list: HolderHandoverRow[]) => {
+    for (const h of list) {
+      const { error: hoErr } = await supabase.from("fuel_card_handovers").insert({
+        organization_id: orgId,
+        card_id: cardId,
+        ...h,
+        recorded_by: session.userId,
+      });
+      if (hoErr) {
+        out.errors.push(`${number}: ${why(session, hoErr)}`);
+        return;
+      }
+      handoversWritten++;
+    }
+  };
 
   for (const r of rows) {
     const number = r.card_number?.trim();
@@ -656,6 +687,13 @@ async function importCardsSection(
       } else {
         out.updated = (out.updated ?? 0) + 1;
         out.created?.push({ id: r.record_id, label: number });
+        // Смена держателя файлом — тоже передача (решение контролёра 21): резолвер заправок
+        // знает держателя только по журналу. Пустая ячейка держателя не меняет (updateRow).
+        if (holderId && holderOf.has(r.record_id)) {
+          await writeHandovers(r.record_id, number,
+            holderChangeHandovers(holderOf.get(r.record_id) ?? null, holderId, today, IMPORT_HOLDER_NOTE));
+          holderOf.set(r.record_id, holderId);
+        }
       }
       continue;
     }
@@ -687,21 +725,23 @@ async function importCardsSection(
       // Решение 14 (151): карта с держателем получает строку issued датой заведения — как в форме.
       // Без неё резолвер заправок не знает, с какого дня карта у водителя. Подписи нет: это
       // запись о держателе при заведении, а не передача под подпись.
-      const { error: hoErr } = await supabase.from("fuel_card_handovers").insert({
-        organization_id: orgId,
-        card_id: inserted.id,
-        action: "issued",
-        employee_id: holderId,
-        occurred_on: todayIn(session.organization!.timezone),
-        note: "",
-        recorded_by: session.userId,
-      });
-      if (hoErr) out.errors.push(`${number}: ${why(session, hoErr)}`);
+      await writeHandovers(inserted.id as string, number,
+        holderChangeHandovers(null, holderId, today, CARD_CREATED_NOTE));
     }
     {
       // Созданную строку отмечаем: при откате она уходит в архив, а не удаляется.
       const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "fuel_cards", inserted.id, archive.seq());
       if (snapErr) out.errors.push(`${number}: ${snapErr}`);
+    }
+  }
+
+  // Журнал передач изменился — привязка заправок к водителю тоже (спек § 5.1). Провал пересчёта
+  // импорт не отменяет: его догонит «Пересчитать» или следующий пересчёт.
+  if (handoversWritten > 0) {
+    try {
+      await recomputeTransactions(orgId, session.organization!.timezone);
+    } catch (e) {
+      console.error("[import] fuel recompute after card handovers:", e);
     }
   }
   return out;

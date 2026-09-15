@@ -14,6 +14,21 @@ import { errorResult, trackAction } from "@/lib/activity/track-server";
 import type { FuelCardFuelType, FuelCardStatus, SessionContext } from "@/types/database";
 import { CARD_FUEL_TYPES } from "@/lib/cards/units";
 import { cardUniqueError } from "@/lib/cards/unique-error";
+import { CARD_CREATED_NOTE } from "@/lib/cards/holder-change";
+import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
+
+/**
+ * Журнал передач изменился — привязка заправок к водителю тоже (спек § 5.1). Передача уже записана:
+ * провал пересчёта её не отменяет, только пишется в лог («Пересчитать» догонит).
+ */
+async function recomputeAfterHandover(session: SessionContext): Promise<void> {
+  try {
+    const { failed } = await recomputeTransactions(session.organization!.id, session.organization!.timezone);
+    if (failed > 0) console.error("[cards] fuel recompute after handover: failed rows", failed);
+  } catch (e) {
+    console.error("[cards] fuel recompute after handover:", e);
+  }
+}
 
 async function requireFuelAccess() {
   const session = await getSessionContext();
@@ -59,9 +74,18 @@ function cardWriteError(error: { code?: string; message: string; details?: strin
   return "error";
 }
 
+/**
+ * Результат заведения карты. Заведение и выдача — две записи, не одна транзакция (принято
+ * решением контролёра 21):
+ * - `holderSaved` есть только когда передан `holderId`;
+ * - `holderSaved: false` — карта заведена, но держатель не записан (строки issued нет, карта на
+ *   базе). Экран должен сказать об этом и предложить выдать карту мастером передачи.
+ */
+export type AddCardResult = { ok: boolean; id?: string; error?: string; holderSaved?: boolean };
+
 export async function addCard(
   input: CardInput,
-): Promise<{ ok: boolean; id?: string; error?: string; holderSaved?: boolean }> {
+): Promise<AddCardResult> {
   const session = await requireFuelAccess();
   const orgId = session.organization!.id;
   const number = input.cardNumber.trim();
@@ -106,7 +130,7 @@ export async function addCard(
       action: "issued",
       employeeId: holderId,
       occurredOn: todayIn(session.organization!.timezone),
-      note: "",
+      note: CARD_CREATED_NOTE,
     });
     holderSaved = handover.ok;
     // Карта уже заведена — не отменяем; экран предложит выдать её мастером передачи.
@@ -265,6 +289,7 @@ async function recordHandover(
     .eq("organization_id", orgId);
   if (cardErr) return { ok: false, error: cardErr.message };
 
+  await recomputeAfterHandover(session);
   revalidatePath("/cards", "layout");
   return { ok: true };
 }
@@ -318,10 +343,12 @@ async function replaceFuelCardInner(input: {
       ? "errCardNotHeld"
       : /card_not_available|card_not_found/.test(error.message)
         ? "errCardNotAvailable"
-        : error.message;
+        : "error";
+    if (code === "error") console.error("[cards] replace_fuel_card:", error.message);
     return { ok: false, error: code };
   }
   const labelMoved = await moveCardLabel(supabase, orgId, input.oldCardId, input.newCardId);
+  await recomputeAfterHandover(session);
   revalidatePath("/cards", "layout");
   return { ok: true, labelMoved };
 }
