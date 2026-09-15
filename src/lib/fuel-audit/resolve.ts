@@ -3,7 +3,8 @@
 import { findPrice, type PriceRow } from "./prices";
 import type { FuelCardStatus, FuelTransaction, FuelTransactionResolution } from "@/types/database";
 
-export type ResolveCard = { id: string; card_number: string; status: FuelCardStatus; created_at: string };
+/** Карта уникальна по (организация, провайдер, номер) — решение 15. */
+export type ResolveCard = { id: string; provider: string; card_number: string; status: FuelCardStatus; created_at: string };
 export type ResolveHandover = { card_id: string; action: "issued" | "returned"; employee_id: string | null; occurred_on: string; created_at: string };
 export type ResolveAssignment = { employee_id: string; vehicle_id: string; assigned_at: string; released_at: string | null; start_known: boolean };
 /** Цены всех провайдеров организации; резолвер сам отбирает провайдера заправки (findPrice его не знает). */
@@ -39,9 +40,14 @@ export function multiplyLitersByPrice(liters: number, netPrice: number): number 
   return product < 0 ? -value : value;
 }
 
-/** Решение 13: неархивная карта с этим номером, иначе архивная, заведённая последней. */
-function pickCard(cards: ResolveCard[], number: string): ResolveCard | null {
-  const same = cards.filter((c) => c.card_number === number);
+/**
+ * Решение 13: неархивная карта с этим номером, иначе архивная, заведённая последней.
+ * Решение 15: только карты провайдера заправки. Регистр не важен: в fuel_cards исторически
+ * «Hoyer», выписка пишет «hoyer».
+ */
+function pickCard(cards: ResolveCard[], provider: string, number: string): ResolveCard | null {
+  const p = provider.toLowerCase();
+  const same = cards.filter((c) => c.card_number === number && c.provider.toLowerCase() === p);
   const live = same.find((c) => c.status !== "archived");
   if (live) return live;
   return [...same].sort((a, b) => instant(b.created_at) - instant(a.created_at))[0] ?? null;
@@ -99,7 +105,7 @@ export function resolveTransaction(tx: ResolveInput, ctx: ResolveContext): Resol
     ? { price_id: price.id, net_price: price.net_price, net_amount: multiplyLitersByPrice(tx.liters, price.net_price) }
     : { price_id: null, net_price: null, net_amount: null };
 
-  const card = pickCard(ctx.cards, tx.card_number_raw);
+  const card = pickCard(ctx.cards, tx.provider, tx.card_number_raw);
   if (!card) {
     // Ручная привязка (решение 10) фиксирует машину и для незнакомой карты — не теряем её.
     if (tx.vehicle_override_id) return { card_id: null, employee_id: null, vehicle_id: tx.vehicle_override_id, resolution: "override", ...priced };

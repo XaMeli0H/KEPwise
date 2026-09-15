@@ -4,8 +4,8 @@ import { multiplyLitersByPrice, resolveTransaction, type ResolveContext, type Re
 const ctx: ResolveContext = {
   tz: "Europe/Berlin",
   cards: [
-    { id: "c1", card_number: "482682", status: "active", created_at: "2026-01-01T00:00:00Z" },
-    { id: "c0", card_number: "482682", status: "archived", created_at: "2025-01-01T00:00:00Z" },
+    { id: "c1", provider: "Hoyer", card_number: "482682", status: "active", created_at: "2026-01-01T00:00:00Z" },
+    { id: "c0", provider: "Hoyer", card_number: "482682", status: "archived", created_at: "2025-01-01T00:00:00Z" },
   ],
   handovers: [
     { card_id: "c1", action: "issued", employee_id: "popa", occurred_on: "2026-01-01", created_at: "2026-01-01T09:00:00Z" },
@@ -198,8 +198,8 @@ describe("resolveTransaction", () => {
       handovers: [],
       cards: [
         // Текстом «2025-06-01T01:00:00+02:00» > «2025-05-31T23:30:00Z», по времени это 23:00Z — раньше.
-        { id: "a-offset", card_number: "482682", status: "archived" as const, created_at: "2025-06-01T01:00:00+02:00" },
-        { id: "a-utc", card_number: "482682", status: "archived" as const, created_at: "2025-05-31T23:30:00Z" },
+        { id: "a-offset", provider: "Hoyer", card_number: "482682", status: "archived" as const, created_at: "2025-06-01T01:00:00+02:00" },
+        { id: "a-utc", provider: "Hoyer", card_number: "482682", status: "archived" as const, created_at: "2025-05-31T23:30:00Z" },
       ],
     };
     expect(resolveTransaction(tx, c).card_id).toBe("a-utc");
@@ -221,9 +221,9 @@ describe("resolveTransaction", () => {
       ...ctx,
       handovers: [],
       cards: [
-        { id: "a-old", card_number: "482682", status: "archived" as const, created_at: "2024-01-01T00:00:00Z" },
-        { id: "a-new", card_number: "482682", status: "archived" as const, created_at: "2025-06-01T00:00:00Z" },
-        { id: "a-mid", card_number: "482682", status: "archived" as const, created_at: "2025-01-01T00:00:00Z" },
+        { id: "a-old", provider: "Hoyer", card_number: "482682", status: "archived" as const, created_at: "2024-01-01T00:00:00Z" },
+        { id: "a-new", provider: "Hoyer", card_number: "482682", status: "archived" as const, created_at: "2025-06-01T00:00:00Z" },
+        { id: "a-mid", provider: "Hoyer", card_number: "482682", status: "archived" as const, created_at: "2025-01-01T00:00:00Z" },
       ],
     };
     expect(resolveTransaction(tx, c).card_id).toBe("a-new");
@@ -232,6 +232,18 @@ describe("resolveTransaction", () => {
   it("blocked card is still a non-archived card", () => {
     const c = { ...ctx, cards: [{ ...ctx.cards[1] }, { ...ctx.cards[0], status: "blocked" as const }] };
     expect(resolveTransaction(tx, c).card_id).toBe("c1");
+  });
+
+  it("card of another provider with the same number is not picked", () => {
+    const c = { ...ctx, cards: [{ ...ctx.cards[0], id: "dkv-card", provider: "DKV" }] };
+    expect(resolveTransaction(tx, c)).toMatchObject({ card_id: null, resolution: "no_card" });
+    const both = { ...ctx, cards: [{ ...ctx.cards[0], id: "dkv-card", provider: "dkv" }, ...ctx.cards] };
+    expect(resolveTransaction(tx, both).card_id).toBe("c1");
+  });
+
+  it("provider matches case-insensitively: «Hoyer» card for a «hoyer» transaction", () => {
+    const c = { ...ctx, cards: [{ ...ctx.cards[0], provider: "Hoyer" }] };
+    expect(resolveTransaction({ ...tx, provider: "hoyer" }, c).card_id).toBe("c1");
   });
 
   it("net amount rounds to cents", () => {

@@ -11,14 +11,14 @@ import { toNum, toNumOrNull } from "./recompute-diff";
 import type { FuelInvoice, FuelPrice, FuelStation, FuelStatement, FuelTransaction } from "@/types/database";
 
 const TX_COLUMNS =
-  "id, occurred_at, occurred_local, liters, product, pump_amount_gross, net_amount, net_price, price_id, resolution, card_label_raw, card_number_raw, card_id, station_id, vehicle_id, employee_id, voided_at, void_reason, vehicle_override_id, override_note, " +
+  "id, provider, occurred_at, occurred_local, liters, product, pump_amount_gross, net_amount, net_price, price_id, resolution, card_label_raw, card_number_raw, card_id, station_id, vehicle_id, employee_id, voided_at, void_reason, vehicle_override_id, override_note, " +
   "station:fuel_stations!fuel_transactions_station_id_fkey(short_name, name_raw), " +
   "vehicle:vehicles!fuel_transactions_vehicle_id_fkey(fleet_number, plate_number), " +
   "employee:employees!fuel_transactions_employee_id_fkey(full_name)";
 
 export type TransactionListRow = Pick<
   FuelTransaction,
-  | "id" | "occurred_at" | "occurred_local" | "liters" | "product" | "pump_amount_gross" | "net_amount" | "net_price"
+  | "id" | "provider" | "occurred_at" | "occurred_local" | "liters" | "product" | "pump_amount_gross" | "net_amount" | "net_price"
   | "price_id" | "resolution" | "card_label_raw" | "card_number_raw" | "card_id" | "station_id" | "vehicle_id" | "employee_id"
   | "voided_at" | "void_reason" | "vehicle_override_id" | "override_note"
 > & {
@@ -27,7 +27,24 @@ export type TransactionListRow = Pick<
   employee: { full_name: string } | null;
 };
 
-export type PriceWithStation = FuelPrice & { station: { short_name: string; name_raw: string } | null };
+// Без select("*"): в payload страницы уходит только то, что показывают экраны (AGENTS.md).
+const STATEMENT_COLUMNS = "id, provider, file_name, period_from, period_to, rows_total, rows_new, rows_known, uploaded_at, archive_path";
+export type StatementRow = Pick<
+  FuelStatement,
+  "id" | "provider" | "file_name" | "period_from" | "period_to" | "rows_total" | "rows_new" | "rows_known" | "uploaded_at" | "archive_path"
+>;
+
+const STATION_COLUMNS = "id, provider, name_raw, short_name, address, postal_code, city, is_partner";
+export type StationRow = Pick<FuelStation, "id" | "provider" | "name_raw" | "short_name" | "address" | "postal_code" | "city" | "is_partner">;
+
+const PRICE_COLUMNS =
+  "id, provider, product, valid_from, valid_to, station_id, net_price, note, " +
+  "station:fuel_stations!fuel_prices_station_id_fkey(short_name, name_raw)";
+export type PriceWithStation = Pick<FuelPrice, "id" | "provider" | "product" | "valid_from" | "valid_to" | "station_id" | "net_price" | "note">
+  & { station: { short_name: string; name_raw: string } | null };
+
+const INVOICE_COLUMNS = "id, provider, period_from, period_to, invoice_no, net_total, gross_total, note";
+export type InvoiceRow = Pick<FuelInvoice, "id" | "provider" | "period_from" | "period_to" | "invoice_no" | "net_total" | "gross_total" | "note">;
 
 /** numeric из PostgREST приходит числом, но защищаемся от строки: суммы не должны склеиваться. */
 function normalizeTx(row: TransactionListRow): TransactionListRow {
@@ -69,10 +86,10 @@ export async function getTransactionCard(
   const tx = normalizeTx(raw as unknown as TransactionListRow);
   const day = tx.occurred_local.slice(0, 10);
   const [before, after, handover] = await Promise.all([
-    supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId).eq("card_number_raw", tx.card_number_raw)
+    supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId).eq("provider", tx.provider).eq("card_number_raw", tx.card_number_raw)
       .lt("occurred_at", tx.occurred_at).order("occurred_at", { ascending: false }).limit(3)
       .overrideTypes<TransactionListRow[], { merge: false }>(),
-    supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId).eq("card_number_raw", tx.card_number_raw)
+    supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId).eq("provider", tx.provider).eq("card_number_raw", tx.card_number_raw)
       .gt("occurred_at", tx.occurred_at).order("occurred_at").limit(3)
       .overrideTypes<TransactionListRow[], { merge: false }>(),
     // Любая запись журнала карты в этот день — выдача ИЛИ возврат (ревью задачи 5).
@@ -88,19 +105,19 @@ export async function getTransactionCard(
   return { tx, neighbours, handoverOnDay: (handover.data?.length ?? 0) > 0 };
 }
 
-export async function getStatements(orgId: string): Promise<FuelStatement[]> {
+export async function getStatements(orgId: string): Promise<StatementRow[]> {
   const supabase = await createClient();
-  const { data, error } = await readAll<FuelStatement>((from, to) =>
-    supabase.from("fuel_statements").select("*").eq("organization_id", orgId)
+  const { data, error } = await readAll<StatementRow>((from, to) =>
+    supabase.from("fuel_statements").select(STATEMENT_COLUMNS).eq("organization_id", orgId)
       .order("uploaded_at", { ascending: false }).order("id").range(from, to));
   failed("statements", error);
   return data;
 }
 
-export async function getStations(orgId: string): Promise<FuelStation[]> {
+export async function getStations(orgId: string): Promise<StationRow[]> {
   const supabase = await createClient();
-  const { data, error } = await readAll<FuelStation>((from, to) =>
-    supabase.from("fuel_stations").select("*").eq("organization_id", orgId).order("name_raw").order("id").range(from, to));
+  const { data, error } = await readAll<StationRow>((from, to) =>
+    supabase.from("fuel_stations").select(STATION_COLUMNS).eq("organization_id", orgId).order("name_raw").order("id").range(from, to));
   failed("stations", error);
   return data;
 }
@@ -108,7 +125,7 @@ export async function getStations(orgId: string): Promise<FuelStation[]> {
 export async function getPrices(orgId: string): Promise<PriceWithStation[]> {
   const supabase = await createClient();
   const { data, error } = await readAll<PriceWithStation>((from, to) =>
-    supabase.from("fuel_prices").select("*, station:fuel_stations!fuel_prices_station_id_fkey(short_name, name_raw)")
+    supabase.from("fuel_prices").select(PRICE_COLUMNS)
       .eq("organization_id", orgId)
       .order("valid_from", { ascending: false }).order("station_id", { nullsFirst: true }).order("id").range(from, to)
       .overrideTypes<PriceWithStation[], { merge: false }>());
@@ -116,13 +133,13 @@ export async function getPrices(orgId: string): Promise<PriceWithStation[]> {
   return data.map((p) => ({ ...p, net_price: toNum(p.net_price) }));
 }
 
-export async function getInvoice(orgId: string, provider: string, from: string, to: string): Promise<FuelInvoice | null> {
+export async function getInvoice(orgId: string, provider: string, from: string, to: string): Promise<InvoiceRow | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("fuel_invoices").select("*").eq("organization_id", orgId)
+  const { data, error } = await supabase.from("fuel_invoices").select(INVOICE_COLUMNS).eq("organization_id", orgId)
     .eq("provider", provider).eq("period_from", from).eq("period_to", to).maybeSingle();
   failed("invoice", error);
   if (!data) return null;
-  const inv = data as FuelInvoice;
+  const inv = data as unknown as InvoiceRow;
   return { ...inv, net_total: toNum(inv.net_total), gross_total: toNumOrNull(inv.gross_total) };
 }
 
@@ -130,7 +147,7 @@ export async function loadResolveContext(orgId: string, tz: string): Promise<Res
   const supabase = await createClient();
   const [cards, handovers, assignments, prices] = await Promise.all([
     readAll<ResolveContext["cards"][number]>((from, to) =>
-      supabase.from("fuel_cards").select("id, card_number, status, created_at").eq("organization_id", orgId).order("id").range(from, to)),
+      supabase.from("fuel_cards").select("id, provider, card_number, status, created_at").eq("organization_id", orgId).order("id").range(from, to)),
     readAll<ResolveContext["handovers"][number]>((from, to) =>
       supabase.from("fuel_card_handovers").select("card_id, action, employee_id, occurred_on, created_at").eq("organization_id", orgId).order("id").range(from, to)),
     readAll<ResolveContext["assignments"][number]>((from, to) =>
