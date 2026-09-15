@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-15T03:57:04.762Z",
+  "generatedAt": "2026-09-15T09:24:58.613Z",
   "routes": [
     {
       "route": "/cards",
@@ -430,6 +430,13 @@
     {
       "route": "/reminders",
       "file": "src/app/(app)/reminders/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/reports",
+      "file": "src/app/(app)/reports/page.tsx",
       "params": [],
       "modules": [],
       "redirects": true
@@ -954,7 +961,6 @@
       "file": "fleet.ts",
       "tables": [
         "vehicles",
-        "vehicle_assignments",
         "vehicle_status_events",
         "notifications"
       ],
@@ -2017,8 +2023,8 @@
       "name": "rollbackImport",
       "file": "import-archive.ts",
       "tables": [
-        "employees",
         "vehicles",
+        "employees",
         "fuel_cards",
         "tours"
       ],
@@ -3449,6 +3455,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/auth/report-access.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/auth/safe-next.ts",
       "tested": true
     },
@@ -3554,7 +3564,7 @@
     },
     {
       "file": "src/lib/fleet/assignment-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/fleet/damage-marks.ts",
@@ -3977,6 +3987,18 @@
       "tested": false
     },
     {
+      "file": "src/lib/reports/audit-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/export-db-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/registry.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/responsibilities/query.ts",
       "tested": false
     },
@@ -3986,6 +4008,10 @@
     },
     {
       "file": "src/lib/scheduling/absence.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/scheduling/export-rows.ts",
       "tested": true
     },
     {
@@ -4171,7 +4197,6 @@
       "src/lib/email/send.ts",
       "src/lib/export/workbook.ts",
       "src/lib/feedback/photo.ts",
-      "src/lib/fleet/assignment-server.ts",
       "src/lib/fleet/damage-view.ts",
       "src/lib/fleet/geozone.ts",
       "src/lib/fleet/handover-history.ts",
@@ -4214,6 +4239,7 @@
       "src/lib/report/photo-data-urls.ts",
       "src/lib/report/report-date.ts",
       "src/lib/report/sketch-svg.ts",
+      "src/lib/reports/audit-server.ts",
       "src/lib/responsibilities/query.ts",
       "src/lib/site.ts",
       "src/lib/storage/client.ts",

@@ -9,6 +9,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { HubLink } from "@/components/ui/hub-link";
 import { ComingSoonItem } from "@/components/ui/coming-soon-item";
 import { ToolsInstallItem } from "@/components/tools/install-item";
+import { showReportsHub } from "@/lib/reports/registry";
 
 // Пятая вкладка — «Инструменты». Плоский список без секций (решение 12.09):
 // инвентаризация, календарь, Tagesgeschäft (Claims + UHB + Auto Check-up одним
@@ -68,6 +69,7 @@ export default async function ToolsPage() {
         {canResp && (
           <HubRow href="/settings/responsibilities" icon="target" label={t(locale, "responsibilities")} />
         )}
+        {showReportsHub(session) && <HubRow href="/reports" icon="chart" label={t(locale, "reportsNav")} />}
         {(admin || canFuel) && <HubRow href="/import" icon="import" label={t(locale, "importNav")} />}
         {session.isPlatformAdmin && (
           // На клиентском хосте кабинета нет — ведём на админский.
