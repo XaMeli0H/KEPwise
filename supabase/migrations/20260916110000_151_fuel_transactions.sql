@@ -28,12 +28,13 @@ create unique index if not exists fuel_cards_label_active_uq
   where status <> 'archived' and label <> '';
 
 -- Бэкфилл журнала: карта с держателем и пустым журналом получает issued датой заведения.
--- recorded_by not null — берём активного владельца компании, как в 150.
-insert into public.fuel_card_handovers (organization_id, card_id, action, employee_id, occurred_on, note, recorded_by)
-select c.organization_id, c.id, 'issued', c.current_holder_id, c.created_at::date,
-       'Миграция 151: держатель при заведении, передача не записывалась', o.user_id
+-- recorded_by not null — берём активного владельца компании, как в 150; если такого нет —
+-- карту пропускаем и считаем пропуски в notice (стиль 150), а не роняем миграцию.
+create temp table m151_candidates on commit drop as
+select c.organization_id, c.id as card_id, c.current_holder_id as employee_id,
+       c.created_at::date as occurred_on, o.user_id
   from public.fuel_cards c
-  join lateral (
+  left join lateral (
     select m.user_id from public.organization_members m
      where m.organization_id in (select public.company_org_ids((
              select coalesce(org.parent_id, org.id) from public.organizations org where org.id = c.organization_id)))
@@ -42,6 +43,22 @@ select c.organization_id, c.id, 'issued', c.current_holder_id, c.created_at::dat
   ) o on true
  where c.current_holder_id is not null
    and not exists (select 1 from public.fuel_card_handovers h where h.card_id = c.id);
+
+do $$
+declare
+  v_no_author integer;
+begin
+  select count(*) filter (where user_id is null) into v_no_author from m151_candidates;
+  if v_no_author > 0 then
+    raise notice 'Миграция 151: пропущено карт без активного владельца/админа компании: %', v_no_author;
+  end if;
+end $$;
+
+insert into public.fuel_card_handovers (organization_id, card_id, action, employee_id, occurred_on, note, recorded_by)
+select organization_id, card_id, 'issued', employee_id, occurred_on,
+       'Миграция 151: держатель при заведении, передача не записывалась', user_id
+  from m151_candidates
+ where user_id is not null;
 
 -- ── Станции ──────────────────────────────────────────────────────────────────
 create table public.fuel_stations (
@@ -62,13 +79,24 @@ create index fuel_stations_org_idx on public.fuel_stations (organization_id, pro
 create trigger set_updated_at before update on public.fuel_stations
   for each row execute function public.set_updated_at();
 alter table public.fuel_stations enable row level security;
+-- Политики через set-returning хелперы (116): планировщик считает подзапрос один раз на
+-- запрос, а не на каждую строку, как это было бы с current_user_has_module(organization_id, …).
 create policy "fuel_stations select" on public.fuel_stations for select to authenticated
-  using (public.current_user_has_module(organization_id, 'fuel'));
+  using (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.module_org_ids('fuel'))));
 create policy "fuel_stations insert" on public.fuel_stations for insert to authenticated
-  with check (public.current_user_can_edit_module(organization_id, 'fuel'));
+  with check (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.edit_org_ids('fuel'))));
 create policy "fuel_stations update" on public.fuel_stations for update to authenticated
-  using (public.current_user_can_edit_module(organization_id, 'fuel'))
-  with check (public.current_user_can_edit_module(organization_id, 'fuel'));
+  using (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.edit_org_ids('fuel'))))
+  with check (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.edit_org_ids('fuel'))));
+revoke delete on public.fuel_stations from authenticated, anon;
 
 -- ── Выписки ──────────────────────────────────────────────────────────────────
 create table public.fuel_statements (
@@ -90,13 +118,22 @@ create table public.fuel_statements (
 create index fuel_statements_org_idx on public.fuel_statements (organization_id, uploaded_at desc);
 alter table public.fuel_statements enable row level security;
 create policy "fuel_statements select" on public.fuel_statements for select to authenticated
-  using (public.current_user_has_module(organization_id, 'fuel'));
+  using (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.module_org_ids('fuel'))));
 create policy "fuel_statements insert" on public.fuel_statements for insert to authenticated
-  with check (public.current_user_can_edit_module(organization_id, 'fuel'));
+  with check (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.edit_org_ids('fuel'))));
 -- Update — только archive_path (страж ниже); delete — только функцией ниже.
 create policy "fuel_statements update" on public.fuel_statements for update to authenticated
-  using (public.current_user_can_edit_module(organization_id, 'fuel'))
-  with check (public.current_user_can_edit_module(organization_id, 'fuel'));
+  using (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.edit_org_ids('fuel'))))
+  with check (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.edit_org_ids('fuel'))));
+revoke delete on public.fuel_statements from authenticated, anon;
 create or replace function public.fuel_statements_guard_update()
 returns trigger language plpgsql set search_path = public as $$
 begin
@@ -154,10 +191,16 @@ create trigger set_updated_at before update on public.fuel_prices
   for each row execute function public.set_updated_at();
 alter table public.fuel_prices enable row level security;
 create policy "fuel_prices select" on public.fuel_prices for select to authenticated
-  using (public.current_user_has_module(organization_id, 'fuel'));
+  using (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.module_org_ids('fuel'))));
 create policy "fuel_prices write" on public.fuel_prices for all to authenticated
-  using (public.current_user_can_edit_module(organization_id, 'fuel'))
-  with check (public.current_user_can_edit_module(organization_id, 'fuel'));
+  using (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.edit_org_ids('fuel'))))
+  with check (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.edit_org_ids('fuel'))));
 
 -- ── Заправки ─────────────────────────────────────────────────────────────────
 create table public.fuel_transactions (
@@ -204,12 +247,20 @@ create index fuel_transactions_org_card_idx on public.fuel_transactions (organiz
 create index fuel_transactions_statement_idx on public.fuel_transactions (statement_id);
 alter table public.fuel_transactions enable row level security;
 create policy "fuel_transactions select" on public.fuel_transactions for select to authenticated
-  using (public.current_user_has_module(organization_id, 'fuel'));
+  using (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.module_org_ids('fuel'))));
 create policy "fuel_transactions insert" on public.fuel_transactions for insert to authenticated
-  with check (public.current_user_can_edit_module(organization_id, 'fuel'));
+  with check (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.edit_org_ids('fuel'))));
 create policy "fuel_transactions update" on public.fuel_transactions for update to authenticated
-  using (public.current_user_can_edit_module(organization_id, 'fuel'))
-  with check (public.current_user_can_edit_module(organization_id, 'fuel'));
+  using (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.edit_org_ids('fuel'))))
+  with check (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.edit_org_ids('fuel'))));
 revoke delete on public.fuel_transactions from authenticated, anon;
 
 -- Страж update: строка — копия документа провайдера. Сессия пользователя меняет только
@@ -260,10 +311,16 @@ create trigger set_updated_at before update on public.fuel_invoices
   for each row execute function public.set_updated_at();
 alter table public.fuel_invoices enable row level security;
 create policy "fuel_invoices select" on public.fuel_invoices for select to authenticated
-  using (public.current_user_has_module(organization_id, 'fuel'));
+  using (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.module_org_ids('fuel'))));
 create policy "fuel_invoices write" on public.fuel_invoices for all to authenticated
-  using (public.current_user_can_edit_module(organization_id, 'fuel'))
-  with check (public.current_user_can_edit_module(organization_id, 'fuel'));
+  using (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.edit_org_ids('fuel'))))
+  with check (organization_id in (select public.member_org_ids())
+    and (organization_id in (select public.admin_org_ids())
+      or organization_id in (select public.edit_org_ids('fuel'))));
 
 -- ── Удаление выписки: 30 дней, только её новые строки ────────────────────────
 -- Проверка «нет находок проверено/объяснено» добавится в фазе 3 через create or replace.
