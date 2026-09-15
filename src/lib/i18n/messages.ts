@@ -1,3 +1,5 @@
+import { interpolate } from "./interpolate";
+
 export type Locale = "de" | "ru" | "ro" | "en" | "tr" | "pl";
 
 export const LOCALES: Locale[] = ["de", "ru", "ro", "en", "tr", "pl"];
@@ -49,6 +51,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    rptErrDateFuture: "Das Datum liegt in der Zukunft — wähle spätestens heute.",
+    rptPickDates: "Gib mindestens ein Datum an",
+    rptLineRange: "vom {from} bis {to}",
     rptErrNetwork: "Keine Verbindung. Prüf das Internet und versuch es noch einmal.",
     rptPickVehicle: "Wähle zuerst ein Fahrzeug",
     rptBuilding: "Erstelle die Akte…",
@@ -56,7 +61,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     rptDownloadPdf: "PDF herunterladen",
     rptLineNoNames: "ohne Namen",
     rptLineNames: "mit Namen",
-    rptLinePeriod: "gewählter Zeitraum",
     rptWholeHistoryShort: "gesamte Historie",
     rptLineSections: "Abschnitte: {n}",
     rptPersonalBadge: "Personendaten",
@@ -2209,6 +2213,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    rptErrDateFuture: "Дата в будущем — выбери не позже сегодняшнего дня.",
+    rptPickDates: "Укажи хотя бы одну дату",
+    rptLineRange: "с {from} по {to}",
     rptErrNetwork: "Нет связи. Проверь интернет и попробуй ещё раз.",
     rptPickVehicle: "Сначала выбери машину",
     rptBuilding: "Собираю досье…",
@@ -2216,7 +2223,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     rptDownloadPdf: "Скачать PDF",
     rptLineNoNames: "без имён",
     rptLineNames: "с именами",
-    rptLinePeriod: "выбранный период",
     rptWholeHistoryShort: "вся история",
     rptLineSections: "Разделов: {n}",
     rptPersonalBadge: "личные данные",
@@ -4369,6 +4375,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    rptErrDateFuture: "Data este în viitor — alege cel târziu azi.",
+    rptPickDates: "Alege cel puțin o dată",
+    rptLineRange: "de la {from} până la {to}",
     rptErrNetwork: "Nu există conexiune. Verifică internetul și încearcă din nou.",
     rptPickVehicle: "Alege mai întâi un vehicul",
     rptBuilding: "Pregătesc dosarul…",
@@ -4376,7 +4385,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     rptDownloadPdf: "Descarcă PDF",
     rptLineNoNames: "fără nume",
     rptLineNames: "cu nume",
-    rptLinePeriod: "perioada aleasă",
     rptWholeHistoryShort: "tot istoricul",
     rptLineSections: "Secțiuni: {n}",
     rptPersonalBadge: "date personale",
@@ -6529,6 +6537,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    rptErrDateFuture: "The date is in the future — pick today at the latest.",
+    rptPickDates: "Set at least one date",
+    rptLineRange: "{from} to {to}",
     rptErrNetwork: "No connection. Check the internet and try again.",
     rptPickVehicle: "Pick a vehicle first",
     rptBuilding: "Building the dossier…",
@@ -6536,7 +6547,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     rptDownloadPdf: "Download PDF",
     rptLineNoNames: "no names",
     rptLineNames: "with names",
-    rptLinePeriod: "selected period",
     rptWholeHistoryShort: "full history",
     rptLineSections: "Sections: {n}",
     rptPersonalBadge: "personal data",
@@ -8689,6 +8699,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    rptErrDateFuture: "Tarih gelecekte — en geç bugünü seç.",
+    rptPickDates: "En az bir tarih seç",
+    rptLineRange: "{from} – {to}",
     rptErrNetwork: "Bağlantı yok. İnterneti kontrol et ve tekrar dene.",
     rptPickVehicle: "Önce bir araç seç",
     rptBuilding: "Dosya hazırlanıyor…",
@@ -8696,7 +8709,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     rptDownloadPdf: "PDF indir",
     rptLineNoNames: "adsız",
     rptLineNames: "adlarla",
-    rptLinePeriod: "seçilen dönem",
     rptWholeHistoryShort: "tüm geçmiş",
     rptLineSections: "Bölüm: {n}",
     rptPersonalBadge: "kişisel veri",
@@ -10849,6 +10861,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    rptErrDateFuture: "Data jest w przyszłości — wybierz najpóźniej dzisiaj.",
+    rptPickDates: "Podaj co najmniej jedną datę",
+    rptLineRange: "od {from} do {to}",
     rptErrNetwork: "Brak połączenia. Sprawdź internet i spróbuj ponownie.",
     rptPickVehicle: "Najpierw wybierz pojazd",
     rptBuilding: "Przygotowuję akta…",
@@ -10856,7 +10871,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     rptDownloadPdf: "Pobierz PDF",
     rptLineNoNames: "bez imion",
     rptLineNames: "z imionami",
-    rptLinePeriod: "wybrany okres",
     rptWholeHistoryShort: "cała historia",
     rptLineSections: "Sekcje: {n}",
     rptPersonalBadge: "dane osobowe",
@@ -13028,9 +13042,5 @@ export function tFormat(
   key: string,
   params: Record<string, string | number>,
 ): string {
-  let out = t(locale, key);
-  for (const [k, v] of Object.entries(params)) {
-    out = out.split(`{${k}}`).join(String(v));
-  }
-  return out;
+  return interpolate(t(locale, key), params);
 }

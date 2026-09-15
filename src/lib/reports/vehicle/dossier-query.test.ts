@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { defaultSections, dossierQuery } from "./dossier-query";
+import { canDownload, defaultSections, dossierQuery, PERIOD_ISSUE_KEY, periodIssue } from "./dossier-query";
+import { messages } from "@/lib/i18n/messages";
 import { parseDossierParams, VEHICLE_SECTIONS } from "./params";
 
 const VEH = "5b0c1f7e-2a4d-4c8e-9f10-1234567890ab";
@@ -42,5 +43,37 @@ describe("адрес выгрузки из формы", () => {
     expect(defaultSections(VEHICLE_SECTIONS)).toEqual(VEHICLE_SECTIONS.filter((s) => !s.internal).map((s) => s.id));
     expect(defaultSections(VEHICLE_SECTIONS)).not.toContain("repairs");
     expect(defaultSections(VEHICLE_SECTIONS)).not.toContain("fuel");
+  });
+});
+
+describe("период «с… по…» и кнопка", () => {
+  const TODAY = "2026-09-15";
+  it("вся история — без замечаний, даты не важны", () => {
+    expect(periodIssue("all", "", "", TODAY)).toBeNull();
+    expect(periodIssue("all", "2026-09-01", "2026-01-01", TODAY)).toBeNull();
+  });
+  it("обе даты пусты — missing, кнопка выключена даже с машиной", () => {
+    expect(periodIssue("range", "", "", TODAY)).toBe("missing");
+    expect(canDownload("veh", "missing")).toBe(false);
+  });
+  it("одна граница — можно", () => {
+    expect(periodIssue("range", "2026-03-01", "", TODAY)).toBeNull();
+    expect(periodIssue("range", "", "2026-06-30", TODAY)).toBeNull();
+    expect(canDownload("veh", null)).toBe(true);
+  });
+  it("«с» позже «по» — conflict", () => {
+    expect(periodIssue("range", "2026-07-01", "2026-06-30", TODAY)).toBe("conflict");
+  });
+  it("«по» позже сегодня — future, как конфликт; сегодня — можно", () => {
+    expect(periodIssue("range", "2026-03-01", "2026-09-16", TODAY)).toBe("future");
+    expect(periodIssue("range", "", "2026-09-16", TODAY)).toBe("future");
+    expect(periodIssue("range", "2026-03-01", TODAY, TODAY)).toBeNull();
+    expect(canDownload("veh", "future")).toBe(false);
+  });
+  it("без машины кнопка выключена", () => {
+    expect(canDownload(null, null)).toBe(false);
+  });
+  it("ключи замечаний есть в словаре", () => {
+    for (const key of Object.values(PERIOD_ISSUE_KEY)) expect(messages.de, key).toHaveProperty(key);
   });
 });

@@ -367,7 +367,8 @@ export function AppShell({
       />
 
       {/* Only the content scrolls; header + nav stay put (no iOS fixed-bar jitter).
-          pb leaves room so the floating install banner never covers buttons. */}
+          pb leaves room so the floating install banner never covers buttons.
+          pb-20 меняется вместе с липкой панелью в src/components/reports/vehicle-dossier-form.tsx (тень 5rem закрывает этот отступ). */}
       <main
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}

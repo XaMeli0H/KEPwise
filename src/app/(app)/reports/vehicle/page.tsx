@@ -20,8 +20,10 @@ export default async function VehicleDossierPage({
 }) {
   const session = await getSessionContext();
   if (!session) redirect("/login");
-  // Без организации и без права — в свой раздел, а не на жёсткий адрес (петля /fleet ↔ /login).
-  if (!session.organization || !canExportReports(session)) redirect(homePath(session));
+  // Без организации, без компании или без права — в свой раздел, а не на жёсткий адрес
+  // (петля /fleet ↔ /login). Компания нужна маршруту выгрузки (export-server): без неё
+  // каждое «Скачать» получило бы 403, так что форму не показываем вовсе.
+  if (!session.organization || !session.company || !canExportReports(session)) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);
   const orgIds = allowedReportOrgIds(session);

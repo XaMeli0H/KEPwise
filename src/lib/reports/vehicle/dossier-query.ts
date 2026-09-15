@@ -20,6 +20,34 @@ export type DossierFormState = {
 type SectionMeta = { id: VehicleSectionId; internal: boolean };
 
 /**
+ * Что не так с периодом «с… по…» (для «всей истории» — ничего):
+ * - `missing` — обе даты пусты: иначе ушла бы вся история под видом периода;
+ * - `conflict` — «с» позже «по»;
+ * - `future` — дата позже сегодняшнего дня (`today` — localToday() устройства).
+ * Сравнение строк YYYY-MM-DD лексикографическое — оно же календарное.
+ */
+export type PeriodIssue = "missing" | "conflict" | "future";
+
+export const PERIOD_ISSUE_KEY: Record<PeriodIssue, string> = {
+  missing: "rptPickDates",
+  conflict: "errDatesConflict",
+  future: "rptErrDateFuture",
+};
+
+export function periodIssue(mode: "all" | "range", from: string, to: string, today: string): PeriodIssue | null {
+  if (mode === "all") return null;
+  if (!from && !to) return "missing";
+  if (from && to && from > to) return "conflict";
+  if ((to && to > today) || (from && from > today)) return "future";
+  return null;
+}
+
+/** Кнопка «Скачать» доступна: машина выбрана и с периодом всё в порядке. */
+export function canDownload(vehicleId: string | null, issue: PeriodIssue | null): boolean {
+  return Boolean(vehicleId) && issue === null;
+}
+
+/**
  * Разделы при первом открытии: всё, кроме внутренних (ремонты с суммами, топливо).
  * Внутреннее попадает в файл только осознанной галочкой — файл наружу не отозвать.
  */

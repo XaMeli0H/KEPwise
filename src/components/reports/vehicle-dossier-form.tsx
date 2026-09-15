@@ -14,21 +14,16 @@ import { useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { localToday } from "@/lib/i18n/local-date";
 import { formatDate } from "@/lib/i18n/datetime";
+import { interpolate } from "@/lib/i18n/interpolate";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { summaryLine } from "@/lib/reports/vehicle/summary-line";
-import { defaultSections, dossierQuery } from "@/lib/reports/vehicle/dossier-query";
+import { ATTACH_DESC_KEY, summaryLine } from "@/lib/reports/vehicle/summary-line";
+import { canDownload, defaultSections, dossierQuery, PERIOD_ISSUE_KEY, periodIssue } from "@/lib/reports/vehicle/dossier-query";
 import type { AttachmentLevel, VehicleSectionId } from "@/lib/reports/vehicle/params";
 import type { ReportVehicleOption } from "@/lib/reports/vehicle/vehicles-server";
 
 type SectionOption = { id: VehicleSectionId; titleKey: string; descKey: string; internal: boolean; personal: boolean };
-
-const ATTACH_DESC: Record<AttachmentLevel, string> = {
-  none: "rptAttachNoneDesc",
-  sketches: "rptAttachSketchesDesc",
-  all: "rptPhotosWarning",
-};
 
 /** Сегменты — нативные радио в fieldset: группа, стрелки и чтение экранным диктором из коробки. */
 function Segmented<T extends string>({
@@ -88,8 +83,7 @@ export function VehicleDossierForm({
   timezone: string | null;
 }) {
   const { t, tError, locale } = useI18n();
-  const fmt = (key: string, params: Record<string, string | number>) =>
-    Object.entries(params).reduce((s, [k, v]) => s.split(`{${k}}`).join(String(v)), t(key));
+  const fmt = (key: string, params: Record<string, string | number>) => interpolate(t(key), params);
 
   const [vehicleId, setVehicleId] = useState<string | null>(initialVehicleId);
   const [picking, setPicking] = useState(!initialVehicleId);
@@ -108,7 +102,11 @@ export function VehicleDossierForm({
 
   const today = localToday();
   const selected = vehicles.find((v) => v.id === vehicleId) ?? null;
-  const datesConflict = periodMode === "range" && Boolean(from && to && from > to);
+  const issue = periodIssue(periodMode, from, to, today);
+  const dateInvalid = issue === "conflict" || issue === "future";
+  const downloadable = canDownload(vehicleId, issue);
+  // Дата из поля — календарный день без часов: форматируем в UTC, иначе пояс сдвинул бы её на сутки.
+  const shownDate = (d: string) => (d ? formatDate(`${d}T00:00:00Z`, "UTC", locale) : null);
   const allChecked = sections.every((s) => checked.has(s.id));
 
   const filtered = useMemo(() => {
@@ -118,9 +116,10 @@ export function VehicleDossierForm({
 
   const vehicleMeta = (v: ReportVehicleOption): string =>
     [
-      locations?.[v.organizationId],
-      v.archived ? (v.archivedAt ? fmt("rptArchivedSince", { date: formatDate(v.archivedAt, timezone, locale) }) : t("rptArchivedNoDate")) : null,
+      // Откат импорта — первым: это то, что отличает двойника с тем же госномером.
       v.importRolledBack ? t("rptImportRolledBack") : null,
+      v.archived ? (v.archivedAt ? fmt("rptArchivedSince", { date: formatDate(v.archivedAt, timezone, locale) }) : t("rptArchivedNoDate")) : null,
+      locations?.[v.organizationId],
     ]
       .filter(Boolean)
       .join(" · ");
@@ -128,7 +127,7 @@ export function VehicleDossierForm({
   const line = summaryLine(
     {
       sections: checked.size,
-      period: periodMode,
+      period: periodMode === "all" ? { mode: "all" } : { mode: "range", from: shownDate(from), to: shownDate(to) },
       locale: languages.find((l) => l.value === docLocale)?.label ?? docLocale,
       attachments,
       format,
@@ -146,7 +145,7 @@ export function VehicleDossierForm({
     });
 
   async function download() {
-    if (!vehicleId || building || datesConflict) return;
+    if (!vehicleId || building || !downloadable) return;
     setBuilding(true);
     setError(null);
     const qs = dossierQuery(
@@ -170,15 +169,23 @@ export function VehicleDossierForm({
     }
   }
 
-  const pickVehicle = (id: string, byPointer: boolean) => {
+  const pickVehicle = (id: string) => {
     setVehicleId(id);
     setError(null);
-    // Касание или клик сворачивает список; стрелки клавиатуры — нет (detail = 0),
-    // иначе группа закрывалась бы на первом же шаге.
-    if (byPointer) {
-      setPicking(false);
-      setQuery("");
-    }
+  };
+  /**
+   * Касание или клик по строке: выбрать и свернуть список. Решает собственный клик
+   * строки (detail ≥ 1 или указатель мыши/пальца), а не клик, который label
+   * пересылает в радио (там detail бывает 0). Выбор ставится здесь же — список
+   * размонтируется раньше, чем пересланный клик дойдёт до радио. Стрелки клавиатуры
+   * меняют выбор через onChange радио и список не сворачивают.
+   */
+  const pickByPointer = (id: string, e: React.MouseEvent<HTMLLabelElement>) => {
+    const pointerType = (e.nativeEvent as PointerEvent).pointerType;
+    if (e.detail < 1 && !(pointerType === "mouse" || pointerType === "touch" || pointerType === "pen")) return;
+    pickVehicle(id);
+    setPicking(false);
+    setQuery("");
   };
 
   return (
@@ -213,6 +220,7 @@ export function VehicleDossierForm({
                     return (
                       <label
                         key={v.id}
+                        onClick={(e) => pickByPointer(v.id, e)}
                         className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 hover:bg-muted/60 has-checked:bg-muted has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-blue-500"
                       >
                         <input
@@ -220,13 +228,12 @@ export function VehicleDossierForm({
                           name="rpt-vehicle"
                           value={v.id}
                           checked={vehicleId === v.id}
-                          onChange={() => pickVehicle(v.id, false)}
-                          onClick={(e) => pickVehicle(v.id, e.detail > 0)}
+                          onChange={() => pickVehicle(v.id)}
                           className="sr-only"
                         />
                         <span className="min-w-0 flex-1">
                           <span className={`block break-words text-sm font-medium ${v.archived ? "text-muted-foreground" : ""}`}>{v.label}</span>
-                          {meta && <span className="block truncate text-xs text-muted-foreground">{meta}</span>}
+                          {meta && <span className="block break-words text-xs text-muted-foreground">{meta}</span>}
                         </span>
                         {vehicleId === v.id && (
                           <span aria-hidden="true" className="shrink-0 text-accent">
@@ -243,7 +250,7 @@ export function VehicleDossierForm({
             <div className="flex items-center gap-2 rounded-2xl border border-border bg-card py-1 pl-3 pr-1">
               <span className="min-w-0 flex-1 py-1.5">
                 <span className="block break-words text-sm font-medium">{selected.label}</span>
-                {vehicleMeta(selected) && <span className="block truncate text-xs text-muted-foreground">{vehicleMeta(selected)}</span>}
+                {vehicleMeta(selected) && <span className="block break-words text-xs text-muted-foreground">{vehicleMeta(selected)}</span>}
               </span>
               <button
                 type="button"
@@ -272,17 +279,18 @@ export function VehicleDossierForm({
             <div className="mt-2 grid grid-cols-2 gap-2">
               <div className="min-w-0">
                 <Label htmlFor="rpt-from">{t("rptDateFrom")}</Label>
-                <Input id="rpt-from" type="date" value={from} max={to || today} onChange={(e) => setFrom(e.target.value)} aria-invalid={datesConflict || undefined} />
+                <Input id="rpt-from" type="date" value={from} max={to || today} onChange={(e) => setFrom(e.target.value)} aria-invalid={dateInvalid || undefined} />
               </div>
               <div className="min-w-0">
                 <Label htmlFor="rpt-to">{t("rptDateTo")}</Label>
-                <Input id="rpt-to" type="date" value={to} min={from || undefined} max={today} onChange={(e) => setTo(e.target.value)} aria-invalid={datesConflict || undefined} />
+                <Input id="rpt-to" type="date" value={to} min={from || undefined} max={today} onChange={(e) => setTo(e.target.value)} aria-invalid={dateInvalid || undefined} />
               </div>
             </div>
           )}
-          {datesConflict && (
+          {issue === "missing" && <p className="mt-1 text-xs text-muted-foreground">{t(PERIOD_ISSUE_KEY.missing)}</p>}
+          {dateInvalid && (
             <p role="alert" className="mt-1 text-xs text-danger">
-              {t("errDatesConflict")}
+              {t(PERIOD_ISSUE_KEY[issue])}
             </p>
           )}
         </section>
@@ -325,7 +333,7 @@ export function VehicleDossierForm({
                 { value: "all", label: t("rptAttachSegAll") },
               ]}
             />
-            <p className="mt-1 text-xs text-muted-foreground">{t(ATTACH_DESC[attachments])}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{t(ATTACH_DESC_KEY[attachments])}</p>
           </div>
         )}
 
@@ -403,16 +411,16 @@ export function VehicleDossierForm({
 
         {/* Липкий низ: ошибка → кнопка → строка словами. У <main> оболочки pb-20 — место под
             плавающую плашку установки и кнопку ассистента; sticky этот отступ соблюдает, и
-            панель стоит над ними, а не под ними. Чтобы в 80 px под панелью не просвечивал
+            панель стоит над ними, а не под ними. Меняется pb-20 в app-shell.tsx — меняй и тень. Чтобы в 80 px под панелью не просвечивал
             список, тень той же заливки закрывает зазор до края экрана. */}
         <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-card px-4 pb-3 pt-3 shadow-[0_5rem_0_0_var(--card)]">
           <div role="status" aria-live="polite">
             {error && <p className="mb-2 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
           </div>
-          <Button type="button" className="w-full" loading={building} disabled={!vehicleId || datesConflict} onClick={download}>
+          <Button type="button" className="w-full" loading={building} disabled={!downloadable} onClick={download}>
             {building ? t("rptBuilding") : format === "pdf" ? t("rptDownloadPdf") : t("rptDownloadXlsx")}
           </Button>
-          <p className="mt-2 text-center text-xs text-muted-foreground">{vehicleId ? line : t("rptPickVehicle")}</p>
+          <p className="mt-2 text-center text-xs text-muted-foreground">{!vehicleId ? t("rptPickVehicle") : issue === "missing" ? t(PERIOD_ISSUE_KEY.missing) : line}</p>
         </div>
       </div>
     </FocusScreen>
