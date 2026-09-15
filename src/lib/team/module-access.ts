@@ -7,7 +7,7 @@ import type { ModuleAccess } from "@/types/database";
 
 // Функциональные модули с реальным UI (порядок как в ответственных).
 export const MODULES = [
-  "fleet", "inspection", "maintenance", "claims", "hr", "scheduling", "fuel", "compliance", "insurance",
+  "fleet", "inspection", "maintenance", "claims", "hr", "scheduling", "fuel", "compliance", "insurance", "reports",
   // Разделы настроек (145): до 14.09 все они были закрыты одним «админом».
   "team", "responsibilities", "depots", "telematics", "onboarding", "billing", "org",
 ] as const;
@@ -16,6 +16,9 @@ export const MODULES = [
 export const SETTINGS_MODULES = [
   "team", "responsibilities", "depots", "telematics", "onboarding", "billing", "org",
 ] as const;
+
+/** Модули, у которых есть только «нет / просмотр»: отчёт — чтение (спек досье § 8). */
+export const VIEW_ONLY_MODULES: ReadonlySet<string> = new Set(["reports"]);
 
 /**
  * Что право открывает и чем рискуешь. По две-три строки, не инструкция:
@@ -34,6 +37,7 @@ export const MODULE_HELP: Record<string, { opens: string; risk: string }> = {
   fuel: { opens: "helpFuelOpens", risk: "helpFuelRisk" },
   compliance: { opens: "helpComplianceOpens", risk: "helpComplianceRisk" },
   insurance: { opens: "helpInsuranceOpens", risk: "helpInsuranceRisk" },
+  reports: { opens: "helpReportsOpens", risk: "helpReportsRisk" },
   team: { opens: "helpTeamOpens", risk: "helpTeamRisk" },
   responsibilities: { opens: "helpRespOpens", risk: "helpRespRisk" },
   depots: { opens: "helpDepotsOpens", risk: "helpDepotsRisk" },
@@ -46,6 +50,7 @@ export const MODULE_HELP: Record<string, { opens: string; risk: string }> = {
 // Ярлык модуля: ключ "inspection" в i18n = «Повреждения», а модуль — обход (walkaround).
 export const MODULE_LABEL: Record<string, string> = {
   inspection: "walkaround",
+  reports: "reportsNav",
   team: "team",
   responsibilities: "responsibilities",
   depots: "depots",

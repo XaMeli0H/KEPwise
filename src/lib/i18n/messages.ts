@@ -49,6 +49,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    helpReportsRisk: "Die Person sieht in Berichten auch das, wofür sie kein eigenes Recht hat",
+    helpReportsOpens: "Akten und Exporte aus allen Bereichen, auch Kosten, Fahrerdaten und Krankmeldungen",
+    reportsNav: "Berichte",
     errDeleteAccountAdminOnly: "Ein Konto löscht nur ein Administrator. Abschalten kannst du es selbst.",
     telemReenterCredentials: "Du hast Anbieter oder Adresse geändert — trag den Zugang (Schlüssel oder Passwort) neu ein. Der alte gilt für die neue Adresse nicht.",
     whatsNew8: "Der Urlaub beim Ausscheiden wird nach dem Gesetz berechnet: Wer die sechs Monate Wartezeit voll hat und in der zweiten Jahreshälfte geht, bekommt den ganzen Jahresurlaub. Vorher kam am Stichtag nur die Hälfte heraus.",
@@ -2007,6 +2010,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    helpReportsRisk: "Человек увидит в отчётах то, на что у него нет отдельного права",
+    helpReportsOpens: "Досье и выгрузки по всем разделам, включая расходы, данные водителей и больничные",
+    reportsNav: "Отчёты",
     errDeleteAccountAdminOnly: "Удалить аккаунт может только администратор. Отключить его можешь и ты.",
     telemReenterCredentials: "Сменился провайдер или адрес — введи доступ (ключ или пароль) заново. Старый к новому адресу не относится.",
     whatsNew8: "Отпуск при увольнении считается по закону: кто проработал полные шесть месяцев и уходит во втором полугодии, получает весь годовой отпуск. Раньше в граничный день выходило вдвое меньше.",
@@ -3965,6 +3971,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    helpReportsRisk: "Persoana va vedea în rapoarte și lucruri pentru care nu are drept propriu",
+    helpReportsOpens: "Dosare și exporturi din toate secțiunile, inclusiv costuri, date despre șoferi și concediu medical",
+    reportsNav: "Rapoarte",
     errDeleteAccountAdminOnly: "Un cont îl poate șterge doar un administrator. Îl poți dezactiva și tu.",
     telemReenterCredentials: "Ai schimbat furnizorul sau adresa — introdu din nou accesul (cheie sau parolă). Cel vechi nu e valabil pentru adresa nouă.",
     whatsNew8: "Concediul la plecare se calculează după lege: cine a lucrat șase luni întregi și pleacă în a doua jumătate a anului primește tot concediul anual. Înainte, în ziua-limită ieșea doar jumătate.",
@@ -5923,6 +5932,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    helpReportsRisk: "The person will see in reports things they don't have their own right for",
+    helpReportsOpens: "Dossiers and exports across all sections, including costs, driver data and sick leave",
+    reportsNav: "Reports",
     errDeleteAccountAdminOnly: "Only an administrator can delete an account. You can deactivate it yourself.",
     telemReenterCredentials: "You changed the provider or address — enter the access (key or password) again. The old one doesn't apply to the new address.",
     whatsNew8: "Leave on departure is calculated by the law: someone who has completed the six-month waiting period and leaves in the second half of the year gets the full annual leave. Before, on the boundary day, it came out as half.",
@@ -7881,6 +7893,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    helpReportsRisk: "Kişi raporlarda kendi ayrı hakkı olmayan şeyleri de görecek",
+    helpReportsOpens: "Maliyetler, sürücü verileri ve istirahat raporları dahil tüm bölümlerden dosyalar ve dışa aktarımlar",
+    reportsNav: "Raporlar",
     errDeleteAccountAdminOnly: "Bir hesabı yalnızca yönetici silebilir. Devre dışı bırakmayı sen de yapabilirsin.",
     telemReenterCredentials: "Sağlayıcıyı veya adresi değiştirdin — erişimi (anahtar veya şifre) yeniden gir. Eskisi yeni adres için geçerli değil.",
     whatsNew8: "Ayrılışta izin kanuna göre hesaplanır: altı aylık bekleme süresini tamamlayıp yılın ikinci yarısında ayrılan kişi yıllık iznin tamamını alır. Önceden sınır gününde yarısı çıkıyordu.",
@@ -9839,6 +9854,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    helpReportsRisk: "Osoba zobaczy w raportach też to, do czego nie ma osobnego uprawnienia",
+    helpReportsOpens: "Akta i eksporty ze wszystkich sekcji, w tym koszty, dane kierowców i zwolnienia lekarskie",
+    reportsNav: "Raporty",
     errDeleteAccountAdminOnly: "Konto może usunąć tylko administrator. Wyłączyć je możesz sam.",
     telemReenterCredentials: "Zmieniłeś dostawcę lub adres — wpisz dostęp (klucz lub hasło) ponownie. Stary nie dotyczy nowego adresu.",
     whatsNew8: "Urlop przy odejściu liczy się zgodnie z prawem: kto przepracował pełne sześć miesięcy i odchodzi w drugiej połowie roku, dostaje cały roczny urlop. Wcześniej w dniu granicznym wychodziła połowa.",

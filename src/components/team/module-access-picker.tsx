@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { type ModuleAccess, type ModuleLevel } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
-import { MODULES, MODULE_LABEL, MODULE_HELP, SETTINGS_MODULES } from "@/lib/team/module-access";
+import { MODULES, MODULE_LABEL, MODULE_HELP, SETTINGS_MODULES, VIEW_ONLY_MODULES } from "@/lib/team/module-access";
 
 export { MODULES, MODULE_LABEL };
 
@@ -67,7 +67,7 @@ export function ModuleAccessPicker({
             >
               <option value="">{t("accessNone")}</option>
               <option value="view">{t("accessView")}</option>
-              <option value="edit">{t("accessEdit")}</option>
+              {!VIEW_ONLY_MODULES.has(m) && <option value="edit">{t("accessEdit")}</option>}
             </select>
           </div>
           {help === m && MODULE_HELP[m] && (
