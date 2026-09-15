@@ -184,6 +184,7 @@ describe("parseTemplateWorkbook", () => {
         cards: [
           {
             card_number: "708123456",
+            label: "KURIER 7",
             provider: "Hoyer",
             status: t("de", "fcStActive"),
             monthly_limit_liters: "1.200",
@@ -195,6 +196,7 @@ describe("parseTemplateWorkbook", () => {
     expect(parsed?.result.cards[0]).toEqual({
       row: 3,
       card_number: "708123456",
+      label: "KURIER 7",
       provider: "Hoyer",
       status: "active",
       monthly_limit_liters: 1200,

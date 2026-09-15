@@ -298,6 +298,7 @@ const VEHICLE_COLUMNS: TemplateColumn[] = [
 const CARD_COLUMNS: TemplateColumn[] = [
   RECORD_ID,
   { key: "card_number", labelKey: "fcNumber", type: "text", required: true, width: 22 },
+  { key: "label", labelKey: "fcLabel", type: "text", width: 16 },
   { key: "provider", labelKey: "fcProvider", type: "text", width: 14 },
   { key: "fuel_type", labelKey: "fuelType", type: "enum", width: 12, options: CARD_FUEL_OPTIONS },
   { key: "valid_until", labelKey: "fcValidUntil", type: "date", width: 14 },

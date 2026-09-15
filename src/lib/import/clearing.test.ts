@@ -136,7 +136,7 @@ describe("имена колонок патча — из базы, а не из �
         "make", "model", "year", "vin", "avg_fuel_consumption",
         "postal_code",
       ],
-      cards: ["valid_until", "consumption_norm", "monthly_limit_liters", "note"],
+      cards: ["label", "valid_until", "consumption_norm", "monthly_limit_liters", "note"],
     };
     for (const sheet of ["employees", "vehicles", "cards"] as const) {
       const patch = clearPatch(sheet, clearableColumns(sheet));

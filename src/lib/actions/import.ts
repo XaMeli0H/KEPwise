@@ -29,6 +29,7 @@ import {
   vehicleValues,
 } from "@/lib/import/insert-values";
 import { clearPatch } from "@/lib/import/clearing";
+import { cardUniqueError } from "@/lib/cards/unique-error";
 import { explainDbError } from "./explain-error";
 import { isJobRole } from "@/lib/personnel/job-roles";
 import {
@@ -639,6 +640,7 @@ async function importCardsSection(
       if (r.holder_ref && !holderId) out.errors.push(`${number}: employee not found — ${r.holder_ref}`);
       const err = await updateRow(supabase, "fuel_cards", orgId, r.record_id, {
         card_number: number,
+        label: r.label,
         provider: r.provider,
         valid_until: r.valid_until,
         status: r.status,
@@ -668,20 +670,34 @@ async function importCardsSection(
     if (r.holder_ref && !holderId) {
       out.errors.push(`${number}: employee not found — ${r.holder_ref}`);
     }
-    // Держателя проставляем прямо в карте, но записи в журнал передач НЕ
-    // делаем: передача — это подпись сотрудника, выдумывать её нельзя.
     const { data: inserted, error } = await supabase
       .from("fuel_cards")
       .insert(cardValues(orgId, r, number, holderId))
       .select("id")
       .single();
     if (error || !inserted) {
-      out.errors.push(`${number}: ${why(session, error)}`);
+      const unique = cardUniqueError(error);
+      out.errors.push(`${number}: ${unique ? t(resolveLocale(session.profile?.locale), unique) : why(session, error)}`);
       out.skipped++;
       continue;
     }
     out.inserted++;
     out.created?.push({ id: inserted.id, label: number });
+    if (holderId) {
+      // Решение 14 (151): карта с держателем получает строку issued датой заведения — как в форме.
+      // Без неё резолвер заправок не знает, с какого дня карта у водителя. Подписи нет: это
+      // запись о держателе при заведении, а не передача под подпись.
+      const { error: hoErr } = await supabase.from("fuel_card_handovers").insert({
+        organization_id: orgId,
+        card_id: inserted.id,
+        action: "issued",
+        employee_id: holderId,
+        occurred_on: todayIn(session.organization!.timezone),
+        note: "",
+        recorded_by: session.userId,
+      });
+      if (hoErr) out.errors.push(`${number}: ${why(session, hoErr)}`);
+    }
     {
       // Созданную строку отмечаем: при откате она уходит в архив, а не удаляется.
       const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "fuel_cards", inserted.id, archive.seq());

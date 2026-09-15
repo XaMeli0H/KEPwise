@@ -13,6 +13,7 @@ import { assertOwned } from "./ownership";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import type { FuelCardFuelType, FuelCardStatus, SessionContext } from "@/types/database";
 import { CARD_FUEL_TYPES } from "@/lib/cards/units";
+import { cardUniqueError } from "@/lib/cards/unique-error";
 
 async function requireFuelAccess() {
   const session = await getSessionContext();
@@ -34,25 +35,56 @@ export type CardInput = {
   /** Месячный лимит, литры. */
   monthlyLimitLiters?: number | null;
   note?: string;
+  /** Метка «KURIER N» (151); уникальна среди неархивных. Не передана — не трогаем. */
+  label?: string;
+  /** Держатель при заведении (только addCard): пишет строку issued сегодняшней датой (решение 14). */
+  holderId?: string | null;
 };
+
+const LABEL_MAX = 40;
 
 function cleanFuelType(value: FuelCardFuelType | undefined): FuelCardFuelType {
   return value && CARD_FUEL_TYPES.includes(value) ? value : "diesel";
 }
 
+function cleanLabel(value: unknown): string {
+  return typeof value === "string" ? value.trim().slice(0, LABEL_MAX) : "";
+}
+
+/** Ошибка записи карты → код словаря; сырой текст БД — только в лог. */
+function cardWriteError(error: { code?: string; message: string; details?: string }, where: string): string {
+  const unique = cardUniqueError(error);
+  if (unique) return unique;
+  console.error(`[cards] ${where}:`, error.message);
+  return "error";
+}
+
 export async function addCard(
   input: CardInput,
-): Promise<{ ok: boolean; id?: string; error?: string }> {
+): Promise<{ ok: boolean; id?: string; error?: string; holderSaved?: boolean }> {
   const session = await requireFuelAccess();
+  const orgId = session.organization!.id;
   const number = input.cardNumber.trim();
   if (!number) return { ok: false, error: "error" };
   const supabase = await createClient();
+
+  // Держателя проверяем до заведения карты: иначе карта осталась бы без обещанного держателя.
+  const holderId = input.holderId || null;
+  if (holderId) {
+    const { data: holder } = await supabase.from("employees").select("id")
+      .eq("id", holderId).eq("organization_id", orgId).is("archived_at", null).maybeSingle();
+    if (!holder) return { ok: false, error: "notFound" };
+  }
+
+  // Карта заводится без держателя: его ставит запись issued (recordHandover) — журнал и
+  // current_holder_id одной дорогой, как у обычной выдачи.
   const { data, error } = await supabase
     .from("fuel_cards")
     .insert({
-      organization_id: session.organization!.id,
+      organization_id: orgId,
       provider: input.provider.trim() || "Hoyer",
       card_number: number,
+      label: cleanLabel(input.label),
       fuel_type: cleanFuelType(input.fuelType),
       valid_until: input.validUntil || null,
       consumption_norm: input.consumptionNorm ?? null,
@@ -63,11 +95,27 @@ export async function addCard(
     .single();
   if (error) {
     await trackAction(session, "addCard", errorResult(error.code));
-    return { ok: false, error: error.message };
+    return { ok: false, error: cardWriteError(error, "add") };
   }
+  const id = data.id as string;
+
+  let holderSaved: boolean | undefined;
+  if (holderId) {
+    const handover = await recordHandover(session, {
+      cardId: id,
+      action: "issued",
+      employeeId: holderId,
+      occurredOn: todayIn(session.organization!.timezone),
+      note: "",
+    });
+    holderSaved = handover.ok;
+    // Карта уже заведена — не отменяем; экран предложит выдать её мастером передачи.
+    if (!handover.ok) console.error("[cards] issued on create failed:", id, handover.error);
+  }
+
   await trackAction(session, "addCard", "ok");
   revalidatePath("/cards", "layout");
-  return { ok: true, id: data.id as string };
+  return { ok: true, id, holderSaved };
 }
 
 export async function updateCard(
@@ -78,11 +126,12 @@ export async function updateCard(
   const number = input.cardNumber.trim();
   if (!number) return { ok: false, error: "error" };
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("fuel_cards")
     .update({
       provider: input.provider.trim() || "Hoyer",
       card_number: number,
+      ...(input.label !== undefined ? { label: cleanLabel(input.label) } : {}),
       fuel_type: cleanFuelType(input.fuelType),
       valid_until: input.validUntil || null,
       consumption_norm: input.consumptionNorm ?? null,
@@ -90,8 +139,10 @@ export async function updateCard(
       note: input.note?.trim() ?? "",
     })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id);
-  if (error) return { ok: false, error: error.message };
+    .eq("organization_id", session.organization!.id)
+    .select("id");
+  if (error) return { ok: false, error: cardWriteError(error, "update") };
+  if (!data?.length) return { ok: false, error: "notFound" };
   revalidatePath("/cards", "layout");
   return { ok: true };
 }
@@ -230,7 +281,7 @@ async function replaceFuelCardInner(input: {
   occurredOn: string;
   signatureDataUrl?: string | null;
   note?: string;
-}): Promise<{ ok: boolean; error?: string }> {
+}): Promise<{ ok: boolean; error?: string; labelMoved?: boolean }> {
   const session = await requireFuelAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
@@ -270,8 +321,48 @@ async function replaceFuelCardInner(input: {
         : error.message;
     return { ok: false, error: code };
   }
+  const labelMoved = await moveCardLabel(supabase, orgId, input.oldCardId, input.newCardId);
   revalidatePath("/cards", "layout");
-  return { ok: true };
+  return { ok: true, labelMoved };
+}
+
+/**
+ * Метка «KURIER N» — место в маршрутном листе, а не пластик: при замене переходит на новую карту
+ * (решение 13). Уникальный индекс меток среди неархивных — поэтому сначала снимаем со старой,
+ * потом ставим новой. Провал не отменяет саму замену (она уже в журнале): возвращаем false, метку
+ * старой пытаемся вернуть. true — перенесено или переносить нечего.
+ */
+async function moveCardLabel(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  oldCardId: string,
+  newCardId: string,
+): Promise<boolean> {
+  const { data: old, error: readErr } = await supabase.from("fuel_cards").select("label")
+    .eq("id", oldCardId).eq("organization_id", orgId).maybeSingle();
+  if (readErr || !old) {
+    console.error("[cards] replace label read:", readErr?.message ?? "not found");
+    return false;
+  }
+  const label = (old.label as string | null) ?? "";
+  if (!label) return true;
+
+  const { data: cleared, error: clearErr } = await supabase.from("fuel_cards").update({ label: "" })
+    .eq("id", oldCardId).eq("organization_id", orgId).select("id");
+  if (clearErr || !cleared?.length) {
+    console.error("[cards] replace label clear:", clearErr?.message ?? "0 rows");
+    return false;
+  }
+  const { data: set, error: setErr } = await supabase.from("fuel_cards").update({ label })
+    .eq("id", newCardId).eq("organization_id", orgId).select("id");
+  if (setErr || !set?.length) {
+    console.error("[cards] replace label set:", setErr?.message ?? "0 rows");
+    const { error: backErr } = await supabase.from("fuel_cards").update({ label })
+      .eq("id", oldCardId).eq("organization_id", orgId);
+    if (backErr) console.error("[cards] replace label restore:", oldCardId, backErr.message);
+    return false;
+  }
+  return true;
 }
 
 /** Замена карты — вторая ветка мастера передачи; в журнал активности как и выдача. */
