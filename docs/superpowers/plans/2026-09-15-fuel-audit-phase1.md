@@ -2298,6 +2298,194 @@ git commit -m "feat(fuel-audit): хаб «Топливо», справочник
 
 ---
 
+### Task 14: Отчёт «Заправки за период» в разделе «Отчёты»
+
+Владелец попросил отчёт по топливу (спек § 4.5, фаза 6 — ранний минимальный вариант). Выгрузка Excel за период: лист заправок и лист итогов по продуктам. Доступ и журнал — как у существующей `/api/fuel/export` через `beginReportExport` (право `fuel` или «Отчёты»).
+
+**Files:**
+- Modify: `src/lib/fuel-audit/query.ts` — вынести `getTransactionsWith(db: ReportDb, orgId: string, period: Period)`; `getTransactions(orgId, period)` вызывает её с `await createClient()`
+- Create: `src/lib/fuel-audit/export-rows.ts`, `src/lib/fuel-audit/export-rows.test.ts`
+- Create: `src/app/api/fuel/transactions/export/route.ts`
+- Modify: `src/lib/reports/registry.ts` — строка `fuel_transactions_export`
+- Modify: `src/app/(app)/fuel/transactions/page.tsx` — пункт «Выгрузить в Excel» в `SectionMenu` с текущим периодом
+
+**Interfaces:**
+- Consumes: `periodFromSearch`, `summarize`, `productLabelKey`, `productUnitKey`, `TransactionListRow`, `beginReportExport` (`src/lib/reports/export-db-server.ts`: `beginReportExport(session, { module, report, details }) → { ok: true, orgId, db, reader } | { ok: false, response }`), `buildWorkbook({ sheets: SheetSpec[] })`, `xlsxResponse(buffer, fileName)`, `companyFileName(orgName, slug)`.
+- Produces:
+```ts
+export type ExportLabels = { t: (key: string) => string; formatDateTime: (iso: string) => string };
+export function transactionSheet(rows: TransactionListRow[], l: ExportLabels): { headers: string[]; rows: (string | number | null)[][] };
+export function productTotalsSheet(totals: Totals, l: ExportLabels): { headers: string[]; rows: (string | number | null)[][] };
+```
+
+- [ ] **Step 1: Ключи i18n**
+
+| key | de | ru |
+|---|---|---|
+| rptFuelTransactionsExport | Tankungen im Zeitraum | Заправки за период |
+| rptFuelTransactionsExportDesc | Jede Tankung mit Karte, Fahrer, Fahrzeug, Tankstelle und Vertragspreis; Summen nach Produkt | Каждая заправка с картой, водителем, машиной, станцией и договорной ценой; итоги по продуктам |
+| fuelExportSheetTransactions | Tankungen | Заправки |
+| fuelExportSheetTotals | Summen | Итоги |
+| fuelExportColQuantity | Menge | Количество |
+| fuelExportColUnit | Einheit | Единица |
+| fuelExportColNetPrice | Netto je Einheit | Нетто за единицу |
+| fuelExportColStatus | Status | Статус |
+| fuelExportVoided | storniert | аннулирована |
+| exportExcelPeriod | Zeitraum nach Excel | Период в Excel |
+
+Заголовки, для которых ключи уже есть (`fuelTxCardTitle`, `fuelTotalNet`, `fuelTotalGrossPump`, `fuelPriceStation`, `fleetNumber`, `plateNumber`), брать существующие; проверить `grep -n "<key>:" src/lib/i18n/messages.ts`.
+
+- [ ] **Step 2: Тест чистых листов**
+
+```ts
+// src/lib/fuel-audit/export-rows.test.ts
+import { describe, expect, it } from "vitest";
+import { productTotalsSheet, transactionSheet } from "./export-rows";
+import { summarize } from "./totals";
+import type { TransactionListRow } from "./query";
+
+const l = { t: (k: string) => k, formatDateTime: (iso: string) => `DT(${iso})` };
+const row = (o: Partial<TransactionListRow> = {}): TransactionListRow => ({
+  id: "t1", occurred_at: "2026-08-20T15:16:00Z", occurred_local: "2026-08-20T17:16", liters: 63.1, product: "diesel",
+  pump_amount_gross: 140.55, net_amount: 111.81, net_price: 1.7719, price_id: "p", resolution: "resolved",
+  card_label_raw: "KURIER 2", card_number_raw: "482682", station_id: "s1", vehicle_id: "v", employee_id: "e",
+  voided_at: null, void_reason: "", vehicle_override_id: null, override_note: "",
+  station: { short_name: "Wildau", name_raw: "Sprint Tankstelle (AP) - Chausseestr. 1, 15745 Wildau" },
+  vehicle: { fleet_number: "2002", plate_number: "B-DT 2002" }, employee: { full_name: "Mihai Ionescu" }, ...o,
+});
+
+describe("transactionSheet", () => {
+  it("one row per transaction with unit and status", () => {
+    const s = transactionSheet([row(), row({ id: "t2", product: "electric", liters: 40, voided_at: "2026-09-01T00:00:00Z" })], l);
+    expect(s.headers).toHaveLength(s.rows[0].length);
+    expect(s.rows[0]).toEqual(["DT(2026-08-20T15:16:00Z)", "482682", "KURIER 2", "Mihai Ionescu", "2002 · B-DT 2002", "Wildau", "fuelProductDiesel", 63.1, "fuelUnitLiter", 140.55, 1.7719, 111.81, ""]);
+    expect(s.rows[1][8]).toBe("fuelUnitKwh");
+    expect(s.rows[1][12]).toBe("fuelExportVoided");
+  });
+  it("unresolved and unpriced rows keep empty cells, not zeros", () => {
+    const s = transactionSheet([row({ employee: null, vehicle: null, resolution: "no_holder", net_price: null, net_amount: null, price_id: null })], l);
+    expect(s.rows[0][3]).toBe("");
+    expect(s.rows[0][4]).toBe("");
+    expect(s.rows[0][10]).toBeNull();
+    expect(s.rows[0][11]).toBeNull();
+    expect(s.rows[0][12]).toBe("fuelResolutionNoHolder");
+  });
+});
+
+describe("productTotalsSheet", () => {
+  it("one row per product, voided excluded", () => {
+    const s = productTotalsSheet(summarize([row(), row({ id: "t2", product: "adblue", liters: 10, net_amount: 8, pump_amount_gross: 12 }), row({ id: "t3", voided_at: "x" })]), l);
+    expect(s.rows).toEqual([
+      ["fuelProductDiesel", 63.1, "fuelUnitLiter", 111.81, 1],
+      ["fuelProductAdblue", 10, "fuelUnitLiter", 8, 1],
+    ]);
+  });
+});
+```
+Ключи единиц (`fuelUnitLiter`/`fuelUnitKwh`) — те, что вернул `productUnitKey` в задаче 6; если там выбраны существующие ключи из `src/lib/cards/units.ts`, поправить ожидания теста под них.
+
+- [ ] **Step 3: Запустить — падает**
+
+Run: `npx vitest run src/lib/fuel-audit/export-rows.test.ts`
+Expected: FAIL.
+
+- [ ] **Step 4: Реализация листов**
+
+```ts
+// src/lib/fuel-audit/export-rows.ts — листы выгрузки «Заправки за период». Чистые, без БД.
+// Пустая привязка и отсутствующая цена — пустая ячейка, не ноль: ноль в Excel читается как «бесплатно».
+import { productLabelKey, productUnitKey } from "./labels";
+import type { TransactionListRow } from "./query";
+import type { Totals } from "./totals";
+
+export type ExportLabels = { t: (key: string) => string; formatDateTime: (iso: string) => string };
+type Sheet = { headers: string[]; rows: (string | number | null)[][] };
+
+const RESOLUTION_KEY: Record<string, string> = {
+  no_card: "fuelResolutionNoCard", no_holder: "fuelResolutionNoHolder", no_vehicle: "fuelResolutionNoVehicle", override: "fuelResolutionOverride",
+};
+
+export function transactionSheet(rows: TransactionListRow[], l: ExportLabels): Sheet {
+  return {
+    headers: [
+      l.t("fuelTxCardTitle"), l.t("cardNumber"), l.t("cardLabel"), l.t("driver"), l.t("vehicle"), l.t("fuelPriceStation"),
+      l.t("fuelProduct"), l.t("fuelExportColQuantity"), l.t("fuelExportColUnit"), l.t("fuelTotalGrossPump"),
+      l.t("fuelExportColNetPrice"), l.t("fuelTotalNet"), l.t("fuelExportColStatus"),
+    ],
+    rows: rows.map((r) => [
+      l.formatDateTime(r.occurred_at), r.card_number_raw, r.card_label_raw, r.employee?.full_name ?? "",
+      r.vehicle ? `${r.vehicle.fleet_number} · ${r.vehicle.plate_number}` : "", r.station?.short_name || r.station?.name_raw || "",
+      l.t(productLabelKey(r.product)), r.liters, l.t(productUnitKey(r.product)), r.pump_amount_gross,
+      r.net_price, r.net_amount,
+      r.voided_at ? l.t("fuelExportVoided") : RESOLUTION_KEY[r.resolution] ? l.t(RESOLUTION_KEY[r.resolution]) : "",
+    ]),
+  };
+}
+
+export function productTotalsSheet(totals: Totals, l: ExportLabels): Sheet {
+  return {
+    headers: [l.t("fuelProduct"), l.t("fuelExportColQuantity"), l.t("fuelExportColUnit"), l.t("fuelTotalNet"), l.t("fuelTotalCount")],
+    rows: totals.byProduct.map((b) => [l.t(productLabelKey(b.product)), b.liters, l.t(productUnitKey(b.product)), b.netAmount, b.count]),
+  };
+}
+```
+Ключи заголовков `cardNumber`, `cardLabel`, `driver`, `vehicle`, `fuelProduct` — сверить со словарём; отсутствующие завести через `i18n:add` (карта — «Kartennummer/Номер карты», метка — «Kartenname/Метка карты», водитель — «Fahrer/Водитель», машина — «Fahrzeug/Машина», продукт — «Produkt/Продукт»), существующие не дублировать.
+
+- [ ] **Step 5: Запустить — проходит**
+
+Run: `npx vitest run src/lib/fuel-audit/export-rows.test.ts`
+Expected: PASS.
+
+- [ ] **Step 6: Роут и реестр**
+
+```ts
+// src/app/api/fuel/transactions/export/route.ts — «Заправки за период» в Excel.
+// Доступ — право fuel или «Отчёты»; читатель и журнал выгрузки выбирает beginReportExport. Нет журнала — нет файла.
+import { getSessionContext } from "@/lib/auth/session";
+import { beginReportExport } from "@/lib/reports/export-db-server";
+import { buildWorkbook, xlsxResponse } from "@/lib/export/workbook";
+import { companyFileName } from "@/lib/export/file-name";
+import { resolveLocale, t } from "@/lib/i18n/messages";
+import { formatDateTime, todayIn } from "@/lib/i18n/datetime";
+import { periodFromSearch } from "@/lib/fuel-audit/period";
+import { getTransactionsWith } from "@/lib/fuel-audit/query";
+import { summarize } from "@/lib/fuel-audit/totals";
+import { productTotalsSheet, transactionSheet } from "@/lib/fuel-audit/export-rows";
+
+export async function GET(request: Request) {
+  const session = await getSessionContext();
+  if (!session) return new Response("Unauthorized", { status: 401 });
+  if (!session.organization) return new Response("Forbidden", { status: 403 });
+  const url = new URL(request.url);
+  const tz = session.organization.timezone;
+  const period = periodFromSearch(Object.fromEntries(url.searchParams), todayIn(tz));
+  const start = await beginReportExport(session, { module: "fuel", report: "fuel_transactions_export", details: { format: "xlsx", from: period.from, to: period.to } });
+  if (!start.ok) return start.response;
+  const locale = resolveLocale(session.profile?.locale);
+  const rows = await getTransactionsWith(start.db, start.orgId, period);
+  const labels = { t: (k: string) => t(locale, k), formatDateTime: (iso: string) => formatDateTime(iso, tz, locale) };
+  const buffer = await buildWorkbook({ sheets: [
+    { sheetName: t(locale, "fuelExportSheetTransactions"), ...transactionSheet(rows, labels) },
+    { sheetName: t(locale, "fuelExportSheetTotals"), ...productTotalsSheet(summarize(rows), labels) },
+  ] });
+  return xlsxResponse(buffer, companyFileName(session.organization.name, `fuel-transactions-${period.from}_${period.to}`));
+}
+```
+В `REPORTS` после `fuel_export`: `{ id: "fuel_transactions_export", group: "exports", titleKey: "rptFuelTransactionsExport", descKey: "rptFuelTransactionsExportDesc", href: "/api/fuel/transactions/export", module: "fuel", format: "xlsx" }` (без параметров — текущий период счёта). На странице «Заправки» — `SectionMenu` с пунктом `exportExcelPeriod` → `/api/fuel/transactions/export?preset=…&anchor=…&from=…&to=…` текущего периода. Сверить сигнатуру `xlsxResponse` и `companyFileName` с файлами и подстроить вызов. Если есть тест реестра (`src/lib/reports/registry.test.ts`) — обновить ожидания.
+
+- [ ] **Step 7: Проверка**
+
+`npx vitest run src/lib/fuel-audit src/lib/reports` и `npx tsc --noEmit`. На прод-сборке под `eval@`: хаб «Отчёты» показывает строку, файл скачивается (`curl` с cookie сессии или клик в браузере), в файле два листа; под `petru@` (fuel: view) выгрузка тоже доступна (право чтения модуля), под сотрудником без `fuel` и без «Отчётов» строки нет.
+
+- [ ] **Step 8: Коммит**
+
+```bash
+git add src/lib/fuel-audit/export-rows.ts src/lib/fuel-audit/export-rows.test.ts src/lib/fuel-audit/query.ts src/app/api/fuel/transactions/export/route.ts src/lib/reports/registry.ts src/app/\(app\)/fuel/transactions/page.tsx src/lib/i18n/messages.ts
+git commit -m "feat(fuel-audit,reports): отчёт «Заправки за период» в Excel"
+```
+
+---
+
 ## Что остаётся владельцу до пуша
 
 1. Удалить демо-карты в проде: `delete from fuel_cards where card_number like '7008 4412 %';`
