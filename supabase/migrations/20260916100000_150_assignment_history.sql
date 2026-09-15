@@ -1,4 +1,4 @@
--- 150. История закреплений водителей: переезды и разовая чистка (досье машины, 15.09).
+-- 150. История закреплений водителей: переезды, защита истории и разовая чистка (досье машины, 15.09).
 --
 -- Зачем: прогулка по спеку досье нашла, что таблицу vehicle_assignments пишут не все
 -- пути. Импорт ставит водителя без закрепления; move_vehicle_to_location снимает
@@ -9,9 +9,15 @@
 -- чистка закрывает висящие строки и заводит «начало не записано» у машин с водителем
 -- без открытой строки. start_known = false — такая строка честно подписывается в досье.
 --
--- Функции переписаны целиком: move_vehicle_to_location — из 132,
--- move_employee_to_location — из 135 (последние определения); изменены только
--- места, помеченные «150». Права на функции (132) create or replace сохраняет.
+-- Защита истории: таблица становится печатной историей водителей на 10 лет (HGB),
+-- а политика «assignments write» (032/116, for all) давала редактору автопарка или
+-- планирования править и удалять строки прямым запросом. Теперь: отдельные политики
+-- select / insert / update, delete отозван; страж на update пропускает только
+-- закрытие (released_at null → момент не раньше assigned_at) и смену organization_id
+-- под флагом переезда kepwise.move. Страж на insert для сессии пользователя сам
+-- ставит start_known = true, assigned_at = now(), assigned_by = auth.uid(). Сервисный
+-- ключ и миграции (без JWT) проходят, как в стражах 149. Писатели приложения
+-- (syncVehicleAssignment, release-server, архив машины) только вставляют и закрывают.
 --
 -- Бакет report-exports: досье машины с фото весит больше лимита ответа функции,
 -- поэтому файл кладётся в Storage, а человек получает подписанную ссылку. Отдельно
@@ -19,19 +25,106 @@
 -- участниками организации; досье же временное, пишет, подписывает и удаляет через
 -- 24 ч только route handler сервисным ключом после гарда. Политик на storage.objects
 -- для authenticated/anon у бакета нет.
+--
+-- Функции переписаны целиком: move_vehicle_to_location — из 132,
+-- move_employee_to_location — из 135 (последние определения); изменены только
+-- места, помеченные «150». Права на функции (132) create or replace сохраняет.
 begin;
 set local lock_timeout = '5s';
 
 alter table public.vehicle_assignments
   add column if not exists start_known boolean not null default true;
 
+comment on column public.vehicle_assignments.start_known is
+  'false — строка заведена миграцией 150 для водителя, закреплённого без записи истории (импорт, сид); assigned_at тогда момент миграции, а не реальное начало.';
+
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('report-exports', 'report-exports', false, 104857600,
         array['application/pdf', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
-on conflict (id) do nothing;
+on conflict (id) do update
+  set public = false,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
 
-comment on column public.vehicle_assignments.start_known is
-  'false — строка заведена миграцией 150 для водителя, закреплённого без записи истории (импорт, сид); assigned_at тогда момент миграции, а не реальное начало.';
+-- ── Права на историю закреплений ─────────────────────────────────────────────
+drop policy if exists "assignments write" on public.vehicle_assignments;
+drop policy if exists "assignments insert" on public.vehicle_assignments;
+create policy "assignments insert" on public.vehicle_assignments
+  for insert to authenticated
+  with check (organization_id in (select public.member_org_ids()) AND (organization_id in (select public.edit_org_ids('fleet')) OR organization_id in (select public.edit_org_ids('scheduling'))));
+drop policy if exists "assignments update" on public.vehicle_assignments;
+create policy "assignments update" on public.vehicle_assignments
+  for update to authenticated
+  using (organization_id in (select public.member_org_ids()) AND (organization_id in (select public.edit_org_ids('fleet')) OR organization_id in (select public.edit_org_ids('scheduling'))))
+  with check (organization_id in (select public.member_org_ids()) AND (organization_id in (select public.edit_org_ids('fleet')) OR organization_id in (select public.edit_org_ids('scheduling'))));
+revoke delete on public.vehicle_assignments from authenticated, anon;
+
+-- Update: только закрытие или переезд. Сервисный ключ и миграции — мимо (как 149).
+create or replace function public.vehicle_assignments_guard_update()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', 'service_role') = 'service_role' then
+    return new;
+  end if;
+  if new.id <> old.id or new.vehicle_id <> old.vehicle_id or new.employee_id <> old.employee_id
+     or new.assigned_at <> old.assigned_at or new.assigned_by <> old.assigned_by
+     or new.comment <> old.comment or new.start_known <> old.start_known then
+    raise exception 'vehicle_assignments: only closing is allowed' using errcode = '42501';
+  end if;
+  if new.organization_id <> old.organization_id then
+    if current_setting('kepwise.move', true) is distinct from 'on'
+       or new.released_at is distinct from old.released_at then
+      raise exception 'vehicle_assignments: organization_id is changed by move only' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+  if new.released_at is not distinct from old.released_at then
+    return new;  -- пустое обновление ничего не меняет
+  end if;
+  if old.released_at is not null then
+    raise exception 'vehicle_assignments: already closed' using errcode = '42501';
+  end if;
+  if new.released_at is null or new.released_at < old.assigned_at then
+    raise exception 'vehicle_assignments: released_at must not precede assigned_at' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.vehicle_assignments_guard_update() from public, anon, authenticated;
+
+drop trigger if exists vehicle_assignments_guard_update on public.vehicle_assignments;
+create trigger vehicle_assignments_guard_update
+  before update on public.vehicle_assignments
+  for each row execute function public.vehicle_assignments_guard_update();
+
+-- Insert из сессии: начало и автор — факт момента записи, а не переданное значение.
+create or replace function public.vehicle_assignments_before_insert()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', 'service_role') = 'service_role' then
+    return new;
+  end if;
+  new.start_known := true;
+  new.assigned_at := now();
+  new.released_at := null;
+  if auth.uid() is not null then
+    new.assigned_by := auth.uid();
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.vehicle_assignments_before_insert() from public, anon, authenticated;
+
+drop trigger if exists vehicle_assignments_before_insert on public.vehicle_assignments;
+create trigger vehicle_assignments_before_insert
+  before insert on public.vehicle_assignments
+  for each row execute function public.vehicle_assignments_before_insert();
 
 -- ── move_vehicle_to_location (132) ───────────────────────────────────────────
 create or replace function public.move_vehicle_to_location(p_vehicle uuid, p_target uuid)
@@ -95,12 +188,16 @@ begin
   update public.vehicle_handovers set organization_id = p_target where vehicle_id = p_vehicle;
   -- 150: снятый водитель больше не ездит на машине — открытое закрепление закрываем
   -- моментом переезда, иначе история («кто ездил») показывала бы его по сей день.
-  if v_unassigned then
+  -- Машина без водителя с открытой строкой (висящая запись) закрывается тем же.
+  if v_unassigned or v_driver is null then
     update public.vehicle_assignments
        set released_at = now()
      where vehicle_id = p_vehicle and released_at is null;
   end if;
+  -- 150: смену organization_id истории страж пропускает только под флагом переезда.
+  perform set_config('kepwise.move', 'on', true);
   update public.vehicle_assignments set organization_id = p_target where vehicle_id = p_vehicle;
+  perform set_config('kepwise.move', 'off', true);
   update public.vehicle_telematics_map set organization_id = p_target where vehicle_id = p_vehicle;
   update public.fuel_entries set organization_id = p_target where vehicle_id = p_vehicle;
   update public.repairs set organization_id = p_target where vehicle_id = p_vehicle;
@@ -252,30 +349,36 @@ $$;
 
 -- ── Разовая чистка ────────────────────────────────────────────────────────────
 -- 1. Открытые строки, чей водитель уже не за машиной: закрыть. Момент — последний
---    moved_location машины из журнала, иначе момент миграции.
+--    moved_location машины из журнала той же организации не раньше начала строки,
+--    иначе момент миграции; и в любом случае не раньше assigned_at.
 update public.vehicle_assignments a
-   set released_at = coalesce((
+   set released_at = greatest(a.assigned_at, coalesce((
          select max(l.created_at) from public.audit_log l
-          where l.entity_type = 'vehicle' and l.entity_id = a.vehicle_id and l.action = 'moved_location'),
-         now())
+          where l.organization_id = a.organization_id
+            and l.entity_type = 'vehicle' and l.entity_id = a.vehicle_id
+            and l.action = 'moved_location' and l.created_at >= a.assigned_at),
+         now()))
   from public.vehicles v
  where v.id = a.vehicle_id
    and a.released_at is null
    and (v.assigned_employee_id is distinct from a.employee_id);
 
 -- 2. Машина с водителем без открытой строки: завести «начало не записано».
---    assigned_by not null (auth.users) — берём владельца компании машины (первый по
---    дате среди её локаций), а без владельца — самого раннего активного админа
---    (module_access.admin = 'edit'). Нет ни того, ни другого — машину пропускаем
---    и сообщаем числом в notice.
+--    assigned_by not null (auth.users) — берём активного владельца компании машины
+--    (первого по дате среди её локаций), а без него — самого раннего активного админа
+--    (module_access.admin = 'edit'). Водитель из другой компании (битая привязка)
+--    строку не получает. Пропуски обоих видов — числом в notice.
 create temp table m150_candidates on commit drop as
-select v.organization_id, v.id as vehicle_id, v.assigned_employee_id as employee_id, o.user_id
+select v.organization_id, v.id as vehicle_id, v.assigned_employee_id as employee_id, o.user_id,
+       coalesce(eorg.parent_id, eorg.id) is not distinct from coalesce(org.parent_id, org.id) as same_company
   from public.vehicles v
   join public.organizations org on org.id = v.organization_id
+  left join public.employees emp on emp.id = v.assigned_employee_id
+  left join public.organizations eorg on eorg.id = emp.organization_id
   left join lateral (
     select m.user_id from public.organization_members m
      where m.organization_id in (select public.company_org_ids(coalesce(org.parent_id, org.id)))
-       and (m.is_owner or (m.is_active and m.module_access ->> 'admin' = 'edit'))
+       and ((m.is_owner and m.is_active) or (m.is_active and m.module_access ->> 'admin' = 'edit'))
      order by m.is_owner desc, m.created_at
      limit 1
   ) o on true
@@ -284,17 +387,25 @@ select v.organization_id, v.id as vehicle_id, v.assigned_employee_id as employee
                     where a.vehicle_id = v.id and a.released_at is null);
 
 do $$
-declare v_skipped integer;
+declare
+  v_no_author integer;
+  v_other_company integer;
 begin
-  select count(*) into v_skipped from m150_candidates where user_id is null;
-  if v_skipped > 0 then
-    raise notice 'Миграция 150: пропущено машин без владельца и активного админа компании: %', v_skipped;
+  select count(*) filter (where same_company and user_id is null),
+         count(*) filter (where not same_company)
+    into v_no_author, v_other_company
+    from m150_candidates;
+  if v_no_author > 0 then
+    raise notice 'Миграция 150: пропущено машин без активного владельца и админа компании: %', v_no_author;
+  end if;
+  if v_other_company > 0 then
+    raise notice 'Миграция 150: пропущено машин с водителем из другой компании: %', v_other_company;
   end if;
 end $$;
 
 insert into public.vehicle_assignments (organization_id, vehicle_id, employee_id, assigned_at, assigned_by, comment, start_known)
 select organization_id, vehicle_id, employee_id, now(), user_id, 'Миграция 150: начало не записано', false
   from m150_candidates
- where user_id is not null;
+ where user_id is not null and same_company;
 
 commit;
