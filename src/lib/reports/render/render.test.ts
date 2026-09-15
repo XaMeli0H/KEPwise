@@ -6,8 +6,9 @@ import { describe, expect, it } from "vitest";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
+import { inflateSync } from "node:zlib";
 import ExcelJS from "exceljs";
-import { renderPdf } from "./pdf";
+import { renderPdf, type PageMap } from "./pdf";
 import { renderXlsx } from "./xlsx";
 import type { ImageMap, ReportDocument, ReportSection } from "@/lib/reports/document";
 import { LOCALES, t } from "@/lib/i18n/messages";
@@ -37,6 +38,34 @@ function doc(locale: ReportDocument["locale"], title: string, sections?: ReportS
 }
 
 const pageCount = (buf: Buffer) => (buf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+/**
+ * Число операторов вывода текста (Tj/TJ) на каждой странице — по порядку /Kids. Разбор PDF
+ * pdfkit регулярками: словари объектов не сжаты, потоки содержимого — FlateDecode.
+ */
+function textOpsPerPage(buf: Buffer): number[] {
+  const src = buf.toString("latin1");
+  const objects = new Map<string, { dict: string; start: number; end: number }>();
+  const re = /(\d+) 0 obj\s*(<<[\s\S]*?>>)\s*(stream\r?\n)?/g;
+  for (let m = re.exec(src); m; m = re.exec(src)) {
+    const start = m.index + m[0].length;
+    objects.set(m[1], { dict: m[2], start: m[3] ? start : -1, end: m[3] ? src.indexOf("endstream", start) : -1 });
+  }
+  const pagesObj = [...objects.values()].find((o) => /\/Type\s*\/Pages\b/.test(o.dict))!;
+  const kids = [...pagesObj.dict.match(/\/Kids\s*\[([^\]]*)\]/)![1].matchAll(/(\d+) 0 R/g)].map((k) => k[1]);
+  return kids.map((id) => {
+    const page = objects.get(id)!;
+    const contents = objects.get(page.dict.match(/\/Contents\s+(\d+) 0 R/)![1])!;
+    const raw = buf.subarray(contents.start, contents.end);
+    let text: string;
+    try {
+      text = inflateSync(raw).toString("latin1");
+    } catch {
+      text = raw.toString("latin1");
+    }
+    return (text.match(/\bT[jJ]\b/g) ?? []).length;
+  });
+}
+
 /** Типы exceljs ждут свой Buffer, Node 24 отдаёт Buffer<ArrayBufferLike> — байты те же. */
 const asExcelBuffer = (b: Buffer) => b as unknown as ExcelJS.Buffer;
 
@@ -83,6 +112,48 @@ describe("PDF", () => {
     ] });
     const buf = await renderPdf(d, images);
     expect(buf.subarray(0, 4).toString()).toBe("%PDF");
+  });
+
+  // Сторож двух обходов react-pdf 4.9 в pdf.tsx: пустой <View /> перед заголовком с
+  // minPresenceAhead и заголовок-render без lineHeight. Сломать любой — и заголовок раздела B
+  // остаётся внизу страницы (начало ≠ конец) или маячки не сходятся (запасной проход plain).
+  it("заголовок раздела у границы страницы переносится вместе с разделом, карта страниц сходится", async () => {
+    let crossed = false;
+    for (let n = 24; n <= 48; n++) {
+      const d = doc("de", "Fahrzeugakte", [
+        repairsSection(n),
+        { id: "fuel", title: "Kraftstoff", internal: false, personal: false, blocks: [
+          { kind: "table", columns: ["Monat", "Liter"], rows: [["08/2026", 120]], numeric: [false, true] },
+        ] },
+      ]);
+      const passes: string[] = [];
+      let layout: PageMap | null = null;
+      await renderPdf(d, {}, (pass, _ms, map) => {
+        passes.push(pass);
+        if (pass === "layout") layout = map;
+      });
+      expect(passes, `N=${n}`).toEqual(["layout", "final"]);
+      const m = layout as unknown as PageMap;
+      expect(m.start.get("fuel"), `N=${n}: заголовок B оторван от таблицы`).toBe(m.end.get("fuel"));
+      if (m.start.get("fuel")! > m.start.get("repairs")!) crossed = true;
+    }
+    // Диапазон действительно проходит через границу страницы.
+    expect(crossed).toBe(true);
+  }, 120000);
+
+  // Второй сторож: заголовок-render с lineHeight react-pdf выбрасывает при раскладке, а маячок
+  // страницы при этом срабатывает — карта страниц не заметит. Считаем операторы вывода текста
+  // на странице разделов: с заголовками их больше ровно на число разделов, чем с пустыми.
+  it("заголовки разделов действительно нарисованы (узел render не выброшен)", async () => {
+    const sections = (title: (x: string) => string): ReportSection[] => [
+      { ...repairsSection(5), title: title("Reparaturen") },
+      { id: "fuel", title: title("Kraftstoff"), internal: false, personal: false, blocks: [{ kind: "empty", reason: "not_recorded", text: "In KEPwise nicht erfasst" }] },
+    ];
+    const withTitles = textOpsPerPage(await renderPdf(doc("de", "Fahrzeugakte", sections((x) => x)), {}));
+    const without = textOpsPerPage(await renderPdf(doc("de", "Fahrzeugakte", sections(() => "")), {}));
+    expect(withTitles.length).toBe(2);
+    // Страница 2 — разделы; оглавление на странице 1 тоже меняется, поэтому сравнивается только она.
+    expect(withTitles[1] - without[1]).toBe(2);
   });
 
   it("повторный рендер в том же процессе не ломается (шрифты регистрируются один раз)", async () => {

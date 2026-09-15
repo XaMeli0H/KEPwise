@@ -83,6 +83,7 @@ export function buildDrivers(data: VehicleDossierData, params: DossierParams, ct
       kind: "table",
       title: ctx.tr("rptTableHandovers"),
       columns: ["rptColDate", "rptColFrom", "rptColTo", "rptColOdometer", "rptColReason", "rptColFuel", "rptColHash"].map((k) => ctx.tr(k)),
+      numeric: [false, false, false, true, false, true, false],
       rows: handovers.map((h) => {
         const reason = ctx.tr(HANDOVER_REASON_KEY[h.reason] ?? "replaceReasonOther");
         return [

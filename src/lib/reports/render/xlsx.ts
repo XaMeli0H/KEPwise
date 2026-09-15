@@ -15,7 +15,7 @@ const AMBER = "FFB45309";
 const NUM_FMT: Record<NumFormat, string> = {
   money: '#,##0.00 "€"',
   km: "#,##0",
-  decimal: "0.0",
+  decimal: "#,##0.0",
   percent: '0" %"',
   integer: "0",
 };
@@ -107,7 +107,9 @@ function addBlock(ws: ExcelJS.Worksheet, doc: ReportDocument, b: ReportBlock, he
           return typeof v === "number" ? String(v) : v;
         }));
         r.forEach((v, i) => {
-          if (v !== null && typeof v === "object" && v.n !== null) row.getCell(i + 1).numFmt = NUM_FMT[v.fmt];
+          if (v === null || typeof v !== "object" || v.n === null) return;
+          // Целое в десятичной колонке (литры без дробной части) — без «,0».
+          row.getCell(i + 1).numFmt = v.fmt === "decimal" && Number.isInteger(v.n) ? NUM_FMT.km : NUM_FMT[v.fmt];
         });
       }
       ws.addRow([]);

@@ -22,6 +22,7 @@ export function buildChecks(data: VehicleDossierData, params: DossierParams, ctx
     kind: "table",
     columns: ["rptColDate", "rptColOdometer", "rptColCondition", "rptColComment"].map((k) => ctx.tr(k)),
     rows: checks.map((c) => [ctx.date(c.inspected_on), kmCell(ctx, c.odometer), conditionText(c.condition), c.notes || "—"]),
+    numeric: [false, true, false, false],
   }];
   return section;
 }

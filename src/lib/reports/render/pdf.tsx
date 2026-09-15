@@ -101,7 +101,7 @@ const s = StyleSheet.create({
 });
 
 /** Где раздел начался и закончился — по финальной раскладке react-pdf. */
-type PageMap = { start: Map<string, number>; end: Map<string, number> };
+export type PageMap = { start: Map<string, number>; end: Map<string, number> };
 const emptyPageMap = (): PageMap => ({ start: new Map(), end: new Map() });
 
 /**
@@ -109,12 +109,12 @@ const emptyPageMap = (): PageMap => ({ start: new Map(), end: new Map() });
  * геометрии, в оглавлении пустые номера той же ширины. final — номера и заголовки разделов
  * в шапке по карте прохода layout. plain — запасной: без номеров и без заголовков в шапке.
  */
-type Pass = { kind: "layout" } | { kind: "final"; pages: PageMap } | { kind: "plain" };
+export type Pass = { kind: "layout" } | { kind: "final"; pages: PageMap } | { kind: "plain" };
 
 type Ctx = { doc: ReportDocument; images: ImageMap; upper: (s: string) => string; pass: Pass; track: PageMap };
 
 /** Стрелки (U+2190–21FF) — знаки, которых нет в Noto Sans; берутся из Noto Sans Symbols. */
-const SYMBOL_CHARS = /([←-⇿]+)/;
+const SYMBOL_CHARS = /([\u2190-\u21ff]+)/;
 
 /**
  * Текст со стрелками: стрелка — вложенный Text запасного шрифта размером 0.82 от строки.
@@ -273,8 +273,9 @@ function SectionsPage({ ctx }: { ctx: Ctx }) {
           <Text
             style={s.pageMeta}
             render={({ pageNumber }) => {
-              const titles = pass.kind === "final" ? sectionsOnPage(doc, pass.pages, pageNumber).map((sec) => sec.title) : [];
-              return [doc.subjectShort, ...titles].join(" · ");
+              // Только первый раздел страницы: список через «·» не помещался и читался как оглавление.
+              const first = pass.kind === "final" ? sectionsOnPage(doc, pass.pages, pageNumber)[0] : undefined;
+              return first ? `${doc.subjectShort} · ${first.title}` : doc.subjectShort;
             }}
           />
           <View
@@ -552,14 +553,19 @@ function samePages(a: PageMap, b: PageMap): boolean {
  * ширины; записывает, на каких страницах начался и закончился каждый раздел. Второй печатает
  * по этой карте и записывает её снова. Совпало — номера верные. Не совпало — третий проход
  * без номеров и заголовков в шапке: неверный номер хуже отсутствующего.
- * `onPass` — замер времени прохода (скрипт проверки), в работе не нужен.
+ * `onPass` — для тестов и замеров: вид прохода, время и записанная в нём карта страниц.
+ * На результат не влияет.
  */
-export async function renderPdf(doc: ReportDocument, images: ImageMap, onPass?: (pass: Pass["kind"], ms: number) => void): Promise<Buffer> {
+export async function renderPdf(
+  doc: ReportDocument,
+  images: ImageMap,
+  onPass?: (pass: Pass["kind"], ms: number, map: PageMap) => void,
+): Promise<Buffer> {
   registerReportFonts();
   const render = async (pass: Pass, track: PageMap) => {
     const t0 = performance.now();
     const buf = await renderToBuffer(<ReportPdf doc={doc} images={images} pass={pass} track={track} />);
-    onPass?.(pass.kind, performance.now() - t0);
+    onPass?.(pass.kind, performance.now() - t0, track);
     return buf;
   };
   if (doc.sections.length === 0) return render({ kind: "plain" }, emptyPageMap());

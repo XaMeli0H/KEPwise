@@ -33,6 +33,7 @@ export function buildOdometer(data: VehicleDossierData, params: DossierParams, c
     kind: "table",
     columns: ["rptColDate", "rptColOdometer", "rptColSource"].map((k) => ctx.tr(k)),
     rows: rows.map((r) => [ctx.date(r.recorded_at), kmCell(ctx, r.odometer), ctx.tr(SOURCE_KEY[r.source])]),
+    numeric: [false, true, false],
   }];
   return section;
 }
