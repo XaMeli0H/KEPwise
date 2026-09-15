@@ -58,6 +58,21 @@ describe("planImport", () => {
       new Set(), [card()], new Set([other]));
     expect(p.newStations).toEqual(["Sprint Tankstelle (AP) - Chausseestr. 1, 15745 Wildau"]);
   });
+  it("a repeated row in the same file is an error, neither new nor known", () => {
+    const p = planImport(parsed([row({ row: 2 }), row({ row: 3 }), row({ row: 4, occurredLocal: "2026-08-21T09:00" })]),
+      new Set(), [card()], new Set());
+    expect(p.newRows.map((r) => r.row)).toEqual([2, 4]);
+    expect(p.knownKeys).toEqual([]);
+    expect(p.rowsTotal).toBe(2);
+    expect(p.errors).toEqual([{ row: 3, message: "duplicate_row" }]);
+    expect(p.byProduct).toEqual([{ product: "diesel", count: 2 }]);
+  });
+  it("a repeat of an already loaded row is known once and a duplicate error once", () => {
+    const p = planImport(parsed([row({ row: 2 }), row({ row: 3 })]), new Set(["hoyer:482682:2026-08-20T17:16:63.10"]), [card()], new Set());
+    expect(p.knownKeys).toHaveLength(1);
+    expect(p.newRows).toEqual([]);
+    expect(p.errors).toEqual([{ row: 3, message: "duplicate_row" }]);
+  });
   it("empty statement gives empty plan and passes parse errors through", () => {
     const p = planImport({ ...parsed([]), errors: [{ row: 3, message: "bad_date" }] }, new Set(), [], new Set());
     expect(p).toMatchObject({ periodFrom: "", periodTo: "", rowsTotal: 0, newRows: [], byProduct: [], errors: [{ row: 3, message: "bad_date" }] });

@@ -46,9 +46,20 @@ export function planImport(
     m.set(r.cardNumber, e);
   };
 
+  const errors = [...parsed.errors];
+  const seen = new Set<string>();
+  let rowsTotal = 0;
   for (const r of parsed.rows) {
     // Предусловие txKey: литры уже округлены адаптером (roundCents в hoyer.ts).
     const key = txKey(parsed.provider, r.cardNumber, r.occurredLocal, r.liters);
+    // Та же карта, минута и литры второй раз в файле — ключ уникален в БД, вторая вставка
+    // уронила бы всю загрузку. Повтор — ошибка строки: ни новая, ни знакомая, в сводки не идёт.
+    if (seen.has(key)) {
+      errors.push({ row: r.row, message: "duplicate_row" });
+      continue;
+    }
+    seen.add(key);
+    rowsTotal += 1;
     if (existingKeys.has(key)) knownKeys.push(key);
     else newRows.push(r);
     const day = r.occurredLocal.slice(0, 10);
@@ -62,10 +73,10 @@ export function planImport(
   }
 
   return {
-    periodFrom: from, periodTo: to, rowsTotal: parsed.rows.length, newRows, knownKeys,
+    periodFrom: from, periodTo: to, rowsTotal, newRows, knownKeys,
     unknownCards: [...unknown.values()], cardsWithoutHolder: [...noHolder.values()],
     newStations: [...stations],
     byProduct: PRODUCT_ORDER.filter((p) => products.has(p)).map((product) => ({ product, count: products.get(product)! })),
-    errors: parsed.errors,
+    errors,
   };
 }

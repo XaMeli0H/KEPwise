@@ -10,6 +10,8 @@ import type { ResolveContext } from "./resolve";
 import { toNum, toNumOrNull } from "./recompute-diff";
 import type { FuelInvoice, FuelPrice, FuelStation, FuelStatement, FuelTransaction } from "@/types/database";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const TX_COLUMNS =
   "id, provider, occurred_at, occurred_local, liters, product, pump_amount_gross, net_amount, net_price, price_id, resolution, card_label_raw, card_number_raw, card_id, station_id, vehicle_id, employee_id, voided_at, void_reason, vehicle_override_id, override_note, " +
   "station:fuel_stations!fuel_transactions_station_id_fkey(short_name, name_raw), " +
@@ -77,6 +79,8 @@ export async function getTransactionCard(
   orgId: string,
   id: string,
 ): Promise<{ tx: TransactionListRow; neighbours: TransactionListRow[]; handoverOnDay: boolean } | null> {
+  // Мусорный id из адреса — «не найдено», а не ошибка PostgREST (22P02) и падение страницы.
+  if (!UUID_RE.test(id)) return null;
   const supabase = await createClient();
   // Дженерик не пишем у maybeSingle: сторож unbounded-select узнаёт границу по `maybeSingle(`.
   const { data: raw, error } = await supabase.from("fuel_transactions").select(TX_COLUMNS)

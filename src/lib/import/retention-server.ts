@@ -9,6 +9,7 @@
 // Гард выше: CRON_SECRET у роута.
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
 
 export interface RetentionResult {
   /** Сколько загрузок обработано. */
@@ -76,7 +77,7 @@ export async function sweepFuelStatementFiles(now = new Date()): Promise<Retenti
 
   const { data, error } = await supabase
     .from("fuel_statements")
-    .select("id, archive_path")
+    .select("id, organization_id, archive_path")
     .lte("uploaded_at", cutoff)
     .not("archive_path", "is", null)
     .order("uploaded_at")
@@ -86,7 +87,13 @@ export async function sweepFuelStatementFiles(now = new Date()): Promise<Retenti
     return result;
   }
 
-  const statements = data ?? [];
+  // Второй слой к ограничению 151: удаляем только ровно свой путь выписки. Ключ сервиса видит
+  // весь бакет, и чужой путь в archive_path стёр бы чужие файлы.
+  const statements = (data ?? []).filter((s) => {
+    const ok = s.archive_path === fuelStatementArchivePath(s.organization_id as string, s.id as string);
+    if (!ok) result.errors.push(`fuel statement ${s.id as string}: unexpected archive_path, skipped`);
+    return ok;
+  });
   result.runs = statements.length;
   if (!statements.length) return result;
 

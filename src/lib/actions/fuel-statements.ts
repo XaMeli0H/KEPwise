@@ -14,6 +14,8 @@ import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { parseStatement, splitStation, StatementFormatError, STATEMENT_PROVIDERS, type ParsedStatement, type StatementProvider } from "@/lib/fuel-audit/providers";
 import { planImport, type ImportPlan, type PlanCard } from "@/lib/fuel-audit/import-plan";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
+import { fuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
+import { MAX_UNCOMPRESSED_BYTES, zipUncompressedSize } from "@/lib/fuel-audit/zip-size";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 
 /** Месячная выписка Hoyer ~15 КБ; потолок ниже serverActions.bodySizeLimit (2 МБ) в next.config. */
@@ -50,6 +52,10 @@ async function readFile(form: FormData): Promise<{ name: string; buffer: Buffer;
 
 /** Разбор файла. Не xlsx вовсе (битый архив) — тоже «неверный формат», но без списка колонок. */
 async function parse(provider: StatementProvider, buffer: Buffer): Promise<ParsedStatement | FormatFail> {
+  // Zip-бомба: распакованный размер проверяем до ExcelJS, который держит всё в памяти.
+  const unpacked = zipUncompressedSize(buffer);
+  if (unpacked === null) return { ok: false, error: "fuelStatementFormat", expected: [], got: [] };
+  if (unpacked > MAX_UNCOMPRESSED_BYTES) return { ok: false, error: "fuelStatementTooBig" };
   try {
     return await parseStatement(provider, buffer);
   } catch (e) {
@@ -228,13 +234,16 @@ export async function importStatement(
         return { ok: false, error: "fuelStatementRollbackFailed" };
       }
       await trackAction(session, "importFuelStatement", errorResult(error?.code));
+      // 23505 — те же заправки только что вставила параллельная загрузка; откат прошёл, повтор
+      // покажет их знакомыми.
+      if (error?.code === "23505") return { ok: false, error: "fuelStatementConflictRetry" };
       return { ok: false, error: "error" };
     }
     insertedIds.push(...(data ?? []).map((d) => d.id as string));
   }
 
   // ── Архив исходника. Провал не откатывает импорт: archive_path остаётся пустым.
-  const path = `${orgId}/fuel-statements/${statementId}.xlsx`;
+  const path = fuelStatementArchivePath(orgId, statementId);
   let archived = false;
   const { error: upErr } = await supabase.storage.from("imports").upload(path, file.buffer, { contentType: XLSX_TYPE, upsert: false });
   if (upErr) {
@@ -293,7 +302,10 @@ export async function deleteStatement(id: string): Promise<{ ok: boolean; delete
   // Выписки больше нет — файл без ссылки политика 151 разрешает удалить. Провал не возвращает
   // выписку, только оставляет лишний файл: пишем в лог.
   const archivePath = st.archive_path as string | null;
-  if (archivePath) {
+  // Второй слой к ограничению 151: удаляем только ровно свой путь, иначе не трогаем бакет.
+  if (archivePath && archivePath !== fuelStatementArchivePath(orgId, id)) {
+    console.error("[fuel-statements] unexpected archive_path, file not removed:", id);
+  } else if (archivePath) {
     const { data: removed, error: rmErr } = await supabase.storage.from("imports").remove([archivePath]);
     if (rmErr || (removed ?? []).length === 0) {
       console.error("[fuel-statements] archive remove:", archivePath, rmErr?.message ?? "0 objects");
