@@ -51,6 +51,16 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   createTourForEmployee: "actCreateTour",
   saveServicePlanItem: "actSaveServicePlanItem",
   [REPORT_EXPORTED_ACTION]: "actReportExported",
+  // Аудит топлива (151): выписка, цены, счёт, станции и правки заправок.
+  importFuelStatement: "actImportFuelStatement",
+  deleteFuelStatement: "actDeleteFuelStatement",
+  recomputeFuelTransactions: "actRecomputeFuelTransactions",
+  saveFuelPrice: "actSaveFuelPrice",
+  deleteFuelPrice: "actDeleteFuelPrice",
+  saveFuelInvoice: "actSaveFuelInvoice",
+  setFuelStationShortName: "actSetFuelStationShortName",
+  overrideFuelVehicle: "actOverrideFuelVehicle",
+  voidFuelTransaction: "actVoidFuelTransaction",
 };
 
 export type EventLabel =

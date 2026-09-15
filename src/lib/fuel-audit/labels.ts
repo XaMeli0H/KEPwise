@@ -20,3 +20,25 @@ export function productLabelKey(p: FuelProduct): string {
 export function productUnitKey(p: FuelProduct): string {
   return p === "electric" ? "fuelKwh" : "fuelLitersUnit";
 }
+
+/**
+ * Код ошибки строки выписки (адаптер провайдера и план импорта) → ключ словаря.
+ * Человек видит причину, а не «duplicate_row»: строку в файле он правит сам, и без
+ * причины не поймёт, что именно править. Коды приходят из двух мест — `providers/hoyer.ts`
+ * (bad_*) и `import-plan.ts` (duplicate_row); сторож labels.test.ts сверяет, что новый код
+ * там не останется без перевода.
+ */
+const ROW_ERROR_KEY: Record<string, string> = {
+  duplicate_row: "fuelRowErrDuplicate",
+  bad_date: "fuelRowErrDate",
+  bad_liters: "fuelRowErrLiters",
+  bad_amount: "fuelRowErrAmount",
+  bad_card: "fuelRowErrCard",
+};
+
+export const STATEMENT_ROW_ERROR_CODES = Object.keys(ROW_ERROR_KEY);
+
+/** Неизвестный код — общий «error»: лучше «Ошибка», чем snake_case на экране. */
+export function statementRowErrorKey(code: string): string {
+  return ROW_ERROR_KEY[code] ?? "error";
+}

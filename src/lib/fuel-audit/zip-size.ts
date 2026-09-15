@@ -7,6 +7,14 @@
 /** Потолок распакованного содержимого выписки. Месячный Hoyer — сотни КБ. */
 export const MAX_UNCOMPRESSED_BYTES = 30 * 1024 * 1024;
 
+/**
+ * Потолок самого файла: месячная выписка Hoyer ~15 КБ, а тело server action ограничено
+ * 2 МБ (serverActions.bodySizeLimit в next.config). Живёт здесь, а не в «use server»-модуле,
+ * чтобы экран загрузки проверил размер ДО отправки: иначе крупный файл падал бы безымянной
+ * ошибкой сети вместо «файл больше 1,5 МБ». Меняешь число — меняй и текст fuelStatementTooBig.
+ */
+export const MAX_STATEMENT_BYTES = 1.5 * 1024 * 1024;
+
 const EOCD_SIG = 0x06054b50;
 const CDIR_SIG = 0x02014b50;
 const EOCD_MIN = 22;

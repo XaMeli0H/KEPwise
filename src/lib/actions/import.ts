@@ -30,7 +30,7 @@ import {
 } from "@/lib/import/insert-values";
 import { clearPatch } from "@/lib/import/clearing";
 import { cardUniqueError } from "@/lib/cards/unique-error";
-import { CARD_CREATED_NOTE_KEY, IMPORT_HOLDER_NOTE_KEY, holderChangeHandovers, type HolderHandoverRow } from "@/lib/cards/holder-change";
+import { CARD_CREATED_NOTE_KEY, IMPORT_HOLDER_NOTE_KEY, holderChangeHandovers, statusReturnNoteKey, type HolderHandoverRow } from "@/lib/cards/holder-change";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 import { explainDbError } from "./explain-error";
 import { isJobRole } from "@/lib/personnel/job-roles";
@@ -637,6 +637,13 @@ async function importCardsSection(
   const noteCreated = t(locale, CARD_CREATED_NOTE_KEY);
   // Держателя ищем только среди работающих: уволенному карту не выдают.
   const employees = await employeeMap(supabase, orgId, { activeOnly: true });
+  // Второй справочник — с уволенными: «такого человека нет» и «человек уже уволен» —
+  // разные ошибки в файле, и чинят их по-разному.
+  const anyEmployee = await employeeMap(supabase, orgId);
+
+  /** Почему держатель из файла не подошёл. Текст — на языке того, кто загрузил файл. */
+  const holderRefError = (ref: string) =>
+    t(locale, anyEmployee.has(norm(ref)) ? "importEmployeeDismissed" : "errEmployeeNotFound");
 
   const { data: existing, error: existingErr } = await readAll<{ id: string; card_number: string | null; status: string; current_holder_id: string | null }>(
     (from, to) => supabase.from("fuel_cards").select("id, card_number, status, current_holder_id")
@@ -690,13 +697,20 @@ async function importCardsSection(
       // для новых карт, и повторная загрузка оставляла все карты без держателя.
       let holderId = r.holder_ref ? employees.get(norm(r.holder_ref)) : undefined;
       // Уволенного в активной карте нет — сообщаем и держателя не ставим.
-      if (r.holder_ref && !holderId) out.errors.push(`${number}: employee not found — ${r.holder_ref}`);
+      if (r.holder_ref && !holderId) out.errors.push(`${number}: ${holderRefError(r.holder_ref)}`);
       // Статус после этой же строки файла: утерянная, заблокированная или архивная карта
       // держателя не принимает — то же правило, что в мастере передачи.
       if (holderId && !holderAllowed(r.status ?? statusOf.get(r.record_id))) {
         out.errors.push(`${number}: ${t(locale, "errCardNotAvailable")}`);
         holderId = undefined;
       }
+      // Утерянная, заблокированная или архивная карта ни у кого не «на руках» — и файл
+      // меняет статус так же, как кнопка (решение контролёра 22, образец — setCardStatus).
+      // Без снятия держателя заправки по утерянной карте тихо приписались бы прежнему
+      // водителю: ровно тот случай, ради которого аудит и делается.
+      const returnNoteKey = r.status ? statusReturnNoteKey(r.status) : null;
+      const heldBefore = holderOf.get(r.record_id) ?? null;
+      const clearsHolder = !!returnNoteKey && !!heldBefore;
       const err = await updateRow(supabase, "fuel_cards", orgId, r.record_id, {
         card_number: number,
         label: r.label,
@@ -708,7 +722,11 @@ async function importCardsSection(
         fuel_type: r.fuel_type,
         current_holder_id: holderId,
         note: r.note,
-      }, clearPatch("cards", r.cleared ?? []), archive);
+      }, {
+        ...clearPatch("cards", r.cleared ?? []),
+        // Держателя стираем через `clear`: в patch `undefined`/`null` отбрасываются.
+        ...(clearsHolder ? { current_holder_id: null } : {}),
+      }, archive);
       if (err) {
         out.errors.push(`${number}: ${err}`);
         out.skipped++;
@@ -716,6 +734,25 @@ async function importCardsSection(
         out.updated = (out.updated ?? 0) + 1;
         out.created?.push({ id: r.record_id, label: number });
         if (r.status) statusOf.set(r.record_id, r.status);
+        // Снятие держателя статусом — тоже запись в журнале: пометка та же, что у кнопки.
+        if (returnNoteKey && heldBefore) {
+          const ok = await writeHandovers(r.record_id, number,
+            holderChangeHandovers(heldBefore, null, today, t(locale, returnNoteKey)));
+          if (ok) {
+            holderOf.set(r.record_id, null);
+          } else {
+            // Журнал append-only: карта без держателя и без возврата — дыра в истории.
+            // Возвращаем держателя (статус остаётся), человек увидит ошибку и повторит.
+            const { data: back, error: backErr } = await supabase.from("fuel_cards")
+              .update({ current_holder_id: heldBefore })
+              .eq("id", r.record_id).eq("organization_id", orgId)
+              .is("current_holder_id", null).select("id");
+            if (backErr || !back?.length) {
+              out.errors.push(`${number}: ${why(session, backErr)}`);
+              console.error("[import] card status holder restore failed:", r.record_id, backErr?.message ?? "0 rows");
+            }
+          }
+        }
         // Смена держателя файлом — тоже передача (решение контролёра 21): резолвер заправок
         // знает держателя только по журналу. Пустая ячейка держателя не меняет (updateRow).
         if (holderId && holderOf.has(r.record_id)) {
@@ -749,7 +786,7 @@ async function importCardsSection(
     seen.add(key);
     let holderId = r.holder_ref ? employees.get(norm(r.holder_ref)) : undefined;
     if (r.holder_ref && !holderId) {
-      out.errors.push(`${number}: employee not found — ${r.holder_ref}`);
+      out.errors.push(`${number}: ${holderRefError(r.holder_ref)}`);
     }
     if (holderId && !holderAllowed(r.status)) {
       out.errors.push(`${number}: ${t(locale, "errCardNotAvailable")}`);

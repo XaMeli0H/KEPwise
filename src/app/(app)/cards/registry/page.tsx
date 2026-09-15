@@ -20,7 +20,9 @@ type Filter = "all" | "overspend" | "expiring" | "blocked";
 export default async function CardsRegistryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ f?: string; m?: string; add?: string }>;
+  // `new` — вход с предпросмотра выписки: `?new=1&number=…&label=…` (номер и метку
+  // подставляет сама форма, читая адрес). `add` — кнопка «Добавить карту» в реестре.
+  searchParams: Promise<{ f?: string; m?: string; add?: string; new?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -63,7 +65,7 @@ export default async function CardsRegistryPage({
 
   // Новая карта — отдельным экраном: реестр остаётся на своей странице, а после
   // сохранения форма возвращает к нему, где карта уже в списке.
-  if (canEdit && sp.add) {
+  if (canEdit && (sp.add || sp.new)) {
     return (
       <FocusScreen title={t(locale, "fcAdd")}>
         <div className="rounded-2xl bg-card p-4 shadow-sm">

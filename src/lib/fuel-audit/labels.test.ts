@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { messages } from "@/lib/i18n/messages";
+import { LOCALES, messages } from "@/lib/i18n/messages";
 import type { FuelProduct } from "@/types/database";
-import { productLabelKey, productUnitKey } from "./labels";
+import { STATEMENT_ROW_ERROR_CODES, productLabelKey, productUnitKey, statementRowErrorKey } from "./labels";
 
 const PRODUCTS: FuelProduct[] = ["diesel", "petrol", "electric", "adblue", "other"];
 
@@ -36,5 +38,39 @@ describe("productUnitKey", () => {
     for (const p of ["diesel", "petrol", "adblue", "other"] as FuelProduct[]) {
       expect(productUnitKey(p)).toBe("fuelLitersUnit");
     }
+  });
+});
+
+describe("statementRowErrorKey", () => {
+  it("translates every code in all six locales — человек читает причину, не код", () => {
+    for (const code of STATEMENT_ROW_ERROR_CODES) {
+      const key = statementRowErrorKey(code);
+      for (const locale of LOCALES) {
+        expect(messages[locale][key], `${code} -> ${key} отсутствует в ${locale}`).toBeTruthy();
+      }
+    }
+  });
+
+  it("falls back to the generic error instead of showing snake_case", () => {
+    expect(statementRowErrorKey("something_new")).toBe("error");
+  });
+
+  /**
+   * Сторож против тихого отказа: новый код ошибки строки в адаптере или плане импорта
+   * без перевода показал бы человеку «bad_kennzeichen». Литералы берём из источников.
+   */
+  it("covers every row-error code the parser and the import plan can emit", () => {
+    const dir = join(import.meta.dirname);
+    const sources = [
+      readFileSync(join(dir, "providers", "hoyer.ts"), "utf8"),
+      readFileSync(join(dir, "import-plan.ts"), "utf8"),
+    ].join("\n");
+    const emitted = [...sources.matchAll(/message:\s*"([a-z_]+)"/g)].map((m) => m[1]);
+    expect(emitted.length, "литералы message: не найдены — сторож охраняет пустоту").toBeGreaterThan(0);
+    const untranslated = [...new Set(emitted)].filter((c) => !STATEMENT_ROW_ERROR_CODES.includes(c));
+    expect(
+      untranslated,
+      `эти коды ошибок строк некому перевести — добавь их в ROW_ERROR_KEY (src/lib/fuel-audit/labels.ts) и ключ в messages.ts:\n${untranslated.join("\n")}`,
+    ).toEqual([]);
   });
 });

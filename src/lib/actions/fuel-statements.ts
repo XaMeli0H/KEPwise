@@ -15,11 +15,9 @@ import { parseStatement, splitStation, StatementFormatError, STATEMENT_PROVIDERS
 import { planImport, type ImportPlan, type PlanCard } from "@/lib/fuel-audit/import-plan";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { fuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
-import { MAX_UNCOMPRESSED_BYTES, zipUncompressedSize } from "@/lib/fuel-audit/zip-size";
+import { MAX_STATEMENT_BYTES, MAX_UNCOMPRESSED_BYTES, zipUncompressedSize } from "@/lib/fuel-audit/zip-size";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 
-/** Месячная выписка Hoyer ~15 КБ; потолок ниже serverActions.bodySizeLimit (2 МБ) в next.config. */
-const MAX_BYTES = 1.5 * 1024 * 1024;
 /** Строк в одной вставке заправок. */
 const INSERT_CHUNK = 200;
 const SHORT_NAME_MAX = 40;
@@ -44,7 +42,7 @@ function providerOf(form: FormData): StatementProvider | null {
 async function readFile(form: FormData): Promise<{ name: string; buffer: Buffer; sha: string } | Fail> {
   const file = form.get("file");
   if (!(file instanceof File)) return { ok: false, error: "fuelStatementNoFile" };
-  if (file.size > MAX_BYTES) return { ok: false, error: "fuelStatementTooBig" };
+  if (file.size > MAX_STATEMENT_BYTES) return { ok: false, error: "fuelStatementTooBig" };
   if (file.size === 0) return { ok: false, error: "fuelStatementEmpty" };
   const buffer = Buffer.from(await file.arrayBuffer());
   return { name: file.name, buffer, sha: createHash("sha256").update(buffer).digest("hex") };
