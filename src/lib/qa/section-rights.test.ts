@@ -73,7 +73,7 @@ describe("права разделов настроек: все слои про �
     expect(mentions(read("src/lib/actions/organization.ts"), "canEditModule", "org")).toBe(true);
   });
 
-  it("отчёты: хаб и досье пускают через report-access, «Инструменты» ведут на /reports", () => {
+  it("отчёты: хаб гейтится showReportsHub, «Инструменты» ведут на /reports", () => {
     expect(read("src/app/(app)/reports/page.tsx")).toMatch(/showReportsHub\(session\)/);
     expect(read("src/app/(app)/tools/page.tsx")).toMatch(/"\/reports"/);
   });

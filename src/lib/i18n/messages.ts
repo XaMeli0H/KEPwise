@@ -49,6 +49,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    rptSupportOnlyBadge: "nur mit Support-Sitzung",
     rptSupportOnly: "Berichte lädst du nur in einer offenen Support-Sitzung herunter",
     rptMarktzugangDesc: "Übersicht § 6 PostG für die Bundesnetzagentur",
     rptTourenplanungDesc: "Tourenplan der Woche",
@@ -2029,6 +2030,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    rptSupportOnlyBadge: "только в сессии поддержки",
     rptSupportOnly: "Отчёты выгружаются только в открытой сессии поддержки",
     rptMarktzugangDesc: "Шпаргалка § 6 PostG для Bundesnetzagentur",
     rptTourenplanungDesc: "План туров на неделю",
@@ -4009,6 +4011,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    rptSupportOnlyBadge: "doar cu sesiune de suport",
     rptSupportOnly: "Descarci rapoarte doar într-o sesiune de suport deschisă",
     rptMarktzugangDesc: "Fișă § 6 PostG pentru Bundesnetzagentur",
     rptTourenplanungDesc: "Planul turelor pe săptămână",
@@ -5989,6 +5992,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    rptSupportOnlyBadge: "support session only",
     rptSupportOnly: "You can only download reports during an open support session",
     rptMarktzugangDesc: "§ 6 PostG cheat sheet for the Bundesnetzagentur",
     rptTourenplanungDesc: "Week's tour plan",
@@ -7969,6 +7973,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    rptSupportOnlyBadge: "yalnızca destek oturumunda",
     rptSupportOnly: "Raporları yalnızca açık bir destek oturumunda indirebilirsin",
     rptMarktzugangDesc: "Bundesnetzagentur için § 6 PostG özet kağıdı",
     rptTourenplanungDesc: "Haftanın tur planı",
@@ -9949,6 +9954,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    rptSupportOnlyBadge: "tylko w sesji wsparcia",
     rptSupportOnly: "Raporty pobierasz tylko w otwartej sesji wsparcia",
     rptMarktzugangDesc: "Ściąga § 6 PostG dla Bundesnetzagentur",
     rptTourenplanungDesc: "Plan tras na tydzień",

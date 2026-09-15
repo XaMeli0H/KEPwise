@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionContext } from "@/types/database";
-import { REPORTS, showReportsHub, visibleReports } from "./registry";
+import { messages } from "@/lib/i18n/messages";
+import { REPORTS, rowAvailability, showReportsHub, visibleReports } from "./registry";
 
 function s(access: Record<string, string>, extra: Partial<SessionContext> = {}): SessionContext {
   return {
@@ -19,8 +20,26 @@ describe("реестр отчётов", () => {
       if (!r.soon) expect(r.href).toBeTruthy();
     }
   });
+  // Ключи titleKey/descKey подставляются в t() динамически (t(locale, r.titleKey)),
+  // поэтому статический сторож src/lib/i18n/keys-exist.test.ts их не видит —
+  // опечатка тут не поймает ни один другой тест (тот же класс дыры, что закрывает
+  // src/lib/personnel/job-roles.test.ts для JOB_ROLE_KEY).
+  it("titleKey и descKey каждой строки есть в словаре", () => {
+    for (const r of REPORTS) {
+      expect(messages.de, `нет ключа ${r.titleKey} (строка ${r.id})`).toHaveProperty(r.titleKey);
+      expect(messages.de, `нет ключа ${r.descKey} (строка ${r.id})`).toHaveProperty(r.descKey);
+    }
+  });
   it("право «Отчёты» видит всё", () => {
     expect(visibleReports(s({ reports: "view" })).map((r) => r.id)).toEqual(REPORTS.map((r) => r.id));
+  });
+  it("владелец видит всё без явного права «Отчёты»", () => {
+    const owner = s({});
+    owner.membership = { is_owner: true, module_access: {} } as never;
+    expect(visibleReports(owner).map((r) => r.id)).toEqual(REPORTS.map((r) => r.id));
+  });
+  it("админ (admin: edit) видит всё", () => {
+    expect(visibleReports(s({ admin: "edit" })).map((r) => r.id)).toEqual(REPORTS.map((r) => r.id));
   });
   it("право одного модуля — только его выгрузка, без досье", () => {
     expect(visibleReports(s({ fuel: "view" })).map((r) => r.id)).toEqual(["fuel_export"]);
@@ -30,5 +49,40 @@ describe("реестр отчётов", () => {
   });
   it("провайдер-наблюдатель видит хаб (строки с пометкой «в сессии поддержки»)", () => {
     expect(showReportsHub(s({}, { membership: null, isPlatformAdmin: true, observerMode: true }))).toBe(true);
+  });
+  it("провайдер-наблюдатель в открытой сессии поддержки видит хаб полностью", () => {
+    expect(
+      visibleReports(s({}, { membership: null, isPlatformAdmin: true, observerMode: true, supportMode: true })).map(
+        (r) => r.id,
+      ),
+    ).toEqual(REPORTS.map((r) => r.id));
+  });
+});
+
+describe("доступность строки хаба (rowAvailability)", () => {
+  it("«скоро» — soon у кого угодно, даже у владельца и наблюдателя в сессии поддержки", () => {
+    const soonRow = REPORTS.find((r) => r.soon)!;
+    const owner = s({});
+    owner.membership = { is_owner: true, module_access: {} } as never;
+    expect(rowAvailability(owner, soonRow)).toBe("soon");
+    const observerInSupport = s({}, { membership: null, isPlatformAdmin: true, observerMode: true, supportMode: true });
+    expect(rowAvailability(observerInSupport, soonRow)).toBe("soon");
+  });
+  it("наблюдатель без сессии поддержки: каждая НЕ «скоро» строка — support_only, а не open", () => {
+    const observer = s({}, { membership: null, isPlatformAdmin: true, observerMode: true, supportMode: false });
+    for (const r of REPORTS) {
+      expect(rowAvailability(observer, r), `строка ${r.id}`).toBe(r.soon ? "soon" : "support_only");
+    }
+  });
+  it("наблюдатель В открытой сессии поддержки: каждая НЕ «скоро» строка открыта", () => {
+    const observerInSupport = s({}, { membership: null, isPlatformAdmin: true, observerMode: true, supportMode: true });
+    for (const r of REPORTS) {
+      expect(rowAvailability(observerInSupport, r), `строка ${r.id}`).toBe(r.soon ? "soon" : "open");
+    }
+  });
+  it("обычный член с правом модуля видит свою выгрузку открытой", () => {
+    const fuelMember = s({ fuel: "view" });
+    const fuelRow = REPORTS.find((r) => r.id === "fuel_export")!;
+    expect(rowAvailability(fuelMember, fuelRow)).toBe("open");
   });
 });

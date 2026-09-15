@@ -30,3 +30,28 @@ export function visibleReports(session: SessionContext): ReportEntry[] {
 export function showReportsHub(session: SessionContext): boolean {
   return visibleReports(session).length > 0;
 }
+
+export type ReportAvailability = "open" | "soon" | "support_only";
+
+/**
+ * Доступность СТРОКИ хаба, а не всего списка (round 1 ревью): раньше только
+ * досье (module === null) проверялось на «наблюдатель без сессии поддержки»,
+ * а строки выгрузок модулей (fuel_export и т. д.) рендерились обычной
+ * ссылкой — наблюдатель видел /api/fuel/export кликабельным и получал голый
+ * 403 вместо объяснения (спек § 4: строка видна, но помечена «доступно в
+ * сессии поддержки»).
+ *
+ * - "soon" — обещанного экрана ещё нет (`soon` или пустой `href`); это сильнее
+ *   наблюдателя — «скоро» не становится живой ссылкой ни при какой сессии.
+ * - "support_only" — строка видна, но выгрузка закрыта: наблюдатель провайдера
+ *   без открытой сессии поддержки (весь хаб — массовая выгрузка данных
+ *   клиента, это не то же самое, что посмотреть экран), либо (запасной случай)
+ *   право «Отчёты» не покрывает досье, а до этой строки всё равно дошли.
+ * - "open" — обычная ссылка.
+ */
+export function rowAvailability(session: SessionContext, row: ReportEntry): ReportAvailability {
+  if (row.soon || !row.href) return "soon";
+  if (session.isPlatformAdmin && session.observerMode && !session.supportMode) return "support_only";
+  if (row.module === null && !canExportReports(session)) return "support_only";
+  return "open";
+}
