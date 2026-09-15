@@ -456,6 +456,8 @@ export interface FuelCard {
   provider: string;
   card_number: string;
   fuel_type: FuelCardFuelType;
+  /** Метка «KURIER N»; уникальна среди неархивных карт (151). */
+  label: string;
   valid_until: string | null;
   status: FuelCardStatus;
   /** Норма расхода по карте, л/100 км. */
@@ -465,6 +467,116 @@ export interface FuelCard {
   /** Текущий держатель-водитель; null — карта на базе. */
   current_holder_id: string | null;
   note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Продукт заправки (151): один и тот же список для цен, транзакций и норм. */
+export type FuelProduct = "diesel" | "petrol" | "electric" | "adblue" | "other";
+
+/** Причина, по которой заправка ещё не привязана к машине (151). */
+export type FuelTransactionResolution = "resolved" | "no_card" | "no_holder" | "no_vehicle" | "override";
+
+/** Станция из выписки провайдера (151): распознаётся по name_raw, дополняется вручную. */
+export interface FuelStation {
+  id: string;
+  organization_id: string;
+  provider: string;
+  /** Как в выписке, например «Sprint Tankstelle (AP) - Chausseestr. 1, 15745 Wildau». */
+  name_raw: string;
+  short_name: string;
+  address: string;
+  postal_code: string;
+  city: string;
+  is_partner: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Загруженная выписка провайдера (151): источник строк fuel_transactions. */
+export interface FuelStatement {
+  id: string;
+  organization_id: string;
+  provider: string;
+  file_name: string;
+  file_sha256: string;
+  /** Бакет imports; null после чистки через 90 дней. */
+  archive_path: string | null;
+  period_from: string;
+  period_to: string;
+  rows_total: number;
+  rows_new: number;
+  rows_known: number;
+  uploaded_by: string;
+  uploaded_at: string;
+}
+
+/** Заправка как событие из выписки (151), с производной привязкой к машине и цене. */
+export interface FuelTransaction {
+  id: string;
+  organization_id: string;
+  statement_id: string;
+  provider: string;
+  card_number_raw: string;
+  card_label_raw: string;
+  /** «2026-08-20T17:16» как в файле, в поясе организации. */
+  occurred_local: string;
+  occurred_at: string;
+  liters: number;
+  product: FuelProduct;
+  product_raw: string;
+  pump_amount_gross: number;
+  station_id: string;
+  tx_key: string;
+  card_id: string | null;
+  employee_id: string | null;
+  vehicle_id: string | null;
+  resolution: FuelTransactionResolution;
+  resolved_at: string | null;
+  /** Ручная привязка к машине (решение 10). */
+  vehicle_override_id: string | null;
+  override_note: string;
+  override_by: string | null;
+  override_at: string | null;
+  price_id: string | null;
+  net_price: number | null;
+  net_amount: number | null;
+  /** Аннулирование построчно (решение 15): снять нельзя. */
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string;
+  created_at: string;
+}
+
+/** Договорная цена по периоду счёта (151): базовая или для конкретной станции. */
+export interface FuelPrice {
+  id: string;
+  organization_id: string;
+  provider: string;
+  product: FuelProduct;
+  valid_from: string;
+  valid_to: string;
+  /** null — базовая цена, не для конкретной станции. */
+  station_id: string | null;
+  net_price: number;
+  note: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Итог счёта провайдера за период, для сверки (151). */
+export interface FuelInvoice {
+  id: string;
+  organization_id: string;
+  provider: string;
+  period_from: string;
+  period_to: string;
+  invoice_no: string;
+  net_total: number;
+  gross_total: number | null;
+  note: string;
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 }
