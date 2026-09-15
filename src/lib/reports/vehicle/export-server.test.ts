@@ -6,7 +6,7 @@ import type { SessionContext } from "@/types/database";
 import type { ReportDocument } from "@/lib/reports/document";
 import { DossierScopeError } from "./collect-server";
 import { dossierFixture } from "./fixtures";
-import { exportVehicleDossier, removeStaleExports, withPhotoNotes, type DossierExportDeps } from "./export-server";
+import { exportVehicleDossier, withPhotoNotes, type DossierExportDeps } from "./export-server";
 
 const VEH = "6f1c2a4e-1b7d-4c1a-9f3e-2d5b8a7c9e10";
 const NOW = new Date("2026-09-15T10:00:00Z");
@@ -333,20 +333,5 @@ describe("withPhotoNotes — только хронология (IS2)", () => {
   it("ни одного раздела с фото — документ без изменений", () => {
     const d = doc(["summary", "odometer"]);
     expect(withPhotoNotes(d, { shownPhotos: 0, totalPhotos: 0, failedPhotos: ["p1"] }, "ru")).toBe(d);
-  });
-});
-
-describe("removeStaleExports", () => {
-  it("удаляет только файлы старше суток под префиксом организации, страницами", async () => {
-    const old = (i: number) => ({ name: `old-${i}.pdf`, created_at: "2026-09-14T09:00:00Z" });
-    const listed = [...Array.from({ length: 150 }, (_, i) => old(i)), { name: "fresh.pdf", created_at: "2026-09-15T09:30:00Z" }];
-    const storage = fakeStorage({ listed });
-    const bucket = storage.db.storage.from("report-exports");
-    await removeStaleExports(bucket as never, "org1/dossier", NOW);
-    const removed = storage.calls.remove.flatMap((c) => c[0] as string[]);
-    expect(removed).toHaveLength(150);
-    expect(removed[0]).toBe("org1/dossier/old-0.pdf");
-    expect(removed).not.toContain("org1/dossier/fresh.pdf");
-    expect(storage.calls.list.length).toBeGreaterThanOrEqual(2);
   });
 });

@@ -18,6 +18,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { ImageMap, ReportDocument } from "@/lib/reports/document";
 import { createPeople } from "@/lib/reports/people";
+import { removeStaleExports, REPORT_EXPORTS_BUCKET } from "@/lib/reports/export-storage-server";
 import type { trackAction } from "@/lib/activity/track-server";
 import type { recordReportExport } from "@/lib/reports/audit-server";
 import type { SessionContext } from "@/types/database";
@@ -28,15 +29,8 @@ import { makeContext } from "./context";
 import { dossierFileName } from "./file-name";
 import { parseDossierParams } from "./params";
 
-/** Приватный bucket (миграция 150): политик для пользователей нет, всё — сервисным ключом. */
-export const REPORT_EXPORTS_BUCKET = "report-exports";
 /** Срок подписанной ссылки: хватает скачать, но ссылка из истории браузера быстро гаснет. */
 export const SIGNED_URL_SECONDS = 600;
-/** Файлы старше суток под префиксом организации удаляются при следующей выгрузке. */
-export const EXPORT_TTL_MS = 24 * 60 * 60 * 1000;
-
-const LIST_PAGE = 100;
-const LIST_MAX_PAGES = 50;
 
 const CONTENT_TYPE = {
   pdf: "application/pdf",
@@ -57,8 +51,6 @@ export type DossierExportDeps = {
   now: () => Date;
   uuid: () => string;
 };
-
-type Bucket = ReturnType<AdminDb["storage"]["from"]>;
 
 /** Ошибка — JSON с кодом словаря (KNOWN_ACTION_ERRORS), никогда не кэшируется. */
 function fail(status: number, code: string): Response {
@@ -162,6 +154,7 @@ export async function exportVehicleDossier(
     if (up.error) throw new Error(`upload: ${up.error.message}`);
     const signed = await bucket.createSignedUrl(path, SIGNED_URL_SECONDS, { download: fileName });
     if (signed.error || !signed.data?.signedUrl) throw new Error(`sign: ${signed.error?.message ?? "no url"}`);
+    // Уборка старых выгрузок организации; ночной крон убирает и за теми, кто не выгружает.
     await removeStaleExports(bucket, prefix, deps.now());
     return Response.json({ url: signed.data.signedUrl, fileName }, { headers: { "cache-control": "private, no-store" } });
   } catch (e) {
@@ -199,43 +192,4 @@ export function withPhotoNotes(
     ...doc,
     sections: doc.sections.map((s) => (s === target ? { ...s, blocks: [...notes, ...s.blocks] } : s)),
   };
-}
-
-/**
- * Уборка старых выгрузок организации: всё под `<org>/dossier/` старше суток. Наилучшее
- * усилие — ошибка пишется в лог и не роняет выгрузку. Сначала собираем пути страницами
- * (список по created_at, от старых), потом удаляем пачками: удаление посреди обхода
- * сдвинуло бы offset.
- */
-export async function removeStaleExports(bucket: Bucket, prefix: string, now: Date): Promise<void> {
-  try {
-    const cutoff = now.getTime() - EXPORT_TTL_MS;
-    const stale: string[] = [];
-    for (let page = 0; page < LIST_MAX_PAGES; page++) {
-      const { data, error } = await bucket.list(prefix, {
-        limit: LIST_PAGE,
-        offset: page * LIST_PAGE,
-        sortBy: { column: "created_at", order: "asc" },
-      });
-      if (error) throw new Error(`list: ${error.message}`);
-      const rows = data ?? [];
-      let reachedFresh = false;
-      for (const f of rows) {
-        // Папки приходят без created_at — пропускаем.
-        if (!f.created_at) continue;
-        if (Date.parse(f.created_at) >= cutoff) {
-          reachedFresh = true;
-          break;
-        }
-        stale.push(`${prefix}/${f.name}`);
-      }
-      if (reachedFresh || rows.length < LIST_PAGE) break;
-    }
-    for (let i = 0; i < stale.length; i += LIST_PAGE) {
-      const { error } = await bucket.remove(stale.slice(i, i + LIST_PAGE));
-      if (error) throw new Error(`remove: ${error.message}`);
-    }
-  } catch (e) {
-    console.error("[reports/vehicle-dossier] cleanup:", e instanceof Error ? e.message : e);
-  }
 }
