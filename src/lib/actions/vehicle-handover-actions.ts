@@ -9,6 +9,7 @@ import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
 import { getOpenVehicleDamageMarks, getOpenVehicleDamageMarksForReport } from "@/lib/fleet/damage-view";
 import { isValidMark } from "@/lib/fleet/damage-marks";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
+import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 import { explainDbError } from "@/lib/actions/explain-error";
 import { ActionError } from "@/lib/actions/action-error";
 import { photoDataUrls } from "@/lib/report/photo-data-urls";
@@ -579,6 +580,12 @@ export async function replaceDriverVehicle(
     await syncVehicleAssignment(supabase, orgId, archivedVehicleId, null, session.userId);
   }
 
+  // Замена — до трёх смен закрепления за одно действие человека (отдал старую, взял
+  // новую, освободили архивную). Пересчёт заправок один на всё действие, в конце:
+  // машина заправки производна от того, кто был за рулём (спек § 5.1), а гонять его
+  // по разу на ногу значит трижды перебрать всю таблицу заправок.
+  await recomputeQuietly(orgId, session.organization.timezone, "handover");
+
   {
     const locale = resolveLocale(session.profile?.locale);
     const { data: org } = await supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
@@ -733,6 +740,10 @@ export async function handOverVehicle(
     companySignature: companySignature ?? null,
   });
   if ("error" in result) return { success: false, error: result.error };
+
+  // Машину выдали или забрали — заправки этого водителя обязаны догнать смену
+  // (спек § 5.1). Один раз на действие, провал только в лог.
+  await recomputeQuietly(orgId, session.organization.timezone, "handover");
 
   {
     const locale = resolveLocale(session.profile?.locale);

@@ -1,8 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ActionError } from "@/lib/actions/action-error";
 import { actionErrorKey } from "@/lib/i18n/action-errors";
 import { t } from "@/lib/i18n/messages";
+import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 import { releasedAtFor, syncVehicleAssignment } from "./assignment-server";
+
+// Пересчёт заправок ходит в базу — в тесте подменён: проверяем, что его зовут
+// ровно там, где закрепление действительно изменилось.
+vi.mock("@/lib/fuel-audit/recompute-server", () => ({
+  recomputeQuietly: vi.fn(async () => {}),
+}));
+const recompute = vi.mocked(recomputeQuietly);
+beforeEach(() => recompute.mockClear());
 
 // Расхождение часов: строка открывается моментом БД (now() триггера 150), а
 // закрываем её часами сервера. Если сервер отстал, released_at не должен
@@ -69,13 +78,31 @@ describe("syncVehicleAssignment — свой код ошибки (FR4)", () => {
     expect((e as ActionError).digest).toBe("errVehicleHistory");
   });
 
-  it("успех и «без изменений» — без ошибки", async () => {
+  it("успех и «без изменений» — без ошибки, и «изменилось ли» видно вызывающему", async () => {
     const same = fakeSupabase({ open });
-    await expect(syncVehicleAssignment(same.client, "org", "veh", "e1", "u1")).resolves.toBeUndefined();
+    await expect(syncVehicleAssignment(same.client, "org", "veh", "e1", "u1")).resolves.toBe(false);
     expect(same.ops).toEqual(["select"]);
     const ok = fakeSupabase({ open, closed: { data: [{ id: "row1" }], error: null }, inserted: { data: [{ id: "row2" }], error: null } });
-    await expect(syncVehicleAssignment(ok.client, "org", "veh", "e2", "u1")).resolves.toBeUndefined();
+    await expect(syncVehicleAssignment(ok.client, "org", "veh", "e2", "u1")).resolves.toBe(true);
     expect(ok.ops).toEqual(["select", "update", "insert"]);
+  });
+
+  // Спек § 5.1: машина заправки — производная от того, кто был за рулём. Смена
+  // закрепления без пересчёта оставляет прошлые заправки за прежней машиной.
+  it("с поясом организации пересчитывает привязку заправок — один раз на смену", async () => {
+    const ok = fakeSupabase({ open, closed: { data: [{ id: "row1" }], error: null }, inserted: { data: [{ id: "row2" }], error: null } });
+    await syncVehicleAssignment(ok.client, "org", "veh", "e2", "u1", { tz: "Europe/Berlin" });
+    expect(recompute).toHaveBeenCalledTimes(1);
+    expect(recompute).toHaveBeenCalledWith("org", "Europe/Berlin", "fleet");
+  });
+
+  it("без изменений и без пояса не пересчитывает", async () => {
+    const same = fakeSupabase({ open });
+    await syncVehicleAssignment(same.client, "org", "veh", "e1", "u1", { tz: "Europe/Berlin" });
+    const ok = fakeSupabase({ open, closed: { data: [{ id: "row1" }], error: null }, inserted: { data: [{ id: "row2" }], error: null } });
+    // Батч (импорт, откат) пояс не передаёт: он зовёт пересчёт сам, один раз в конце.
+    await syncVehicleAssignment(ok.client, "org", "veh", "e2", "u1");
+    expect(recompute).not.toHaveBeenCalled();
   });
 
   it("код известен клиенту и переведён во всех языках", () => {

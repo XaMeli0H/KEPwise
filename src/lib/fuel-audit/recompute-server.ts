@@ -2,6 +2,7 @@
 // передач карт и закреплений. Идемпотентен: пишет только изменившиеся строки.
 // Одна плохая строка не останавливает организацию: она считается в failed, остальные пишутся.
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { loadResolveContext } from "./query";
 import { chunk, derivedChanged, toNum, toNumOrNull } from "./recompute-diff";
@@ -97,4 +98,38 @@ export async function recomputeTransactions(
     await Promise.all(batch.map((w) => w()));
   }
   return { updated, failed };
+}
+
+/**
+ * Пересчёт после действия ДРУГОГО модуля — закрепления машины, переезда сотрудника,
+ * импорта. «Выстрелил и забыл»: привязка производная, её отставание не повод отменять
+ * то, что человек уже сделал, поэтому провал уходит в лог, а не наружу («Пересчитать»
+ * догонит). Звать РОВНО ОДИН РАЗ на действие человека, а не на строку цикла.
+ *
+ * ПОЧЕМУ СЕРВИСНЫЙ КЛИЕНТ ПО УМОЛЧАНИЮ. Закрепление меняет `fleet: edit`, переезд —
+ * админ компании, импорт — `hr`/`fleet`. Права `fuel` у них может не быть, а update
+ * `fuel_transactions` закрыт `edit_org_ids('fuel')` (151): их сессией RLS отказала бы
+ * молча — ноль строк без ошибки, заправки остались бы за прежней машиной. Ровно та
+ * тишина, ради которой пересчёт и зовут. Тот же довод, что у освобождения при
+ * увольнении (`src/lib/personnel/release-server.ts`), и та же узость:
+ *   • звать только ПОСЛЕ гарда действия и подтверждённой записи;
+ *   • пересчёт адресован одной организации (каждый запрос с `organization_id`);
+ *   • пишутся только производные поля привязки и цены, произвольного патча нет.
+ * Действие, у которого право `fuel: edit` уже проверено (карты, цены, сама заправка),
+ * передаёт свой клиент — сервисный ключ там не нужен.
+ */
+export async function recomputeQuietly(
+  orgId: string,
+  tz: string,
+  /** Откуда позвали — попадает в лог: «[fleet] fuel recompute…». */
+  where: string,
+  opts: { client?: RecomputeClient } = {},
+): Promise<void> {
+  try {
+    const client = opts.client ?? (createAdminClient() as unknown as RecomputeClient);
+    const { failed } = await recomputeTransactions(orgId, tz, { client });
+    if (failed > 0) console.error(`[${where}] fuel recompute: failed rows`, failed);
+  } catch (e) {
+    console.error(`[${where}] fuel recompute:`, e);
+  }
 }

@@ -22,12 +22,12 @@ import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
  * Журнал передач изменился — привязка заправок к водителю тоже (спек § 5.1). Передача уже записана:
  * провал пересчёта её не отменяет, только пишется в лог («Пересчитать» догонит).
  */
-async function recomputeAfterHandover(session: SessionContext): Promise<void> {
+async function recomputeAfterHandover(session: SessionContext, why = "handover"): Promise<void> {
   try {
     const { failed } = await recomputeTransactions(session.organization!.id, session.organization!.timezone);
-    if (failed > 0) console.error("[cards] fuel recompute after handover: failed rows", failed);
+    if (failed > 0) console.error(`[cards] fuel recompute after ${why}: failed rows`, failed);
   } catch (e) {
-    console.error("[cards] fuel recompute after handover:", e);
+    console.error(`[cards] fuel recompute after ${why}:`, e);
   }
 }
 
@@ -150,11 +150,23 @@ export async function updateCard(
   const session = await requireFuelAccess();
   const number = input.cardNumber.trim();
   if (!number) return { ok: false, error: "error" };
+  const provider = input.provider.trim() || "Hoyer";
   const supabase = await createClient();
+  // Номер и провайдер — ключ, по которому строка выписки находит карту
+  // (`card_number_raw`, спек § 5.1). Исправили опечатку в номере — прежние заправки
+  // обязаны перепривязаться, иначе они навсегда останутся «карта неизвестна», а
+  // заправки по старому номеру — за этой картой. Читаем ДО правки: после неё
+  // сравнивать уже не с чем.
+  const { data: before } = await supabase
+    .from("fuel_cards")
+    .select("provider, card_number")
+    .eq("id", id)
+    .eq("organization_id", session.organization!.id)
+    .maybeSingle();
   const { data, error } = await supabase
     .from("fuel_cards")
     .update({
-      provider: input.provider.trim() || "Hoyer",
+      provider,
       card_number: number,
       ...(input.label !== undefined ? { label: cleanLabel(input.label) } : {}),
       fuel_type: cleanFuelType(input.fuelType),
@@ -168,6 +180,13 @@ export async function updateCard(
     .select("id");
   if (error) return { ok: false, error: cardWriteError(error, "update") };
   if (!data?.length) return { ok: false, error: "notFound" };
+  // Сравнение как в резолвере: номер по пробелам с краёв, провайдер без учёта регистра
+  // («Hoyer» в реестре, «hoyer» в выписке).
+  const keyChanged =
+    !!before &&
+    ((((before.card_number as string | null) ?? "").trim() !== number) ||
+      (((before.provider as string | null) ?? "").trim().toLowerCase() !== provider.toLowerCase()));
+  if (keyChanged) await recomputeAfterHandover(session, "card number change");
   revalidatePath("/cards", "layout");
   return { ok: true };
 }

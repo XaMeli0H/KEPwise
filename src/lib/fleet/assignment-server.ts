@@ -4,6 +4,7 @@
 // изнутри уже проверенных экшенов, гард не нужен и не должен дублироваться.
 import type { createClient } from "@/lib/supabase/server";
 import { ActionError } from "@/lib/actions/action-error";
+import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 
 // Строка открывается моментом БД (`now()` триггера 150), а закрываем её часами
 // сервера — они могут разойтись на секунды. «Более раннее» released_at упёрлось
@@ -29,13 +30,26 @@ export function releasedAtFor(assignedAt: string, now: Date = new Date()): strin
 // решает сам: интерактивное действие (archiveVehicle, replaceDriverVehicle)
 // пусть бросает дальше как есть, а батч по строкам файла (импорт, откат) обязан
 // ловить здесь же и продолжать со следующей строкой, не теряя уже собранное.
+//
+// ЗАПРАВКИ. Машина заправки — производная от того, кто был за рулём в тот момент
+// (спек § 5.1), поэтому смена закрепления обязана догнать уже загруженные строки:
+// иначе после обычной передачи машины каждая прошлая заправка водителя остаётся за
+// прежней машиной — правдоподобной и неверной, и на экране, и в карточке, и в Excel.
+// Передан `tz` — пересчёт идёт здесь же, сразу после успешной смены. Батчам (импорт,
+// откат, замена из двух ног) `tz` НЕ передают: они собирают возвращённое `true` и зовут
+// `recomputeQuietly` ОДИН раз в конце — пересчёт на каждую строку файла перебрал бы всю
+// таблицу заправок столько раз, сколько строк в файле.
+//
+// Возвращает: изменилось ли закрепление (false — водитель тот же, писать было нечего).
 export async function syncVehicleAssignment(
   supabase: Awaited<ReturnType<typeof createClient>>,
   orgId: string,
   vehicleId: string,
   newDriverId: string | null,
   actorId: string,
-) {
+  /** `tz` — пояс организации; передан, значит пересчёт заправок делается тут же. */
+  opts: { tz?: string } = {},
+): Promise<boolean> {
   const { data: open } = await supabase
     .from("vehicle_assignments")
     .select("id, employee_id, assigned_at")
@@ -45,7 +59,7 @@ export async function syncVehicleAssignment(
     .order("assigned_at", { ascending: false })
     .limit(1);
   const current = open?.[0]?.employee_id ?? null;
-  if (current === (newDriverId ?? null)) return; // без изменений
+  if (current === (newDriverId ?? null)) return false; // без изменений
 
   if (open?.[0]) {
     const { data: closed, error } = await supabase
@@ -72,4 +86,8 @@ export async function syncVehicleAssignment(
       throw new ActionError("errVehicleHistory");
     }
   }
+  // История записана — догоняем привязку заправок. Провал пересчёта саму смену
+  // водителя не отменяет (см. recomputeQuietly): он только в логе.
+  if (opts.tz) await recomputeQuietly(orgId, opts.tz, "fleet");
+  return true;
 }

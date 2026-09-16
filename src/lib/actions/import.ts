@@ -31,7 +31,7 @@ import {
 import { clearPatch } from "@/lib/import/clearing";
 import { cardUniqueError } from "@/lib/cards/unique-error";
 import { CARD_CREATED_NOTE_KEY, IMPORT_HOLDER_NOTE_KEY, holderChangeHandovers, statusReturnNoteKey, type HolderHandoverRow } from "@/lib/cards/holder-change";
-import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
+import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 import { explainDbError } from "./explain-error";
 import { isJobRole } from "@/lib/personnel/job-roles";
 import {
@@ -459,12 +459,21 @@ async function ensureTours(
   return map;
 }
 
+/**
+ * Что в этой загрузке задело привязку заправок (спек § 5.1): закрепления машин и/или
+ * журнал передач карт. Отметка, а не пересчёт на месте: файл меняет десятки строк, и
+ * пересчёт на каждую перебрал бы всю таблицу заправок столько же раз. Считает
+ * `importAll` — один раз в конце.
+ */
+type FuelTouch = { assignments: boolean; handovers: boolean };
+
 async function importVehiclesSection(
   supabase: Db,
   session: SessionContext,
   rows: VehicleCandidate[],
   employees: Map<string, string>,
   archive: { runId: string | null | undefined; seq: () => number },
+  fuelTouch: FuelTouch,
 ): Promise<SectionSummary> {
   const out = section();
   const orgId = session.organization!.id;
@@ -585,7 +594,9 @@ async function importVehiclesSection(
       // единой строки истории (спек § 6.5). Это тоже батч по строкам файла —
       // отказ синка не должен обрывать разбор остальных машин.
       try {
-        await syncVehicleAssignment(supabase, orgId, inserted.id as string, driverId, session.userId);
+        if (await syncVehicleAssignment(supabase, orgId, inserted.id as string, driverId, session.userId)) {
+          fuelTouch.assignments = true;
+        }
       } catch (e) {
         out.errors.push(`${fleet}: ${e instanceof Error ? e.message : "error"}`);
       }
@@ -627,6 +638,7 @@ async function importCardsSection(
   session: SessionContext,
   rows: FuelCardCandidate[],
   archive: { runId: string | null | undefined; seq: () => number },
+  fuelTouch: FuelTouch,
 ): Promise<SectionSummary> {
   const out = section();
   const orgId = session.organization!.id;
@@ -831,15 +843,9 @@ async function importCardsSection(
     }
   }
 
-  // Журнал передач изменился — привязка заправок к водителю тоже (спек § 5.1). Провал пересчёта
-  // импорт не отменяет: его догонит «Пересчитать» или следующий пересчёт.
-  if (handoversWritten > 0) {
-    try {
-      await recomputeTransactions(orgId, session.organization!.timezone);
-    } catch (e) {
-      console.error("[import] fuel recompute after card handovers:", e);
-    }
-  }
+  // Журнал передач изменился — привязка заправок к водителю тоже (спек § 5.1).
+  // Сам пересчёт — один на всю загрузку, в importAll.
+  if (handoversWritten > 0) fuelTouch.handovers = true;
   return out;
 }
 
@@ -855,6 +861,7 @@ async function assignVehicles(
   errors: string[],
   archive: { runId: string | null | undefined; seq: () => number },
   actorId: string,
+  fuelTouch: FuelTouch,
 ): Promise<void> {
   const employees = await employeeMap(supabase, orgId);
   const vehicles = await vehicleMap(supabase, orgId);
@@ -889,7 +896,9 @@ async function assignVehicles(
       // это батч по строкам файла: одна неудачная строка не должна обрывать
       // весь импорт и терять уже собранные errors/summary для остальных.
       try {
-        await syncVehicleAssignment(supabase, orgId, vehicleId, employeeId, actorId);
+        if (await syncVehicleAssignment(supabase, orgId, vehicleId, employeeId, actorId)) {
+          fuelTouch.assignments = true;
+        }
       } catch (e) {
         errors.push(`${r.vehicle_ref}: ${e instanceof Error ? e.message : "error"}`);
       }
@@ -1180,6 +1189,9 @@ export async function importAll(
   // положить в загрузку с листом 'vehicles', а её читает любой, у кого есть
   // автопарк: политика снимков смотрит на лист ЗАГРУЗКИ, а не на таблицу.
   const archive = { runId: await matchingRun(supabase, orgId, runId, payload), seq: seqCounter() };
+  // Привязка заправок производна от закреплений и журнала передач (спек § 5.1).
+  // Секции только отмечают, что задели их; пересчёт — один на файл, в конце.
+  const fuelTouch: FuelTouch = { assignments: false, handovers: false };
 
   const denied = (rows: unknown[]): SectionSummary => ({
     inserted: 0,
@@ -1203,7 +1215,7 @@ export async function importAll(
 
   if (payload.vehicles.length) {
     summary.vehicles = canEditModule(session, "fleet")
-      ? await importVehiclesSection(supabase, session, payload.vehicles, employees, archive)
+      ? await importVehiclesSection(supabase, session, payload.vehicles, employees, archive, fuelTouch)
       : denied(payload.vehicles);
   }
 
@@ -1215,12 +1227,12 @@ export async function importAll(
   const employeesTouched =
     (summary.employees?.inserted ?? 0) + (summary.employees?.updated ?? 0);
   if (withVehicle.length && employeesTouched && summary.employees && canEditModule(session, "fleet")) {
-    await assignVehicles(supabase, orgId, withVehicle, summary.employees.errors, archive, session.userId);
+    await assignVehicles(supabase, orgId, withVehicle, summary.employees.errors, archive, session.userId, fuelTouch);
   }
 
   if (payload.cards.length) {
     summary.cards = canEditModule(session, "fuel")
-      ? await importCardsSection(supabase, session, payload.cards, archive)
+      ? await importCardsSection(supabase, session, payload.cards, archive, fuelTouch)
       : denied(payload.cards);
   }
 
@@ -1246,6 +1258,14 @@ export async function importAll(
       canEditModule(session, "inspection") || canEditModule(session, "fleet")
         ? await importDamagesSection(supabase, session, payload.damages, vehicles)
         : denied(payload.damages);
+  }
+
+  // Файл поменял, кто за какой машиной, или кому выдана карта — заправки обязаны
+  // догнать (спек § 5.1). Один раз на загрузку и обе причины сразу: колонка «Водитель»
+  // без единой передачи карты раньше пересчёт не запускала, и прежние заправки
+  // оставались за прежней машиной. Провал пересчёта загрузку не отменяет.
+  if (fuelTouch.assignments || fuelTouch.handovers) {
+    await recomputeQuietly(orgId, session.organization.timezone, "import");
   }
 
   // Итог загрузки — в архив. Пишем даже когда всё упало: строка о загрузке

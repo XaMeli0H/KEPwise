@@ -163,7 +163,11 @@ export async function releaseVehicleFromEmployee(
     .eq("id", current.id)
     .eq("organization_id", orgId);
   if (error) return { ok: false, error: error.message };
-  await syncVehicleAssignment(supabase, orgId, current.id, null, session.userId);
+  // Пояс организации — просьба пересчитать привязку заправок: машина заправки
+  // производна от того, кто был за рулём (спек § 5.1).
+  await syncVehicleAssignment(supabase, orgId, current.id, null, session.userId, {
+    tz: session.organization!.timezone,
+  });
 
   revalidatePath(`/fleet/${current.id}`);
   revalidatePath("/fleet");
@@ -230,6 +234,7 @@ export async function createVehicle(
       data.id,
       input.assigned_employee_id,
       session.userId,
+      { tz: session.organization!.timezone },
     );
   }
   await trackAction(session, "createVehicle", "ok");
@@ -478,7 +483,9 @@ export async function archiveVehicle(vehicleId: string) {
   // (гонка, страж отклонил), syncVehicleAssignment бросит ActionError и
   // человек увидит отказ, но архивация машины к этому моменту уже необратима.
   if (vehicle.assigned_employee_id) {
-    await syncVehicleAssignment(supabase, orgId, vehicleId, null, session.userId);
+    await syncVehicleAssignment(supabase, orgId, vehicleId, null, session.userId, {
+      tz: session.organization!.timezone,
+    });
   }
 
   await supabase.from("vehicle_status_events").insert({
