@@ -51,6 +51,68 @@ export const JOB_ROLES: JobRole[] = [
   "other",
 ];
 
+export type BriefingCategory =
+  | "arbeitsschutz" | "datenschutz" | "fahrer_uvv"
+  | "ladungssicherung" | "brandschutz" | "gefahrstoffe";
+export const BRIEFING_CATEGORIES: BriefingCategory[] = [
+  "arbeitsschutz", "datenschutz", "fahrer_uvv", "ladungssicherung", "brandschutz", "gefahrstoffe",
+];
+export type BriefingStatus = "draft" | "closed" | "annulled";
+export type BriefingDeliveryMode = "praesenz" | "video_live" | "material_plus_gespraech";
+export type BriefingParticipantStatus = "pending" | "signed" | "paper" | "absent" | "voided";
+
+/**
+ * Годовой инструктаж (Jahresunterweisung) — § 12 ArbSchG, § 4 DGUV Vorschrift 1.
+ * Закрытая запись (`status: "closed"`) неизменяема кроме аннулирования — см. страж в 153.
+ */
+export interface StaffBriefing {
+  id: string;
+  organization_id: string;
+  category: BriefingCategory;
+  title: string;
+  content_summary: string;
+  briefing_date: string;
+  duration_minutes: number;
+  instructor_name: string;
+  instructor_role: string;
+  job_roles: JobRole[];
+  material_path: string | null;
+  material_name: string | null;
+  delivery_mode: BriefingDeliveryMode | null;
+  comprehension_checked: boolean;
+  comprehension_note: string;
+  questions_logged: boolean;
+  status: BriefingStatus;
+  closed_at: string | null;
+  annulled_at: string | null;
+  annulled_by: string | null;
+  annul_reason: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * Подпись сотрудника под инструктажем — улика (append-only). Живая строка на
+ * человека одна; отменённые подписи (`status: "voided"`) остаются рядом.
+ */
+export interface StaffBriefingParticipant {
+  id: string;
+  organization_id: string;
+  briefing_id: string;
+  employee_id: string;
+  job_role: JobRole;
+  status: BriefingParticipantStatus;
+  signer_name: string | null;
+  signature_path: string | null;
+  confirm_locale: string | null;
+  cycle_months: 6 | 12;
+  absent_reason: string | null;
+  void_reason: string | null;
+  signed_at: string | null;
+  created_at: string;
+}
+
 export type DocumentType = "contract" | "drivers_license" | "insurance" | "other";
 
 export type LeaveType = "vacation" | "unpaid" | "other";
