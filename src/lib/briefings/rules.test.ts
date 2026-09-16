@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
+import type { BriefingParticipantStatus, BriefingStatus } from "@/types/database";
 import {
   worksOn,
   participantsFor,
   cycleMonths,
   nextDueOn,
   lastCoverage,
+  isCountedCoverage,
   briefingStatus,
   canClose,
   coverageGaps,
@@ -65,9 +67,28 @@ describe("nextDueOn", () => {
   });
 });
 
+describe("isCountedCoverage", () => {
+  const participantStatuses: BriefingParticipantStatus[] = ["pending", "signed", "paper", "absent", "voided"];
+  const briefingStatuses: BriefingStatus[] = ["draft", "closed", "annulled"];
+
+  for (const p of participantStatuses) {
+    for (const s of briefingStatuses) {
+      const expected = (p === "signed" || p === "paper") && s === "closed";
+      it(`${p} × ${s} → ${expected}`, () => {
+        expect(isCountedCoverage(p, s)).toBe(expected);
+      });
+    }
+  }
+});
+
 describe("lastCoverage", () => {
-  const row = (date: string, months: 6 | 12, category: "arbeitsschutz" | "datenschutz" = "arbeitsschutz") =>
-    ({ employee_id: "e1", briefing_date: date, cycle_months: months, category });
+  const row = (
+    date: string,
+    months: 6 | 12,
+    category: "arbeitsschutz" | "datenschutz" = "arbeitsschutz",
+    participant_status: BriefingParticipantStatus = "signed",
+    briefing_status: BriefingStatus = "closed",
+  ) => ({ employee_id: "e1", briefing_date: date, cycle_months: months, category, participant_status, briefing_status });
 
   it("нет строк — null", () => {
     expect(lastCoverage([], "arbeitsschutz")).toBeNull();
@@ -80,6 +101,18 @@ describe("lastCoverage", () => {
     const rows = [row("2025-06-01", 12, "datenschutz")];
     expect(lastCoverage(rows, "arbeitsschutz")).toBeNull();
   });
+  it("pending, absent и voided не считаются охватом", () => {
+    const rows = [row("2026-01-01", 12, "arbeitsschutz", "pending"), row("2026-01-02", 12, "arbeitsschutz", "absent"), row("2026-01-03", 12, "arbeitsschutz", "voided")];
+    expect(lastCoverage(rows, "arbeitsschutz")).toBeNull();
+  });
+  it("подпись из незакрытого или аннулированного инструктажа не считается", () => {
+    const rows = [row("2026-01-01", 12, "arbeitsschutz", "signed", "draft"), row("2026-01-02", 12, "arbeitsschutz", "paper", "annulled")];
+    expect(lastCoverage(rows, "arbeitsschutz")).toBeNull();
+  });
+  it("более поздняя, но не считающаяся строка не перекрывает валидную", () => {
+    const rows = [row("2026-06-01", 12, "arbeitsschutz", "signed", "closed"), row("2026-08-01", 12, "arbeitsschutz", "pending")];
+    expect(lastCoverage(rows, "arbeitsschutz")).toEqual(row("2026-06-01", 12));
+  });
 });
 
 describe("briefingStatus", () => {
@@ -91,6 +124,8 @@ describe("briefingStatus", () => {
     expect(briefingStatus(row("2025-09-01", 12), "2026-09-16")).toBe("overdue"));
   it("задолго до срока — ok", () =>
     expect(briefingStatus(row("2026-06-01", 12), "2026-09-16")).toBe("ok"));
+  it("today === due — due_soon, не overdue", () =>
+    expect(briefingStatus(row("2025-09-16", 12), "2026-09-16")).toBe("due_soon"));
 });
 
 describe("canClose", () => {
@@ -143,11 +178,24 @@ describe("coverageGaps", () => {
   });
 
   it("свежая подпись из закрытого инструктажа — ok, вне списков", () => {
-    const rows = [{ employee_id: "e1", category: "arbeitsschutz" as const, briefing_date: "2026-06-01", cycle_months: 12 as const }];
+    const rows = [{
+      employee_id: "e1", category: "arbeitsschutz" as const, briefing_date: "2026-06-01", cycle_months: 12 as const,
+      participant_status: "signed" as const, briefing_status: "closed" as const,
+    }];
     const res = coverageGaps([base], rows, briefings, "2026-09-16");
     expect(res.never).toEqual([]);
     expect(res.overdue).toEqual([]);
     expect(res.dueSoon).toEqual([]);
+  });
+
+  it("неотфильтрованная строка (pending/voided/из аннулированного) не маскирует пропуск как охват", () => {
+    const rows = [
+      { employee_id: "e1", category: "arbeitsschutz" as const, briefing_date: "2026-09-01", cycle_months: 12 as const, participant_status: "pending" as const, briefing_status: "closed" as const },
+      { employee_id: "e1", category: "arbeitsschutz" as const, briefing_date: "2026-09-02", cycle_months: 12 as const, participant_status: "voided" as const, briefing_status: "closed" as const },
+      { employee_id: "e1", category: "arbeitsschutz" as const, briefing_date: "2026-09-03", cycle_months: 12 as const, participant_status: "signed" as const, briefing_status: "annulled" as const },
+    ];
+    const res = coverageGaps([base], rows, briefings, "2026-09-16");
+    expect(res.never).toEqual(["e1"]);
   });
 
   it("архивированный сотрудник не создаёт разрыва", () => {

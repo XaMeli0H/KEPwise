@@ -17,20 +17,44 @@ export type BriefingEmployee = Pick<
 >;
 
 /**
- * Одна строка охвата человека: последняя валидная подпись под категорией —
- * `status in ('signed','paper')` инструктажа со `status = 'closed'`
- * (аннулированный инструктаж и отменённая подпись сюда не попадают).
- * Строить массив из сырых `StaffBriefing`/`StaffBriefingParticipant` — задача
- * слоя данных (Task 3+), не этого файла: там же решается, какая подпись из
- * дублей на человека — «живая».
- * `employee_id` не обязателен: `briefingStatus` смотрит только на дату и
- * цикл, а `lastCoverage`/`coverageGaps` используют его для группировки.
+ * Сырая строка-кандидат от слоя данных: join `StaffBriefingParticipant` ×
+ * `StaffBriefing` без предварительного отбора — обе статусные колонки
+ * ОБЯЗАТЕЛЬНЫ. Фильтр «что вообще считается охватом» — не соглашение с
+ * вызывающей стороной, а код: `isCountedCoverage`, вызываемый изнутри
+ * `lastCoverage`. Передать неотфильтрованный `pending`/`absent`/`voided`
+ * участника или строку из `draft`/`annulled` инструктажа — безопасно: он
+ * просто не будет учтён.
+ */
+export interface CoverageCandidate {
+  employee_id: string;
+  category: BriefingCategory;
+  briefing_date: string;
+  cycle_months: 6 | 12;
+  participant_status: BriefingParticipantStatus;
+  briefing_status: BriefingStatus;
+}
+
+/**
+ * Результат `lastCoverage` — то немногое, что нужно `briefingStatus`: дата,
+ * цикл, категория. `employee_id` не обязателен, поскольку `briefingStatus`
+ * его не читает.
  */
 export interface CoverageRow {
   employee_id?: string;
   category: BriefingCategory;
   briefing_date: string;
   cycle_months: 6 | 12;
+}
+
+/**
+ * Единственное место, где решается, что считается охватом: подпись
+ * (`signed` или `paper`) под инструктажем, который закрыт (`closed`).
+ * `pending`, `absent`, `voided` — не участие; `draft`/`annulled` инструктаж —
+ * не событие охвата, даже если у участника стоит `signed`/`paper` (при
+ * аннулировании подписи остаются рядом как улика, но перестают считаться).
+ */
+export function isCountedCoverage(participantStatus: BriefingParticipantStatus, briefingStatus: BriefingStatus): boolean {
+  return (participantStatus === "signed" || participantStatus === "paper") && briefingStatus === "closed";
 }
 
 export type ClosableBriefing = Pick<StaffBriefing, "category" | "delivery_mode" | "comprehension_checked" | "questions_logged">;
@@ -121,14 +145,15 @@ export function nextDueOn(from: string, months: 6 | 12): string {
 }
 
 /**
- * Последняя (по `briefing_date`) строка охвата нужной категории. `rows` —
- * уже отфильтрованные валидные строки одного человека (см. `CoverageRow`) —
- * `lastCoverage` в них ничего, кроме категории и даты, не проверяет.
+ * Последняя (по `briefing_date`) строка охвата нужной категории. Сам
+ * отбирает, что считается охватом (`isCountedCoverage`) — `rows` не обязаны
+ * быть предварительно отфильтрованы вызывающей стороной.
  */
-export function lastCoverage(rows: CoverageRow[], category: BriefingCategory): CoverageRow | null {
-  let best: CoverageRow | null = null;
+export function lastCoverage(rows: CoverageCandidate[], category: BriefingCategory): CoverageRow | null {
+  let best: CoverageCandidate | null = null;
   for (const r of rows) {
     if (r.category !== category) continue;
+    if (!isCountedCoverage(r.participant_status, r.briefing_status)) continue;
     if (!best || r.briefing_date > best.briefing_date) best = r;
   }
   return best;
@@ -182,7 +207,7 @@ export function canClose(
  */
 export function coverageGaps(
   employees: BriefingEmployee[],
-  rows: CoverageRow[],
+  rows: CoverageCandidate[],
   briefings: { category: BriefingCategory; job_roles: JobRole[]; status: BriefingStatus }[],
   today: string,
 ): { never: string[]; overdue: string[]; dueSoon: string[]; uncoveredRoles: JobRole[] } {
