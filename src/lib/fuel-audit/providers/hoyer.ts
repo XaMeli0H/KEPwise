@@ -3,6 +3,7 @@
 // отказ с перечнем ожидаемых колонок, ИИ-мастер импорта не задействован.
 import ExcelJS from "exceljs";
 import { normalizeProduct, parseLocalDateTime, roundCents } from "../normalize";
+import { parseAmountText } from "../validate";
 import type { FuelProduct } from "@/types/database";
 
 export const HOYER_HEADERS = [
@@ -65,6 +66,31 @@ function cell(v: ExcelJS.CellValue): string {
   return String(v).trim();
 }
 
+/**
+ * Menge и Betrag из ячейки.
+ *
+ * Числовая ячейка — как была, `roundCents`: «100.005» там дробь до тысячных, и никакой
+ * догадки не нужно.
+ *
+ * Текстовая: сначала тот же `roundCents` (одна десятичная точка или запятая — «46,345» на
+ * колонке это 46,345 л, а не 46 345 л), и только если он не смог — общий разбор сумм
+ * приложения `parseAmountText`. Он и добирает немецкий разрядный вид «1.234,56», который
+ * `roundCents` отвергал: строка молча уезжала в ошибки, а её литры и евро выпадали из итогов
+ * и из сверки со счётом — ровно там, где экран должен ловить чужую ошибку.
+ *
+ * Порядок именно такой: у `parseAmountText` группа из трёх цифр — разряды («1.234» → 1234),
+ * и для суммы счёта это верно, а для Menge с тремя знаками после точки — нет.
+ */
+function amountCell(v: ExcelJS.CellValue): number | null {
+  if (typeof v === "number") return roundCents(v);
+  if (v && typeof v === "object" && !(v instanceof Date) && "result" in v && typeof v.result === "number") {
+    return roundCents(v.result);
+  }
+  const text = cell(v);
+  if (text === "") return null;
+  return roundCents(text) ?? parseAmountText(text);
+}
+
 export async function parseHoyerXlsx(buffer: ArrayBuffer | Buffer): Promise<ParsedStatement> {
   const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
   const wb = new ExcelJS.Workbook();
@@ -81,12 +107,15 @@ export async function parseHoyerXlsx(buffer: ArrayBuffer | Buffer): Promise<Pars
   let customerNo = "";
   ws.eachRow((r, i) => {
     if (i === 1) return;
-    const v = (r.values as ExcelJS.CellValue[]).slice(1).map(cell);
+    // Сырые ячейки держим рядом со строковыми: сумма разбирается по типу ячейки,
+    // а не по её тексту (см. amountCell).
+    const raw = (r.values as ExcelJS.CellValue[]).slice(1);
+    const v = raw.map(cell);
     if (v.every((x) => x === "")) return;
     customerNo ||= v[0];
     const occurredLocal = parseLocalDateTime(v[2]);
-    const liters = roundCents(v[3]);
-    const gross = roundCents(v[5]);
+    const liters = amountCell(raw[3]);
+    const gross = amountCell(raw[5]);
     if (!occurredLocal) return void errors.push({ row: i, message: "bad_date" });
     if (liters == null || liters <= 0) return void errors.push({ row: i, message: "bad_liters" });
     if (gross == null) return void errors.push({ row: i, message: "bad_amount" });

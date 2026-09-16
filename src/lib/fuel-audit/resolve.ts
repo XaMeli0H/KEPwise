@@ -44,10 +44,15 @@ export function multiplyLitersByPrice(liters: number, netPrice: number): number 
  * Решение 13: неархивная карта с этим номером, иначе архивная, заведённая последней.
  * Решение 15: только карты провайдера заправки. Регистр не важен: в fuel_cards исторически
  * «Hoyer», выписка пишет «hoyer».
+ *
+ * Пробелы по краям срезаются с обеих сторон — ровно как в плане импорта
+ * (`import-plan.ts`, `active`). Иначе предпросмотр показывал бы карту знакомой, а резолвер
+ * той же строки — `no_card`: один номер, два разных ответа, и человек не поймёт, какой верен.
  */
 function pickCard(cards: ResolveCard[], provider: string, number: string): ResolveCard | null {
-  const p = provider.toLowerCase();
-  const same = cards.filter((c) => c.card_number === number && c.provider.toLowerCase() === p);
+  const p = provider.trim().toLowerCase();
+  const n = number.trim();
+  const same = cards.filter((c) => c.card_number.trim() === n && c.provider.trim().toLowerCase() === p);
   const live = same.find((c) => c.status !== "archived");
   if (live) return live;
   return [...same].sort((a, b) => instant(b.created_at) - instant(a.created_at))[0] ?? null;

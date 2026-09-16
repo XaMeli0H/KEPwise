@@ -55,12 +55,17 @@ function groupsOnly(s: string, sep: "," | "."): boolean {
 }
 
 /**
- * Текст суммы из формы → число. Один разбор и на клиенте, и в server action: раньше форма
- * считала сама и на немецком «1.234,56» отдавала NaN, а «1.234» превращала в 1,23 €.
+ * Текст суммы → число. ОДИН разбор на всё приложение: формы (клиент и server action) и
+ * текстовые ячейки выписки провайдера (`providers/hoyer.ts`). Раньше форма считала сама и на
+ * немецком «1.234,56» отдавала NaN, а «1.234» превращала в 1,23 €; адаптер Hoyer на том же
+ * «1.234,56» в текстовой ячейке давал `bad_amount`, и строка уезжала в ошибки.
  * Немецкий ввод: точка — разряды, запятая — дробь; английский — наоборот. Решает последний
  * разделитель, одиночная группа из трёх цифр — разряды (см. groupsOnly).
+ *
+ * ЧИСЛОВУЮ ячейку сюда не отдают: «100.005» как число — это дробь до тысячных, а как
+ * текст — «сто тысяч пять» по правилу групп. Числа идут через `roundCents` напрямую.
  */
-function amountFromText(raw: string): number | null {
+export function parseAmountText(raw: string): number | null {
   // Пробелы (в т.ч. неразрывные из копипаста) и апостроф-разделитель убираем до разбора.
   const s = raw.replace(/[\s   ']/g, "");
   if (!/^\d[\d.,]*$/.test(s)) return null;
@@ -80,7 +85,7 @@ function amountFromText(raw: string): number | null {
 /** Сумма счёта: не меньше 0, до центов «половина от нуля» (roundCents). Иначе — null. */
 export function parseMoney(value: unknown): number | null {
   const n =
-    typeof value === "string" ? amountFromText(value) : typeof value === "number" ? roundCents(value) : null;
+    typeof value === "string" ? parseAmountText(value) : typeof value === "number" ? roundCents(value) : null;
   if (n === null || n < 0 || n >= MONEY_LIMIT) return null;
   return n;
 }

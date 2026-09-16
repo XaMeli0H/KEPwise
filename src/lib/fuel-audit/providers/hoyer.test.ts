@@ -70,6 +70,18 @@ describe("parseHoyerXlsx", () => {
     expect(res.rows[0].pumpAmountGross).toBe(100.01);
   });
 
+  // Портал Hoyer выгружает Menge и Betrag и текстом, по-немецки. Раньше такая строка
+  // падала в bad_amount и её литры и евро выпадали из итогов и из сверки со счётом.
+  it("reads German thousands from a TEXT cell (1.234,56)", async () => {
+    const r = [...ROW];
+    r[3] = "1.234,56";
+    r[5] = "2.345,67";
+    const res = await parseHoyerXlsx(await xlsx([r]));
+    expect(res.errors).toEqual([]);
+    expect(res.rows[0].liters).toBe(1234.56);
+    expect(res.rows[0].pumpAmountGross).toBe(2345.67);
+  });
+
   it("converts an Excel date cell (JS Date) using its UTC wall-clock components", async () => {
     const r = [...ROW];
     // exceljs хранит дату-время ячейки как Date, чьи UTC-компоненты — локальные часы файла.

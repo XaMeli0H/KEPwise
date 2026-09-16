@@ -31,6 +31,20 @@ const tx: ResolveInput = {
 };
 
 describe("resolveTransaction", () => {
+  // Предпросмотр импорта (import-plan.ts) сравнивает номер по обрезанному значению.
+  // Резолвер обязан сравнивать так же: иначе карта с лишним пробелом в реестре
+  // показывалась бы знакомой в предпросмотре и ложилась бы как «карта неизвестна».
+  it("номер и провайдер карты сравниваются без пробелов по краям", () => {
+    const c: ResolveContext = {
+      ...ctx,
+      cards: [{ id: "c9", provider: " Hoyer ", card_number: " 482682 ", status: "active", created_at: "2026-01-01T00:00:00Z" }],
+      handovers: [{ card_id: "c9", action: "issued", employee_id: "ionescu", occurred_on: "2026-01-01", created_at: "2026-01-01T09:00:00Z" }],
+    };
+    const r = resolveTransaction(tx, c);
+    expect(r.card_id).toBe("c9");
+    expect(r.resolution).toBe("resolved");
+  });
+
   it("resolves holder at moment, vehicle, price", () => {
     expect(resolveTransaction(tx, ctx)).toEqual({
       card_id: "c1", employee_id: "ionescu", vehicle_id: "v2002", resolution: "resolved",
