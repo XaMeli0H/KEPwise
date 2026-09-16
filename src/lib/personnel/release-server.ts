@@ -40,7 +40,7 @@
 //   • меняются ровно три поля и одна отметка истории, без произвольного патча.
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { releasedAtFor } from "@/lib/fleet/assignment-server";
-import { recomputeTransactions, type RecomputeClient } from "@/lib/fuel-audit/recompute-server";
+import { recomputeQuietly, type RecomputeClient } from "@/lib/fuel-audit/recompute-server";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -83,6 +83,11 @@ export async function releaseEmployeeHoldings(
   const fail = (step: ReleaseFailure) => {
     if (!released.failed.includes(step)) released.failed.push(step);
   };
+  // Что реально освободили — область для пересчёта заправок (см. конец функции).
+  // Копим id по ходу: после освобождения держателя и водителя их уже не найти теми же
+  // запросами, а полный проход по таблице заправок здесь не нужен и не разрешён.
+  const releasedVehicleIds: string[] = [];
+  const returnedCardIds: string[] = [];
 
   // Последний рубеж сервисного ключа: человек этой организации и уже в архиве.
   // Без него функция, позванная не по назначению, сняла бы всё с работающего.
@@ -122,6 +127,7 @@ export async function releaseEmployeeHoldings(
     // уже нечего, это не отказ.
     if (!changed?.length) continue;
     released.vehicles++;
+    releasedVehicleIds.push(v.id as string);
 
     // Закрываем открытую запись истории: «кто был за рулём в дату X» не должно
     // обрываться молча. Сами, а не `syncVehicleAssignment`: там закрытие идёт по
@@ -198,6 +204,7 @@ export async function releaseEmployeeHoldings(
       .select("id");
     if (!journalError && entry?.length) {
       released.cards++;
+      returnedCardIds.push(c.id as string);
       continue;
     }
 
@@ -216,14 +223,23 @@ export async function releaseEmployeeHoldings(
   }
 
   // Журнал передач изменился — привязка заправок к водителю тоже (спек § 5.1, решение контролёра 22).
-  // Тем же сервисным клиентом, что и возврат: у кадровика может не быть права fuel. Пересчёт
-  // адресован организации (каждый запрос с organization_id) и пишет только производные поля.
-  // Провал увольнение не отменяет — только лог; «Пересчитать» догонит.
+  // Тем же сервисным клиентом, что и возврат: у кадровика может не быть права fuel, и его
+  // сессией RLS отказала бы молча. Провал увольнение не отменяет — только лог; «Пересчитать»
+  // догонит.
+  //
+  // ОБЛАСТЬ, А НЕ ВСЯ ТАБЛИЦА. Полный проход читал все заправки организации по поводу одного
+  // увольнения — и под сервисным ключом, то есть без возможности проверить право (ревью
+  // безопасности, пункт 2). Освобождение знает всё, что нужно: сам сотрудник (его строки
+  // могли сменить машину), карты, по которым записан возврат, и машины, которые сняли.
   if (released.cards > 0) {
     try {
-      const { failed } = await recomputeTransactions(orgId, tz, { client: db as unknown as RecomputeClient });
-      if (failed > 0) console.error("[release] fuel recompute after card return: failed rows", failed);
+      await recomputeQuietly(orgId, tz, "release", {
+        scope: { employeeIds: [employeeId], cardIds: returnedCardIds, vehicleIds: releasedVehicleIds },
+        client: db as unknown as RecomputeClient,
+      });
     } catch (e) {
+      // `recomputeQuietly` гасит свои ошибки сам; ловим второй раз намеренно — обещание
+      // «увольнение не отменяется из-за пересчёта» не должно зависеть от чужих внутренностей.
       console.error("[release] fuel recompute after card return:", e);
     }
   }

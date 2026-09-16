@@ -1,12 +1,14 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
-import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
+import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 
-// Пересчёт заправок — отдельный модуль со своим I/O; здесь проверяем только, что его зовут.
+// Пересчёт заправок — отдельный модуль со своим I/O; здесь проверяем, что его зовут и
+// ЧТО именно просят пересчитать: полный проход под сервисным ключом запрещён (ревью
+// безопасности, пункт 2), поэтому область — часть контракта, а не деталь.
 vi.mock("@/lib/fuel-audit/recompute-server", () => ({
-  recomputeTransactions: vi.fn(async () => ({ updated: 0, failed: 0 })),
+  recomputeQuietly: vi.fn(async () => {}),
 }));
-const recompute = vi.mocked(recomputeTransactions);
+const recompute = vi.mocked(recomputeQuietly);
 beforeEach(() => recompute.mockClear());
 
 // Поддельный клиент PostgREST. Записывает каждый запрос: таблицу, операцию,
@@ -129,9 +131,13 @@ describe("releaseEmployeeHoldings", () => {
     });
     // Открытая запись «кто за рулём» закрыта у обеих машин.
     expect(calls.filter((c) => c.table === "vehicle_assignments" && c.op === "update")).toHaveLength(2);
-    // Возврат карты меняет привязку заправок — пересчёт тем же сервисным клиентом.
+    // Возврат карты меняет привязку заправок — пересчёт тем же сервисным клиентом и
+    // только по освобождённому: сам сотрудник, его карты и снятые с него машины.
     expect(recompute).toHaveBeenCalledTimes(1);
-    expect(recompute).toHaveBeenCalledWith(ORG, TZ, { client: db });
+    expect(recompute).toHaveBeenCalledWith(ORG, TZ, "release", {
+      scope: { employeeIds: [EMP], cardIds: ["c1"], vehicleIds: ["v1", "v2"] },
+      client: db,
+    });
   });
 
   it("карта не снята — пересчёт не зовём", async () => {
