@@ -1,5 +1,52 @@
 import { describe, expect, it } from "vitest";
-import { invoicePeriodFor, nextPeriod, previousPeriod, resolvePeriod, sameLastYear, periodFromSearch, isIsoDate } from "./period";
+import { invoicePeriodChoices, invoicePeriodFor, nextPeriod, previousPeriod, resolvePeriod, sameLastYear, periodFromSearch, isIsoDate, withinDays } from "./period";
+
+describe("withinDays", () => {
+  const now = new Date("2026-09-16T10:00:00Z");
+
+  it("выписка вчерашняя — откат ещё есть", () => {
+    expect(withinDays("2026-09-15T10:00:00Z", 30, now)).toBe(true);
+  });
+
+  it("ровно на границе 30 дней — ещё внутри окна, как у функции 151", () => {
+    expect(withinDays("2026-08-17T10:00:00Z", 30, now)).toBe(true);
+  });
+
+  it("на минуту старше границы — окно закрыто", () => {
+    expect(withinDays("2026-08-17T09:59:00Z", 30, now)).toBe(false);
+  });
+
+  it("мусор вместо момента — не открывает окно", () => {
+    expect(withinDays("не дата", 30, now)).toBe(false);
+  });
+});
+
+describe("invoicePeriodChoices", () => {
+  it("первая половина месяца: следующая половина того же месяца", () => {
+    expect(invoicePeriodChoices("2026-09-10")).toEqual({
+      current: { from: "2026-09-01", to: "2026-09-15" },
+      next: { from: "2026-09-16", to: "2026-09-30" },
+    });
+  });
+
+  it("вторая половина: следующая — начало следующего месяца", () => {
+    expect(invoicePeriodChoices("2026-09-20")).toEqual({
+      current: { from: "2026-09-16", to: "2026-09-30" },
+      next: { from: "2026-10-01", to: "2026-10-15" },
+    });
+  });
+
+  it("конец года переводит на январь", () => {
+    expect(invoicePeriodChoices("2026-12-31").next).toEqual({ from: "2027-01-01", to: "2027-01-15" });
+  });
+
+  it("февраль високосного года считает свой конец сам", () => {
+    expect(invoicePeriodChoices("2028-02-20")).toEqual({
+      current: { from: "2028-02-16", to: "2028-02-29" },
+      next: { from: "2028-03-01", to: "2028-03-15" },
+    });
+  });
+});
 
 describe("nextPeriod", () => {
   it("половинки счёта чередуются внутри месяца", () => {

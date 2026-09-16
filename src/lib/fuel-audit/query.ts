@@ -79,8 +79,10 @@ export async function getTransactions(orgId: string, period: Period): Promise<Tr
   const supabase = await createClient();
   const { data, error } = await readAll<TransactionListRow>((from, to) =>
     supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId)
-      // Полуоткрытая граница: `<= "…T23:59"` теряло заправку в 23:59:01–23:59:59 последнего
-      // дня — строка выпадала и из списка, и из итогов, и из сверки со счётом.
+      // Полуоткрытая граница вместо `<= "…T23:59"`: колонка сейчас с точностью до минуты, но
+      // сравнение «меньше начала следующего дня» не зависит от этой точности — если в
+      // occurred_local когда-нибудь появятся секунды, последняя минута суток не выпадет из
+      // списка, итогов и сверки со счётом.
       .gte("occurred_local", `${period.from}T00:00`).lt("occurred_local", `${addDays(period.to, 1)}T00:00`)
       .order("occurred_at", { ascending: false }).order("id").range(from, to)
       .overrideTypes<TransactionListRow[], { merge: false }>(),
@@ -169,13 +171,23 @@ export async function getVehicleOptions(orgId: string): Promise<VehicleOptionRow
 
 export type VehicleOptionRow = { id: string; fleet_number: string; plate_number: string };
 
-export async function getStatements(orgId: string): Promise<StatementRow[]> {
+/** Журналу выписок нужен ещё автор загрузки; экрану импорта он не нужен, там колонок меньше. */
+const STATEMENT_LIST_COLUMNS = `${STATEMENT_COLUMNS}, uploaded_by`;
+export type StatementListRow = StatementRow & Pick<FuelStatement, "uploaded_by">;
+
+/**
+ * Журнал выписок с именами тех, кто их загрузил. Имена — одним запросом на весь список
+ * (`authorNames`), а не по запросу на строку: «кто загрузил» нужен в каждой строке, и
+ * запрос на строку превратил бы журнал из десятка выписок в десяток обращений к базе.
+ */
+export async function getStatements(orgId: string): Promise<{ rows: StatementListRow[]; uploaders: Map<string, string> }> {
   const supabase = await createClient();
-  const { data, error } = await readAll<StatementRow>((from, to) =>
-    supabase.from("fuel_statements").select(STATEMENT_COLUMNS).eq("organization_id", orgId)
+  const { data, error } = await readAll<StatementListRow>((from, to) =>
+    supabase.from("fuel_statements").select(STATEMENT_LIST_COLUMNS).eq("organization_id", orgId)
       .order("uploaded_at", { ascending: false }).order("id").range(from, to));
   failed("statements", error);
-  return data;
+  const uploaders = await authorNames(supabase, data.map((s) => s.uploaded_by));
+  return { rows: data, uploaders };
 }
 
 export async function getStations(orgId: string): Promise<StationRow[]> {

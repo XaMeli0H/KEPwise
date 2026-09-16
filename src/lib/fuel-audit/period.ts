@@ -31,6 +31,31 @@ export function invoicePeriodFor(date: string): { from: string; to: string } {
   return d <= 15 ? { from: ymd(y, m, 1), to: ymd(y, m, 15) } : { from: ymd(y, m, 16), to: ymd(y, m, daysInMonth(y, m)) };
 }
 
+/**
+ * Моложе ли момент `iso` чем `days` суток. Окно отката выписки: граница функции 151 —
+ * `uploaded_at < now() - 30 days`, и экран обещает ровно то, что сделает база. «Сейчас»
+ * приходит параметром — чтобы функция осталась чистой (в разметке страницы `Date.now()`
+ * запрещён правилом react-hooks/purity) и проверяемой на границе.
+ */
+export function withinDays(iso: string, days: number, now: Date = new Date()): boolean {
+  const at = new Date(iso).getTime();
+  if (Number.isNaN(at)) return false;
+  return at >= now.getTime() - days * 86400000;
+}
+
+/**
+ * Две половинки счёта, которые человек заводит в форме цены: та, в которой мы сейчас, и
+ * следующая. «Следующая» — не «плюс полмесяца», а период, начинающийся со дня после конца
+ * текущего: у 16–31 это 1–15 следующего месяца, и февраль с 28 днями считается сам.
+ */
+export function invoicePeriodChoices(today: string): {
+  current: { from: string; to: string };
+  next: { from: string; to: string };
+} {
+  const current = invoicePeriodFor(today);
+  return { current, next: invoicePeriodFor(addDays(current.to, 1)) };
+}
+
 export function resolvePeriod(preset: PeriodPreset, anchor: string, custom?: { from: string; to: string }): Period {
   const [y, m] = parts(anchor);
   switch (preset) {

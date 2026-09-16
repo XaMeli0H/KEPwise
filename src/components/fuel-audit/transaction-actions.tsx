@@ -186,7 +186,10 @@ function OverrideForm({
           autoFocus
           required
         >
-          <option value="">{t("pickVehicleTitle")}</option>
+          {/* Тот же ключ, что и у ошибки ниже: «выбери машину» — одна мысль, и в списке, и
+              в отказе. Заголовок выбора машины из автопарка (pickVehicleTitle) здесь не
+              нужен — он про свой экран. */}
+          <option value="">{t("fuelOverridePickVehicle")}</option>
           {vehicles.map((v) => (
             <option key={v.id} value={v.id}>
               {v.plate_number} · № {v.fleet_number}
@@ -292,7 +295,9 @@ function VoidForm({ txId, onClose }: { txId: string; onClose: () => void }) {
     <form
       onSubmit={submit}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !pending) {
+        // Пока открыто окно подтверждения, Escape принадлежит ему: закрыть форму под
+        // окном значило бы оставить висеть обещание, которое никто не разрешит.
+        if (e.key === "Escape" && !pending && !confirming) {
           e.preventDefault();
           onClose();
         }

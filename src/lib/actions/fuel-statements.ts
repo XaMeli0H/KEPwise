@@ -89,8 +89,9 @@ async function buildPlan(orgId: string, parsed: ParsedStatement): Promise<Import
     days.length
       ? readAll<{ tx_key: string }>((from, to) => supabase.from("fuel_transactions").select("tx_key")
           .eq("organization_id", orgId).eq("provider", provider)
-          // Полуоткрытая граница, как в query.ts: `<= "…T23:59"` не видело знакомую строку в
-          // 23:59:01–23:59:59, и повторная загрузка считала её новой.
+          // Полуоткрытая граница, как в query.ts: с точностью до минуты разницы нет, но
+          // сравнение не зависит от точности колонки — знакомая строка в последнюю минуту
+          // суток не покажется новой, если секунды в occurred_local когда-нибудь появятся.
           .gte("occurred_local", days[0]).lt("occurred_local", `${addDays(days[days.length - 1], 1)}T00:00`)
           .order("id").range(from, to))
       : Promise.resolve({ data: [] as { tx_key: string }[], error: null }),

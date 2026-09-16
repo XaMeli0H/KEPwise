@@ -91,6 +91,18 @@ export default async function FuelTransactionsPage({
         )}
       </div>
 
+      {/* Цены и журнал выписок — рядом с заправками, а не только по адресу: «почему нетто
+          пустое» и «откуда эти строки» спрашивают, глядя именно на этот список. Ссылки
+          хаба — своя задача. */}
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <Link href="/fuel/prices" className="font-medium text-accent underline">
+          {t(locale, "fuelPricesTitle")}
+        </Link>
+        <Link href="/fuel/transactions/statements" className="font-medium text-accent underline">
+          {t(locale, "fuelStatementsTitle")}
+        </Link>
+      </div>
+
       <PeriodPicker period={period} filter={filter} tz={tz} />
 
       {rows.length === 0 ? (
