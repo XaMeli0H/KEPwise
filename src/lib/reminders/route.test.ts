@@ -55,6 +55,36 @@ describe("visibleReminders", () => {
     expect(out).toEqual([]);
   });
 
+  it("дни рождения видит каждый, а не только кадровик", () => {
+    // До 16.09 категория birthday маршрутизировалась в «hr»: коллеги о дне
+    // рождения не узнавали, он приходил одному человеку.
+    const out = visibleReminders([r("birthday"), r("fuel")], {
+      responsibilities: [...resp, { category: "hr" as const, member_id: "m-hr" }],
+      viewerMemberId: "m-nobody",
+      ownerMemberId: "owner",
+    });
+    expect(out.map((x) => x.category)).toEqual(["birthday"]);
+  });
+
+  it("широковещательной становится только новость о коллеге, но не задача", () => {
+    const out = visibleReminders([r("service"), r("insurance"), r("uvv")], {
+      responsibilities: resp,
+      viewerMemberId: "m-nobody",
+      ownerMemberId: "owner",
+    });
+    expect(out).toEqual([]);
+  });
+
+  it("поимённый адресат сильнее широковещательной категории", () => {
+    const personal: Reminder = { ...r("birthday"), memberId: "m-hr" };
+    const out = visibleReminders([personal], {
+      responsibilities: resp,
+      viewerMemberId: "m-nobody",
+      ownerMemberId: "owner",
+    });
+    expect(out).toEqual([]);
+  });
+
   it("returns empty when viewer has no member id", () => {
     expect(visibleReminders([r("fuel")], { responsibilities: resp, viewerMemberId: null, ownerMemberId: "owner" })).toEqual([]);
   });
