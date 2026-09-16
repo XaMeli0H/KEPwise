@@ -37,6 +37,36 @@ export function holderChangeHandovers(
   return rows;
 }
 
+/** Пометка строк, записанных переездом сотрудника в другую локацию (132/150). */
+export const MOVED_NOTE_KEY = "fcNoteMoved";
+
+export type MovedCard = { id: string; organization_id: string; current_holder_id: string | null };
+export type MovedCardReturn = { cardId: string; orgId: string; row: HolderHandoverRow };
+
+/**
+ * Переезд сотрудника (`move_employee_to_location`) снимает его карты в ПОКИНУТЫХ локациях
+ * одним update — без строки в журнале. А держателя заправки резолвер читает ТОЛЬКО по
+ * журналу: без записи `returned` новые и пересчитанные заправки так и остаются за уехавшим,
+ * чьё имя из чужой локации уже не читается, и строка выглядит как «водитель —», а не
+ * «держатель неизвестен». Карты целевой локации едут с человеком и остаются за ним.
+ */
+export function movedCardReturns(
+  cards: MovedCard[],
+  employeeId: string,
+  targetOrgId: string,
+  date: string,
+  note: string,
+): MovedCardReturn[] {
+  return cards
+    .filter((c) => c.current_holder_id === employeeId && c.organization_id !== targetOrgId)
+    .map((c) => ({
+      cardId: c.id,
+      orgId: c.organization_id,
+      // Возврат без выдачи: карта осталась в прежней локации, на базе.
+      row: holderChangeHandovers(employeeId, null, date, note)[0],
+    }));
+}
+
 /**
  * Ключ пометки возврата, когда статус карты снимает держателя (решение контролёра 22). Иначе
  * заправки по утерянной карте тихо приписались бы прежнему держателю — ровно тот случай, ради

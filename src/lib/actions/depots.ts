@@ -12,10 +12,16 @@ import { revalidatePath } from "next/cache";
 import { isFederalState } from "@/lib/scheduling/holidays";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { assertCanWrite, canEditModule, getSessionContext, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { recordAuditEvent } from "@/lib/audit/log";
+import { resolveLocale, t } from "@/lib/i18n/messages";
+import { todayIn } from "@/lib/i18n/datetime";
+import { MOVED_NOTE_KEY, movedCardReturns, type MovedCard } from "@/lib/cards/holder-change";
+import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 import { explainDbError } from "./explain-error";
+import type { SessionContext } from "@/types/database";
 
 const ACTIVE_ORG_COOKIE = "kepwise-active-org";
 
@@ -134,6 +140,76 @@ function moveErrorCode(message: string): string {
  */
 export type MoveResult = { from?: string; to?: string } & Record<string, unknown>;
 
+/**
+ * Карты, которые числятся за человеком, — до переезда. Функция базы снимает держателя у
+ * карт ПОКИНУТЫХ локаций прямым update (`cards_released` в ответе), и после вызова узнать,
+ * какие это были карты, уже нельзя: держателя в них нет.
+ */
+async function heldCards(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  employeeId: string,
+): Promise<MovedCard[]> {
+  const { data, error } = await supabase
+    .from("fuel_cards")
+    .select("id, organization_id, current_holder_id")
+    .eq("current_holder_id", employeeId);
+  if (error) {
+    // Без списка карт журнал не запишем, но переезд из-за этого не отменяем: расхождение
+    // догонит «Пересчитать», а вот несостоявшийся переезд человек чинить не сможет.
+    console.error("[depots] held cards read:", error.message);
+    return [];
+  }
+  return (data ?? []) as MovedCard[];
+}
+
+/**
+ * Снятую карту переезд обязан ЗАПИСАТЬ в журнал передач: держателя заправки резолвер
+ * читает только по журналу (151), и без строки `returned` заправки покинутой локации
+ * так и остаются за уехавшим — а его имя оттуда уже не читается, и строка выглядит как
+ * «водитель —», а не «держатель неизвестен». Следом — пересчёт привязки.
+ *
+ * Сервисным ключом, как освобождение при увольнении (`personnel/release-server.ts`):
+ * переезд делает админ компании, права `fuel` у него может не быть, и его сессией
+ * вставка в журнал молча отказала бы — ноль строк без ошибки. Узко: только карты,
+ * прочитанные до переезда, только `returned` этому человеку, каждый запрос со своей
+ * организацией.
+ */
+async function journalMovedCards(
+  session: SessionContext,
+  employeeId: string,
+  targetId: string,
+  cards: MovedCard[],
+): Promise<void> {
+  const returns = movedCardReturns(
+    cards,
+    employeeId,
+    targetId,
+    todayIn(session.organization!.timezone),
+    t(resolveLocale(session.profile?.locale), MOVED_NOTE_KEY),
+  );
+  if (!returns.length) return;
+  const db = createAdminClient();
+  const orgs = new Set<string>();
+  for (const r of returns) {
+    const { error } = await db.from("fuel_card_handovers").insert({
+      organization_id: r.orgId,
+      card_id: r.cardId,
+      ...r.row,
+      recorded_by: session.userId,
+    });
+    if (error) {
+      // Журнал append-only: держателя уже снял переезд, вернуть его нельзя (человека в
+      // той локации больше нет). Пишем в лог — пробел виден в истории карты.
+      console.error("[depots] moved card journal:", r.cardId, error.message);
+      continue;
+    }
+    orgs.add(r.orgId);
+  }
+  for (const orgId of orgs) {
+    await recomputeQuietly(orgId, session.organization!.timezone, "depots", { client: db });
+  }
+}
+
 async function moveTo(
   rpc: "move_vehicle_to_location" | "move_employee_to_location",
   param: string,
@@ -143,8 +219,11 @@ async function moveTo(
   const session = await requireCompanyAdmin();
   if (!session.depots.some((d) => d.id === targetId)) throw new ActionError("Forbidden");
   const supabase = await createClient();
+  // Карты читаем ДО переезда: он снимает держателя у карт покинутых локаций сам.
+  const cardsBefore = rpc === "move_employee_to_location" ? await heldCards(supabase, id) : [];
   const { data, error } = await supabase.rpc(rpc, { [param]: id, p_target: targetId });
   if (error) throw new ActionError(moveErrorCode(error.message));
+  if (cardsBefore.length) await journalMovedCards(session, id, targetId, cardsBefore);
   const result: MoveResult = data && typeof data === "object" && !Array.isArray(data) ? (data as MoveResult) : {};
   // След в журнале ОБЕИХ локаций: из старой запись «уехала», в новой — «приехала»,
   // с тем, что при этом порвалось (номер парка, водитель, табельный, карты).

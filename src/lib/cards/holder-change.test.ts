@@ -4,7 +4,9 @@ import {
   CARD_CREATED_NOTE_KEY,
   IMPORT_HOLDER_NOTE_KEY,
   IMPORT_ROLLBACK_NOTE_KEY,
+  MOVED_NOTE_KEY,
   holderChangeHandovers,
+  movedCardReturns,
   statusReturnNoteKey,
 } from "./holder-change";
 
@@ -48,12 +50,35 @@ describe("holderChangeHandovers", () => {
   });
 });
 
+describe("movedCardReturns", () => {
+  const d = "2026-09-16";
+  const note = "Сотрудник переехал";
+  const cards = [
+    { id: "left", organization_id: "berlin", current_holder_id: "e1" },
+    { id: "moved-with-him", organization_id: "leipzig", current_holder_id: "e1" },
+    { id: "someone-else", organization_id: "berlin", current_holder_id: "e2" },
+    { id: "at-base", organization_id: "berlin", current_holder_id: null },
+  ];
+
+  it("возврат пишется только по картам ПОКИНУТОЙ локации и только этого человека", () => {
+    expect(movedCardReturns(cards, "e1", "leipzig", d, note)).toEqual([
+      { cardId: "left", orgId: "berlin", row: { action: "returned", employee_id: "e1", occurred_on: d, note } },
+    ]);
+  });
+
+  it("переезд без карт в покинутой локации журнал не трогает", () => {
+    expect(movedCardReturns(cards, "e2", "berlin", d, note)).toEqual([]);
+    expect(movedCardReturns([], "e1", "leipzig", d, note)).toEqual([]);
+  });
+});
+
 describe("пометки журнала", () => {
   it("каждая пометка есть во всех шести локалях — запись читают на своём языке", () => {
     const keys = [
       CARD_CREATED_NOTE_KEY,
       IMPORT_HOLDER_NOTE_KEY,
       IMPORT_ROLLBACK_NOTE_KEY,
+      MOVED_NOTE_KEY,
       statusReturnNoteKey("lost")!,
       statusReturnNoteKey("blocked")!,
       statusReturnNoteKey("archived")!,

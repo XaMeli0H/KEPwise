@@ -1529,6 +1529,180 @@ async function main() {
     }
   }
 
+  // ── Заправки из выписки: станции, договорные цены, строки (151) ──────────
+  //
+  // Зачем в сиде: без них «Заправки», карточка заправки и блок заправок в карточке
+  // карты — пустые состояния, и обход маршрутов (`npm run qa:routes`) карточку
+  // /fuel/transactions/[id] не отрисовывал вовсе — подставлять было нечего. Набор
+  // маленький, но со всеми состояниями, которые ломают экраны: аннулированная строка,
+  // строка без цены (AdBlue — цены на него нет) и строка без машины.
+  {
+    const { count: txCount } = await supabase
+      .from("fuel_transactions")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    const { data: txCards } = await supabase
+      .from("fuel_cards")
+      .select("id, card_number, current_holder_id")
+      .eq("organization_id", orgId)
+      .eq("status", "active")
+      .not("current_holder_id", "is", null)
+      .order("card_number")
+      .limit(3);
+
+    if (!txCount && txCards && txCards.length >= 2) {
+      const { data: txOwner } = await supabase
+        .from("organization_members")
+        .select("user_id")
+        .eq("organization_id", orgId)
+        .eq("is_owner", true)
+        .maybeSingle();
+      const by = txOwner?.user_id as string;
+      const { data: driven } = await supabase
+        .from("vehicles")
+        .select("id, assigned_employee_id")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .not("assigned_employee_id", "is", null);
+      const vehicleOf = new Map((driven ?? []).map((v) => [v.assigned_employee_id as string, v.id as string]));
+      const dayStr = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+
+      const { data: stations, error: stationsErr } = await supabase
+        .from("fuel_stations")
+        .insert([
+          {
+            organization_id: orgId,
+            provider: "hoyer",
+            name_raw: "Hoyer Automatenstation - Am Golfplatz, 14979 Großbeeren",
+            short_name: "Großbeeren",
+            address: "Am Golfplatz",
+            postal_code: "14979",
+            city: "Großbeeren",
+            is_partner: false,
+          },
+          {
+            organization_id: orgId,
+            provider: "hoyer",
+            name_raw: "Sprint Tankstelle (AP) - Chausseestr. 1, 15745 Wildau",
+            short_name: "Wildau",
+            address: "Chausseestr. 1",
+            postal_code: "15745",
+            city: "Wildau",
+            is_partner: true,
+          },
+        ])
+        .select("id, short_name");
+      if (stationsErr) throw stationsErr;
+      const stationId = (short: string) => (stations ?? []).find((s) => s.short_name === short)!.id as string;
+
+      // Период — последние две недели: попадает и в половинку счёта, и в «месяц».
+      const periodFrom = dayStr(-13);
+      const periodTo = dayStr(0);
+      // База для всех станций плюс исключение по одной — ровно тот случай, который
+      // экран цен обещает («база» и строки-исключения).
+      const { data: prices, error: pricesErr } = await supabase
+        .from("fuel_prices")
+        .insert([
+          { organization_id: orgId, provider: "hoyer", product: "diesel", valid_from: periodFrom, valid_to: periodTo, station_id: null, net_price: 1.7719, note: "", created_by: by },
+          { organization_id: orgId, provider: "hoyer", product: "diesel", valid_from: periodFrom, valid_to: periodTo, station_id: stationId("Wildau"), net_price: 1.7412, note: "", created_by: by },
+        ])
+        .select("id, station_id, net_price");
+      if (pricesErr) throw pricesErr;
+      const basePrice = (prices ?? []).find((p) => p.station_id === null)!;
+      const stationPrice = (prices ?? []).find((p) => p.station_id !== null)!;
+
+      type SeedTx = {
+        card: number;
+        ago: number;
+        at: string;
+        liters: number;
+        product: "diesel" | "adblue";
+        station: string;
+        gross: number;
+        void?: boolean;
+        noVehicle?: boolean;
+      };
+      const plan: SeedTx[] = [
+        { card: 0, ago: 12, at: "06:41", liters: 62.4, product: "diesel", station: "Großbeeren", gross: 118.65 },
+        { card: 0, ago: 9, at: "17:22", liters: 58.1, product: "diesel", station: "Wildau", gross: 109.3 },
+        { card: 0, ago: 5, at: "07:05", liters: 64.9, product: "diesel", station: "Großbeeren", gross: 123.4 },
+        { card: 0, ago: 2, at: "19:48", liters: 9.8, product: "adblue", station: "Großbeeren", gross: 12.6 },
+        { card: 1, ago: 11, at: "08:13", liters: 55.2, product: "diesel", station: "Wildau", gross: 104.8 },
+        { card: 1, ago: 8, at: "06:02", liters: 61.7, product: "diesel", station: "Großbeeren", gross: 117.2 },
+        { card: 1, ago: 4, at: "21:36", liters: 12.5, product: "diesel", station: "Wildau", gross: 23.9, void: true },
+        { card: 1, ago: 1, at: "07:44", liters: 59.3, product: "diesel", station: "Wildau", gross: 112.6 },
+        { card: 2, ago: 7, at: "09:18", liters: 48.6, product: "diesel", station: "Großbeeren", gross: 92.4, noVehicle: true },
+        { card: 2, ago: 3, at: "16:55", liters: 51.2, product: "diesel", station: "Wildau", gross: 97.3, noVehicle: true },
+      ];
+
+      const { data: statement, error: statementErr } = await supabase
+        .from("fuel_statements")
+        .insert({
+          organization_id: orgId,
+          provider: "hoyer",
+          file_name: "Umsatzliste_demo.xlsx",
+          file_sha256: "seed".padEnd(64, "0"),
+          period_from: periodFrom,
+          period_to: periodTo,
+          rows_total: plan.length,
+          rows_new: plan.length,
+          rows_known: 0,
+          uploaded_by: by,
+        })
+        .select("id")
+        .single();
+      if (statementErr) throw statementErr;
+
+      const nowIso = new Date().toISOString();
+      const txRows = plan.map((p) => {
+        const card = txCards[Math.min(p.card, txCards.length - 1)];
+        const holder = card.current_holder_id as string;
+        const vehicleId = p.noVehicle ? null : (vehicleOf.get(holder) ?? null);
+        const price = p.product === "diesel" ? (p.station === "Wildau" ? stationPrice : basePrice) : null;
+        const netPrice = price ? Number(price.net_price) : null;
+        const local = `${dayStr(-p.ago)}T${p.at}`;
+        // Привязка и цена — то же, что посчитал бы резолвер (src/lib/fuel-audit/resolve.ts):
+        // карта → держатель → его машина, цена станции, иначе базовая.
+        // Все строки с ОДНИМ набором ключей: PostgREST в пакетной вставке подставляет
+        // NULL вместо умолчания схемы там, где ключа в строке нет (AGENTS.md).
+        return {
+          organization_id: orgId,
+          statement_id: statement.id as string,
+          provider: "hoyer",
+          card_number_raw: card.card_number,
+          card_label_raw: `KURIER ${p.card + 1}`,
+          occurred_local: local,
+          // +02:00 — берлинское лето: сид демонстрационный, важно лишь чтобы время в
+          // списке совпадало с временем «из файла».
+          occurred_at: new Date(`${local}:00+02:00`).toISOString(),
+          liters: p.liters,
+          product: p.product,
+          product_raw: p.product === "adblue" ? "AdBlue" : "Diesel",
+          pump_amount_gross: p.gross,
+          station_id: stationId(p.station),
+          card_id: card.id,
+          employee_id: holder,
+          vehicle_id: vehicleId,
+          resolution: vehicleId ? "resolved" : "no_vehicle",
+          resolved_at: nowIso,
+          vehicle_override_id: null,
+          override_note: "",
+          override_by: null,
+          override_at: null,
+          price_id: price?.id ?? null,
+          net_price: netPrice,
+          net_amount: netPrice == null ? null : Math.round(p.liters * netPrice * 100) / 100,
+          voided_at: p.void ? nowIso : null,
+          voided_by: p.void ? by : null,
+          void_reason: p.void ? "Doppelbuchung des Anbieters" : "",
+        };
+      });
+      const { error: txErr } = await supabase.from("fuel_transactions").insert(txRows);
+      if (txErr) throw txErr;
+      console.log("Inserted", txRows.length, "fuel transactions, 1 statement, 2 stations, 2 prices");
+    }
+  }
+
   // ── Передачи авто: выдача, возврат, замена ───────────────────────────────
   // Без них раздел «История передач» в карточках машины и сотрудника пуст, и
   // увидеть, какие машины человек брал и отдавал, после сида негде.

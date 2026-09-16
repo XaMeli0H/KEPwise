@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-16T01:35:51.258Z",
+  "generatedAt": "2026-09-16T02:39:42.243Z",
   "routes": [
     {
       "route": "/cards",
@@ -2322,9 +2322,12 @@
       "name": "setDepotFederalState",
       "file": "depots.ts",
       "tables": [
-        "organizations"
+        "organizations",
+        "fuel_cards",
+        "fuel_card_handovers"
       ],
       "ops": [
+        "insert",
         "update"
       ],
       "guard": "requireDepotsEdit",

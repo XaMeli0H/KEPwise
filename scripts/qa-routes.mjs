@@ -49,6 +49,8 @@ function realIds(org) {
     stock: q("select id from workshop_items where organization_id='$ORG' limit 1"),
     repair: q("select id from repairs where organization_id='$ORG' limit 1"),
     complaint: q("select id from complaints where organization_id='$ORG' limit 1"),
+    // Заправка — не машина: у /fuel/transactions/[id] свой идентификатор (см. expand).
+    fuelTx: q("select id from fuel_transactions where organization_id='$ORG' order by occurred_at desc limit 1"),
   };
 }
 
@@ -69,8 +71,13 @@ function expand(route, ids) {
     complaints: ids.complaint,
     fuel: ids.vehicle,
   };
+  // Точные правила — ПЕРЕД угадыванием по сегменту: у /fuel/transactions/[id] сегмент
+  // «fuel» тоже совпадает, и туда подставлялся id МАШИНЫ. Страница отдавала 404, а обход
+  // ругается только на 500 — карточка заправки не отрисовывалась ни в одном прогоне.
+  const exact = [["/fuel/transactions/", ids.fuelTx]];
+  const direct = exact.find(([prefix]) => route.startsWith(prefix));
   const seg = Object.keys(guess).find((k) => route.includes(`/${k}/`));
-  const id = seg ? guess[seg] : null;
+  const id = direct ? direct[1] : seg ? guess[seg] : null;
   // Не знаем, чем подставить (или в организации такой записи нет) — не
   // выдумываем: маршрут уйдёт в «не проверено».
   if (!id) { skipped.add(route); return []; }
