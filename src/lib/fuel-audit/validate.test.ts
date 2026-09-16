@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isIsoDate, isUuid, parseMoney, parseNetPrice } from "./validate";
+import { isIsoDate, isUuid, parseInvoiceTotal, parseMoney, parseNetPrice } from "./validate";
 
 describe("parseNetPrice", () => {
   it("принимает до 4 знаков после запятой — числом и текстом", () => {
@@ -39,6 +39,58 @@ describe("parseMoney", () => {
     expect(parseMoney(Infinity)).toBeNull();
     expect(parseMoney(100_000_000)).toBeNull();
     expect(parseMoney(undefined)).toBeNull();
+  });
+});
+
+describe("parseMoney: немецкий формат суммы", () => {
+  it("точка — разряды, запятая — дробь", () => {
+    expect(parseMoney("1.234,56")).toBe(1234.56);
+    expect(parseMoney("1 234,56")).toBe(1234.56);
+    expect(parseMoney("1.234.567,89")).toBe(1234567.89);
+  });
+
+  it("английский формат тоже понимает — решает последний разделитель", () => {
+    expect(parseMoney("1234.56")).toBe(1234.56);
+    expect(parseMoney("1,234.56")).toBe(1234.56);
+    expect(parseMoney("1234.5")).toBe(1234.5);
+    expect(parseMoney("1234,56")).toBe(1234.56);
+  });
+
+  it("одиночная группа из трёх цифр — разряды: «1.234» это 1234, а не 1,23 €", () => {
+    expect(parseMoney("1.234")).toBe(1234);
+    expect(parseMoney("1.234.567")).toBe(1234567);
+  });
+
+  it("«12,345» — тоже разряды: иначе тихо теряется множитель 1000, а суммы с тремя знаками не бывает", () => {
+    expect(parseMoney("12,345")).toBe(12345);
+  });
+
+  it("ведущий ноль группой не бывает — «0,005» это дробь", () => {
+    expect(parseMoney("0,005")).toBe(0.01);
+  });
+
+  it("разделители вперемешку без смысла и мусор — отказ, а не молчаливое число", () => {
+    expect(parseMoney("1.234.56")).toBeNull();
+    expect(parseMoney("1,23,45")).toBeNull();
+    expect(parseMoney("сто евро")).toBeNull();
+    expect(parseMoney("-5")).toBeNull();
+    expect(parseMoney("")).toBeNull();
+  });
+});
+
+describe("parseInvoiceTotal", () => {
+  it("ноль не итог счёта: его не отличить от «счёта нет»", () => {
+    expect(parseInvoiceTotal(0)).toBeNull();
+    expect(parseInvoiceTotal("0")).toBeNull();
+    expect(parseInvoiceTotal("0,00")).toBeNull();
+    expect(parseInvoiceTotal("0,004")).toBeNull(); // округляется в ноль
+  });
+
+  it("остальное — как parseMoney", () => {
+    expect(parseInvoiceTotal("1.234,56")).toBe(1234.56);
+    expect(parseInvoiceTotal(680)).toBe(680);
+    expect(parseInvoiceTotal(-1)).toBeNull();
+    expect(parseInvoiceTotal("abc")).toBeNull();
   });
 });
 

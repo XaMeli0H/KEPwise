@@ -51,6 +51,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelOverridePickVehicle: "Fahrzeug wählen",
+    fuelFilters: "Filter",
     fuelPricesOpen: "Vertragspreis eintragen",
     fuelNoPriceForPeriod: "Für diesen Zeitraum ist kein Vertragspreis hinterlegt.",
     fuelPeriodAnchor: "Tag im Zeitraum",
@@ -2336,6 +2338,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fuelOverridePickVehicle: "Выбери машину",
+    fuelFilters: "Фильтры",
     fuelPricesOpen: "Задать договорную цену",
     fuelNoPriceForPeriod: "На этот период не задана договорная цена.",
     fuelPeriodAnchor: "День в периоде",
@@ -4621,6 +4625,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fuelOverridePickVehicle: "Alege vehiculul",
+    fuelFilters: "Filtre",
     fuelPricesOpen: "Adaugă prețul contractual",
     fuelNoPriceForPeriod: "Pentru acest interval nu există preț contractual.",
     fuelPeriodAnchor: "Zi din interval",
@@ -6906,6 +6912,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fuelOverridePickVehicle: "Choose a vehicle",
+    fuelFilters: "Filters",
     fuelPricesOpen: "Set the contract price",
     fuelNoPriceForPeriod: "No contract price is set for this period.",
     fuelPeriodAnchor: "Day in the period",
@@ -9191,6 +9199,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fuelOverridePickVehicle: "Araç seç",
+    fuelFilters: "Filtreler",
     fuelPricesOpen: "Sözleşme fiyatını gir",
     fuelNoPriceForPeriod: "Bu dönem için sözleşme fiyatı tanımlı değil.",
     fuelPeriodAnchor: "Dönemdeki gün",
@@ -11476,6 +11486,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fuelOverridePickVehicle: "Wybierz pojazd",
+    fuelFilters: "Filtry",
     fuelPricesOpen: "Wpisz cenę umowną",
     fuelNoPriceForPeriod: "Dla tego okresu nie ma ceny umownej.",
     fuelPeriodAnchor: "Dzień w okresie",

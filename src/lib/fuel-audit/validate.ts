@@ -42,10 +42,55 @@ export function parseNetPrice(value: unknown): number | null {
   return n;
 }
 
+/**
+ * Разделители — разрядные, а не дробные? Больше одной группы («1.234.567») — однозначно да.
+ * Одна группа («1.234», «12,345») — тоже да: суммы счёта с тремя знаками после запятой не
+ * бывает, а прочитать «1.234» как 1,23 € значит потерять множитель 1000 молча, прямо в той
+ * сверке, ради которой экран и сделан. Ведущий ноль («0,005») группой не бывает — там дробь.
+ */
+function groupsOnly(s: string, sep: "," | "."): boolean {
+  const parts = s.split(sep);
+  if (!/^[1-9]\d{0,2}$/.test(parts[0])) return false;
+  return parts.slice(1).every((p) => /^\d{3}$/.test(p));
+}
+
+/**
+ * Текст суммы из формы → число. Один разбор и на клиенте, и в server action: раньше форма
+ * считала сама и на немецком «1.234,56» отдавала NaN, а «1.234» превращала в 1,23 €.
+ * Немецкий ввод: точка — разряды, запятая — дробь; английский — наоборот. Решает последний
+ * разделитель, одиночная группа из трёх цифр — разряды (см. groupsOnly).
+ */
+function amountFromText(raw: string): number | null {
+  // Пробелы (в т.ч. неразрывные из копипаста) и апостроф-разделитель убираем до разбора.
+  const s = raw.replace(/[\s   ']/g, "");
+  if (!/^\d[\d.,]*$/.test(s)) return null;
+  const lastDot = s.lastIndexOf(".");
+  const lastComma = s.lastIndexOf(",");
+  if (lastDot >= 0 && lastComma >= 0) {
+    // Оба знака: последний — дробный, все остальные разрядные.
+    return lastComma > lastDot
+      ? roundCents(s.replace(/\./g, "").replace(",", "."))
+      : roundCents(s.replace(/,/g, ""));
+  }
+  if (lastComma >= 0) return roundCents(groupsOnly(s, ",") ? s.replace(/,/g, "") : s.replace(",", "."));
+  if (lastDot >= 0) return roundCents(groupsOnly(s, ".") ? s.replace(/\./g, "") : s);
+  return roundCents(s);
+}
+
 /** Сумма счёта: не меньше 0, до центов «половина от нуля» (roundCents). Иначе — null. */
 export function parseMoney(value: unknown): number | null {
-  if (typeof value !== "number" && typeof value !== "string") return null;
-  const n = roundCents(value);
+  const n =
+    typeof value === "string" ? amountFromText(value) : typeof value === "number" ? roundCents(value) : null;
   if (n === null || n < 0 || n >= MONEY_LIMIT) return null;
   return n;
+}
+
+/**
+ * Итог счёта: строго больше нуля. Нулевой итог не отличить от «счёт ещё не внесён», а
+ * расхождение он покажет размером во весь период — то есть соврёт ровно там, где экран
+ * должен ловить чужую ошибку (решение ревью 25).
+ */
+export function parseInvoiceTotal(value: unknown): number | null {
+  const n = parseMoney(value);
+  return n === null || n <= 0 ? null : n;
 }

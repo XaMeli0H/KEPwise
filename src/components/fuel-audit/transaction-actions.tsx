@@ -164,7 +164,7 @@ function OverrideForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (!vehicleId || !note.trim()) {
-          setError(t(vehicleId ? "fuelOverrideNoteRequired" : "pickVehicleTitle"));
+          setError(t(vehicleId ? "fuelOverrideNoteRequired" : "fuelOverridePickVehicle"));
           return;
         }
         save(vehicleId, note);
@@ -244,6 +244,11 @@ function VoidForm({ txId, onClose }: { txId: string; onClose: () => void }) {
   const { confirm, dialog } = useConfirm();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  // Синхронный замок: два клика в один тик проскакивают мимо disabled (тот применяется
+  // только на ре-рендере) и открывали второе окно, оставляя первое обещание навсегда
+  // неразрешённым — тот же класс, что и почищенная петля с confirm внутри перехода.
+  const confirmingRef = useRef(false);
   const [pending, run] = useGuardedSubmit();
 
   const submit = async (e: React.FormEvent) => {
@@ -252,12 +257,22 @@ function VoidForm({ txId, onClose }: { txId: string; onClose: () => void }) {
       setError(t("fuelVoidReasonRequired"));
       return;
     }
+    if (confirmingRef.current || pending) return;
     setError(null);
     // Подтверждение — ДО начала перехода, а не внутри него. Внутри `run` окно не
     // появляется вовсе: его состояние попадает в тот же переход, а переход ждёт ответа
     // из этого окна — кнопка крутится вечно, и аннулирование молча не происходит
     // (поймано проверкой глазами 16.09).
-    if (!(await confirm(t("fuelTxVoidHint")))) return;
+    confirmingRef.current = true;
+    setConfirming(true);
+    let confirmed = false;
+    try {
+      confirmed = await confirm(t("fuelTxVoidHint"));
+    } finally {
+      confirmingRef.current = false;
+      setConfirming(false);
+    }
+    if (!confirmed) return;
     run(async () => {
       try {
         const r = await voidTransaction(txId, reason);
@@ -302,10 +317,22 @@ function VoidForm({ txId, onClose }: { txId: string; onClose: () => void }) {
         </p>
       )}
       <div className="flex gap-2">
-        <Button type="button" variant="secondary" onClick={onClose} disabled={pending} className="shrink-0">
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={onClose}
+          disabled={pending || confirming}
+          className="shrink-0"
+        >
           {t("cancel")}
         </Button>
-        <Button type="submit" variant="danger" loading={pending} disabled={pending} className="flex-1">
+        <Button
+          type="submit"
+          variant="danger"
+          loading={pending}
+          disabled={pending || confirming}
+          className="flex-1"
+        >
           {t("fuelTxVoid")}
         </Button>
       </div>

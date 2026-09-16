@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { addDays } from "./period";
 import type { Period } from "./period";
 import type { ResolveContext } from "./resolve";
 import { toNum, toNumOrNull } from "./recompute-diff";
@@ -78,7 +79,9 @@ export async function getTransactions(orgId: string, period: Period): Promise<Tr
   const supabase = await createClient();
   const { data, error } = await readAll<TransactionListRow>((from, to) =>
     supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId)
-      .gte("occurred_local", `${period.from}T00:00`).lte("occurred_local", `${period.to}T23:59`)
+      // Полуоткрытая граница: `<= "…T23:59"` теряло заправку в 23:59:01–23:59:59 последнего
+      // дня — строка выпадала и из списка, и из итогов, и из сверки со счётом.
+      .gte("occurred_local", `${period.from}T00:00`).lt("occurred_local", `${addDays(period.to, 1)}T00:00`)
       .order("occurred_at", { ascending: false }).order("id").range(from, to)
       .overrideTypes<TransactionListRow[], { merge: false }>(),
   );

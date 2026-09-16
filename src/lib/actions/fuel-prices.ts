@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
-import { isIsoDate, isUuid, parseMoney, parseNetPrice } from "@/lib/fuel-audit/validate";
+import { isIsoDate, isUuid, parseInvoiceTotal, parseNetPrice } from "@/lib/fuel-audit/validate";
 import { recordAuditEvent } from "@/lib/audit/log";
 import type { FuelProduct, SessionContext } from "@/types/database";
 
@@ -185,11 +185,13 @@ export async function saveInvoice(input: InvoiceInput): Promise<Result> {
   if (!isIsoDate(input.periodFrom) || !isIsoDate(input.periodTo) || input.periodFrom > input.periodTo) {
     return { ok: false, error: "fuelPriceBadPeriod" };
   }
-  const netTotal = parseMoney(input.netTotal);
+  // Строго больше нуля: нулевой итог не отличить от «счёт не внесён», а расхождение он
+  // покажет размером во весь период (решение ревью 25). Брутто по желанию, но не ноль.
+  const netTotal = parseInvoiceTotal(input.netTotal);
   if (netTotal === null) return { ok: false, error: "fuelInvoiceBadValue" };
   let grossTotal: number | null = null;
   if (input.grossTotal != null) {
-    grossTotal = parseMoney(input.grossTotal);
+    grossTotal = parseInvoiceTotal(input.grossTotal);
     if (grossTotal === null) return { ok: false, error: "fuelInvoiceBadValue" };
   }
   const supabase = await createClient();

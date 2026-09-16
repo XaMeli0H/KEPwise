@@ -5,23 +5,30 @@
 //
 // Поля текстовые, а не number: в немецкой раскладке дробная часть вводится запятой, а
 // <input type="number"> в некоторых браузерах молча отбрасывает такое значение — человек
-// видел бы «0,00» вместо своей суммы. Разбираем запятую сами и отказ объясняем текстом.
+// видел бы «0,00» вместо своей суммы. Разбор — общий с server action (parseInvoiceTotal),
+// поэтому «1.234,56» и «1 234,56» читаются одинаково на клиенте и на сервере.
+//
+// ФОРМА ОБЯЗАНА СЛЕДОВАТЬ ПЕРИОДУ. При смене периода навигация клиентская, компонент
+// остаётся смонтированным, а инициализаторы useState второй раз не выполняются — в полях
+// оставались суммы ПРЕДЫДУЩЕЙ половины месяца, и «Сохранить» записывал их в новый период.
+// Защита двойная: страница монтирует форму заново через key (период в ключе), и сама форма
+// сбрасывает поля на props, когда период или сохранённый счёт изменились. Экран не должен
+// зависеть от того, помнит ли вызывающий про key.
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { saveInvoice } from "@/lib/actions/fuel-prices";
+import { parseInvoiceTotal } from "@/lib/fuel-audit/validate";
 import type { InvoiceRow } from "@/lib/fuel-audit/query";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
-/** «1234,56» и «1234.56» — одно и то же число; пусто — значение не задано. */
-function parseAmount(raw: string): number | null | undefined {
-  const clean = raw.trim().replace(/\s/g, "").replace(",", ".");
-  if (!clean) return undefined;
-  const n = Number(clean);
-  return Number.isFinite(n) ? n : null;
+/** Значение в поле: у немецкой локали дробь запятой, у английской точкой. */
+function decimalText(n: number | null | undefined, locale: string): string {
+  if (n == null) return "";
+  return locale === "en" ? String(n) : String(n).replace(".", ",");
 }
 
 export function InvoiceForm({
@@ -41,19 +48,37 @@ export function InvoiceForm({
   const [pending, run] = useGuardedSubmit();
   const [error, setError] = useState<string | null>(null);
 
-  const decimal = (n: number | null | undefined) =>
-    n == null ? "" : locale === "en" ? String(n) : String(n).replace(".", ",");
-  const [net, setNet] = useState(decimal(invoice?.net_total));
-  const [gross, setGross] = useState(decimal(invoice?.gross_total));
+  const [net, setNet] = useState(() => decimalText(invoice?.net_total, locale));
+  const [gross, setGross] = useState(() => decimalText(invoice?.gross_total, locale));
   const [invoiceNo, setInvoiceNo] = useState(invoice?.invoice_no ?? "");
+
+  const savedNet = invoice?.net_total ?? null;
+  const savedGross = invoice?.gross_total ?? null;
+  const savedNo = invoice?.invoice_no ?? "";
+  // Период сменился (или счёт сохранён) — поля показывают то, что лежит в базе за ЭТОТ
+  // период, а не набранное для прошлого. Правка состояния прямо в рендере по смене пропа —
+  // рекомендованный React способ (эффект с setState тут запрещён правилом
+  // react-hooks/set-state-in-effect и давал бы лишний каскад рендеров). Пока человек печатает,
+  // ключ не меняется — набранное не сбрасывается.
+  const token = `${periodFrom}|${periodTo}|${savedNet}|${savedGross}|${savedNo}`;
+  const [shownToken, setShownToken] = useState(token);
+  if (shownToken !== token) {
+    setShownToken(token);
+    setNet(decimalText(savedNet, locale));
+    setGross(decimalText(savedGross, locale));
+    setInvoiceNo(savedNo);
+    setError(null);
+  }
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const netTotal = parseAmount(net);
-    const grossTotal = parseAmount(gross);
-    // Нетто обязательно: без него сверять нечего. Брутто по желанию.
-    if (netTotal == null || grossTotal === null) {
+    // Нетто обязательно и больше нуля: нулевой счёт не отличить от «счёта нет». Брутто по
+    // желанию, но если введено — тоже сумма, а не ноль.
+    const netTotal = parseInvoiceTotal(net);
+    const grossText = gross.trim();
+    const grossTotal = grossText ? parseInvoiceTotal(grossText) : null;
+    if (netTotal === null || (grossText && grossTotal === null)) {
       setError(t("fuelInvoiceBadValue"));
       return;
     }
@@ -65,7 +90,7 @@ export function InvoiceForm({
           periodTo,
           invoiceNo,
           netTotal,
-          grossTotal: grossTotal ?? null,
+          grossTotal,
         });
         if (!r.ok) {
           setError(tError(r.error));

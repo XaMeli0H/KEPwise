@@ -215,7 +215,10 @@ export default async function FuelTransactionsPage({
             </>
           )}
           {canEdit && (
+            // key с периодом: при клиентской навигации форма иначе остаётся смонтированной и
+            // держит суммы прошлого периода (сама форма тоже сбрасывает поля — защита двойная).
             <InvoiceForm
+              key={`${PROVIDER}-${period.from}-${period.to}`}
               provider={PROVIDER}
               periodFrom={period.from}
               periodTo={period.to}
@@ -228,12 +231,13 @@ export default async function FuelTransactionsPage({
       {rows.length > 0 && (
         <>
           {chips.length > 1 && (
-            <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "fuelFilterProduct")}>
+            <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "fuelFilters")}>
               {chips.map((c) => (
                 <Link
                   key={c.value}
                   href={transactionsHref(period, c.value)}
                   scroll={false}
+                  aria-current={filter === c.value ? "page" : undefined}
                   className={chipClass(filter === c.value)}
                 >
                   {c.label}

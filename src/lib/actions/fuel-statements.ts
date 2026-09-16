@@ -14,6 +14,7 @@ import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { parseStatement, splitStation, StatementFormatError, STATEMENT_PROVIDERS, type ParsedStatement, type StatementProvider } from "@/lib/fuel-audit/providers";
 import { planImport, type ImportPlan, type PlanCard } from "@/lib/fuel-audit/import-plan";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
+import { addDays } from "@/lib/fuel-audit/period";
 import { fuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
 import { MAX_STATEMENT_BYTES, MAX_UNCOMPRESSED_BYTES, zipUncompressedSize } from "@/lib/fuel-audit/zip-size";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
@@ -88,7 +89,9 @@ async function buildPlan(orgId: string, parsed: ParsedStatement): Promise<Import
     days.length
       ? readAll<{ tx_key: string }>((from, to) => supabase.from("fuel_transactions").select("tx_key")
           .eq("organization_id", orgId).eq("provider", provider)
-          .gte("occurred_local", days[0]).lte("occurred_local", `${days[days.length - 1]}T23:59`)
+          // Полуоткрытая граница, как в query.ts: `<= "…T23:59"` не видело знакомую строку в
+          // 23:59:01–23:59:59, и повторная загрузка считала её новой.
+          .gte("occurred_local", days[0]).lt("occurred_local", `${addDays(days[days.length - 1], 1)}T00:00`)
           .order("id").range(from, to))
       : Promise.resolve({ data: [] as { tx_key: string }[], error: null }),
     readAll<PlanCard>((from, to) => supabase.from("fuel_cards").select("provider, card_number, status, current_holder_id")
