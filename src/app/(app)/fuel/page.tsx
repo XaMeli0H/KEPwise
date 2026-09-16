@@ -65,7 +65,10 @@ export default async function FuelPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">{t(locale, "fuel")}</h1>
+        {/* Заголовок — тем же ключом, что и пункт хаба («Учёт по машинам»): ключ `fuel`
+            («Топливо») носит вкладка нижнего меню и весь раздел, и человек, нажавший
+            «Учёт по машинам», попадал на экран с другим названием. */}
+        <h1 className="text-xl font-semibold">{t(locale, "cardsFuelLog")}</h1>
         <SectionMenu items={[{ label: t(locale, "exportExcel"), href: "/api/fuel/export", icon: "chart" }]} />
       </div>
 
