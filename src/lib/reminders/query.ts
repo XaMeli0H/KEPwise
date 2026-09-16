@@ -138,6 +138,18 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   onboarding: "hr",
 };
 
+// Категории, которые идут ВСЕМ, а не одному адресату. Это не задача, а новость
+// о коллеге: маршрутизация по ответственным оставляла день рождения одному
+// кадровику, и остальные о нём не узнавали вовсе. Кому именно видно — решает
+// база: строку отдаёт RLS тем, кому вообще открыты сотрудники (автопарк, кадры,
+// планирование, топливо, мастерская), так что новых данных никому не открывается.
+// Сроки ТО, полисы и ремонты сюда не попадают: у задачи должен быть один хозяин.
+const BROADCAST_REMINDER_CATEGORIES = new Set<ReminderCategory>(["birthday"]);
+
+export function isBroadcastReminder(category: ReminderCategory): boolean {
+  return BROADCAST_REMINDER_CATEGORIES.has(category);
+}
+
 // Цикл обновления → i18n-ключ maCycle<...>.
 const MA_CYCLE_KEY: Record<NachweisCycle, string> = {
   quarterly: "maCycleQuarterly",
@@ -218,6 +230,8 @@ export function visibleReminders(
     // Поимённый адресат сильнее категории: если напоминание завели на кладовщика,
     // кадровику оно не нужно, даже если категория его.
     if (r.memberId != null) return r.memberId === opts.viewerMemberId;
+    // Новость о коллеге — всем, кому её отдала база; скрыть у себя можно крестиком.
+    if (isBroadcastReminder(r.category)) return true;
     const category = REMINDER_RESPONSIBILITY[r.category];
     if (!category) return false;
     let responsible = resolveResponsible(category, opts.responsibilities, opts.ownerMemberId);

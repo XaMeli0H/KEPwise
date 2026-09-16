@@ -8,6 +8,7 @@
 import Link from "next/link";
 import { AppIcon } from "@/components/ui/app-icon";
 import { routedReminders } from "@/lib/reminders/personal";
+import { isBroadcastReminder } from "@/lib/reminders/query";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { SessionContext } from "@/types/database";
 
@@ -45,7 +46,10 @@ export async function ReminderBell({
   let count = extra;
   try {
     const { reminders, has2fa } = await routedReminders(session);
-    count += reminders.length + (has2fa ? 0 : 1);
+    // Дни рождения приходят всем и ничего не требуют: в красной цифре им не
+    // место, иначе у каждого сотрудника постоянно висит «3», как будто горит.
+    // На странице они остаются в разделе «Для информации».
+    count += reminders.filter((r) => !isBroadcastReminder(r.category)).length + (has2fa ? 0 : 1);
   } catch {
     /* бейдж не критичен */
   }
