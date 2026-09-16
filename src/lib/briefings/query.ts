@@ -69,22 +69,47 @@ export interface RoundListRow {
   created_at: string;
 }
 
-/** Ведомость одного инструктажа — с именем сотрудника, для экрана подписи и карточки. */
+interface RawRoundRow {
+  id: string;
+  employee_id: string;
+  job_role: JobRole;
+  status: BriefingParticipantStatus;
+  signer_name: string | null;
+  signature_path: string | null;
+  confirm_locale: Locale | null;
+  cycle_months: 6 | 12;
+  absent_reason: string | null;
+  void_reason: string | null;
+  signed_at: string | null;
+  created_at: string;
+  employees: { full_name: string } | { full_name: string }[] | null;
+}
+
+/**
+ * Ведомость одного инструктажа — с именем сотрудника, для экрана подписи и
+ * карточки. `staff_briefing_participants` — растущая из года в год таблица
+ * (append-only улика), поэтому `readAll`, а не голый `.select()`: без границы
+ * PostgREST молча отдаёт первую тысячу и роспуск роспустят неполным.
+ */
 export async function getRoundList(supabase: Db, orgId: string, briefingId: string): Promise<RoundListRow[]> {
-  const { data, error } = await supabase
-    .from("staff_briefing_participants")
-    .select(
-      `id, employee_id, job_role, status, signer_name, signature_path, confirm_locale, cycle_months,
-      absent_reason, void_reason, signed_at, created_at, employees(full_name)`,
-    )
-    .eq("organization_id", orgId)
-    .eq("briefing_id", briefingId)
-    .order("created_at");
-  if (error) {
-    console.error("getRoundList: чтение ведомости не удалось", error.message);
+  const result = await readAll<RawRoundRow>((a, b) =>
+    supabase
+      .from("staff_briefing_participants")
+      .select(
+        `id, employee_id, job_role, status, signer_name, signature_path, confirm_locale, cycle_months,
+        absent_reason, void_reason, signed_at, created_at, employees(full_name)`,
+      )
+      .eq("organization_id", orgId)
+      .eq("briefing_id", briefingId)
+      .order("created_at")
+      .order("id")
+      .range(a, b),
+  );
+  if (result.error) {
+    console.error("getRoundList: чтение ведомости не удалось", result.error.message);
     return [];
   }
-  return (data ?? []).map((row) => {
+  return result.data.map((row) => {
     const employeeRaw = row.employees as unknown as { full_name: string } | { full_name: string }[] | null;
     const employee = Array.isArray(employeeRaw) ? employeeRaw[0] : employeeRaw;
     return {

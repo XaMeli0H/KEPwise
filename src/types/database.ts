@@ -60,6 +60,7 @@ export const BRIEFING_CATEGORIES: BriefingCategory[] = [
 ];
 export type BriefingStatus = "draft" | "closed" | "annulled";
 export type BriefingDeliveryMode = "praesenz" | "video_live" | "material_plus_gespraech";
+export const BRIEFING_DELIVERY_MODES: BriefingDeliveryMode[] = ["praesenz", "video_live", "material_plus_gespraech"];
 export type BriefingParticipantStatus = "pending" | "signed" | "paper" | "absent" | "voided";
 
 /**

@@ -100,4 +100,20 @@ describe("explainDbError — почему так нельзя", () => {
       "errNoRightsHere",
     );
   });
+
+  it("сбой Storage без pg-кода различает «уже есть» и настоящий сбой сервиса", () => {
+    // StorageApiError (upload с upsert:false на занятый путь) — нет `code`,
+    // только `status`/`statusCode` HTTP-ответа.
+    expect(explainDbError({ message: "The resource already exists", statusCode: "409" })).toBe(
+      "errAlreadyExists",
+    );
+    expect(explainDbError({ message: "Duplicate", statusCode: "Duplicate", status: 400 })).toBe(
+      "errAlreadyExists",
+    );
+    expect(explainDbError({ message: "resource already exists" })).toBe("errAlreadyExists");
+    // Настоящий сбой (500, сеть) — не должен притвориться дублем.
+    expect(explainDbError({ message: "internal server error", statusCode: "500", status: 500 })).toBe(
+      "errSaveFailed",
+    );
+  });
 });

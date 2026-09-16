@@ -31,6 +31,9 @@ const GROWING = [
   // тысячу строк PostgREST достигается тихо, со статусом 200.
   "organization_vehicle_days", "usage_events", "presence_samples", "perf_samples",
   "health_samples",
+  // Годовой инструктаж (153): улика append-only на каждого сотрудника на
+  // каждый инструктаж каждый год — растёт без потолка на организацию.
+  "staff_briefings", "staff_briefing_participants",
 ];
 
 const BOUNDED = /\.(range|limit|single|maybeSingle)\(|head:\s*true/;

@@ -135,6 +135,30 @@ begin
     return new;
   end if;
 
+  -- Аннулирование черновика: единственный обратный путь для черновика,
+  -- который уже нельзя удалить (в нём есть подписи) — DELETE такого черновика
+  -- сам наткнётся на 'briefing_signature_immutable' через каскад. Тот же
+  -- страж, что и closed → annulled: меняются только status/annul_reason и
+  -- собственные поля отметки, остальное обязано совпасть с тем, что было.
+  if old.status = 'draft' and new.status = 'annulled' then
+    if (new.id, new.organization_id, new.category, new.title, new.content_summary,
+        new.briefing_date, new.duration_minutes, new.instructor_name, new.instructor_role,
+        new.job_roles, new.material_path, new.material_name, new.delivery_mode,
+        new.comprehension_checked, new.comprehension_note, new.questions_logged,
+        new.created_by)
+       is distinct from
+       (old.id, old.organization_id, old.category, old.title, old.content_summary,
+        old.briefing_date, old.duration_minutes, old.instructor_name, old.instructor_role,
+        old.job_roles, old.material_path, old.material_name, old.delivery_mode,
+        old.comprehension_checked, old.comprehension_note, old.questions_logged,
+        old.created_by) then
+      raise exception 'briefing_closed_immutable' using errcode = '42501';
+    end if;
+    new.annulled_at := now();
+    new.annulled_by := auth.uid();
+    return new;
+  end if;
+
   -- Страж 3: шлагбаум закрытия.
   if old.status = 'draft' and new.status = 'closed' then
     if new.delivery_mode is null then

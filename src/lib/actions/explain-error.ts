@@ -45,6 +45,13 @@ const RAISED: [string, string][] = [
 export interface DbFailure {
   code?: string | null;
   message?: string | null;
+  // Ошибки Storage (StorageApiError из @supabase/storage-js) не несут pg
+  // `code` вообще — только `statusCode`/`status` HTTP-ответа. Без этого поля
+  // ЛЮБОЙ сбой Storage (дубль пути, реальный сбой сервиса, сеть) молча
+  // схлопывался в общее "не сохранилось": человек не мог понять, стоит ли
+  // пробовать снова.
+  statusCode?: string | number | null;
+  status?: number | null;
 }
 
 /**
@@ -63,6 +70,20 @@ export function explainDbError(error: DbFailure, fallback = "errSaveFailed"): st
   // политики, поэтому узнаём их по тексту и раньше.
   for (const [raised, key] of RAISED) {
     if (text === raised || text.startsWith(`${raised} `) || text.includes(`"${raised}"`)) return key;
+  }
+
+  // Storage (upload с upsert:false на путь, где файл уже есть) — HTTP 409 /
+  // statusCode "Duplicate", без pg-кода. Отличаем от настоящего сбоя сервиса
+  // (500, сеть): "уже есть" — понятная причина, а не "что-то сломалось".
+  const statusCode = String(error.statusCode ?? "");
+  if (
+    error.status === 409 ||
+    statusCode === "409" ||
+    statusCode.toLowerCase() === "duplicate" ||
+    text.includes("already exists") ||
+    text.includes("resource already exists")
+  ) {
+    return "errAlreadyExists";
   }
 
   // Проверка условия: даты, отрицательные числа, недопустимые сочетания. Самая
