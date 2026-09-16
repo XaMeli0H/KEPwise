@@ -30,7 +30,7 @@ import {
 } from "@/lib/import/insert-values";
 import { clearPatch } from "@/lib/import/clearing";
 import { cardUniqueError } from "@/lib/cards/unique-error";
-import { CARD_CREATED_NOTE_KEY, IMPORT_HOLDER_NOTE_KEY, holderChangeHandovers, statusReturnNoteKey, type HolderHandoverRow } from "@/lib/cards/holder-change";
+import { CARD_CREATED_NOTE_KEY, IMPORT_HOLDER_NOTE_KEY, changedCardNumbers, holderChangeHandovers, statusReturnNoteKey, type HolderHandoverRow } from "@/lib/cards/holder-change";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 import { explainDbError } from "./explain-error";
 import { isJobRole } from "@/lib/personnel/job-roles";
@@ -762,13 +762,11 @@ async function importCardsSection(
         if (r.status) statusOf.set(r.record_id, r.status);
         // Номер — ключ, по которому строка выписки находит карту. Сменился файлом —
         // перепривязать надо и строки старого номера, и строки нового (у последних карты
-        // сейчас может не быть вовсе).
+        // сейчас может не быть вовсе). Правило одно на импорт и его откат —
+        // changedCardNumbers, чтобы две ветки записи не разъехались молча.
         const numberBefore = numberOf.get(r.record_id) ?? "";
-        if (numberBefore !== number) {
-          if (numberBefore) fuelTouch.cardNumbers.add(numberBefore);
-          fuelTouch.cardNumbers.add(number);
-          numberOf.set(r.record_id, number);
-        }
+        for (const n of changedCardNumbers(numberBefore, number)) fuelTouch.cardNumbers.add(n);
+        numberOf.set(r.record_id, number);
         // Снятие держателя статусом — тоже запись в журнале: пометка та же, что у кнопки.
         if (returnNoteKey && heldBefore) {
           const ok = await writeHandovers(r.record_id, number,

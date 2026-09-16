@@ -5,6 +5,7 @@ import {
   IMPORT_HOLDER_NOTE_KEY,
   IMPORT_ROLLBACK_NOTE_KEY,
   MOVED_NOTE_KEY,
+  changedCardNumbers,
   holderChangeHandovers,
   movedCardReturns,
   statusReturnNoteKey,
@@ -47,6 +48,28 @@ describe("holderChangeHandovers", () => {
     expect(holderChangeHandovers("e1", null, d, "Карта утеряна")).toEqual([
       { action: "returned", employee_id: "e1", occurred_on: d, note: "Карта утеряна" },
     ]);
+  });
+});
+
+describe("changedCardNumbers", () => {
+  it("номер не менялся — пересчитывать нечего", () => {
+    expect(changedCardNumbers("482682", "482682")).toEqual([]);
+    // Края обрезаем: в реестре номер мог лежать с лишним пробелом.
+    expect(changedCardNumbers(" 482682 ", "482682")).toEqual([]);
+    expect(changedCardNumbers(null, "")).toEqual([]);
+    expect(changedCardNumbers(undefined, undefined)).toEqual([]);
+  });
+
+  // Старый — чтобы строки отцепились от карты, новый — чтобы подцепились те, у которых
+  // карты сейчас нет вовсе (card_id = null, ищутся только по card_number_raw).
+  it("номер изменился — нужны и старый, и новый; пробелы внутри значащие", () => {
+    expect(changedCardNumbers("482682", "7008 4412 0001")).toEqual(["482682", "7008 4412 0001"]);
+  });
+
+  it("одной стороны нет — берём только существующую", () => {
+    expect(changedCardNumbers(null, "482682")).toEqual(["482682"]);
+    expect(changedCardNumbers("482682", null)).toEqual(["482682"]);
+    expect(changedCardNumbers("", "  482682  ")).toEqual(["482682"]);
   });
 });
 

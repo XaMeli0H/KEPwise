@@ -40,6 +40,26 @@ export function holderChangeHandovers(
 /** Пометка строк, записанных переездом сотрудника в другую локацию (132/150). */
 export const MOVED_NOTE_KEY = "fcNoteMoved";
 
+/**
+ * Номера карт, по которым надо перепривязать заправки, когда номер карты изменился:
+ * файл импорта завёл или переписал карту, откат импорта вернул прежний номер из снимка.
+ *
+ * Возвращает и СТАРЫЙ, и НОВЫЙ, и вот почему. Строки старого номера привязаны к этой
+ * карте и должны от неё отцепиться, а строки нового лежат как «карта неизвестна» с
+ * `card_id = null` — по `card_id` их не найти вовсе: резолвер ищет карту по
+ * `card_number_raw` (`pickCard`). Номер не изменился — пусто, пересчитывать нечего.
+ *
+ * Правило живёт здесь, а не в двух ветках записи: у импорта и у его отката оно одно, и
+ * разъехавшись, оно разъедется молча (пункты 16 и 18).
+ */
+export function changedCardNumbers(before: unknown, after: unknown): string[] {
+  const clean = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const from = clean(before);
+  const to = clean(after);
+  if (from === to) return [];
+  return [from, to].filter((n) => n !== "");
+}
+
 export type MovedCard = { id: string; organization_id: string; current_holder_id: string | null };
 export type MovedCardReturn = { cardId: string; orgId: string; row: HolderHandoverRow };
 

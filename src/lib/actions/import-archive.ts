@@ -26,7 +26,7 @@ import {
 import type { ImportRun } from "@/types/database";
 import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
-import { IMPORT_ROLLBACK_NOTE_KEY, holderChangeHandovers } from "@/lib/cards/holder-change";
+import { IMPORT_ROLLBACK_NOTE_KEY, changedCardNumbers, holderChangeHandovers } from "@/lib/cards/holder-change";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 
 /** Таблицы, которые правит импорт, и модуль, дающий право их вернуть. */
@@ -252,6 +252,8 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     employeeIds: new Set<string>(),
     vehicleIds: new Set<string>(),
     cardIds: new Set<string>(),
+    // Номера карт, вернувшиеся из снимка: строки нового номера по card_id не найти.
+    cardNumbers: new Set<string>(),
   };
 
   // Возврат идёт в обратном порядке: если одну строку импорт трогал дважды,
@@ -276,18 +278,27 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         .maybeSingle();
       currentDriver = (current?.assigned_employee_id as string | null) ?? null;
     }
-    // То же для держателя карты: читаем текущего ДО апдейта, чтобы после отметить смену
-    // в журнале передач — тем же способом, что и любая другая смена держателя.
+    // То же для держателя карты и её НОМЕРА: читаем ДО апдейта, чтобы после отметить
+    // смену в журнале передач и собрать область пересчёта заправок.
     let currentHolder: string | null = null;
-    const touchesHolder = row.table === "fuel_cards" && "current_holder_id" in patch;
-    if (touchesHolder) {
-      const { data: current } = await supabase
+    let currentNumber: string | null = null;
+    const isCard = row.table === "fuel_cards";
+    const touchesHolder = isCard && "current_holder_id" in patch;
+    // Номер карты — ключ, по которому строка выписки находит карту (`card_number_raw`).
+    // Откат возвращает его из снимка, значит заправки и старого, и вернувшегося номера
+    // надо перепривязать: ровно та дыра, что была у импорта до пункта 16.
+    const touchesNumber = isCard && "card_number" in patch;
+    if (touchesHolder || touchesNumber) {
+      const { data: current, error: currentErr } = await supabase
         .from("fuel_cards")
-        .select("current_holder_id")
+        .select("current_holder_id, card_number")
         .eq("id", row.record_id)
         .eq("organization_id", orgId)
         .maybeSingle();
+      // Не прочитали — журнал и область соберутся неполно; молчать об этом нельзя.
+      if (currentErr) console.error("[import rollback] card pre-read:", currentErr.message);
       currentHolder = (current?.current_holder_id as string | null) ?? null;
+      currentNumber = (current?.card_number as string | null) ?? null;
     }
     const { error } = await supabase
       .from(row.table)
@@ -332,6 +343,13 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
             break;
           }
           fuelTouch.cardIds.add(row.record_id);
+        }
+      }
+      if (touchesNumber) {
+        // Строка уже восстановлена: сверяем номер до и после и кладём в область оба.
+        // Правило общее с импортом (changedCardNumbers) — чтобы не разъехалось молча.
+        for (const n of changedCardNumbers(currentNumber, patch.card_number)) {
+          fuelTouch.cardNumbers.add(n);
         }
       }
     }
@@ -439,12 +457,18 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   // Журнал передач и закрепления вернулись к прежним — привязка заправок обязана
   // вернуться тоже (спек § 5.1). Один пересчёт на весь откат, после всех строк, по
   // собранным id. Провал откат не отменяет: его догонит «Пересчитать».
-  if (fuelTouch.employeeIds.size || fuelTouch.vehicleIds.size || fuelTouch.cardIds.size) {
+  if (
+    fuelTouch.employeeIds.size ||
+    fuelTouch.vehicleIds.size ||
+    fuelTouch.cardIds.size ||
+    fuelTouch.cardNumbers.size
+  ) {
     await recomputeQuietly(orgId, session.organization!.timezone, "import-archive", {
       scope: {
         employeeIds: [...fuelTouch.employeeIds],
         vehicleIds: [...fuelTouch.vehicleIds],
         cardIds: [...fuelTouch.cardIds],
+        cardNumbers: [...fuelTouch.cardNumbers],
       },
     });
   }
