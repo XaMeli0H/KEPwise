@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -366,29 +367,34 @@ export function VehicleForm({
           </div>
         </div>
       </div>
-      {error && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={() => setError(null)}
-        >
+      {error &&
+        // Портал в body: в режиме редактирования форма стоит в карточке, а её
+        // content-visibility (тема «стекло») делает карточку containing block
+        // для fixed — модалка иначе сжималась в неё же.
+        createPortal(
           <div
-            className="w-full max-w-sm rounded-2xl bg-card p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            onClick={() => setError(null)}
           >
-            <p className="text-base font-semibold text-danger">
-              <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t("saveFailed")}
-            </p>
-            <p className="mt-2 break-words text-sm text-foreground">{error}</p>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="mt-4 w-full rounded-full bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
+            <div
+              className="w-full max-w-sm rounded-2xl bg-card p-5 shadow-xl"
+              onClick={(e) => e.stopPropagation()}
             >
-              OK
-            </button>
-          </div>
-        </div>
-      )}
+              <p className="text-base font-semibold text-danger">
+                <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t("saveFailed")}
+              </p>
+              <p className="mt-2 break-words text-sm text-foreground">{error}</p>
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                className="mt-4 w-full rounded-full bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
+              >
+                OK
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
       <Button type="submit" loading={pending} className="w-full">
         {t("save")}
       </Button>
