@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-16T01:16:54.422Z",
+  "generatedAt": "2026-09-16T01:35:51.258Z",
   "routes": [
     {
       "route": "/cards",
@@ -3857,6 +3857,10 @@
     {
       "file": "src/lib/fuel-audit/archive-path.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/export-rows.ts",
+      "tested": true
     },
     {
       "file": "src/lib/fuel-audit/filters.ts",

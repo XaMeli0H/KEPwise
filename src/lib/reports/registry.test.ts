@@ -42,7 +42,7 @@ describe("реестр отчётов", () => {
     expect(visibleReports(s({ admin: "edit" })).map((r) => r.id)).toEqual(REPORTS.map((r) => r.id));
   });
   it("право одного модуля — только его выгрузка, без досье", () => {
-    expect(visibleReports(s({ fuel: "view" })).map((r) => r.id)).toEqual(["fuel_export"]);
+    expect(visibleReports(s({ fuel: "view" })).map((r) => r.id)).toEqual(["fuel_export", "fuel_transactions_export"]);
   });
   it("нет ни reports, ни модулей с выгрузкой — хаба нет", () => {
     expect(showReportsHub(s({ inspection: "edit" }))).toBe(false);

@@ -75,8 +75,17 @@ function failed(what: string, error: { message: string } | null): void {
   if (error) throw new Error(`fuel-audit ${what}: ${error.message}`);
 }
 
-export async function getTransactions(orgId: string, period: Period): Promise<TransactionListRow[]> {
-  const supabase = await createClient();
+/** Клиент чтения: сессия пользователя или читатель выгрузки (сервисный ключ, см. export-db-server). */
+export type FuelDb = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * Заправки за период чужим клиентом. Отдельно от `getTransactions`, потому что выгрузка
+ * в «Отчётах» читает не сессией: право «Отчёты» без права модуля даёт сервисный ключ, и
+ * клиента там выбирает `beginReportExport`, а не эта функция. Фильтр по организации
+ * остаётся здесь — при сервисном ключе он единственная граница.
+ */
+export async function getTransactionsWith(db: FuelDb, orgId: string, period: Period): Promise<TransactionListRow[]> {
+  const supabase = db;
   const { data, error } = await readAll<TransactionListRow>((from, to) =>
     supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId)
       // Полуоткрытая граница вместо `<= "…T23:59"`: колонка сейчас с точностью до минуты, но
@@ -89,6 +98,11 @@ export async function getTransactions(orgId: string, period: Period): Promise<Tr
   );
   failed("transactions", error);
   return data.map(normalizeTx);
+}
+
+/** Заправки за период сессией пользователя — обычный путь экранов (RLS). */
+export async function getTransactions(orgId: string, period: Period): Promise<TransactionListRow[]> {
+  return getTransactionsWith(await createClient(), orgId, period);
 }
 
 export type TransactionCardRow = TransactionListRow &

@@ -19,6 +19,7 @@ import { getInvoice, getTransactions } from "@/lib/fuel-audit/query";
 import { reconcile, summarize } from "@/lib/fuel-audit/totals";
 import { matchesFilter, parseFilter, productFilter, transactionsHref, type TxFilter } from "@/lib/fuel-audit/filters";
 import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
+import { SectionMenu } from "@/components/ui/section-menu";
 import { PeriodPicker } from "@/components/fuel-audit/period-picker";
 import { TransactionList } from "@/components/fuel-audit/transaction-list";
 import { InvoiceForm } from "@/components/fuel-audit/invoice-form";
@@ -78,17 +79,31 @@ export default async function FuelTransactionsPage({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">{t(locale, "fuelTransactionsTitle")}</h1>
-        {canEdit && (
-          <div className="flex items-start gap-2">
-            <RecomputeButton />
-            <Link
-              href="/fuel/transactions/import"
-              className="inline-flex min-h-11 items-center rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98]"
-            >
-              {t(locale, "fuelStatementUpload")}
-            </Link>
-          </div>
-        )}
+        <div className="flex items-start gap-2">
+          {canEdit && (
+            <>
+              <RecomputeButton />
+              <Link
+                href="/fuel/transactions/import"
+                className="inline-flex min-h-11 items-center rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98]"
+              >
+                {t(locale, "fuelStatementUpload")}
+              </Link>
+            </>
+          )}
+          {/* Выгрузка — по праву чтения, поэтому вне ветки canEdit: право «Отчёты» и
+              «Топливо: просмотр» дают файл, но не запись. Адрес несёт ТОТ период, что
+              открыт на экране — иначе человек скачает не то, что видит. */}
+          <SectionMenu
+            items={[
+              {
+                label: t(locale, "exportExcelPeriod"),
+                href: transactionsHref(period, "all", "/api/fuel/transactions/export"),
+                icon: "chart",
+              },
+            ]}
+          />
+        </div>
       </div>
 
       {/* Цены и журнал выписок — рядом с заправками, а не только по адресу: «почему нетто

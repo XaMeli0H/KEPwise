@@ -14,6 +14,8 @@ export const REPORTS: ReportEntry[] = [
   { id: "vehicle_dossier", group: "dossier", titleKey: "rptVehicleDossier", descKey: "rptVehicleDossierDesc", href: "/reports/vehicle", module: null },
   { id: "employee_dossier", group: "dossier", titleKey: "rptEmployeeDossier", descKey: "rptEmployeeDossierDesc", href: null, module: null, soon: true },
   { id: "fuel_export", group: "exports", titleKey: "fuel", descKey: "rptFuelExportDesc", href: "/api/fuel/export", module: "fuel", format: "xlsx" },
+  // Без параметров адреса — текущий период счёта (роут считает его сам в поясе фирмы).
+  { id: "fuel_transactions_export", group: "exports", titleKey: "rptFuelTransactionsExport", descKey: "rptFuelTransactionsExportDesc", href: "/api/fuel/transactions/export", module: "fuel", format: "xlsx" },
   { id: "maintenance_export", group: "exports", titleKey: "rptRepairsExport", descKey: "rptRepairsExportDesc", href: "/api/maintenance/export", module: "maintenance", format: "xlsx" },
   { id: "complaints_export", group: "exports", titleKey: "rptComplaintsExport", descKey: "rptComplaintsExportDesc", href: "/api/complaints/export", module: "claims", format: "xlsx" },
   { id: "scheduling_export", group: "exports", titleKey: "rptAbsencesExport", descKey: "rptAbsencesExportDesc", href: "/api/scheduling/export", module: "scheduling", format: "xlsx" },

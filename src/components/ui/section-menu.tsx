@@ -27,8 +27,18 @@ export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden="true" />
           <div role="menu" className="absolute right-0 z-50 mt-1 w-56 rounded-xl border border-border bg-card p-1 shadow-lg">
+            {/* Пункт-выгрузка ведёт на /api/…: предзагрузка такой ссылки ВЫПОЛНЯЕТ роут —
+                файл собирается и в журнал выгрузок падает запись, хотя человек ничего не
+                скачивал (16.09: открытие меню «⋯» дало две записи «отчёт выгружен» до
+                клика). Хаб «Отчёты» по той же причине ставит prefetch={false}. */}
             {items.map((it) => (
-              <Link key={it.href + it.label} href={it.href} className={item} onClick={() => setOpen(false)}>
+              <Link
+                key={it.href + it.label}
+                href={it.href}
+                prefetch={it.href.startsWith("/api/") ? false : undefined}
+                className={item}
+                onClick={() => setOpen(false)}
+              >
                 {it.icon ? <AppIcon name={it.icon} className="size-4.5 shrink-0" /> : null}
                 {it.label}
               </Link>
