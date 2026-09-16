@@ -4,7 +4,7 @@
 
 **Goal:** Менеджер проводит годовой инструктаж по охране труда, собирает подпись каждого сотрудника за один обход депо с телефона и выгружает PDF-Nachweis для проверки BG Verkehr.
 
-**Architecture:** Одна миграция (152) с двумя таблицами и стражами в БД; чистые правила в `src/lib/briefings/` с Vitest; server actions с гардом `compliance`; четыре экрана в хабе `/compliance-management`; PDF на существующем конвейере отчётов (`ReportDocument` → `renderPdf`); групповые напоминания в существующей ленте.
+**Architecture:** Одна миграция (153) с двумя таблицами и стражами в БД; чистые правила в `src/lib/briefings/` с Vitest; server actions с гардом `compliance`; четыре экрана в хабе `/compliance-management`; PDF на существующем конвейере отчётов (`ReportDocument` → `renderPdf`); групповые напоминания в существующей ленте.
 
 **Tech Stack:** Next.js 16 App Router, React 19, Supabase (Postgres + RLS + Storage), Vitest, @react-pdf/renderer через `src/lib/reports/render/pdf.tsx`.
 
@@ -31,7 +31,7 @@
 
 | Файл | Ответственность |
 |---|---|
-| `supabase/migrations/20260916130000_152_annual_briefing.sql` | две таблицы, RLS, гранты, стражи |
+| `supabase/migrations/20260916150000_153_annual_briefing.sql` | две таблицы, RLS, гранты, стражи |
 | `src/types/database.ts` | типы `StaffBriefing`, `StaffBriefingParticipant`, enum'ы |
 | `src/lib/briefings/rules.ts` | чистые правила: кто участвует, цикл, охват, можно ли закрыть |
 | `src/lib/briefings/rules.test.ts` | Vitest на правила |
@@ -48,10 +48,10 @@
 
 ---
 
-### Task 1: Миграция 152 и типы
+### Task 1: Миграция 153 и типы
 
 **Files:**
-- Create: `supabase/migrations/20260916130000_152_annual_briefing.sql`
+- Create: `supabase/migrations/20260916150000_153_annual_briefing.sql`
 - Modify: `src/types/database.ts`
 
 **Interfaces:**
@@ -61,7 +61,7 @@
 - [ ] **Шаг 1: Написать миграцию**
 
 ```sql
--- 152: годовой инструктаж (Jahresunterweisung) с подписью каждого сотрудника.
+-- 153: годовой инструктаж (Jahresunterweisung) с подписью каждого сотрудника.
 -- § 12 ArbSchG (в рабочее время, привязан к рабочему месту), § 4 DGUV Vorschrift 1
 -- (минимум раз в год, документируется, «раздать документы недостаточно»),
 -- § 14 Abs. 2 GefStoffV (устно + подтверждение), § 29 Abs. 2 JArbSchG (полгода до 18).
@@ -351,8 +351,8 @@ export interface StaffBriefingParticipant {
 
 ```bash
 npm run test:run && npm run lint
-git add supabase/migrations/20260916130000_152_annual_briefing.sql src/types/database.ts
-git commit -m "feat(briefings): миграция 152 — инструктажи и подписи участников"
+git add supabase/migrations/20260916150000_153_annual_briefing.sql src/types/database.ts
+git commit -m "feat(briefings): миграция 153 — инструктажи и подписи участников"
 ```
 
 ---
@@ -649,4 +649,4 @@ git commit -m "feat(briefings): действия — создание, подп�
 
 **Согласованность имён:** `canClose` возвращает те же коды, что кидают `ActionError` в Task 3 и что переводятся в Task 9; `cycle_months` пишется в Task 3, читается в Task 2 и печатается в Task 6; бакет `signatures` объявлен в Task 3 и используется в Task 5 и 6.
 
-**Перед выпуском:** миграцию 152 владелец применяет в облаке через SQL Editor, затем `npm run qa:cloud` и ответ базы обратно в `supabase/CLOUD.md` — только после этого пуш. Фаза 2 топлива берёт номер 153.
+**Перед выпуском:** миграцию 153 владелец применяет в облаке через SQL Editor, затем `npm run qa:cloud` и ответ базы обратно в `supabase/CLOUD.md` — только после этого пуш. Номер 152 занят таблицей `reminder_dismissals` (релиз v0.39.1, «скрыть уведомление»), поэтому инструктаж получил 153, а фаза 2 топлива берёт 154.
