@@ -244,11 +244,15 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   // журнал — другого, а заправки остались бы за вторым.
   const rollbackNote = t(resolveLocale(session.profile?.locale), IMPORT_ROLLBACK_NOTE_KEY);
   const rollbackToday = todayIn(session.organization!.timezone);
-  let cardHandovers = 0;
-  // Откат возвращает машины прежним водителям — это тоже смена закрепления, и привязка
-  // заправок производна от неё (спек § 5.1). Считаем смены и пересчитываем ОДИН раз в
-  // конце: строк в откате столько же, сколько в файле.
-  let assignmentsChanged = 0;
+  // Откат возвращает машины прежним водителям и держателей прежним картам — это те же
+  // смены, от которых производна привязка заправок (спек § 5.1). Копим, кого задели, и
+  // пересчитываем ОДИН раз в конце и только по ним: строк в откате столько же, сколько
+  // в файле, а полный проход — за кнопкой «Пересчитать» (см. RecomputeScope).
+  const fuelTouch = {
+    employeeIds: new Set<string>(),
+    vehicleIds: new Set<string>(),
+    cardIds: new Set<string>(),
+  };
 
   // Возврат идёт в обратном порядке: если одну строку импорт трогал дважды,
   // последним применится самый ранний снимок — то есть исходное состояние.
@@ -303,7 +307,9 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
           // собранные до сих пор. Отмечаем и идём дальше.
           try {
             if (await syncVehicleAssignment(supabase, orgId, row.record_id, nextDriver, session.userId)) {
-              assignmentsChanged += 1;
+              fuelTouch.vehicleIds.add(row.record_id);
+              if (currentDriver) fuelTouch.employeeIds.add(currentDriver);
+              if (nextDriver) fuelTouch.employeeIds.add(nextDriver);
             }
           } catch (e) {
             errors.push(e instanceof Error ? e.message : "error");
@@ -325,7 +331,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
             errors.push(explainDbError(hoErr));
             break;
           }
-          cardHandovers += 1;
+          fuelTouch.cardIds.add(row.record_id);
         }
       }
     }
@@ -386,7 +392,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       if (!error) {
         try {
           if (await syncVehicleAssignment(supabase, orgId, row.record_id, null, session.userId)) {
-            assignmentsChanged += 1;
+            fuelTouch.vehicleIds.add(row.record_id);
           }
         } catch (e) {
           errors.push(e instanceof Error ? e.message : "error");
@@ -431,10 +437,16 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   }
 
   // Журнал передач и закрепления вернулись к прежним — привязка заправок обязана
-  // вернуться тоже (спек § 5.1). Один пересчёт на весь откат, после всех строк.
-  // Провал откат не отменяет: его догонит «Пересчитать».
-  if (cardHandovers > 0 || assignmentsChanged > 0) {
-    await recomputeQuietly(orgId, session.organization!.timezone, "import-archive");
+  // вернуться тоже (спек § 5.1). Один пересчёт на весь откат, после всех строк, по
+  // собранным id. Провал откат не отменяет: его догонит «Пересчитать».
+  if (fuelTouch.employeeIds.size || fuelTouch.vehicleIds.size || fuelTouch.cardIds.size) {
+    await recomputeQuietly(orgId, session.organization!.timezone, "import-archive", {
+      scope: {
+        employeeIds: [...fuelTouch.employeeIds],
+        vehicleIds: [...fuelTouch.vehicleIds],
+        cardIds: [...fuelTouch.cardIds],
+      },
+    });
   }
 
   // Самое опасное действие импорта — в общий журнал. Отметка в самой строке

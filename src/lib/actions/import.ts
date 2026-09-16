@@ -460,12 +460,13 @@ async function ensureTours(
 }
 
 /**
- * Что в этой загрузке задело привязку заправок (спек § 5.1): закрепления машин и/или
- * журнал передач карт. Отметка, а не пересчёт на месте: файл меняет десятки строк, и
- * пересчёт на каждую перебрал бы всю таблицу заправок столько же раз. Считает
- * `importAll` — один раз в конце.
+ * Кого в этой загрузке задело так, что привязка заправок могла измениться (спек § 5.1):
+ * водители и машины сменившихся закреплений, карты с новыми строками журнала. Копим id,
+ * а не пересчитываем на месте: файл меняет десятки строк, и пересчёт на каждую перебрал
+ * бы таблицу заправок столько же раз. Пересчёт зовёт `importAll` — один раз в конце и
+ * только по этим id (полный проход — за кнопкой «Пересчитать», см. RecomputeScope).
  */
-type FuelTouch = { assignments: boolean; handovers: boolean };
+type FuelTouch = { employeeIds: Set<string>; vehicleIds: Set<string>; cardIds: Set<string> };
 
 async function importVehiclesSection(
   supabase: Db,
@@ -595,7 +596,8 @@ async function importVehiclesSection(
       // отказ синка не должен обрывать разбор остальных машин.
       try {
         if (await syncVehicleAssignment(supabase, orgId, inserted.id as string, driverId, session.userId)) {
-          fuelTouch.assignments = true;
+          fuelTouch.employeeIds.add(driverId);
+          fuelTouch.vehicleIds.add(inserted.id as string);
         }
       } catch (e) {
         out.errors.push(`${fleet}: ${e instanceof Error ? e.message : "error"}`);
@@ -671,7 +673,6 @@ async function importCardsSection(
   const holderOf = new Map(existing.map((c) => [c.id, c.current_holder_id]));
   const statusOf = new Map(existing.map((c) => [c.id, c.status]));
   const seen = new Set<string>();
-  let handoversWritten = 0;
 
   /**
    * Строки журнала — по одной и по порядку: в один день резолвер заправок берёт созданную
@@ -690,7 +691,8 @@ async function importCardsSection(
         out.errors.push(`${number}: ${why(session, hoErr)}`);
         return false;
       }
-      handoversWritten++;
+      // Журнал этой карты изменился — её заправки надо перепривязать (спек § 5.1).
+      fuelTouch.cardIds.add(cardId);
     }
     return true;
   };
@@ -843,9 +845,7 @@ async function importCardsSection(
     }
   }
 
-  // Журнал передач изменился — привязка заправок к водителю тоже (спек § 5.1).
-  // Сам пересчёт — один на всю загрузку, в importAll.
-  if (handoversWritten > 0) fuelTouch.handovers = true;
+  // Сам пересчёт — один на всю загрузку и только по собранным id, в importAll.
   return out;
 }
 
@@ -897,7 +897,8 @@ async function assignVehicles(
       // весь импорт и терять уже собранные errors/summary для остальных.
       try {
         if (await syncVehicleAssignment(supabase, orgId, vehicleId, employeeId, actorId)) {
-          fuelTouch.assignments = true;
+          fuelTouch.employeeIds.add(employeeId);
+          fuelTouch.vehicleIds.add(vehicleId);
         }
       } catch (e) {
         errors.push(`${r.vehicle_ref}: ${e instanceof Error ? e.message : "error"}`);
@@ -1190,8 +1191,8 @@ export async function importAll(
   // автопарк: политика снимков смотрит на лист ЗАГРУЗКИ, а не на таблицу.
   const archive = { runId: await matchingRun(supabase, orgId, runId, payload), seq: seqCounter() };
   // Привязка заправок производна от закреплений и журнала передач (спек § 5.1).
-  // Секции только отмечают, что задели их; пересчёт — один на файл, в конце.
-  const fuelTouch: FuelTouch = { assignments: false, handovers: false };
+  // Секции только копят, кого задели; пересчёт — один на файл, в конце.
+  const fuelTouch: FuelTouch = { employeeIds: new Set(), vehicleIds: new Set(), cardIds: new Set() };
 
   const denied = (rows: unknown[]): SectionSummary => ({
     inserted: 0,
@@ -1264,8 +1265,14 @@ export async function importAll(
   // догнать (спек § 5.1). Один раз на загрузку и обе причины сразу: колонка «Водитель»
   // без единой передачи карты раньше пересчёт не запускала, и прежние заправки
   // оставались за прежней машиной. Провал пересчёта загрузку не отменяет.
-  if (fuelTouch.assignments || fuelTouch.handovers) {
-    await recomputeQuietly(orgId, session.organization.timezone, "import");
+  if (fuelTouch.employeeIds.size || fuelTouch.vehicleIds.size || fuelTouch.cardIds.size) {
+    await recomputeQuietly(orgId, session.organization.timezone, "import", {
+      scope: {
+        employeeIds: [...fuelTouch.employeeIds],
+        vehicleIds: [...fuelTouch.vehicleIds],
+        cardIds: [...fuelTouch.cardIds],
+      },
+    });
   }
 
   // Итог загрузки — в архив. Пишем даже когда всё упало: строка о загрузке

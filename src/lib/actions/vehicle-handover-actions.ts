@@ -581,10 +581,15 @@ export async function replaceDriverVehicle(
   }
 
   // Замена — до трёх смен закрепления за одно действие человека (отдал старую, взял
-  // новую, освободили архивную). Пересчёт заправок один на всё действие, в конце:
-  // машина заправки производна от того, кто был за рулём (спек § 5.1), а гонять его
-  // по разу на ногу значит трижды перебрать всю таблицу заправок.
-  await recomputeQuietly(orgId, session.organization.timezone, "handover");
+  // новую, освободили архивную). Пересчёт заправок один на всё действие, в конце, и
+  // только по затронутым водителям и машинам (спек § 5.1; полный проход — за кнопкой
+  // «Пересчитать», см. RecomputeScope).
+  await recomputeQuietly(orgId, session.organization.timezone, "handover", {
+    scope: {
+      employeeIds: [employeeId, donorId],
+      vehicleIds: [targetVehicle.id, currentVehicle?.id, archivedVehicleId],
+    },
+  });
 
   {
     const locale = resolveLocale(session.profile?.locale);
@@ -742,8 +747,11 @@ export async function handOverVehicle(
   if ("error" in result) return { success: false, error: result.error };
 
   // Машину выдали или забрали — заправки этого водителя обязаны догнать смену
-  // (спек § 5.1). Один раз на действие, провал только в лог.
-  await recomputeQuietly(orgId, session.organization.timezone, "handover");
+  // (спек § 5.1). Один раз на действие, только по этому водителю и этой машине,
+  // провал только в лог.
+  await recomputeQuietly(orgId, session.organization.timezone, "handover", {
+    scope: { employeeIds: [employeeId], vehicleIds: [vehicle.id] },
+  });
 
   {
     const locale = resolveLocale(session.profile?.locale);

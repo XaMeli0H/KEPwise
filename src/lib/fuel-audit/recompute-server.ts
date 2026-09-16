@@ -101,10 +101,56 @@ export async function recomputeTransactions(
 }
 
 /**
+ * Что изменилось у вызывающего. По этому набору собираются id заправок, чью привязку
+ * надо пересчитать, — и только они.
+ *
+ * ПОЧЕМУ ОБЛАСТЬ ОБЯЗАТЕЛЬНА. Полный проход читает всю таблицу заправок организации и
+ * весь контекст привязки. У того, кто меняет закрепление, права `fuel` может не быть
+ * вовсе (`fleet: edit`), а идёт этот проход под сервисным ключом — то есть проверить
+ * право по устройству нельзя. Гнать всю таблицу по поводу одной передачи машины значит
+ * дать любому с `fleet: edit` кнопку «перебери мне всё топливо». Полный проход остаётся
+ * только за явной кнопкой «Пересчитать» (`recomputeAll`, право `fuel: edit`).
+ */
+export type RecomputeScope = {
+  /** Держатели, чья привязка могла измениться: прежний и новый водитель. */
+  employeeIds?: (string | null | undefined)[];
+  vehicleIds?: (string | null | undefined)[];
+  cardIds?: (string | null | undefined)[];
+};
+
+const definedIds = (xs?: (string | null | undefined)[]) =>
+  [...new Set((xs ?? []).filter((x): x is string => typeof x === "string" && x.length > 0))];
+
+/**
+ * Id заправок организации, попадающих в область. Каждый запрос — со своей организацией и
+ * со списком значений: чужую строку сюда не притащить даже сервисным ключом.
+ */
+async function scopedIds(client: RecomputeClient, orgId: string, scope: RecomputeScope): Promise<string[]> {
+  const found = new Set<string>();
+  const byColumn = async (column: "employee_id" | "vehicle_id" | "card_id", values: string[]) => {
+    if (values.length === 0) return;
+    for (const group of chunk(values, IDS_PER_QUERY)) {
+      const { data, error } = await readAll<{ id: string }>((from, to) =>
+        client.from("fuel_transactions").select("id")
+          .eq("organization_id", orgId).in(column, group).order("id").range(from, to),
+      );
+      // Неполный список = тихо недосчитанный пересчёт; пусть вызывающий узнает (он логирует).
+      if (error) throw new Error(`fuel-audit recompute scope ${column}: ${error.message}`);
+      for (const r of data) found.add(r.id);
+    }
+  };
+  await byColumn("employee_id", definedIds(scope.employeeIds));
+  await byColumn("vehicle_id", definedIds(scope.vehicleIds));
+  await byColumn("card_id", definedIds(scope.cardIds));
+  return [...found];
+}
+
+/**
  * Пересчёт после действия ДРУГОГО модуля — закрепления машины, переезда сотрудника,
  * импорта. «Выстрелил и забыл»: привязка производная, её отставание не повод отменять
  * то, что человек уже сделал, поэтому провал уходит в лог, а не наружу («Пересчитать»
- * догонит). Звать РОВНО ОДИН РАЗ на действие человека, а не на строку цикла.
+ * догонит). Звать РОВНО ОДИН РАЗ на действие человека, а не на строку цикла, и всегда
+ * с областью (`scope`) — см. `RecomputeScope`.
  *
  * ПОЧЕМУ СЕРВИСНЫЙ КЛИЕНТ ПО УМОЛЧАНИЮ. Закрепление меняет `fleet: edit`, переезд —
  * админ компании, импорт — `hr`/`fleet`. Права `fuel` у них может не быть, а update
@@ -123,11 +169,15 @@ export async function recomputeQuietly(
   tz: string,
   /** Откуда позвали — попадает в лог: «[fleet] fuel recompute…». */
   where: string,
-  opts: { client?: RecomputeClient } = {},
+  opts: { scope: RecomputeScope; client?: RecomputeClient },
 ): Promise<void> {
   try {
     const client = opts.client ?? (createAdminClient() as unknown as RecomputeClient);
-    const { failed } = await recomputeTransactions(orgId, tz, { client });
+    const ids = await scopedIds(client, orgId, opts.scope);
+    // Область пустая — пересчитывать нечего: ни одной заправки этого водителя,
+    // машины или карты в организации нет.
+    if (ids.length === 0) return;
+    const { failed } = await recomputeTransactions(orgId, tz, { ids, client });
     if (failed > 0) console.error(`[${where}] fuel recompute: failed rows`, failed);
   } catch (e) {
     console.error(`[${where}] fuel recompute:`, e);

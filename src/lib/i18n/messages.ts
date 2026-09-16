@@ -51,6 +51,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    locMoveCardsJournalWarn: "Umzug erledigt, aber die Kartenrückgabe steht nicht im Journal — prüf die Karten dieses Mitarbeiters.",
     fcNoteMoved: "Mitarbeiter umgezogen",
     fcNoRefuels: "Tankungen erscheinen, sobald eine Abrechnung geladen ist.",
     fuelSearchClear: "Suche löschen",
@@ -2370,6 +2371,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    locMoveCardsJournalWarn: "Переезд прошёл, но возврат карты не записан в журнал — проверь карты этого сотрудника.",
     fcNoteMoved: "Сотрудник переехал в другую локацию",
     fcNoRefuels: "Заправки появятся, когда загрузишь выписку.",
     fuelSearchClear: "Очистить поиск",
@@ -4689,6 +4691,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    locMoveCardsJournalWarn: "Mutarea s-a făcut, dar returnarea cardului nu este în jurnal — verifică cardurile acestui angajat.",
     fcNoteMoved: "Angajat mutat la altă locație",
     fcNoRefuels: "Alimentările apar după ce încarci un decont.",
     fuelSearchClear: "Șterge căutarea",
@@ -7008,6 +7011,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    locMoveCardsJournalWarn: "The move went through, but the card return is missing from the journal — check this employee's cards.",
     fcNoteMoved: "Employee moved to another location",
     fcNoRefuels: "Refuels appear once a statement is imported.",
     fuelSearchClear: "Clear search",
@@ -9327,6 +9331,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    locMoveCardsJournalWarn: "Taşınma yapıldı, ancak kart teslimi kayda geçmedi — bu çalışanın kartlarını kontrol et.",
     fcNoteMoved: "Çalışan başka lokasyona taşındı",
     fcNoRefuels: "Yakıt alımları, hesap dökümü yüklendikten sonra görünür.",
     fuelSearchClear: "Aramayı temizle",
@@ -11646,6 +11651,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    locMoveCardsJournalWarn: "Przeniesienie wykonane, ale zwrot karty nie trafił do dziennika — sprawdź karty tego pracownika.",
     fcNoteMoved: "Pracownik przeniesiony do innej lokalizacji",
     fcNoRefuels: "Tankowania pojawią się po wczytaniu zestawienia.",
     fuelSearchClear: "Wyczyść wyszukiwanie",

@@ -88,6 +88,13 @@ export async function syncVehicleAssignment(
   }
   // История записана — догоняем привязку заправок. Провал пересчёта саму смену
   // водителя не отменяет (см. recomputeQuietly): он только в логе.
-  if (opts.tz) await recomputeQuietly(orgId, opts.tz, "fleet");
+  // Область — ровно то, что могло измениться: заправки прежнего и нового водителя
+  // (у них меняется машина) и заправки самой машины. Полный проход по организации
+  // здесь не нужен и не разрешён: права `fuel` у сменившего закрепление может не быть.
+  if (opts.tz) {
+    await recomputeQuietly(orgId, opts.tz, "fleet", {
+      scope: { employeeIds: [current, newDriverId], vehicleIds: [vehicleId] },
+    });
+  }
   return true;
 }

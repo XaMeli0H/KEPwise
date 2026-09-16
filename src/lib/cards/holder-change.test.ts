@@ -53,6 +53,8 @@ describe("holderChangeHandovers", () => {
 describe("movedCardReturns", () => {
   const d = "2026-09-16";
   const note = "Сотрудник переехал";
+  /** Локации компании того, кто делает переезд. Чужая компания сюда не входит. */
+  const company = ["berlin", "leipzig"];
   const cards = [
     { id: "left", organization_id: "berlin", current_holder_id: "e1" },
     { id: "moved-with-him", organization_id: "leipzig", current_holder_id: "e1" },
@@ -61,14 +63,26 @@ describe("movedCardReturns", () => {
   ];
 
   it("возврат пишется только по картам ПОКИНУТОЙ локации и только этого человека", () => {
-    expect(movedCardReturns(cards, "e1", "leipzig", d, note)).toEqual([
+    expect(movedCardReturns(cards, "e1", "leipzig", d, note, company)).toEqual([
       { cardId: "left", orgId: "berlin", row: { action: "returned", employee_id: "e1", occurred_on: d, note } },
     ]);
   });
 
   it("переезд без карт в покинутой локации журнал не трогает", () => {
-    expect(movedCardReturns(cards, "e2", "berlin", d, note)).toEqual([]);
-    expect(movedCardReturns([], "e1", "leipzig", d, note)).toEqual([]);
+    expect(movedCardReturns(cards, "e2", "berlin", d, note, company)).toEqual([]);
+    expect(movedCardReturns([], "e1", "leipzig", d, note, company)).toEqual([]);
+  });
+
+  // Карта чужой компании: id сотрудника приходит от клиента, а RLS чтения карт стоит на
+  // member_org_ids() — она не ограничена одной компанией. Запись в чужую организацию идёт
+  // под сервисным ключом, поэтому список локаций своей компании — белый список, не украшение.
+  it("карта организации ВНЕ компании не попадает в журнал даже с тем же держателем", () => {
+    const foreign = [
+      { id: "foreign", organization_id: "other-company-org", current_holder_id: "e1" },
+      ...cards,
+    ];
+    expect(movedCardReturns(foreign, "e1", "leipzig", d, note, company).map((r) => r.orgId)).toEqual(["berlin"]);
+    expect(movedCardReturns(foreign, "e1", "leipzig", d, note, [])).toEqual([]);
   });
 });
 

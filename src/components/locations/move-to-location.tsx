@@ -34,6 +34,9 @@ export function MoveToLocation({
   const { t, tError, locale } = useI18n();
   const [target, setTarget] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Переезд прошёл, но возврат карты не попал в журнал: панель не закрываем, иначе
+  // человек уйдёт с мыслью «всё хорошо», а в истории карты останется дыра.
+  const [warning, setWarning] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const router = useRouter();
   const others = locations.filter((l) => l.id !== currentId);
@@ -72,6 +75,11 @@ export function MoveToLocation({
         </div>
         <p className="mt-3 text-xs text-muted-foreground">{t(kind === "vehicle" ? "locMoveVehicleHint" : "locMoveEmployeeHint")}</p>
         {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+        {warning && (
+          <p role="status" className="mt-2 text-sm text-warning">
+            {warning}
+          </p>
+        )}
         <div className="mt-3 flex flex-wrap gap-2">
           <select
             value={target}
@@ -92,10 +100,20 @@ export function MoveToLocation({
               if (!to) return;
               if (!window.confirm(tFormat(locale, "locMoveConfirm", { name, location: label(to) }))) return;
               setError(null);
+              setWarning(null);
               start(async () => {
                 try {
-                  if (kind === "vehicle") await moveVehicleToLocation(id, target);
-                  else await moveEmployeeToLocation(id, target);
+                  const res =
+                    kind === "vehicle"
+                      ? await moveVehicleToLocation(id, target)
+                      : await moveEmployeeToLocation(id, target);
+                  // Переезд состоялся; карты сняты, а записи о возврате нет — говорим об
+                  // этом и оставляем панель открытой (сам переезд уже не отменить).
+                  if (res?.cards_journal_unread || res?.cards_journal_missing) {
+                    setWarning(t("locMoveCardsJournalWarn"));
+                    router.refresh();
+                    return;
+                  }
                   router.replace(basePath);
                   router.refresh();
                 } catch (e) {

@@ -49,6 +49,12 @@ export type MovedCardReturn = { cardId: string; orgId: string; row: HolderHandov
  * журналу: без записи `returned` новые и пересчитанные заправки так и остаются за уехавшим,
  * чьё имя из чужой локации уже не читается, и строка выглядит как «водитель —», а не
  * «держатель неизвестен». Карты целевой локации едут с человеком и остаются за ним.
+ *
+ * `allowedOrgIds` — локации КОМПАНИИ того, кто делает переезд (белый список, не фильтр
+ * «на всякий случай»). Id сотрудника приходит от клиента, а RLS чтения карт стоит на
+ * `member_org_ids()` — она не ограничена одной компанией. Без этого списка админ компании
+ * А, оставшийся активным членом какой-нибудь локации компании Б, мог бы получить запись
+ * журнала и пересчёт в чужой компании под сервисным ключом, мимо её прав и биллинга.
  */
 export function movedCardReturns(
   cards: MovedCard[],
@@ -56,9 +62,16 @@ export function movedCardReturns(
   targetOrgId: string,
   date: string,
   note: string,
+  allowedOrgIds: string[],
 ): MovedCardReturn[] {
+  const allowed = new Set(allowedOrgIds);
   return cards
-    .filter((c) => c.current_holder_id === employeeId && c.organization_id !== targetOrgId)
+    .filter(
+      (c) =>
+        c.current_holder_id === employeeId &&
+        c.organization_id !== targetOrgId &&
+        allowed.has(c.organization_id),
+    )
     .map((c) => ({
       cardId: c.id,
       orgId: c.organization_id,

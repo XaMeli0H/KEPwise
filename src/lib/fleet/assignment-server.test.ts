@@ -89,11 +89,17 @@ describe("syncVehicleAssignment — свой код ошибки (FR4)", () => {
 
   // Спек § 5.1: машина заправки — производная от того, кто был за рулём. Смена
   // закрепления без пересчёта оставляет прошлые заправки за прежней машиной.
-  it("с поясом организации пересчитывает привязку заправок — один раз на смену", async () => {
+  // Область обязательна: полный проход читает всю таблицу заправок организации под
+  // сервисным ключом, а права `fuel` у сменившего закрепление может не быть вовсе.
+  // Поэтому проверяем не только «позвали один раз», но и ЧТО именно просили пересчитать:
+  // прежнего и нового водителя (у них меняется машина) и саму машину.
+  it("с поясом организации пересчитывает привязку заправок — один раз и только по затронутым", async () => {
     const ok = fakeSupabase({ open, closed: { data: [{ id: "row1" }], error: null }, inserted: { data: [{ id: "row2" }], error: null } });
     await syncVehicleAssignment(ok.client, "org", "veh", "e2", "u1", { tz: "Europe/Berlin" });
     expect(recompute).toHaveBeenCalledTimes(1);
-    expect(recompute).toHaveBeenCalledWith("org", "Europe/Berlin", "fleet");
+    expect(recompute).toHaveBeenCalledWith("org", "Europe/Berlin", "fleet", {
+      scope: { employeeIds: ["e1", "e2"], vehicleIds: ["veh"] },
+    });
   });
 
   it("без изменений и без пояса не пересчитывает", async () => {
