@@ -45,6 +45,17 @@ describe("resolveTransaction", () => {
     expect(r.resolution).toBe("resolved");
   });
 
+  // Заправка загружена, когда карты в реестре ещё не было: строка лежит как «карта
+  // неизвестна» с card_id = null. Карту завели позже (файлом или руками) — строка обязана
+  // перепривязаться. Вторая половина сценария (найти такую строку по номеру, а не по
+  // card_id) живёт в scopeQueries, см. recompute-diff.test.ts.
+  it("карта, заведённая позже, подбирает прежние строки «карта неизвестна»", () => {
+    const before = resolveTransaction(tx, { ...ctx, cards: [], handovers: [] });
+    expect(before).toMatchObject({ card_id: null, employee_id: null, vehicle_id: null, resolution: "no_card" });
+    const after = resolveTransaction(tx, ctx);
+    expect(after).toMatchObject({ card_id: "c1", employee_id: "ionescu", vehicle_id: "v2002", resolution: "resolved" });
+  });
+
   it("resolves holder at moment, vehicle, price", () => {
     expect(resolveTransaction(tx, ctx)).toEqual({
       card_id: "c1", employee_id: "ionescu", vehicle_id: "v2002", resolution: "resolved",

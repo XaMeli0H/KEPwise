@@ -35,3 +35,58 @@ export function chunk<T>(items: T[], size: number): T[][] {
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
 }
+
+/** Колонка `fuel_transactions`, по которой ищется область пересчёта. */
+export type ScopeColumn = "employee_id" | "vehicle_id" | "card_id" | "card_number_raw";
+
+/**
+ * Что изменилось у вызывающего — вход области пересчёта (`RecomputeScope` в
+ * `recompute-server.ts` это он же).
+ */
+export type ScopeInput = {
+  /** Держатели, чья привязка могла измениться: прежний и новый водитель. */
+  employeeIds?: (string | null | undefined)[];
+  vehicleIds?: (string | null | undefined)[];
+  cardIds?: (string | null | undefined)[];
+  /**
+   * Номера карт — заведённых и переименованных. Отдельное измерение, потому что по
+   * `card_id` такие строки не находятся: заправка, загруженная когда карты в реестре ещё
+   * не было, лежит с `card_id = null` («карта неизвестна»), и заведение карты не
+   * перепривязывало её никогда. Резолвер ищет карту по `card_number_raw` — ищем так же.
+   */
+  cardNumbers?: (string | null | undefined)[];
+};
+
+/**
+ * Обрезанные непустые значения без повторов, порядок — как пришёл. Обрезаем по краям и
+ * только по краям: внутри номера карты пробелы значащие («7008 4412 0001»).
+ */
+function cleanValues(xs?: (string | null | undefined)[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const x of xs ?? []) {
+    if (typeof x !== "string") continue;
+    const value = x.trim();
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    out.push(value);
+  }
+  return out;
+}
+
+/**
+ * Запросы, которыми собирается область пересчёта: по одному на измерение, пустые
+ * измерения выкинуты (пустой `in(...)` — это запрос впустую). Чистая часть, чтобы
+ * правило «что именно перепривязываем» проверялось тестом, а не только глазами.
+ */
+export function scopeQueries(scope: ScopeInput): { column: ScopeColumn; values: string[] }[] {
+  const dimensions: [ScopeColumn, (string | null | undefined)[] | undefined][] = [
+    ["employee_id", scope.employeeIds],
+    ["vehicle_id", scope.vehicleIds],
+    ["card_id", scope.cardIds],
+    ["card_number_raw", scope.cardNumbers],
+  ];
+  return dimensions
+    .map(([column, values]) => ({ column, values: cleanValues(values) }))
+    .filter((q) => q.values.length > 0);
+}

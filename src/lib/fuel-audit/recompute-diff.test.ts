@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunk, derivedChanged, toNumOrNull } from "./recompute-diff";
+import { chunk, derivedChanged, scopeQueries, toNumOrNull } from "./recompute-diff";
 import type { Resolved } from "./resolve";
 
 const fresh: Resolved = {
@@ -43,5 +43,32 @@ describe("chunk", () => {
   it("режет с хвостом и не создаёт пустых кусков", () => {
     expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
     expect(chunk([], 20)).toEqual([]);
+  });
+});
+
+describe("scopeQueries", () => {
+  it("пустая область — ни одного запроса", () => {
+    expect(scopeQueries({})).toEqual([]);
+    expect(scopeQueries({ employeeIds: [], cardNumbers: [null, undefined, "", "   "] })).toEqual([]);
+  });
+
+  // Дыра, которую закрывает это измерение: заправка, загруженная когда карты в реестре
+  // ещё не было, лежит с card_id = null, и по card_id её не найти — значит, заведение
+  // карты файлом не перепривязывало её никогда. Ищем по номеру, как сам резолвер.
+  it("номера карт ищутся по card_number_raw: обрезано по краям, без повторов", () => {
+    expect(scopeQueries({ cardNumbers: [" 482682 ", "482682", null, "", "7008 4412 0001"] })).toEqual([
+      { column: "card_number_raw", values: ["482682", "7008 4412 0001"] },
+    ]);
+  });
+
+  it("каждое измерение — свой запрос, порядок устойчив", () => {
+    const columns = scopeQueries({
+      employeeIds: ["e1", "e1"],
+      vehicleIds: ["v1"],
+      cardIds: ["c1"],
+      cardNumbers: ["482682"],
+    });
+    expect(columns.map((q) => q.column)).toEqual(["employee_id", "vehicle_id", "card_id", "card_number_raw"]);
+    expect(columns[0].values).toEqual(["e1"]);
   });
 });

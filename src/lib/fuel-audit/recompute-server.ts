@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { loadResolveContext } from "./query";
-import { chunk, derivedChanged, toNum, toNumOrNull } from "./recompute-diff";
+import { chunk, derivedChanged, scopeQueries, toNum, toNumOrNull, type ScopeInput } from "./recompute-diff";
 import { resolveTransaction, type ResolveInput } from "./resolve";
 import type { FuelTransactionResolution } from "@/types/database";
 
@@ -111,24 +111,17 @@ export async function recomputeTransactions(
  * дать любому с `fleet: edit` кнопку «перебери мне всё топливо». Полный проход остаётся
  * только за явной кнопкой «Пересчитать» (`recomputeAll`, право `fuel: edit`).
  */
-export type RecomputeScope = {
-  /** Держатели, чья привязка могла измениться: прежний и новый водитель. */
-  employeeIds?: (string | null | undefined)[];
-  vehicleIds?: (string | null | undefined)[];
-  cardIds?: (string | null | undefined)[];
-};
-
-const definedIds = (xs?: (string | null | undefined)[]) =>
-  [...new Set((xs ?? []).filter((x): x is string => typeof x === "string" && x.length > 0))];
+export type RecomputeScope = ScopeInput;
 
 /**
- * Id заправок организации, попадающих в область. Каждый запрос — со своей организацией и
- * со списком значений: чужую строку сюда не притащить даже сервисным ключом.
+ * Id заправок организации, попадающих в область. Что именно спрашивать — решает чистая
+ * `scopeQueries` (она же обрезает пробелы и отсеивает пустое); здесь только запросы.
+ * Каждый — со своей организацией и со списком значений: чужую строку сюда не притащить
+ * даже сервисным ключом.
  */
 async function scopedIds(client: RecomputeClient, orgId: string, scope: RecomputeScope): Promise<string[]> {
   const found = new Set<string>();
-  const byColumn = async (column: "employee_id" | "vehicle_id" | "card_id", values: string[]) => {
-    if (values.length === 0) return;
+  for (const { column, values } of scopeQueries(scope)) {
     for (const group of chunk(values, IDS_PER_QUERY)) {
       const { data, error } = await readAll<{ id: string }>((from, to) =>
         client.from("fuel_transactions").select("id")
@@ -138,10 +131,7 @@ async function scopedIds(client: RecomputeClient, orgId: string, scope: Recomput
       if (error) throw new Error(`fuel-audit recompute scope ${column}: ${error.message}`);
       for (const r of data) found.add(r.id);
     }
-  };
-  await byColumn("employee_id", definedIds(scope.employeeIds));
-  await byColumn("vehicle_id", definedIds(scope.vehicleIds));
-  await byColumn("card_id", definedIds(scope.cardIds));
+  }
   return [...found];
 }
 

@@ -464,9 +464,19 @@ async function ensureTours(
  * водители и машины сменившихся закреплений, карты с новыми строками журнала. Копим id,
  * а не пересчитываем на месте: файл меняет десятки строк, и пересчёт на каждую перебрал
  * бы таблицу заправок столько же раз. Пересчёт зовёт `importAll` — один раз в конце и
- * только по этим id (полный проход — за кнопкой «Пересчитать», см. RecomputeScope).
+ * только по этому (полный проход — за кнопкой «Пересчитать», см. RecomputeScope).
+ *
+ * `cardNumbers` — отдельное измерение, без него была дыра: заправки, загруженные когда
+ * карты в реестре ещё не было, лежат как «карта неизвестна» с `card_id = null`, и по
+ * `card_id` их не найти. Файл, заводящий карту, обязан отдать её НОМЕР — резолвер ищет
+ * карту именно по `card_number_raw`.
  */
-type FuelTouch = { employeeIds: Set<string>; vehicleIds: Set<string>; cardIds: Set<string> };
+type FuelTouch = {
+  employeeIds: Set<string>;
+  vehicleIds: Set<string>;
+  cardIds: Set<string>;
+  cardNumbers: Set<string>;
+};
 
 async function importVehiclesSection(
   supabase: Db,
@@ -672,6 +682,8 @@ async function importCardsSection(
   const taken = new Set(existing.map((c) => norm(c.card_number ?? "")));
   const holderOf = new Map(existing.map((c) => [c.id, c.current_holder_id]));
   const statusOf = new Map(existing.map((c) => [c.id, c.status]));
+  // Номер до правки: по нему область пересчёта находит прежние строки выписки.
+  const numberOf = new Map(existing.map((c) => [c.id, (c.card_number ?? "").trim()]));
   const seen = new Set<string>();
 
   /**
@@ -748,6 +760,15 @@ async function importCardsSection(
         out.updated = (out.updated ?? 0) + 1;
         out.created?.push({ id: r.record_id, label: number });
         if (r.status) statusOf.set(r.record_id, r.status);
+        // Номер — ключ, по которому строка выписки находит карту. Сменился файлом —
+        // перепривязать надо и строки старого номера, и строки нового (у последних карты
+        // сейчас может не быть вовсе).
+        const numberBefore = numberOf.get(r.record_id) ?? "";
+        if (numberBefore !== number) {
+          if (numberBefore) fuelTouch.cardNumbers.add(numberBefore);
+          fuelTouch.cardNumbers.add(number);
+          numberOf.set(r.record_id, number);
+        }
         // Снятие держателя статусом — тоже запись в журнале: пометка та же, что у кнопки.
         if (returnNoteKey && heldBefore) {
           const ok = await writeHandovers(r.record_id, number,
@@ -821,6 +842,9 @@ async function importCardsSection(
     }
     out.inserted++;
     out.created?.push({ id: inserted.id, label: number });
+    // Карта появилась только сейчас: её прежние заправки лежат как «карта неизвестна»
+    // (`card_id = null`) и по id не находятся — область берёт их по номеру.
+    fuelTouch.cardNumbers.add(number);
     if (holderId) {
       // Решение 14 (151): карта с держателем получает строку issued датой заведения — как в форме.
       // Без неё резолвер заправок не знает, с какого дня карта у водителя. Подписи нет: это
@@ -1192,7 +1216,12 @@ export async function importAll(
   const archive = { runId: await matchingRun(supabase, orgId, runId, payload), seq: seqCounter() };
   // Привязка заправок производна от закреплений и журнала передач (спек § 5.1).
   // Секции только копят, кого задели; пересчёт — один на файл, в конце.
-  const fuelTouch: FuelTouch = { employeeIds: new Set(), vehicleIds: new Set(), cardIds: new Set() };
+  const fuelTouch: FuelTouch = {
+    employeeIds: new Set(),
+    vehicleIds: new Set(),
+    cardIds: new Set(),
+    cardNumbers: new Set(),
+  };
 
   const denied = (rows: unknown[]): SectionSummary => ({
     inserted: 0,
@@ -1265,12 +1294,18 @@ export async function importAll(
   // догнать (спек § 5.1). Один раз на загрузку и обе причины сразу: колонка «Водитель»
   // без единой передачи карты раньше пересчёт не запускала, и прежние заправки
   // оставались за прежней машиной. Провал пересчёта загрузку не отменяет.
-  if (fuelTouch.employeeIds.size || fuelTouch.vehicleIds.size || fuelTouch.cardIds.size) {
+  if (
+    fuelTouch.employeeIds.size ||
+    fuelTouch.vehicleIds.size ||
+    fuelTouch.cardIds.size ||
+    fuelTouch.cardNumbers.size
+  ) {
     await recomputeQuietly(orgId, session.organization.timezone, "import", {
       scope: {
         employeeIds: [...fuelTouch.employeeIds],
         vehicleIds: [...fuelTouch.vehicleIds],
         cardIds: [...fuelTouch.cardIds],
+        cardNumbers: [...fuelTouch.cardNumbers],
       },
     });
   }

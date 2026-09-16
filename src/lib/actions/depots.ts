@@ -111,7 +111,14 @@ async function journalMovedCards(
     (org) => org !== targetId && allowedOrgIds.includes(org),
   );
   if (sourceOrgs.length === 0) return { written: 0, missing: 0 };
-  const { data: orgs } = await supabase.from("organizations").select("id, timezone").in("id", sourceOrgs);
+  const { data: orgs, error: orgsError } = await supabase
+    .from("organizations")
+    .select("id, timezone")
+    .in("id", sourceOrgs);
+  // Пояс не прочитался — дата возврата уйдёт по поясу активной (уже целевой) локации, и
+  // заметно это будет только в логе. Поэтому логируем, как соседние чтения: молча
+  // проглоченная ошибка здесь и была находкой ревью.
+  if (orgsError) console.error("[depots] source org timezone read:", orgsError.message);
   const fallbackTz = session.organization!.timezone;
   const tzOf = new Map(
     (orgs ?? []).map((o) => [o.id as string, ((o.timezone as string | null) ?? "") || fallbackTz]),
