@@ -12,12 +12,21 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { resolveLocale, t } from "@/lib/i18n/messages";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { periodFromSearch } from "@/lib/fuel-audit/period";
 import { getInvoice, getTransactions } from "@/lib/fuel-audit/query";
 import { reconcile, summarize } from "@/lib/fuel-audit/totals";
-import { matchesFilter, parseFilter, productFilter, transactionsHref, type TxFilter } from "@/lib/fuel-audit/filters";
+import {
+  matchesFilter,
+  matchesQuery,
+  parseFilter,
+  parseQuery,
+  productFilter,
+  QUERY_MAX,
+  transactionsHref,
+  type TxFilter,
+} from "@/lib/fuel-audit/filters";
 import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { PeriodPicker } from "@/components/fuel-audit/period-picker";
@@ -31,7 +40,7 @@ const PROVIDER = "hoyer";
 export default async function FuelTransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ preset?: string; anchor?: string; from?: string; to?: string; filter?: string }>;
+  searchParams: Promise<{ preset?: string; anchor?: string; from?: string; to?: string; filter?: string; q?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -43,6 +52,7 @@ export default async function FuelTransactionsPage({
   const sp = await searchParams;
   const period = periodFromSearch(sp, todayIn(tz));
   const filter = parseFilter(sp.filter);
+  const query = parseQuery(sp.q);
   const isInvoicePreset = period.preset === "invoice_1_15" || period.preset === "invoice_16_end";
 
   const [rows, invoice] = await Promise.all([
@@ -53,7 +63,11 @@ export default async function FuelTransactionsPage({
   ]);
   const totals = summarize(rows);
   const rec = reconcile(totals, invoice);
-  const visible = rows.filter((r) => matchesFilter(r, filter));
+  // Итоги считаются по ВСЕМУ периоду (totals выше), а список сужается чипом и поиском.
+  // Поэтому под поиском рядом со списком стоит «N из M»: иначе короткий список читается
+  // как весь период, и человек решает по неполным числам.
+  const inFilter = rows.filter((r) => matchesFilter(r, filter));
+  const visible = inFilter.filter((r) => matchesQuery(r, query));
   // Ни одной цены за период — «0,00 €» было бы неправдой: это не «ничего не потратили»,
   // а «посчитать не по чему». Ставим прочерк, причина и ссылка на цены — ниже.
   const allUnpriced = totals.count > 0 && totals.unpriced === totals.count;
@@ -118,7 +132,7 @@ export default async function FuelTransactionsPage({
         </Link>
       </div>
 
-      <PeriodPicker period={period} filter={filter} tz={tz} />
+      <PeriodPicker period={period} filter={filter} tz={tz} query={query} />
 
       {rows.length === 0 ? (
         // Пусто — это не «список закончился», а вопрос «а что теперь делать»: одно
@@ -257,12 +271,58 @@ export default async function FuelTransactionsPage({
 
       {rows.length > 0 && (
         <>
+          {/* Обычная форма GET, а не клиентский компонент: поиск живёт в адресе рядом с
+              периодом и фильтром, ссылкой делится, «назад» возвращает туда же — и всё это
+              работает без JS. Скрытые поля переносят период и чип: без них отправка формы
+              молча увезла бы человека на период по умолчанию. */}
+          <form action="/fuel/transactions" method="get" className="flex gap-2">
+            <input type="hidden" name="preset" value={period.preset} />
+            <input type="hidden" name="anchor" value={period.from} />
+            {period.preset === "custom" && (
+              <>
+                <input type="hidden" name="from" value={period.from} />
+                <input type="hidden" name="to" value={period.to} />
+              </>
+            )}
+            {filter !== "all" && <input type="hidden" name="filter" value={filter} />}
+            <input
+              type="search"
+              name="q"
+              defaultValue={query}
+              maxLength={QUERY_MAX}
+              placeholder={t(locale, "fuelSearchHint")}
+              aria-label={t(locale, "search")}
+              className="min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm"
+            />
+            <button
+              type="submit"
+              className="min-h-11 shrink-0 rounded-xl border border-border bg-card px-3 text-sm font-medium"
+            >
+              {t(locale, "search")}
+            </button>
+          </form>
+
+          {query && (
+            <p className="text-xs text-muted-foreground">
+              <span className="tabular-nums">
+                {tFormat(locale, "fuelSearchCount", {
+                  n: String(visible.length),
+                  m: String(inFilter.length),
+                })}
+              </span>
+              {" · "}
+              <Link href={transactionsHref(period, filter)} className="font-medium text-accent underline">
+                {t(locale, "fuelSearchClear")}
+              </Link>
+            </p>
+          )}
+
           {chips.length > 1 && (
             <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "fuelFilters")}>
               {chips.map((c) => (
                 <Link
                   key={c.value}
-                  href={transactionsHref(period, c.value)}
+                  href={transactionsHref(period, c.value, "/fuel/transactions", query)}
                   scroll={false}
                   aria-current={filter === c.value ? "page" : undefined}
                   className={chipClass(filter === c.value)}

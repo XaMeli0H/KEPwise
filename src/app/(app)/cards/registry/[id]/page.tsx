@@ -10,6 +10,7 @@ import { FC_HEALTH_KEY, FC_HEALTH_TONE, TONE_PILL, TONE_RAIL } from "@/lib/cards
 import { CardForm } from "@/components/cards/card-form";
 import Link from "next/link";
 import { CARD_FUEL_KEY, cardBadgeVisible } from "@/lib/cards/units";
+import { productUnitKey } from "@/lib/fuel-audit/labels";
 import { CardPinBox } from "@/components/cards/card-pin-box";
 import { CardStatusButtons } from "@/components/cards/card-status-buttons";
 
@@ -25,7 +26,7 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const data = await getCard(session.organization.id, id, today);
   if (!data) notFound();
-  const { card, handovers, pinAccess, hasPin, months, years } = data;
+  const { card, handovers, pinAccess, hasPin, refuels } = data;
   const tone = FC_HEALTH_TONE[card.health];
   const days = daysUntilExpiry(card.valid_until, today);
   const limitPct = card.metricsApply ? limitProgress(card.spentInMonth, card.monthly_limit_liters) : null;
@@ -79,45 +80,57 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
         {card.note && <p className="mt-1 text-xs text-muted-foreground">{card.note}</p>}
       </div>
 
+      {/* Заправки САМОЙ карты (спек § 7, экран 7). До выписок здесь стоял расход машины
+          держателя — подмена: она отвечала за машину, а спрашивают про карту. Строка ведёт
+          в карточку заправки: там цена, брутто по колонке и соседние заправки той же карты. */}
       <div className="rounded-2xl bg-card p-4 shadow-sm">
-        <p className="mb-2 text-sm font-medium">{t(locale, "fcHistory")}</p>
-        {months.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t(locale, "fcNoHistory")}</p>
-        ) : (
+        <p className="mb-2 text-sm font-medium">{t(locale, "fuelTransactionsTitle")}</p>
+        {refuels.length === 0 ? (
           <>
-            <ul className="divide-y divide-border">
-              {months.map((m) => (
-                <li key={m.month} className="flex items-center justify-between gap-3 py-2 text-sm">
-                  <span className="text-xs text-muted-foreground">{m.month}</span>
-                  <span className="tabular-nums">
-                    {formatNumber(m.liters, locale, 0)} {t(locale, unit.unit)}
-                    {m.lPer100 != null && (
-                      <span className="ml-2 text-xs text-muted-foreground">
-                        {formatNumber(m.lPer100, locale, 1)} {t(locale, unit.per100)}
-                      </span>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {years.length > 0 && (
-              <div className="mt-3 border-t border-border pt-2">
-                <p className="mb-1 text-xs text-muted-foreground">{t(locale, "fcByYear")}</p>
-                <ul className="space-y-1">
-                  {years.map((y) => (
-                    <li key={y.year} className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">{y.year}</span>
-                      <span className="font-medium tabular-nums">
-                        {formatNumber(y.liters, locale, 0)} {t(locale, unit.unit)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+            <p className="text-sm text-muted-foreground">{t(locale, "fcNoRefuels")}</p>
+            {canEdit && (
+              <Link
+                href="/fuel/transactions/import"
+                className="mt-2 inline-block text-sm font-medium text-accent underline"
+              >
+                {t(locale, "fuelStatementUpload")}
+              </Link>
             )}
           </>
+        ) : (
+          <ul className="divide-y divide-border">
+            {refuels.map((r) => (
+              <li key={r.id}>
+                <Link
+                  href={`/fuel/transactions/${r.id}`}
+                  className={`flex items-start justify-between gap-3 py-2 ${r.voided_at ? "opacity-60" : ""}`}
+                >
+                  <span className="min-w-0">
+                    <span className={`block text-sm tabular-nums ${r.voided_at ? "line-through" : ""}`}>
+                      {formatDateTime(r.occurred_at, tz, locale)}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {[r.station?.short_name || r.station?.name_raw, r.vehicle?.plate_number]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className={`block text-sm font-semibold tabular-nums ${r.voided_at ? "line-through" : ""}`}>
+                      {formatNumber(r.liters, locale, 1)} {t(locale, productUnitKey(r.product))}
+                    </span>
+                    {/* Без цены — не «ноль евро», а «ещё не посчитано». */}
+                    {r.net_amount == null ? (
+                      <span className="block text-xs text-warning">{t(locale, "fuelNoPrice")}</span>
+                    ) : (
+                      <span className="block text-xs tabular-nums">{formatNumber(r.net_amount, locale, 2)} €</span>
+                    )}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
         )}
-        <p className="mt-2 text-xs text-muted-foreground">{t(locale, "fcHistoryHint")}</p>
       </div>
 
       {/* Передачи делаются с реестра (меню «Передача карт»); отсюда — только

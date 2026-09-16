@@ -164,7 +164,7 @@ function OverrideForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (!vehicleId || !note.trim()) {
-          setError(t(vehicleId ? "fuelOverrideNoteRequired" : "fuelOverridePickVehicle"));
+          setError(t(vehicleId ? "fuelOverrideNoteRequired" : "pickVehicleTitle"));
           return;
         }
         save(vehicleId, note);
@@ -187,9 +187,9 @@ function OverrideForm({
           required
         >
           {/* Тот же ключ, что и у ошибки ниже: «выбери машину» — одна мысль, и в списке, и
-              в отказе. Заголовок выбора машины из автопарка (pickVehicleTitle) здесь не
-              нужен — он про свой экран. */}
-          <option value="">{t("fuelOverridePickVehicle")}</option>
+              в отказе. Ключ общий с выбором машины в автопарке (pickVehicleTitle): фраза
+              дословно та же, и два ключа под один текст расходятся при первой же правке. */}
+          <option value="">{t("pickVehicleTitle")}</option>
           {vehicles.map((v) => (
             <option key={v.id} value={v.id}>
               {v.plate_number} · № {v.fleet_number}

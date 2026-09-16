@@ -14,7 +14,6 @@ src/lib/assistant/execute.ts:leaves#1
 src/lib/assistant/execute.ts:repairs#1
 src/lib/assistant/execute.ts:repairs#2
 src/lib/cards/query.ts:fuel_card_handovers#1
-src/lib/cards/query.ts:fuel_entries#1
 src/lib/complaints/query.ts:complaints#1
 src/lib/fleet/handover-history.ts:vehicle_handovers#1
 src/lib/fleet/history.ts:repairs#1

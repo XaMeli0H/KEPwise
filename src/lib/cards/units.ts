@@ -7,7 +7,7 @@
 // электромобиля или AdBlue вообще — полосу лимита и норму не рисуем, иначе
 // «180 из 20 л · превышен» каждый месяц у карты AdBlue (прогулка 12.09).
 import { fuelUnitKeys, type FuelUnitKeys } from "@/lib/fuel/units";
-import type { FuelCardFuelType, VehicleFuelType } from "@/types/database";
+import type { FuelCardFuelType, FuelProduct, VehicleFuelType } from "@/types/database";
 
 export const CARD_FUEL_TYPES: FuelCardFuelType[] = ["diesel", "petrol", "electric", "adblue"];
 
@@ -36,6 +36,15 @@ export function cardMetricsApply(
   if (!cardFuel || cardFuel === "adblue") return false;
   if (!vehicleFuel) return true;
   return (cardFuel === "electric") === (vehicleFuel === "electric");
+}
+
+/**
+ * Продукт заправки, который считается «по этой карте» (151). Типы карты и продукта
+ * совпадают один в один, а литры разных продуктов не складываются (решение 1): дизель и
+ * AdBlue по одной карте — это два счётчика, а не один месячный расход.
+ */
+export function cardProduct(fuelType: FuelCardFuelType | null | undefined): FuelProduct {
+  return fuelType && CARD_FUEL_TYPES.includes(fuelType) ? (fuelType as FuelProduct) : "diesel";
 }
 
 /** Пометка нужна только там, где тип неочевиден: электро и AdBlue. Дизель — тишина. */

@@ -32,11 +32,14 @@ export function PeriodPicker({
   period,
   filter,
   tz,
+  query = "",
 }: {
   period: Period;
   filter: TxFilter;
   /** Пояс организации — даты периода календарные, показываем их без сдвига. */
   tz: string;
+  /** Поиск сохраняется при смене периода — как и фильтр. */
+  query?: string;
 }) {
   const { t, locale } = useI18n();
   const router = useRouter();
@@ -44,7 +47,7 @@ export function PeriodPicker({
 
   // Календарная дата («2026-09-01») без времени: полдень UTC, иначе пояс сдвинет её на сутки.
   const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, tz, locale);
-  const href = (p: Period) => transactionsHref(p, filter);
+  const href = (p: Period) => transactionsHref(p, filter, "/fuel/transactions", query);
   const go = (p: Period) => router.push(href(p));
 
   /** Клик по чипу: тот же якорь, другой пресет. «Свой» стартует с текущего диапазона. */

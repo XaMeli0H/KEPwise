@@ -33,6 +33,46 @@ export function filterProduct(filter: TxFilter): FuelProduct | null {
   return filter.startsWith("product:") ? (filter.slice("product:".length) as FuelProduct) : null;
 }
 
+/** Длиннее поиск не бывает: дальше это уже не поиск, а мусор в адресе. */
+export const QUERY_MAX = 60;
+
+/**
+ * Поиск из адреса: без пробелов по краям, в нижнем регистре, обрезанный по длине.
+ * Пустая строка — «искать нечего», а не «ничего не найдено».
+ */
+export function parseQuery(raw: string | null | undefined): string {
+  return typeof raw === "string" ? raw.trim().slice(0, QUERY_MAX).toLowerCase() : "";
+}
+
+export type SearchableRow = Pick<FuelTransaction, "card_number_raw" | "card_label_raw"> & {
+  station: { short_name: string; name_raw: string } | null;
+  vehicle: { fleet_number: string; plate_number: string } | null;
+  employee: { full_name: string } | null;
+};
+
+/**
+ * Совпадение строки с поиском (спек § 7, экран 1). Ищем по тому, чем человек называет
+ * заправку вслух: номер и метка карты, водитель, номер в парке и госномер машины,
+ * короткое и полное имя станции. Подстрока без учёта регистра — фамилию и «B-KE 1234»
+ * набирают по куску, а не целиком.
+ *
+ * Фильтрует УЖЕ полученные строки периода — нового запроса нет: итоги остаются за весь
+ * период, и поиск не должен их менять (иначе «нетто» под поиском стало бы неправдой).
+ */
+export function matchesQuery(row: SearchableRow, query: string): boolean {
+  if (!query) return true;
+  const fields = [
+    row.card_number_raw,
+    row.card_label_raw,
+    row.employee?.full_name,
+    row.vehicle?.fleet_number,
+    row.vehicle?.plate_number,
+    row.station?.short_name,
+    row.station?.name_raw,
+  ];
+  return fields.some((f) => typeof f === "string" && f.trim().toLowerCase().includes(query));
+}
+
 export type FilterableRow = Pick<FuelTransaction, "product" | "resolution" | "voided_at">;
 
 export function matchesFilter(row: FilterableRow, filter: TxFilter): boolean {
@@ -44,14 +84,18 @@ export function matchesFilter(row: FilterableRow, filter: TxFilter): boolean {
 }
 
 /**
- * Адрес списка с периодом и фильтром. `anchor` — первый день периода: по нему
+ * Адрес списка с периодом, фильтром и поиском. `anchor` — первый день периода: по нему
  * `periodFromSearch` восстанавливает тот же период (у «свой» дополнительно from/to).
- * Фильтр «все» в адрес не пишем — короткая ссылка для обычного случая.
+ * Фильтр «все» и пустой поиск в адрес не пишем — короткая ссылка для обычного случая.
+ *
+ * Поиск живёт в адресе наравне с периодом и фильтром: иначе чип или стрелка периода
+ * молча сбрасывали бы его, и человек видел бы другой список, не поняв почему.
  */
 export function transactionsHref(
   period: Period,
   filter: TxFilter = "all",
   basePath = "/fuel/transactions",
+  query = "",
 ): string {
   const params = new URLSearchParams({ preset: period.preset, anchor: period.from });
   if (period.preset === "custom") {
@@ -59,5 +103,7 @@ export function transactionsHref(
     params.set("to", period.to);
   }
   if (filter !== "all") params.set("filter", filter);
+  const q = parseQuery(query);
+  if (q) params.set("q", q);
   return `${basePath}?${params}`;
 }
