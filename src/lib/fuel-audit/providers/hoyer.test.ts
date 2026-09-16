@@ -63,11 +63,35 @@ describe("parseHoyerXlsx", () => {
 
   it("rounds Menge/Betrag half away from zero to two decimals", async () => {
     const r = [...ROW];
-    r[3] = "46.345"; // → 46.35 (не 46.34, как дал бы Math.round(x*100)/100 из-за двоичного округления)
-    r[5] = 100.005; // → 100.01
+    // Дробь — запятой, как в немецком экспорте: → 46.35 (не 46.34, как дал бы
+    // Math.round(x*100)/100 из-за двоичного округления). Точка перед тремя цифрами
+    // означает разряды, см. тест ниже.
+    r[3] = "46,345";
+    r[5] = 100.005; // числовая ячейка → 100.01
     const res = await parseHoyerXlsx(await xlsx([r]));
     expect(res.rows[0].liters).toBe(46.35);
     expect(res.rows[0].pumpAmountGross).toBe(100.01);
+  });
+
+  // «1.234» через roundCents становилось 1,23 — ошибка в тысячу раз ровно в той сумме,
+  // ради сверки которой экран и сделан.
+  it("reads a dot-grouped integer from a TEXT cell as thousands, not as decimals", async () => {
+    const r = [...ROW];
+    r[3] = "1.234";
+    r[5] = "1.234.567";
+    const res = await parseHoyerXlsx(await xlsx([r]));
+    expect(res.errors).toEqual([]);
+    expect(res.rows[0].liters).toBe(1234);
+    expect(res.rows[0].pumpAmountGross).toBe(1234567);
+  });
+
+  it("a plain decimal point with fewer than three digits stays a decimal", async () => {
+    const r = [...ROW];
+    r[3] = "1.23";
+    r[5] = "1.23";
+    const res = await parseHoyerXlsx(await xlsx([r]));
+    expect(res.rows[0].liters).toBe(1.23);
+    expect(res.rows[0].pumpAmountGross).toBe(1.23);
   });
 
   // Портал Hoyer выгружает Menge и Betrag и текстом, по-немецки. Раньше такая строка

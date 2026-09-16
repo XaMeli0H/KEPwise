@@ -269,7 +269,10 @@ export default async function FuelTransactionsPage({
         </section>
       )}
 
-      {rows.length > 0 && (
+      {/* Поиск показываем и когда период пуст, но поиск в адресе есть: иначе человек,
+          пришедший по ссылке с `q` на пустой период, видит пустоту без поля и без
+          «Очистить» — выйти можно только сменой периода. */}
+      {(rows.length > 0 || query) && (
         <>
           {/* Обычная форма GET, а не клиентский компонент: поиск живёт в адресе рядом с
               периодом и фильтром, ссылкой делится, «назад» возвращает туда же — и всё это
@@ -316,7 +319,11 @@ export default async function FuelTransactionsPage({
               </Link>
             </p>
           )}
+        </>
+      )}
 
+      {rows.length > 0 && (
+        <>
           {chips.length > 1 && (
             <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "fuelFilters")}>
               {chips.map((c) => (

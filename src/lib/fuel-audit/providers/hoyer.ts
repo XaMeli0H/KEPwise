@@ -88,8 +88,20 @@ function amountCell(v: ExcelJS.CellValue): number | null {
   }
   const text = cell(v);
   if (text === "") return null;
+  // «1.234», «1.234.567» — целое с разрядными точками и без дробной части. roundCents
+  // прочитал бы его как 1,23 € — молчаливая ошибка в тысячу раз ровно в той сумме, ради
+  // сверки которой экран и сделан. Дробной запятой здесь нет, поэтому разряды однозначны.
+  if (DOT_GROUPED_INTEGER.test(text)) return parseAmountText(text);
   return roundCents(text) ?? parseAmountText(text);
 }
+
+/**
+ * Целое с разрядными точками: «1.234», «1.234.567». Немецкий экспорт Hoyer пишет дробь
+ * запятой, поэтому точка перед тремя цифрами — разряд, а не десятые. Обратная сторона
+ * решения: текстовое «46.345» теперь читается как 46 345, а не как 46,345 — количество с
+ * тремя знаками портал отдаёт числом или через запятую («46,345»).
+ */
+const DOT_GROUPED_INTEGER = /^\d{1,3}(?:\.\d{3})+$/;
 
 export async function parseHoyerXlsx(buffer: ArrayBuffer | Buffer): Promise<ParsedStatement> {
   const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);

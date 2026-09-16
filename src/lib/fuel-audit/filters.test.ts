@@ -89,6 +89,14 @@ describe("matchesQuery", () => {
     expect(matchesQuery(searchable(), "popescu")).toBe(false);
   });
 
+  // Номер карты в базе с пробелами, а набирают его слитно; то же у госномера.
+  it("пробелы внутри значения не мешают: «70084412» и «B-KE1234» находят", () => {
+    expect(matchesQuery(searchable(), "70084412")).toBe(true);
+    expect(matchesQuery(searchable({ vehicle: { fleet_number: "12", plate_number: "B-KE 1234" } }), "B-KE1234")).toBe(true);
+    expect(matchesQuery(searchable(), "kurier2")).toBe(true);
+    expect(matchesQuery(searchable(), "70084413")).toBe(false);
+  });
+
   it("пустые поля строки не ломают поиск", () => {
     const bare = searchable({ employee: null, vehicle: null, station: null, card_label_raw: "" });
     expect(matchesQuery(bare, "4412")).toBe(true);

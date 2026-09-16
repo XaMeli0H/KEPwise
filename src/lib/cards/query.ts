@@ -46,7 +46,7 @@ export async function getCards(
   const supabase = await createClient();
   const selected = month ?? today.slice(0, 7);
   const bounds = monthBounds(selected);
-  const [{ data: cards }, { data: employees }, { data: vehicles }, fuel, spent] = await Promise.all([
+  const [{ data: cards }, { data: employees }, { data: vehicles }, fuel, spent, txMonths] = await Promise.all([
     supabase
       .from("fuel_cards")
       .select("*")
@@ -79,9 +79,22 @@ export async function getCards(
         .order("id")
         .range(from, to),
     ),
+    // Месяцы, за которые есть заправки: переключатель месяцев обязан их предлагать.
+    // Иначе месяц с заправками, но без строки месячного учёта, выбрать нельзя — а
+    // показанные за месяц литры теперь берутся именно из заправок. Колонка одна и
+    // короткая; страницами, как любая растущая таблица.
+    readAll<{ occurred_local: string }>((from, to) =>
+      supabase
+        .from("fuel_transactions")
+        .select("occurred_local")
+        .eq("organization_id", orgId)
+        .order("occurred_local")
+        .range(from, to),
+    ),
   ]);
   // Неполный список занизил бы счётчик лимита — молчать нельзя.
   if (spent.error) console.error("[cards] month refuels:", spent.error.message);
+  if (txMonths.error) console.error("[cards] refuel months:", txMonths.error.message);
   const names = new Map((employees ?? []).map((e) => [e.id as string, e.full_name as string]));
   // Карта у водителя, а расход считается по машине — связываем через закрепление.
   const vehicleByDriver = new Map(
@@ -91,7 +104,12 @@ export async function getCards(
   );
   // Текущий месяц всегда в списке, даже если заправок ещё нет: именно с него
   // начинается новый лимит, и его пустая полоса — валидное состояние.
-  const months = [...new Set([today.slice(0, 7), selected, ...fuel.months])].sort().reverse();
+  // Список месяцев — объединение двух источников: месячный учёт по машинам и сами
+  // заправки. Один без другого врёт: у месяца бывают заправки без строки учёта.
+  const refuelMonths = [...new Set(txMonths.data.map((r) => r.occurred_local.slice(0, 7)))];
+  const months = [...new Set([today.slice(0, 7), selected, ...fuel.months, ...refuelMonths])]
+    .sort()
+    .reverse();
   // Литры по карте и продукту: дизель и AdBlue по одной карте не складываются (решение 1).
   const spentByCard = new Map<string, Map<string, number>>();
   for (const r of spent.data) {

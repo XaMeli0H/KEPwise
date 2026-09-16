@@ -51,16 +51,26 @@ export type SearchableRow = Pick<FuelTransaction, "card_number_raw" | "card_labe
 };
 
 /**
+ * Пробелы внутри значения для сравнения убираем с ОБЕИХ сторон: номер карты живёт в базе
+ * как «7008 4412 0001», а набирают его слитно — «70084412»; то же у госномера
+ * («B-KE1234» против «B-KE 1234»). Показываем при этом исходное значение, не сжатое.
+ */
+function squash(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, "");
+}
+
+/**
  * Совпадение строки с поиском (спек § 7, экран 1). Ищем по тому, чем человек называет
  * заправку вслух: номер и метка карты, водитель, номер в парке и госномер машины,
- * короткое и полное имя станции. Подстрока без учёта регистра — фамилию и «B-KE 1234»
- * набирают по куску, а не целиком.
+ * короткое и полное имя станции. Подстрока без учёта регистра и без учёта пробелов —
+ * фамилию и «B-KE 1234» набирают по куску, а не целиком.
  *
  * Фильтрует УЖЕ полученные строки периода — нового запроса нет: итоги остаются за весь
  * период, и поиск не должен их менять (иначе «нетто» под поиском стало бы неправдой).
  */
 export function matchesQuery(row: SearchableRow, query: string): boolean {
-  if (!query) return true;
+  const needle = squash(query);
+  if (!needle) return true;
   const fields = [
     row.card_number_raw,
     row.card_label_raw,
@@ -70,7 +80,7 @@ export function matchesQuery(row: SearchableRow, query: string): boolean {
     row.station?.short_name,
     row.station?.name_raw,
   ];
-  return fields.some((f) => typeof f === "string" && f.trim().toLowerCase().includes(query));
+  return fields.some((f) => typeof f === "string" && squash(f).includes(needle));
 }
 
 export type FilterableRow = Pick<FuelTransaction, "product" | "resolution" | "voided_at">;

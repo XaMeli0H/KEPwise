@@ -1565,7 +1565,12 @@ async function main() {
         .eq("is_archived", false)
         .not("assigned_employee_id", "is", null);
       const vehicleOf = new Map((driven ?? []).map((v) => [v.assigned_employee_id as string, v.id as string]));
-      const dayStr = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+      // Дата в поясе фирмы, а не в UTC: ночью по Берлину toISOString() даёт вчерашнее
+      // число (правило проекта — todayIn(tz)). «sv-SE» печатает ровно «ГГГГ-ММ-ДД».
+      const dayStr = (n: number) =>
+        new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(
+          new Date(Date.now() + n * 86400000),
+        );
 
       const { data: stations, error: stationsErr } = await supabase
         .from("fuel_stations")
