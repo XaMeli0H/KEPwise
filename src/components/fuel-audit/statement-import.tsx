@@ -47,7 +47,12 @@ export function StatementImport({
   const [plan, setPlan] = useState<PreviewPlan | null>(null);
   const [shortNames, setShortNames] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ rowsNew: number; rowsKnown: number } | null>(null);
+  const [done, setDone] = useState<{
+    rowsNew: number;
+    rowsKnown: number;
+    archived: boolean;
+    recomputed: boolean;
+  } | null>(null);
   const [pending, run] = useGuardedSubmit();
 
   // Файл больше потолка — считаем на месте, а не держим в state: иначе сообщение о размере
@@ -103,7 +108,7 @@ export function StatementImport({
           setError(tError(r.error));
           return;
         }
-        setDone({ rowsNew: r.rowsNew, rowsKnown: r.rowsKnown });
+        setDone({ rowsNew: r.rowsNew, rowsKnown: r.rowsKnown, archived: r.archived, recomputed: r.recomputed });
         setPlan(null);
         setShortNames({});
         // Файл снимаем: следующий шаг человека — другая выписка, а тот же файл теперь
@@ -149,10 +154,26 @@ export function StatementImport({
       )}
 
       {done && (
-        <p role="status" className="rounded-2xl bg-success/10 p-3 text-sm">
-          <AppIcon name="ok" className="mr-1.5 inline size-4 -translate-y-px text-success" />
-          {interpolate(t("fuelStatementDone"), { new: done.rowsNew, known: done.rowsKnown })}
-        </p>
+        <div role="status" className="space-y-1 rounded-2xl bg-success/10 p-3 text-sm">
+          <p>
+            <AppIcon name="ok" className="mr-1.5 inline size-4 -translate-y-px text-success" />
+            {interpolate(t("fuelStatementDone"), { new: done.rowsNew, known: done.rowsKnown })}
+          </p>
+          {/* Загрузка состоялась, но не полностью: молчать об этом нельзя — без исходника
+              нет отката, а без пересчёта часть строк осталась без привязки и цены. */}
+          {!done.archived && (
+            <p className="text-xs text-warning">
+              <AppIcon name="warn" className="mr-1 inline size-3.5 -translate-y-px" />
+              {t("fuelStatementNotArchived")}
+            </p>
+          )}
+          {!done.recomputed && (
+            <p className="text-xs text-warning">
+              <AppIcon name="warn" className="mr-1 inline size-3.5 -translate-y-px" />
+              {t("fuelRecomputePartial")}
+            </p>
+          )}
+        </div>
       )}
 
       {plan && (
@@ -247,35 +268,47 @@ export function StatementImport({
               <ul className="space-y-2">
                 {/* Короткое имя даётся здесь же: в списках заправок станция «Großbeeren»
                     читается, а полное имя из файла — нет. Пустое поле допустимо. */}
-                {plan.newStations.map((s) => (
+                {plan.newStations.map((s, i) => (
                   <li key={s}>
-                    <label className="block space-y-1">
-                      <span className="block text-xs leading-snug text-muted-foreground">{s}</span>
-                      <Input
-                        value={shortNames[s] ?? ""}
-                        onChange={(e) => setShortNames((prev) => ({ ...prev, [s]: e.target.value }))}
-                        placeholder={t("fuelStatementShortName")}
-                        maxLength={40}
-                      />
+                    <label
+                      htmlFor={`${uid}-station-${i}`}
+                      className="block text-xs leading-snug text-muted-foreground"
+                    >
+                      {s}
                     </label>
+                    <Input
+                      id={`${uid}-station-${i}`}
+                      className="mt-1"
+                      value={shortNames[s] ?? ""}
+                      onChange={(e) => setShortNames((prev) => ({ ...prev, [s]: e.target.value }))}
+                      placeholder={t("fuelStatementShortName")}
+                      maxLength={40}
+                    />
                   </li>
                 ))}
               </ul>
             </Section>
           )}
 
-          <div className="flex gap-2 border-t border-border pt-3">
-            <Button
-              onClick={load}
-              disabled={pending || plan.rowsNew === 0}
-              loading={pending}
-              className="flex-1"
-            >
-              {t("fuelStatementImport")}
-            </Button>
-            <Button variant="secondary" onClick={check} disabled={pending} className="shrink-0">
-              {t("fuelStatementPreview")}
-            </Button>
+          <div className="border-t border-border pt-3">
+            {/* Ноль новых строк — кнопка не просто серая: человек должен прочитать причину,
+                иначе он решит, что сломалась загрузка, и понесёт файл ещё раз. */}
+            {plan.rowsNew === 0 && (
+              <p className="mb-2 text-sm text-muted-foreground">{t("fuelStatementNothingNew")}</p>
+            )}
+            <div className="flex gap-2">
+              <Button
+                onClick={load}
+                disabled={pending || plan.rowsNew === 0}
+                loading={pending}
+                className="flex-1"
+              >
+                {t("fuelStatementImport")}
+              </Button>
+              <Button variant="secondary" onClick={check} disabled={pending} className="shrink-0">
+                {t("fuelStatementPreview")}
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -287,17 +320,18 @@ export function StatementImport({
     // её на сутки: у даты без времени `new Date` берёт полночь UTC.
     return formatDate(`${iso}T12:00:00Z`, tz, locale);
   }
+}
 
-  function CardLabel({ card }: { card: PlanCard }) {
-    return (
-      <span className="min-w-0">
-        <span className="font-medium tabular-nums">{card.cardNumber}</span>
-        {card.label && <span className="text-muted-foreground"> · {card.label}</span>}
-        <span className="text-muted-foreground"> · </span>
-        <span className="tabular-nums text-muted-foreground">{card.count}</span>
-      </span>
-    );
-  }
+/** Номер карты, метка из файла и сколько её строк. Вне компонента: замыкание ей не нужно. */
+function CardLabel({ card }: { card: PlanCard }) {
+  return (
+    <span className="min-w-0">
+      <span className="font-medium tabular-nums">{card.cardNumber}</span>
+      {card.label && <span className="text-muted-foreground"> · {card.label}</span>}
+      <span className="text-muted-foreground"> · </span>
+      <span className="tabular-nums text-muted-foreground">{card.count}</span>
+    </span>
+  );
 }
 
 function Pair({ label, children }: { label: string; children: React.ReactNode }) {

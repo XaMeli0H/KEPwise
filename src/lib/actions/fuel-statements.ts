@@ -105,7 +105,9 @@ async function buildPlan(orgId: string, parsed: ParsedStatement): Promise<Import
   return planImport(parsed, new Set(keys.data.map((k) => k.tx_key)), cards.data, new Set(stations.data.map((s) => s.name_raw)));
 }
 
-export type PreviewPlan = Omit<ImportPlan, "newRows"> & { rowsNew: number; fileSha256: string };
+// Без fileSha256: отпечаток файла клиенту не нужен (загрузку он повторяет тем же файлом),
+// а в payload страницы это лишний след содержимого чужой выписки.
+export type PreviewPlan = Omit<ImportPlan, "newRows"> & { rowsNew: number };
 
 export async function previewStatement(
   form: FormData,
@@ -128,7 +130,7 @@ export async function previewStatement(
   const full = await buildPlan(orgId, parsed);
   if (!full) return { ok: false, error: "error" };
   const { newRows, ...plan } = full;
-  return { ok: true, plan: { ...plan, rowsNew: newRows.length, fileSha256: file.sha } };
+  return { ok: true, plan: { ...plan, rowsNew: newRows.length } };
 }
 
 export type ImportResult =

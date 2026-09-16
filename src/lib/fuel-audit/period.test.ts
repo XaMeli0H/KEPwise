@@ -1,5 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { invoicePeriodFor, previousPeriod, resolvePeriod, sameLastYear, periodFromSearch, isIsoDate } from "./period";
+import { invoicePeriodFor, nextPeriod, previousPeriod, resolvePeriod, sameLastYear, periodFromSearch, isIsoDate } from "./period";
+
+describe("nextPeriod", () => {
+  it("половинки счёта чередуются внутри месяца", () => {
+    expect(nextPeriod(resolvePeriod("invoice_1_15", "2026-08-03"))).toEqual({ from: "2026-08-16", to: "2026-08-31", preset: "invoice_16_end" });
+    expect(nextPeriod(resolvePeriod("invoice_16_end", "2026-08-20"))).toEqual({ from: "2026-09-01", to: "2026-09-15", preset: "invoice_1_15" });
+  });
+
+  it("invoice_16_end пересекает границу года", () => {
+    expect(nextPeriod(resolvePeriod("invoice_16_end", "2026-12-20"))).toEqual({ from: "2027-01-01", to: "2027-01-15", preset: "invoice_1_15" });
+  });
+
+  it("месяц, квартал и год идут следом за `to`", () => {
+    expect(nextPeriod(resolvePeriod("month", "2026-12-10"))).toEqual({ from: "2027-01-01", to: "2027-01-31", preset: "month" });
+    expect(nextPeriod(resolvePeriod("quarter", "2026-08-10"))).toEqual({ from: "2026-10-01", to: "2026-12-31", preset: "quarter" });
+    expect(nextPeriod(resolvePeriod("year", "2026-08-10"))).toEqual({ from: "2027-01-01", to: "2027-12-31", preset: "year" });
+  });
+
+  it("свой период сохраняет длину и обратим через previousPeriod", () => {
+    const custom = resolvePeriod("custom", "x", { from: "2026-08-10", to: "2026-08-19" });
+    expect(nextPeriod(custom)).toEqual({ from: "2026-08-20", to: "2026-08-29", preset: "custom" });
+    expect(previousPeriod(nextPeriod(custom))).toEqual(custom);
+  });
+
+  it("шаг вперёд и назад возвращает туда же", () => {
+    for (const preset of ["invoice_1_15", "invoice_16_end", "month", "quarter", "year"] as const) {
+      const p = resolvePeriod(preset, "2026-08-20");
+      expect(previousPeriod(nextPeriod(p)), preset).toEqual(p);
+    }
+  });
+});
 
 describe("invoicePeriodFor", () => {
   it("splits at the 15th", () => {

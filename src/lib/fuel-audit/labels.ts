@@ -2,7 +2,7 @@
 // Переиспользуем существующие ключи названий продуктов (те же, что у топливных
 // карт, src/lib/cards/units.ts) и единиц (src/lib/fuel/units.ts): «other» у
 // карт и машин не бывает, поэтому для него единственный новый ключ.
-import type { FuelProduct } from "@/types/database";
+import type { FuelProduct, FuelTransactionResolution } from "@/types/database";
 
 const PRODUCT_LABEL_KEY: Record<FuelProduct, string> = {
   diesel: "fuelDiesel",
@@ -19,6 +19,22 @@ export function productLabelKey(p: FuelProduct): string {
 /** Электро считается в кВт·ч, всё остальное — в литрах (короткая форма, «121 л»). */
 export function productUnitKey(p: FuelProduct): string {
   return p === "electric" ? "fuelKwh" : "fuelLitersUnit";
+}
+
+/**
+ * Чип привязки. У `resolved` чипа нет: обычная строка ничего не объясняет, а чип
+ * «всё хорошо» на каждой строке списка превращается в шум и прячет проблемные.
+ */
+const RESOLUTION_KEY: Record<FuelTransactionResolution, string | null> = {
+  resolved: null,
+  no_card: "fuelResolutionNoCard",
+  no_holder: "fuelResolutionNoHolder",
+  no_vehicle: "fuelResolutionNoVehicle",
+  override: "fuelResolutionOverride",
+};
+
+export function resolutionLabelKey(r: FuelTransactionResolution): string | null {
+  return RESOLUTION_KEY[r];
 }
 
 /**

@@ -58,6 +58,19 @@ export function previousPeriod(p: Period): Period {
   }
 }
 
+/** Зеркало previousPeriod: половинки счёта чередуются внутри месяца, остальное — следом за `to`. */
+export function nextPeriod(p: Period): Period {
+  const [y, m] = parts(p.from);
+  switch (p.preset) {
+    case "invoice_1_15": return { from: ymd(y, m, 16), to: ymd(y, m, daysInMonth(y, m)), preset: "invoice_16_end" };
+    case "invoice_16_end": { const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1; return { from: ymd(ny, nm, 1), to: ymd(ny, nm, 15), preset: "invoice_1_15" }; }
+    case "month": return resolvePeriod("month", addDays(p.to, 1));
+    case "quarter": return resolvePeriod("quarter", addDays(p.to, 1));
+    case "year": return resolvePeriod("year", addDays(p.to, 1));
+    case "custom": { const len = daysBetween(p.from, p.to) + 1; return { from: addDays(p.to, 1), to: addDays(p.to, len), preset: "custom" }; }
+  }
+}
+
 export function sameLastYear(p: Period): Period {
   const [y, m, d] = parts(p.from);
   const from = ymd(y - 1, m, Math.min(d, daysInMonth(y - 1, m)));

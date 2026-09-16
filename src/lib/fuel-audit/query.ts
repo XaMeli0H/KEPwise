@@ -5,6 +5,8 @@
 // Встраиваем по имени ключа.
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
+import { authorNames } from "@/lib/auth/authors";
+import { compareFleetNumbers } from "@/lib/fleet/sort";
 import type { Period } from "./period";
 import type { ResolveContext } from "./resolve";
 import { toNum, toNumOrNull } from "./recompute-diff";
@@ -17,6 +19,15 @@ const TX_COLUMNS =
   "station:fuel_stations!fuel_transactions_station_id_fkey(short_name, name_raw), " +
   "vehicle:vehicles!fuel_transactions_vehicle_id_fkey(fleet_number, plate_number), " +
   "employee:employees!fuel_transactions_employee_id_fkey(full_name)";
+
+/**
+ * Карточке заправки нужны ещё авторы правок и период цены, по которой посчитано нетто;
+ * в список эти колонки не тянем. Период берём из самой цены, а не из половинки месяца:
+ * цену заводят и на месяц, и на произвольный отрезок — придуманный период был бы ложью.
+ */
+const TX_CARD_COLUMNS =
+  `${TX_COLUMNS}, voided_by, override_by, override_at, ` +
+  "price:fuel_prices!fuel_transactions_price_id_fkey(valid_from, valid_to)";
 
 export type TransactionListRow = Pick<
   FuelTransaction,
@@ -75,19 +86,31 @@ export async function getTransactions(orgId: string, period: Period): Promise<Tr
   return data.map(normalizeTx);
 }
 
-export async function getTransactionCard(
-  orgId: string,
-  id: string,
-): Promise<{ tx: TransactionListRow; neighbours: TransactionListRow[]; handoverOnDay: boolean } | null> {
+export type TransactionCardRow = TransactionListRow &
+  Pick<FuelTransaction, "voided_by" | "override_by" | "override_at"> & {
+    price: { valid_from: string; valid_to: string } | null;
+  };
+
+export type TransactionCard = {
+  tx: TransactionCardRow;
+  neighbours: TransactionListRow[];
+  handoverOnDay: boolean;
+  /** Имена авторов аннулирования и ручной привязки: «кто» без второго запроса на странице. */
+  voidedByName: string | null;
+  overrideByName: string | null;
+};
+
+export async function getTransactionCard(orgId: string, id: string): Promise<TransactionCard | null> {
   // Мусорный id из адреса — «не найдено», а не ошибка PostgREST (22P02) и падение страницы.
   if (!UUID_RE.test(id)) return null;
   const supabase = await createClient();
   // Дженерик не пишем у maybeSingle: сторож unbounded-select узнаёт границу по `maybeSingle(`.
-  const { data: raw, error } = await supabase.from("fuel_transactions").select(TX_COLUMNS)
+  const { data: raw, error } = await supabase.from("fuel_transactions").select(TX_CARD_COLUMNS)
     .eq("organization_id", orgId).eq("id", id).maybeSingle();
   failed("transaction", error);
   if (!raw) return null;
-  const tx = normalizeTx(raw as unknown as TransactionListRow);
+  const card = raw as unknown as TransactionCardRow;
+  const tx = { ...card, ...normalizeTx(card) };
   const day = tx.occurred_local.slice(0, 10);
   const [before, after, handover] = await Promise.all([
     supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId).eq("provider", tx.provider).eq("card_number_raw", tx.card_number_raw)
@@ -106,8 +129,42 @@ export async function getTransactionCard(
   failed("neighbours after", after.error);
   failed("handover on day", handover.error);
   const neighbours = [...(before.data ?? []).slice().reverse(), ...(after.data ?? [])].map(normalizeTx);
-  return { tx, neighbours, handoverOnDay: (handover.data?.length ?? 0) > 0 };
+  const names = await authorNames(supabase, [tx.voided_by, tx.override_by]);
+  return {
+    tx,
+    neighbours,
+    handoverOnDay: (handover.data?.length ?? 0) > 0,
+    voidedByName: tx.voided_by ? (names.get(tx.voided_by) ?? null) : null,
+    overrideByName: tx.override_by ? (names.get(tx.override_by) ?? null) : null,
+  };
 }
+
+/**
+ * Последняя выписка — для подписи экрана импорта. Читаем одну строку, а не весь журнал:
+ * выписок со временем сотни, а нужна из них ровно одна.
+ */
+export async function getLastStatement(orgId: string): Promise<StatementRow | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("fuel_statements").select(STATEMENT_COLUMNS)
+    .eq("organization_id", orgId).order("uploaded_at", { ascending: false }).limit(1).maybeSingle();
+  failed("last statement", error);
+  return (data as StatementRow | null) ?? null;
+}
+
+/** Неархивные машины для ручной привязки: парк ограничен размером фирмы, страниц не надо. */
+export async function getVehicleOptions(orgId: string): Promise<VehicleOptionRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("vehicles").select("id, fleet_number, plate_number")
+    .eq("organization_id", orgId).eq("is_archived", false).order("fleet_number");
+  failed("vehicles", error);
+  // Номер парка в базе — текст, и порядок БД даёт «1, 10, 11, 2». В выпадающем списке из
+  // сорока машин по такому порядку свою не найти: сортируем по-человечески.
+  return ((data ?? []) as VehicleOptionRow[]).sort((a, b) =>
+    compareFleetNumbers(a.fleet_number, b.fleet_number),
+  );
+}
+
+export type VehicleOptionRow = { id: string; fleet_number: string; plate_number: string };
 
 export async function getStatements(orgId: string): Promise<StatementRow[]> {
   const supabase = await createClient();

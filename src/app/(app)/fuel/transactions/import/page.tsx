@@ -9,7 +9,7 @@ import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/li
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
-import { getStatements } from "@/lib/fuel-audit/query";
+import { getLastStatement } from "@/lib/fuel-audit/query";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { StatementImport } from "@/components/fuel-audit/statement-import";
 
@@ -17,15 +17,15 @@ export default async function FuelStatementImportPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect(homePath(session));
-  // Запасной выход — раздел топлива, а не «/login»: право на чтение у человека есть.
-  if (!canEditModule(session, "fuel")) redirect("/fuel");
+  // Запасной выход — список заправок, а не «/login»: право на чтение у человека есть.
+  if (!canEditModule(session, "fuel")) redirect("/fuel/transactions");
 
   const locale = resolveLocale(session.profile?.locale);
   const tz = session.organization.timezone;
-  const statements = await getStatements(session.organization.id);
   // Ещё ни одной выписки — экран так и говорит, вместо того чтобы молча показать пустую
-  // форму (спек § 8): человек должен понимать, первый это файл или очередной.
-  const last = statements[0] ?? null;
+  // форму (спек § 8): человек должен понимать, первый это файл или очередной. Читаем одну
+  // строку: журнал выписок растёт, а нужна из него только последняя.
+  const last = await getLastStatement(session.organization.id);
 
   return (
     <FocusScreen
@@ -38,7 +38,9 @@ export default async function FuelStatementImportPage() {
           <p className="truncate font-medium">{last.file_name}</p>
           <p className="text-xs text-muted-foreground">
             <span className="tabular-nums">
-              {formatDate(last.period_from, tz, locale)} – {formatDate(last.period_to, tz, locale)}
+              {/* Период выписки — колонки `date`, у них нет часового пояса: передать сюда
+                  пояс фирмы значило бы сдвинуть дату на сутки. */}
+              {formatDate(last.period_from, null, locale)} – {formatDate(last.period_to, null, locale)}
             </span>
             {" · "}
             {tFormat(locale, "fuelStatementDone", {

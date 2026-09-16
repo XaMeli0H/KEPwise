@@ -1,0 +1,249 @@
+// Экран «Заправки» (спек § 7, экран 1): период → итоги → сверка со счётом → список.
+//
+// Первый вопрос экрана — «сколько и почём за этот период» (спек § 8). Поэтому крупным
+// числом стоит нетто по договору: именно его человек сравнивает со счётом Hoyer, и ради
+// этого сравнения всё и строится (решение 22). Литры разных продуктов не складываются
+// (решение 1) — разбивка идёт чипами по продуктам, и рядом всегда видно, сколько строк
+// осталось без цены: неполный итог не должен выглядеть полным.
+//
+// Период и фильтр живут в адресе: ссылкой можно поделиться, «назад» возвращает туда же,
+// и чип фильтра не сбрасывает период (src/lib/fuel-audit/filters.ts).
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { homePath } from "@/lib/auth/home";
+import { resolveLocale, t } from "@/lib/i18n/messages";
+import { formatNumber, todayIn } from "@/lib/i18n/datetime";
+import { periodFromSearch } from "@/lib/fuel-audit/period";
+import { getInvoice, getTransactions } from "@/lib/fuel-audit/query";
+import { reconcile, summarize } from "@/lib/fuel-audit/totals";
+import { matchesFilter, parseFilter, productFilter, transactionsHref, type TxFilter } from "@/lib/fuel-audit/filters";
+import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
+import { PeriodPicker } from "@/components/fuel-audit/period-picker";
+import { TransactionList } from "@/components/fuel-audit/transaction-list";
+import { InvoiceForm } from "@/components/fuel-audit/invoice-form";
+import { RecomputeButton } from "@/components/fuel-audit/transaction-actions";
+
+/** Пока провайдер выписок один; экран заведомо готов к добавлению второго (фаза 2). */
+const PROVIDER = "hoyer";
+
+export default async function FuelTransactionsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ preset?: string; anchor?: string; from?: string; to?: string; filter?: string }>;
+}) {
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+  if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect(homePath(session));
+
+  const locale = resolveLocale(session.profile?.locale);
+  const tz = session.organization.timezone;
+  const canEdit = canEditModule(session, "fuel");
+  const sp = await searchParams;
+  const period = periodFromSearch(sp, todayIn(tz));
+  const filter = parseFilter(sp.filter);
+  const isInvoicePreset = period.preset === "invoice_1_15" || period.preset === "invoice_16_end";
+
+  const [rows, invoice] = await Promise.all([
+    getTransactions(session.organization.id, period),
+    isInvoicePreset
+      ? getInvoice(session.organization.id, PROVIDER, period.from, period.to)
+      : Promise.resolve(null),
+  ]);
+  const totals = summarize(rows);
+  const rec = reconcile(totals, invoice);
+  const visible = rows.filter((r) => matchesFilter(r, filter));
+  // Ни одной цены за период — «0,00 €» было бы неправдой: это не «ничего не потратили»,
+  // а «посчитать не по чему». Ставим прочерк, причина и ссылка на цены — ниже.
+  const allUnpriced = totals.count > 0 && totals.unpriced === totals.count;
+
+  // Чип показываем только когда за ним есть строки: пустой фильтр обещает то, чего нет.
+  const chips: { value: TxFilter; label: string }[] = [
+    { value: "all", label: t(locale, "fuelFilterAll") },
+    ...(totals.unresolved > 0
+      ? [{ value: "unresolved" as TxFilter, label: t(locale, "fuelFilterUnresolved") }]
+      : []),
+    ...totals.byProduct.map((b) => ({
+      value: productFilter(b.product),
+      label: t(locale, productLabelKey(b.product)),
+    })),
+    ...(totals.voided > 0 ? [{ value: "voided" as TxFilter, label: t(locale, "fuelFilterVoided") }] : []),
+  ];
+  const chipClass = (active: boolean) =>
+    `shrink-0 rounded-full border px-3 py-1 text-xs font-medium ${
+      active ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card text-muted-foreground"
+    }`;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">{t(locale, "fuelTransactionsTitle")}</h1>
+        {canEdit && (
+          <div className="flex items-start gap-2">
+            <RecomputeButton />
+            <Link
+              href="/fuel/transactions/import"
+              className="inline-flex min-h-11 items-center rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98]"
+            >
+              {t(locale, "fuelStatementUpload")}
+            </Link>
+          </div>
+        )}
+      </div>
+
+      <PeriodPicker period={period} filter={filter} tz={tz} />
+
+      {rows.length === 0 ? (
+        // Пусто — это не «список закончился», а вопрос «а что теперь делать»: одно
+        // действие рядом с объяснением (спек § 8).
+        <div className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="text-sm text-muted-foreground">{t(locale, "fuelEmptyTransactions")}</p>
+          {canEdit && (
+            <Link
+              href="/fuel/transactions/import"
+              className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground"
+            >
+              {t(locale, "fuelStatementUpload")}
+            </Link>
+          )}
+        </div>
+      ) : (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="text-xs text-muted-foreground">{t(locale, "fuelTotalNet")}</p>
+          <p className="text-3xl font-semibold tabular-nums">
+            {allUnpriced ? "—" : `${formatNumber(totals.netAmount, locale, 2)} €`}
+          </p>
+
+          <div className="mt-3 flex flex-wrap gap-1.5" aria-label={t(locale, "fuelTotalByProduct")}>
+            {totals.byProduct.map((b) => (
+              <span key={b.product} className="rounded-full bg-muted px-2.5 py-1 text-xs">
+                {t(locale, productLabelKey(b.product))}{" "}
+                <span className="font-semibold tabular-nums">
+                  {formatNumber(b.liters, locale, 1)} {t(locale, productUnitKey(b.product))}
+                </span>
+                {/* Без цены сумма продукта — не «ноль евро», а «ещё не посчитана». */}
+                {b.netAmount > 0 && (
+                  <span className="tabular-nums text-muted-foreground">
+                    {" · "}
+                    {formatNumber(b.netAmount, locale, 2)} €
+                  </span>
+                )}
+              </span>
+            ))}
+          </div>
+
+          {(totals.unpriced > 0 || totals.unresolved > 0) && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {totals.unpriced > 0 && (
+                <span className="rounded-full bg-warning/15 px-2.5 py-1 text-xs font-medium tabular-nums text-warning">
+                  {t(locale, "fuelUnpriced")}: {totals.unpriced}
+                </span>
+              )}
+              {totals.unresolved > 0 && (
+                <Link
+                  href={transactionsHref(period, "unresolved")}
+                  className="rounded-full bg-warning/15 px-2.5 py-1 text-xs font-medium tabular-nums text-warning"
+                >
+                  {t(locale, "fuelUnresolved")}: {totals.unresolved}
+                </Link>
+              )}
+            </div>
+          )}
+
+          {totals.unpriced > 0 && (
+            <p className="mt-2 text-xs leading-snug text-muted-foreground">
+              {t(locale, "fuelNoPriceForPeriod")}{" "}
+              {canEdit && (
+                <Link href="/fuel/prices" className="font-medium text-accent underline">
+                  {t(locale, "fuelPricesOpen")}
+                </Link>
+              )}
+            </p>
+          )}
+
+          <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-border pt-3">
+            <div>
+              <dt className="text-xs text-muted-foreground">{t(locale, "fuelTotalCount")}</dt>
+              <dd className="text-sm font-medium tabular-nums">{totals.count}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">{t(locale, "fuelTotalStations")}</dt>
+              <dd className="text-sm font-medium tabular-nums">{totals.stations}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">{t(locale, "fuelTotalGrossPump")}</dt>
+              <dd className="text-sm font-medium tabular-nums">{formatNumber(totals.grossPump, locale, 2)} €</dd>
+            </div>
+          </dl>
+        </section>
+      )}
+
+      {isInvoicePreset && (rows.length > 0 || invoice) && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <h2 className="text-sm font-semibold">{t(locale, "fuelReconcileTitle")}</h2>
+          {rec.netDiff === null ? (
+            <p className="mt-1 text-sm text-muted-foreground">{t(locale, "fuelReconcileNoInvoice")}</p>
+          ) : (
+            <>
+              <p className="mt-1 text-xs text-muted-foreground">{t(locale, "fuelReconcileDiff")}</p>
+              <p
+                className={`text-2xl font-semibold tabular-nums ${
+                  Math.abs(rec.netDiff) >= 0.01 ? "text-danger" : "text-success"
+                }`}
+              >
+                {rec.netDiff > 0 ? "+" : ""}
+                {formatNumber(rec.netDiff, locale, 2)} €
+              </p>
+              {rec.grossDiff !== null && (
+                <p className="text-xs tabular-nums text-muted-foreground">
+                  {t(locale, "fuelTotalGrossPump")}: {rec.grossDiff > 0 ? "+" : ""}
+                  {formatNumber(rec.grossDiff, locale, 2)} €
+                </p>
+              )}
+              {/* Строки без цены делают нетто заведомо неполным — иначе расхождение
+                  спишут на провайдера, а дело в нашей таблице цен. */}
+              {rec.unpricedCount > 0 && (
+                <p className="mt-1 text-xs font-medium tabular-nums text-warning">
+                  {t(locale, "fuelUnpriced")}: {rec.unpricedCount}
+                </p>
+              )}
+              {invoice?.invoice_no && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t(locale, "fuelInvoiceNo")}: {invoice.invoice_no}
+                </p>
+              )}
+            </>
+          )}
+          {canEdit && (
+            <InvoiceForm
+              provider={PROVIDER}
+              periodFrom={period.from}
+              periodTo={period.to}
+              invoice={invoice}
+            />
+          )}
+        </section>
+      )}
+
+      {rows.length > 0 && (
+        <>
+          {chips.length > 1 && (
+            <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "fuelFilterProduct")}>
+              {chips.map((c) => (
+                <Link
+                  key={c.value}
+                  href={transactionsHref(period, c.value)}
+                  scroll={false}
+                  className={chipClass(filter === c.value)}
+                >
+                  {c.label}
+                </Link>
+              ))}
+            </nav>
+          )}
+          <TransactionList rows={visible} locale={locale} tz={tz} empty={t(locale, "nothingFound")} />
+        </>
+      )}
+    </div>
+  );
+}
