@@ -27,22 +27,34 @@ export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden="true" />
           <div role="menu" className="absolute right-0 z-50 mt-1 w-56 rounded-xl border border-border bg-card p-1 shadow-lg">
-            {/* Пункт-выгрузка ведёт на /api/…: предзагрузка такой ссылки ВЫПОЛНЯЕТ роут —
-                файл собирается и в журнал выгрузок падает запись, хотя человек ничего не
-                скачивал (16.09: открытие меню «⋯» дало две записи «отчёт выгружен» до
-                клика). Хаб «Отчёты» по той же причине ставит prefetch={false}. */}
-            {items.map((it) => (
-              <Link
-                key={it.href + it.label}
-                href={it.href}
-                prefetch={it.href.startsWith("/api/") ? false : undefined}
-                className={item}
-                onClick={() => setOpen(false)}
-              >
-                {it.icon ? <AppIcon name={it.icon} className="size-4.5 shrink-0" /> : null}
-                {it.label}
-              </Link>
-            ))}
+            {/* Пункт-выгрузка ведёт на /api/… — и такой адрес нельзя отдавать <Link>.
+                Предзагрузка ВЫПОЛНЯЕТ роут (16.09: открытие меню дало две записи «отчёт
+                выгружен» до клика), а `prefetch={false}` лечит только половину: клик по
+                <Link> запускает роут ДВАЖДЫ. Клиентский роутер сначала делает RSC-запрос —
+                роут отрабатывает целиком, файл собирается, в журнал падает запись, — потом
+                видит не-RSC content-type и уходит в `doMpaNavigation`, браузер идёт по
+                адресу, и роут выполняется второй раз (next/dist/client/components/
+                router-reducer/fetch-server-response.js). Журнал выгрузок append-only и
+                служит доказательством (HGB), поэтому двойная запись — не косметика.
+                Обычная <a> — ровно один запуск. Образец: tourenplanung/wall-sheet.tsx. */}
+            {items.map((it) => {
+              const body = (
+                <>
+                  {it.icon ? <AppIcon name={it.icon} className="size-4.5 shrink-0" /> : null}
+                  {it.label}
+                </>
+              );
+              const key = it.href + it.label;
+              return it.href.startsWith("/api/") ? (
+                <a key={key} href={it.href} className={item} onClick={() => setOpen(false)}>
+                  {body}
+                </a>
+              ) : (
+                <Link key={key} href={it.href} className={item} onClick={() => setOpen(false)}>
+                  {body}
+                </Link>
+              );
+            })}
           </div>
         </>
       )}

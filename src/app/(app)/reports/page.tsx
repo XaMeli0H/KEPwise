@@ -56,10 +56,20 @@ export default async function ReportsPage() {
                     </span>
                   </>
                 );
-                return availability === "open" ? (
-                  <Link key={r.id} href={r.href!} prefetch={false} className="flex items-center gap-3 rounded-xl px-3 py-3 hover:bg-muted">{body}</Link>
+                if (availability !== "open") {
+                  return <div key={r.id} className="flex items-center gap-3 rounded-xl px-3 py-3 opacity-60">{body}</div>;
+                }
+                const rowClass = "flex items-center gap-3 rounded-xl px-3 py-3 hover:bg-muted";
+                // Строка выгрузки ведёт на /api/…, и <Link> тут не годится даже с
+                // prefetch={false}: клик запускает роут ДВАЖДЫ — клиентский роутер делает
+                // RSC-запрос (роут отработал, файл собран, строка в журнал записана), видит
+                // не-RSC content-type и уходит в doMpaNavigation, браузер идёт по адресу и
+                // роут выполняется снова. Журнал выгрузок append-only и служит
+                // доказательством (HGB), поэтому удвоение врёт о том, сколько раз выгружали.
+                return r.href!.startsWith("/api/") ? (
+                  <a key={r.id} href={r.href!} className={rowClass}>{body}</a>
                 ) : (
-                  <div key={r.id} className="flex items-center gap-3 rounded-xl px-3 py-3 opacity-60">{body}</div>
+                  <Link key={r.id} href={r.href!} prefetch={false} className={rowClass}>{body}</Link>
                 );
               })}
             </div>

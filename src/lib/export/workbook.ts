@@ -52,6 +52,10 @@ export function xlsxResponse(
     headers: {
       "Content-Type": XLSX_MIME,
       "Content-Disposition": `attachment; filename="${filename}"`,
+      // Данные фирмы: ни общий прокси, ни браузер копию не держат. Заодно повторное
+      // скачивание обязано дойти до сервера — иначе оно не попадёт в журнал выгрузок,
+      // а журнал и есть доказательство того, кто и что выгружал (HGB).
+      "Cache-Control": "private, no-store",
     },
   });
 }
