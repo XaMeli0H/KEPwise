@@ -1,4 +1,5 @@
 import type { DepotInfo } from "@/lib/auth/active-org";
+import type { Locale } from "@/lib/i18n/messages";
 export type VehicleStatus =
   | "active"
   | "at_base"
@@ -105,7 +106,7 @@ export interface StaffBriefingParticipant {
   status: BriefingParticipantStatus;
   signer_name: string | null;
   signature_path: string | null;
-  confirm_locale: string | null;
+  confirm_locale: Locale | null;
   cycle_months: 6 | 12;
   absent_reason: string | null;
   void_reason: string | null;

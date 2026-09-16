@@ -72,8 +72,13 @@ create trigger staff_briefings_set_updated_at
   for each row execute function public.set_updated_at();
 
 -- Страж 1: закрытая запись неизменяема, кроме догрузки материала и аннулирования.
+-- SECURITY DEFINER: страж обязан видеть родителя/участников независимо от RLS
+-- вызывающего — иначе невидимая строка даёт NULL в сравнении, и проверка тихо
+-- пропускается (участник в другой организации, шлагбаум по количеству и т.д.).
 create or replace function public.staff_briefings_guard()
-returns trigger language plpgsql as $$
+returns trigger language plpgsql
+security definer set search_path = public
+as $$
 declare
   pending_count integer;
 begin
@@ -84,21 +89,47 @@ begin
     return old;
   end if;
 
+  if tg_op = 'INSERT' then
+    if new.status <> 'draft' then
+      raise exception 'briefing_closed_immutable' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+
+  -- tg_op = 'UPDATE' далее.
   if old.status = 'annulled' then
     raise exception 'briefing_closed_immutable' using errcode = '42501';
   end if;
 
   if old.status = 'closed' then
     if new.status = 'annulled' then
+      -- Аннулирование меняет только статус и его собственные поля; остальное
+      -- должно остаться таким же, каким было закрыто (иначе запись сначала
+      -- переписывают, а потом замораживают переписанной).
+      if (new.id, new.organization_id, new.category, new.title, new.content_summary,
+          new.briefing_date, new.duration_minutes, new.instructor_name, new.instructor_role,
+          new.job_roles, new.material_path, new.material_name, new.delivery_mode,
+          new.comprehension_checked, new.comprehension_note, new.questions_logged,
+          new.closed_at, new.created_by)
+         is distinct from
+         (old.id, old.organization_id, old.category, old.title, old.content_summary,
+          old.briefing_date, old.duration_minutes, old.instructor_name, old.instructor_role,
+          old.job_roles, old.material_path, old.material_name, old.delivery_mode,
+          old.comprehension_checked, old.comprehension_note, old.questions_logged,
+          old.closed_at, old.created_by) then
+        raise exception 'briefing_closed_immutable' using errcode = '42501';
+      end if;
+      new.annulled_at := now();
+      new.annulled_by := auth.uid();
       return new;
     end if;
-    if (new.category, new.title, new.content_summary, new.briefing_date, new.duration_minutes,
-        new.instructor_name, new.instructor_role, new.job_roles, new.delivery_mode,
-        new.comprehension_checked, new.questions_logged, new.status)
+    if (new.id, new.organization_id, new.category, new.title, new.content_summary, new.briefing_date,
+        new.duration_minutes, new.instructor_name, new.instructor_role, new.job_roles, new.delivery_mode,
+        new.comprehension_checked, new.questions_logged, new.status, new.created_by)
        is distinct from
-       (old.category, old.title, old.content_summary, old.briefing_date, old.duration_minutes,
-        old.instructor_name, old.instructor_role, old.job_roles, old.delivery_mode,
-        old.comprehension_checked, old.questions_logged, old.status) then
+       (old.id, old.organization_id, old.category, old.title, old.content_summary, old.briefing_date,
+        old.duration_minutes, old.instructor_name, old.instructor_role, old.job_roles, old.delivery_mode,
+        old.comprehension_checked, old.questions_logged, old.status, old.created_by) then
       raise exception 'briefing_closed_immutable' using errcode = '42501';
     end if;
     return new;
@@ -126,6 +157,7 @@ begin
                     where briefing_id = new.id and status <> 'voided') then
       raise exception 'briefing_no_participants' using errcode = '23514';
     end if;
+    new.closed_at := now();
   end if;
 
   return new;
@@ -133,26 +165,66 @@ end;
 $$;
 
 create trigger staff_briefings_guard_trg
-  before update or delete on public.staff_briefings
+  before insert or update or delete on public.staff_briefings
   for each row execute function public.staff_briefings_guard();
 
 -- Страж 2: подпись — улика.
+-- SECURITY DEFINER — та же причина, что у стража 1: родитель и сотрудник
+-- должны быть видны страж вне зависимости от того, что видит вызывающий.
 create or replace function public.staff_briefing_participants_guard()
-returns trigger language plpgsql as $$
+returns trigger language plpgsql
+security definer set search_path = public
+as $$
 declare
-  parent_status text;
+  briefing_org uuid;
+  briefing_status text;
+  employee_org uuid;
 begin
-  select status into parent_status from public.staff_briefings
+  select organization_id, status into briefing_org, briefing_status
+    from public.staff_briefings
    where id = coalesce(new.briefing_id, old.briefing_id);
 
   if tg_op = 'DELETE' then
+    if briefing_status is distinct from 'draft' then
+      raise exception 'briefing_closed_immutable' using errcode = '42501';
+    end if;
     if old.status in ('signed','paper','voided') then
       raise exception 'briefing_signature_immutable' using errcode = '42501';
     end if;
     return old;
   end if;
 
-  if parent_status <> 'draft' then
+  select organization_id into employee_org
+    from public.employees where id = new.employee_id;
+
+  if tg_op = 'INSERT' then
+    if new.organization_id is distinct from briefing_org
+       or new.organization_id is distinct from employee_org then
+      raise exception 'briefing_org_mismatch' using errcode = '23514';
+    end if;
+    if briefing_status is distinct from 'draft' then
+      raise exception 'briefing_closed_immutable' using errcode = '42501';
+    end if;
+    if new.status <> 'pending' then
+      raise exception 'briefing_closed_immutable' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+
+  -- tg_op = 'UPDATE' далее. Привязка строки к инструктажу и к сотруднику —
+  -- улика, её нельзя переносить (подпись из одного инструктажа не может
+  -- «стать» подписью под другим).
+  if new.briefing_id is distinct from old.briefing_id
+     or new.employee_id is distinct from old.employee_id then
+    raise exception 'briefing_signature_immutable' using errcode = '42501';
+  end if;
+
+  if new.organization_id is distinct from briefing_org
+     or new.organization_id is distinct from employee_org then
+    raise exception 'briefing_org_mismatch' using errcode = '23514';
+  end if;
+
+  if briefing_status is distinct from 'draft' then
     raise exception 'briefing_closed_immutable' using errcode = '42501';
   end if;
 
@@ -164,7 +236,10 @@ begin
          is distinct from (old.signature_path, old.signed_at, old.signer_name) then
     raise exception 'briefing_signature_immutable' using errcode = '42501';
   end if;
-  if old.status = 'voided' and new.status <> 'pending' then
+  -- 'voided' — терминальный статус: подпись-улика остаётся навсегда, «подписать
+  -- заново» делает НОВУЮ строку в 'pending' (частичный уникальный индекс это
+  -- разрешает, т.к. старая voided-строка ему не мешает).
+  if old.status = 'voided' and new.status <> old.status then
     raise exception 'briefing_signature_immutable' using errcode = '42501';
   end if;
 
@@ -173,7 +248,7 @@ end;
 $$;
 
 create trigger staff_briefing_participants_guard_trg
-  before update or delete on public.staff_briefing_participants
+  before insert or update or delete on public.staff_briefing_participants
   for each row execute function public.staff_briefing_participants_guard();
 
 alter table public.staff_briefings enable row level security;
