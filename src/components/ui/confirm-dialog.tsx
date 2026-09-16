@@ -8,6 +8,7 @@
 //   return (<> ...кнопка... {dialog} </>);
 
 import { useCallback, useState } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "@/lib/i18n/context";
 
 type Pending = { message: string; resolve: (v: boolean) => void };
@@ -28,7 +29,17 @@ export function useConfirm() {
     });
   };
 
+  // Портал в body обязателен, а не украшение. В «стеклянной» теме каждая
+  // карточка списка получает content-visibility: auto (перф: браузер не блюрит
+  // карточки за экраном), а это делает карточку точкой отсчёта для
+  // position: fixed. Диалог живёт внутри строки списка, поэтому «на весь экран»
+  // растягивался по строке: затемнение накрывало кусок списка, а окно с
+  // кнопками уезжало за её край — на телефоне (16.09, удаление отпуска).
+  // Тот же случай уже лечили порталом в signature-pad.tsx.
+  // document трогаем только когда pending !== null, а это бывает лишь после
+  // клика на клиенте — серверному рендеру портал не достаётся.
   const dialog = pending ? (
+    createPortal(
     <div
       className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 p-3 sm:items-center"
       onClick={() => settle(false)}
@@ -58,7 +69,9 @@ export function useConfirm() {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
+    )
   ) : null;
 
   return { confirm, dialog };
