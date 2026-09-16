@@ -145,7 +145,9 @@ export default async function FuelPricesPage({
           key={editing?.id ?? "new"}
           price={editing}
           stations={stations}
-          provider={PROVIDER}
+          // Правка сохраняет провайдера своей строки: подставить провайдера экрана значило бы
+          // молча перевесить цену на Hoyer, когда появится второй провайдер (фаза 2).
+          provider={editing?.provider ?? PROVIDER}
           periods={periods}
           basePath={BASE_PATH}
         />

@@ -27,18 +27,40 @@ export function StationShortNames({ stations }: { stations: StationRowValue[] })
   const router = useRouter();
   const uid = useId();
   const [pending, run] = useGuardedSubmit();
-  // Что набрано, что сохранено и что отказало — по станции. Сохранённое держим здесь, а не
-  // берём из пропов: после router.refresh() пропы придут те же, а подпись «сохранено»
-  // должна остаться у той строки, которую записали.
+  // Что набрано, что сохранено и что отказало — по станции. Подпись «сохранено» держим
+  // здесь: после router.refresh() она должна остаться у той строки, которую записали.
   const [values, setValues] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<{ id: string; text: string } | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
 
+  // А вот САМО ЗНАЧЕНИЕ уступает свежим пропам. После записи и router.refresh() строка
+  // приходит с сервера нормализованной (пробелы по краям обрезаны), и держать поверх неё
+  // локальную копию значит показывать « Wildau » как сохранённое, хотя в базе «Wildau».
+  // Набранное в других строках не теряется: уступают только те, где проп догнал набранное.
+  // Правка состояния прямо в рендере по смене пропа — рекомендованный React способ (эффект
+  // с setState запрещён правилом react-hooks/set-state-in-effect), см. invoice-form.tsx.
+  const token = stations.map((s) => `${s.id}:${s.short_name}`).join("|");
+  const [shownToken, setShownToken] = useState(token);
+  if (shownToken !== token) {
+    setShownToken(token);
+    setValues((prev) => {
+      const next: Record<string, string> = {};
+      for (const s of stations) {
+        const typed = prev[s.id];
+        if (typed !== undefined && typed.trim() !== s.short_name) next[s.id] = typed;
+      }
+      return next;
+    });
+  }
+
   const valueOf = (s: StationRowValue) => values[s.id] ?? s.short_name;
 
   const save = (s: StationRowValue) => {
-    const value = valueOf(s);
+    // Пробелы по краям в имя не идут — ни в базу, ни в поле: сохранённым показывается
+    // ровно то, что отправлено, а не то, что осталось набранным.
+    const value = valueOf(s).trim();
+    setValues((prev) => ({ ...prev, [s.id]: value }));
     setError(null);
     setSaved(null);
     setSavingId(s.id);

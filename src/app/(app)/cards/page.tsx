@@ -4,9 +4,12 @@ import { resolveLocale, t } from "@/lib/i18n/messages";
 import { HubLink } from "@/components/ui/hub-link";
 import { ComingSoonItem } from "@/components/ui/coming-soon-item";
 
-// Хаб «Tankkarten» (колонка 3 схемы Миши): живые пункты — учёт заправок/расхода
-// и реестр карт. Передача карты и PIN живут ВНУТРИ карточки карты, отдельными
-// пунктами меню их не дублируем. Аудит и нормативы ждут импорта выписки Hoyer.
+// Хаб «Tankkarten» (колонка 3 схемы Миши). Порядок пунктов — из спека аудита
+// топлива (§ 7): реестр карт, «Заправки» (каждая заправка из выписки провайдера),
+// «Договорные цены», внизу — старый месячный «Учёт по машинам».
+// «Выписки» отдельным пунктом не дублируем: на них ведёт экран «Заправки», как и
+// передача карты с PIN живут ВНУТРИ карточки карты. Аудит находок и нормативы
+// остаются заглушками до своих фаз.
 export default async function CardsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -24,20 +27,34 @@ export default async function CardsPage() {
         <h1 className="text-xl font-semibold">{t(locale, "cardsNav")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "cardsSubtitle")}</p>
       </div>
-      {canFuel && (
-        <HubLink
-          href="/fuel"
-          icon="fuel"
-          title={t(locale, "cardsFuelLog")}
-          desc={t(locale, "cardsFuelDesc")}
-        />
-      )}
       <HubLink
         href="/cards/registry"
         icon="card"
         title={t(locale, "cardsRegistry")}
         desc={t(locale, "cardsRegistryDesc")}
       />
+      {canFuel && (
+        <>
+          <HubLink
+            href="/fuel/transactions"
+            icon="fuel"
+            title={t(locale, "fuelTransactionsTitle")}
+            desc={t(locale, "fuelTransactionsDesc")}
+          />
+          <HubLink
+            href="/fuel/prices"
+            icon="list"
+            title={t(locale, "fuelPricesTitle")}
+            desc={t(locale, "fuelPricesDesc")}
+          />
+          <HubLink
+            href="/fuel"
+            icon="truck"
+            title={t(locale, "cardsFuelLog")}
+            desc={t(locale, "cardsFuelDesc")}
+          />
+        </>
+      )}
       <ComingSoonItem
         icon="chart"
         title={t(locale, "cardsAudit")}

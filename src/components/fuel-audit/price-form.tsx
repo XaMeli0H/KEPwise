@@ -35,6 +35,8 @@ const NOTE_MAX = 500;
 /** Цена, которую правим. Поля — как в базе: страница отдаёт строку выборки без переделки. */
 export type EditablePrice = {
   id: string;
+  /** Провайдер строки: правка обязана сохранить его, а не подставить провайдера экрана. */
+  provider: string;
   product: FuelProduct;
   valid_from: string;
   valid_to: string;
@@ -43,7 +45,7 @@ export type EditablePrice = {
   note: string;
 };
 
-export type StationOption = { id: string; short_name: string; name_raw: string };
+export type StationOption = { id: string; provider: string; short_name: string; name_raw: string };
 export type InvoicePeriods = {
   current: { from: string; to: string };
   next: { from: string; to: string };
@@ -84,6 +86,10 @@ export function PriceForm({
   const [to, setTo] = useState(price?.valid_to ?? periods.current.to);
   const [net, setNet] = useState(() => decimalText(price?.net_price, locale));
   const [note, setNote] = useState(price?.note ?? "");
+
+  // Станции принадлежат провайдеру: цена Hoyer по станции другого провайдера не сойдётся ни
+  // с одной заправкой, и предлагать такой выбор — обещать работающую цену там, где её нет.
+  const stationChoices = stations.filter((s) => s.provider === provider);
 
   // Форма обязана следовать строке, которую правят. При клиентской навигации («изменить» у
   // другой строки) компонент остаётся смонтированным, а инициализаторы useState второй раз
@@ -197,7 +203,7 @@ export function PriceForm({
           <Label htmlFor={`${uid}-station`}>{t("fuelStation")}</Label>
           <Select id={`${uid}-station`} value={stationId} onChange={(e) => setStationId(e.target.value)}>
             <option value="">{t("fuelPriceBase")}</option>
-            {stations.map((s) => (
+            {stationChoices.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.short_name || s.name_raw}
               </option>

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-15T17:51:24.551Z",
+  "generatedAt": "2026-09-16T01:16:54.422Z",
   "routes": [
     {
       "route": "/cards",
@@ -247,6 +247,51 @@
       "params": [
         "tab"
       ],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fuel/prices",
+      "file": "src/app/(app)/fuel/prices/page.tsx",
+      "params": [],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fuel/transactions",
+      "file": "src/app/(app)/fuel/transactions/page.tsx",
+      "params": [],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fuel/transactions/[id]",
+      "file": "src/app/(app)/fuel/transactions/[id]/page.tsx",
+      "params": [],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fuel/transactions/import",
+      "file": "src/app/(app)/fuel/transactions/import/page.tsx",
+      "params": [],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fuel/transactions/statements",
+      "file": "src/app/(app)/fuel/transactions/statements/page.tsx",
+      "params": [],
       "modules": [
         "fuel"
       ],
@@ -631,6 +676,7 @@
       "name": "addCard",
       "file": "cards.ts",
       "tables": [
+        "employees",
         "fuel_cards"
       ],
       "ops": [
@@ -1443,6 +1489,18 @@
       "helper": false
     },
     {
+      "name": "deletePrice",
+      "file": "fuel-prices.ts",
+      "tables": [
+        "fuel_prices"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "deleteRepair",
       "file": "maintenance.ts",
       "tables": [
@@ -1476,6 +1534,17 @@
         "delete"
       ],
       "guard": "requireSickLeaveAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteStatement",
+      "file": "fuel-statements.ts",
+      "tables": [
+        "fuel_statements",
+        "imports"
+      ],
+      "ops": [],
+      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -1677,6 +1746,22 @@
       "helper": false
     },
     {
+      "name": "importStatement",
+      "file": "fuel-statements.ts",
+      "tables": [
+        "fuel_stations",
+        "fuel_statements",
+        "fuel_transactions",
+        "imports"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "inviteAccount",
       "file": "team.ts",
       "tables": [],
@@ -1774,11 +1859,40 @@
       "helper": false
     },
     {
+      "name": "overrideVehicle",
+      "file": "fuel-transactions.ts",
+      "tables": [
+        "vehicles",
+        "fuel_transactions"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "previewRollback",
       "file": "import-archive.ts",
       "tables": [],
       "ops": [],
       "guard": "loadRun",
+      "helper": false
+    },
+    {
+      "name": "previewStatement",
+      "file": "fuel-statements.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "recomputeAll",
+      "file": "fuel-statements.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -2033,11 +2147,13 @@
       "file": "import-archive.ts",
       "tables": [
         "vehicles",
-        "employees",
         "fuel_cards",
+        "fuel_card_handovers",
+        "employees",
         "tours"
       ],
       "ops": [
+        "insert",
         "update",
         "delete"
       ],
@@ -2050,6 +2166,16 @@
       "tables": [],
       "ops": [],
       "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "saveInvoice",
+      "file": "fuel-prices.ts",
+      "tables": [
+        "fuel_invoices"
+      ],
+      "ops": [],
+      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -2082,6 +2208,20 @@
         "update"
       ],
       "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "savePrice",
+      "file": "fuel-prices.ts",
+      "tables": [
+        "fuel_stations",
+        "fuel_prices"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -2168,9 +2308,11 @@
       "name": "setCardStatus",
       "file": "cards.ts",
       "tables": [
-        "fuel_cards"
+        "fuel_cards",
+        "fuel_card_handovers"
       ],
       "ops": [
+        "insert",
         "update"
       ],
       "guard": "requireFuelAccess",
@@ -2527,6 +2669,18 @@
       "helper": false
     },
     {
+      "name": "setStationShortName",
+      "file": "fuel-transactions.ts",
+      "tables": [
+        "fuel_stations"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "setStyle",
       "file": "theme.ts",
       "tables": [
@@ -2876,6 +3030,18 @@
       "ops": [],
       "guard": "getSessionContext",
       "helper": false
+    },
+    {
+      "name": "voidTransaction",
+      "file": "fuel-transactions.ts",
+      "tables": [
+        "fuel_transactions"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFuelEdit",
+      "helper": false
     }
   ],
   "tables": [
@@ -2967,6 +3133,31 @@
     {
       "name": "fuel_entries",
       "migration": "20260618130000_015_fuel.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_invoices",
+      "migration": "20260916110000_151_fuel_transactions.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_prices",
+      "migration": "20260916110000_151_fuel_transactions.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_statements",
+      "migration": "20260916110000_151_fuel_transactions.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_stations",
+      "migration": "20260916110000_151_fuel_transactions.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_transactions",
+      "migration": "20260916110000_151_fuel_transactions.sql",
       "rls": true
     },
     {
@@ -3512,6 +3703,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/cards/holder-change.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/cards/labels.ts",
       "tested": false
     },
@@ -3526,6 +3721,10 @@
     {
       "file": "src/lib/cards/query.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/cards/unique-error.ts",
+      "tested": true
     },
     {
       "file": "src/lib/cards/units.ts",
@@ -3653,6 +3852,70 @@
     },
     {
       "file": "src/lib/fleet/vehicle-catalog.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/archive-path.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/filters.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/import-plan.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/labels.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/normalize.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/period.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/prices.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/providers/hoyer.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/providers/index.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/recompute-diff.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/recompute-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/resolve.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/totals.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/validate.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/zip-size.ts",
       "tested": true
     },
     {
@@ -4369,6 +4632,10 @@
       "src/lib/fleet/occupancy.ts",
       "src/lib/fleet/photo-upload.ts",
       "src/lib/fleet/replacement.ts",
+      "src/lib/fuel-audit/archive-path.ts",
+      "src/lib/fuel-audit/providers/index.ts",
+      "src/lib/fuel-audit/query.ts",
+      "src/lib/fuel-audit/recompute-server.ts",
       "src/lib/fuel/query.ts",
       "src/lib/hooks/use-delayed-close.ts",
       "src/lib/hooks/use-guarded-submit.ts",
@@ -4453,7 +4720,10 @@
       "ai_feedback",
       "coupons",
       "feedback_messages",
-      "fuel_card_handovers",
+      "fuel_statements",
+      "fuel_stations",
+      "fuel_transactions",
+      "imports",
       "ma_subcontractors",
       "notifications",
       "platform_access_requests",
