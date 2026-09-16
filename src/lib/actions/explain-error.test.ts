@@ -76,4 +76,28 @@ describe("explainDbError — почему так нельзя", () => {
   it("простой «forbidden» функции — это нет прав на раздел", () => {
     expect(explainDbError({ code: "42501", message: "forbidden" })).toBe("errNoRightsHere");
   });
+
+  it("гонка на стражах инструктажа (153) объясняется своим кодом, а не общим 23514/42501", () => {
+    expect(explainDbError({ code: "23514", message: "briefing_participants_pending" })).toBe(
+      "briefingParticipantsPending",
+    );
+    expect(explainDbError({ code: "23514", message: "briefing_proof_incomplete" })).toBe(
+      "briefingProofIncomplete",
+    );
+    expect(explainDbError({ code: "23514", message: "briefing_oral_required" })).toBe(
+      "briefingOralRequired",
+    );
+    expect(explainDbError({ code: "23514", message: "briefing_no_participants" })).toBe(
+      "briefingNoParticipants",
+    );
+    expect(explainDbError({ code: "42501", message: "briefing_signature_immutable" })).toBe(
+      "briefingSignatureImmutable",
+    );
+    expect(explainDbError({ code: "42501", message: "briefing_closed_immutable" })).toBe(
+      "errNoRightsHere",
+    );
+    expect(explainDbError({ code: "23514", message: "briefing_org_mismatch" })).toBe(
+      "errNoRightsHere",
+    );
+  });
 });

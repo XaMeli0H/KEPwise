@@ -1,0 +1,611 @@
+// src/lib/actions/briefings.ts — годовой инструктаж (Jahresunterweisung):
+// создание с ведомостью, подпись (цифровая и бумажная), закрытие,
+// аннулирование, чтения для экранов. Стражи БД (миграция 153) дают вторую
+// линию защиты — приложение объясняет отказ словами ДО отправки, база ловит
+// гонку теми же кодами (см. src/lib/actions/explain-error.ts).
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { ActionError } from "@/lib/actions/action-error";
+import { explainDbError } from "./explain-error";
+import { createClient } from "@/lib/supabase/server";
+import { canEditModule, getSessionContext, hasModuleAccess, hasOrgContext } from "@/lib/auth/session";
+import { recordAuditEvent } from "@/lib/audit/log";
+import { todayIn } from "@/lib/i18n/datetime";
+import type { Locale } from "@/lib/i18n/messages";
+import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
+import { parsePaperScanDataUrl } from "@/lib/briefings/paper-scan";
+import { canClose, participantsFor } from "@/lib/briefings/rules";
+import * as query from "@/lib/briefings/query";
+import type { BriefingCategory, JobRole } from "@/types/database";
+
+async function requireBriefingAccess() {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  if (!canEditModule(session, "compliance")) throw new ActionError("Forbidden");
+  return session;
+}
+
+async function requireBriefingRead() {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  if (!hasModuleAccess(session, "compliance")) throw new ActionError("Forbidden");
+  return session;
+}
+
+function pathFor(briefingId: string) {
+  return `/compliance/briefings/${briefingId}`;
+}
+
+// ---------------------------------------------------------------------------
+// Создание
+// ---------------------------------------------------------------------------
+
+export interface CreateBriefingInput {
+  category: BriefingCategory;
+  title: string;
+  content_summary?: string;
+  briefing_date: string;
+  duration_minutes: number;
+  instructor_name: string;
+  instructor_role?: string;
+  job_roles: JobRole[];
+  material_path?: string | null;
+  material_name?: string | null;
+}
+
+/**
+ * Черновик + ведомость одним заходом. Состав ведомости решает `participantsFor`
+ * по активным на `briefing_date` сотрудникам — не по «сейчас работает», а по
+ * тому, кто работал НА ДАТУ инструктажа. Пустая ведомость не блокируется здесь:
+ * закрыть такой черновик не даст `canClose` (`briefingNoParticipants`), а
+ * состав можно досчитать позже через `recomposeParticipants`.
+ */
+export async function createBriefing(input: CreateBriefingInput) {
+  const session = await requireBriefingAccess();
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const jobRoles = input.job_roles ?? [];
+  if (jobRoles.length === 0) throw new ActionError("errFieldMissing");
+  if (!input.title?.trim()) throw new ActionError("errFieldMissing");
+  if (!input.instructor_name?.trim()) throw new ActionError("errFieldMissing");
+
+  const employees = await query.getBriefingEmployees(supabase, orgId);
+  const { included } = participantsFor(employees, jobRoles, input.briefing_date);
+
+  const { data: briefing, error: briefingError } = await supabase
+    .from("staff_briefings")
+    .insert({
+      organization_id: orgId,
+      category: input.category,
+      title: input.title.trim(),
+      content_summary: input.content_summary?.trim() ?? "",
+      briefing_date: input.briefing_date,
+      duration_minutes: input.duration_minutes,
+      instructor_name: input.instructor_name.trim(),
+      instructor_role: input.instructor_role?.trim() ?? "",
+      job_roles: jobRoles,
+      material_path: input.material_path ?? null,
+      material_name: input.material_name ?? null,
+      status: "draft",
+      created_by: session.userId,
+    })
+    .select("id")
+    .single();
+  if (briefingError || !briefing) throw new ActionError(explainDbError(briefingError ?? {}));
+
+  // Один INSERT ОДНОРОДНЫХ объектов: все строки ведомости несут одни и те же
+  // ключи (organization_id, briefing_id, employee_id, job_role, cycle_months,
+  // status) — PostgREST в пакетной вставке подставляет NULL там, где ключа нет
+  // в конкретном объекте, а не умолчание схемы.
+  if (included.length > 0) {
+    const rows = included.map((p) => ({
+      organization_id: orgId,
+      briefing_id: briefing.id as string,
+      employee_id: p.employee_id,
+      job_role: p.job_role,
+      cycle_months: p.cycle_months,
+      status: "pending" as const,
+    }));
+    const { error: participantsError } = await supabase.from("staff_briefing_participants").insert(rows);
+    if (participantsError) throw new ActionError(explainDbError(participantsError));
+  }
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "staff_briefing",
+    entityId: briefing.id as string,
+    action: "created",
+    payload: { category: input.category, job_roles: jobRoles, participants: included.length },
+  });
+  revalidatePath("/compliance/briefings");
+  return { id: briefing.id as string, participants: included.length };
+}
+
+// ---------------------------------------------------------------------------
+// Подпись
+// ---------------------------------------------------------------------------
+
+async function loadSigningTarget(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  briefingId: string,
+  participantId: string,
+) {
+  const { data, error } = await supabase
+    .from("staff_briefing_participants")
+    .select("employee_id, employees(full_name)")
+    .eq("id", participantId)
+    .eq("briefing_id", briefingId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data) throw new ActionError("errNoRightsHere");
+  const employeeRaw = data.employees as unknown as { full_name: string } | { full_name: string }[] | null;
+  const employee = Array.isArray(employeeRaw) ? employeeRaw[0] : employeeRaw;
+  return { employeeId: data.employee_id as string, signerName: employee?.full_name ?? "" };
+}
+
+export interface SignParticipantInput {
+  briefingId: string;
+  participantId: string;
+  dataUrl: string;
+  locale: Locale;
+}
+
+/** Цифровая подпись под инструктажем — улика, append-only (стражи 153). */
+export async function signParticipant(input: SignParticipantInput) {
+  const session = await requireBriefingAccess();
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const png = parseSignatureDataUrl(input.dataUrl);
+  if (!png) throw new ActionError("briefingSignatureInvalid");
+
+  const { employeeId, signerName } = await loadSigningTarget(supabase, orgId, input.briefingId, input.participantId);
+  const path = `${orgId}/briefing/${input.briefingId}/${employeeId}.png`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(STORAGE_BUCKETS.signatures)
+    .upload(path, png, { contentType: "image/png", upsert: false });
+  if (uploadError) throw new ActionError(explainDbError(uploadError));
+
+  const { data: updated, error } = await supabase
+    .from("staff_briefing_participants")
+    .update({
+      status: "signed",
+      signer_name: signerName,
+      signature_path: path,
+      confirm_locale: input.locale,
+      signed_at: new Date().toISOString(),
+    })
+    .eq("id", input.participantId)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error || !updated?.length) {
+    // Подпись не встала строкой — файл-сирота в Storage хуже, чем повторная загрузка.
+    await supabase.storage.from(STORAGE_BUCKETS.signatures).remove([path]);
+    throw new ActionError(error ? explainDbError(error, "briefingSignatureImmutable") : "briefingSignatureImmutable");
+  }
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "staff_briefing_participant",
+    entityId: input.participantId,
+    action: "signed",
+    payload: { briefing_id: input.briefingId, employee_id: employeeId },
+  });
+  revalidatePath(pathFor(input.briefingId));
+}
+
+export interface MarkParticipantPaperInput {
+  briefingId: string;
+  participantId: string;
+  dataUrl: string;
+  locale?: Locale | null;
+}
+
+/** Скан бумажной подписи — тот же путь, что цифровая, файл `paper-<employee>.<ext>`. */
+export async function markParticipantPaper(input: MarkParticipantPaperInput) {
+  const session = await requireBriefingAccess();
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const scan = parsePaperScanDataUrl(input.dataUrl);
+  if (!scan) throw new ActionError("briefingSignatureInvalid");
+
+  const { employeeId, signerName } = await loadSigningTarget(supabase, orgId, input.briefingId, input.participantId);
+  const path = `${orgId}/briefing/${input.briefingId}/paper-${employeeId}.${scan.ext}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(STORAGE_BUCKETS.signatures)
+    .upload(path, scan.buf, { contentType: scan.contentType, upsert: false });
+  if (uploadError) throw new ActionError(explainDbError(uploadError));
+
+  const { data: updated, error } = await supabase
+    .from("staff_briefing_participants")
+    .update({
+      status: "paper",
+      signer_name: signerName,
+      signature_path: path,
+      confirm_locale: input.locale ?? null,
+      signed_at: new Date().toISOString(),
+    })
+    .eq("id", input.participantId)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error || !updated?.length) {
+    await supabase.storage.from(STORAGE_BUCKETS.signatures).remove([path]);
+    throw new ActionError(error ? explainDbError(error, "briefingSignatureImmutable") : "briefingSignatureImmutable");
+  }
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "staff_briefing_participant",
+    entityId: input.participantId,
+    action: "marked_paper",
+    payload: { briefing_id: input.briefingId, employee_id: employeeId },
+  });
+  revalidatePath(pathFor(input.briefingId));
+}
+
+export async function markParticipantAbsent(input: { briefingId: string; participantId: string; reason?: string }) {
+  const session = await requireBriefingAccess();
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const { data: updated, error } = await supabase
+    .from("staff_briefing_participants")
+    .update({ status: "absent", absent_reason: input.reason?.trim() || null })
+    .eq("id", input.participantId)
+    .eq("briefing_id", input.briefingId)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!updated?.length) throw new ActionError("errNoRightsHere");
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "staff_briefing_participant",
+    entityId: input.participantId,
+    action: "marked_absent",
+    payload: { briefing_id: input.briefingId, reason: input.reason ?? null },
+  });
+  revalidatePath(pathFor(input.briefingId));
+}
+
+/**
+ * Отменённая подпись остаётся уликой навсегда (терминальный `voided`, страж не
+ * даёт её тронуть). «Подписать заново» — НОВАЯ строка `pending` для того же
+ * сотрудника: частичный уникальный индекс (153) это разрешает, т.к. voided-
+ * строка ему не мешает.
+ */
+export async function voidParticipantSignature(input: { briefingId: string; participantId: string; reason: string }) {
+  const session = await requireBriefingAccess();
+  const reason = input.reason?.trim();
+  if (!reason) throw new ActionError("errFieldMissing");
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const { data: current, error: readError } = await supabase
+    .from("staff_briefing_participants")
+    .select("employee_id, job_role, cycle_months")
+    .eq("id", input.participantId)
+    .eq("briefing_id", input.briefingId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (readError) throw new ActionError(explainDbError(readError));
+  if (!current) throw new ActionError("errNoRightsHere");
+
+  const { data: voided, error } = await supabase
+    .from("staff_briefing_participants")
+    .update({ status: "voided", void_reason: reason })
+    .eq("id", input.participantId)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!voided?.length) throw new ActionError("errNoRightsHere");
+
+  const { error: reinsertError } = await supabase.from("staff_briefing_participants").insert({
+    organization_id: orgId,
+    briefing_id: input.briefingId,
+    employee_id: current.employee_id,
+    job_role: current.job_role,
+    cycle_months: current.cycle_months,
+    status: "pending" as const,
+  });
+  if (reinsertError) throw new ActionError(explainDbError(reinsertError));
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "staff_briefing_participant",
+    entityId: input.participantId,
+    action: "voided",
+    payload: { briefing_id: input.briefingId, reason },
+  });
+  revalidatePath(pathFor(input.briefingId));
+}
+
+/** Всех оставшихся `pending` — разом в `absent` (конец обхода: кто не пришёл). */
+export async function markRemainingAbsent(input: { briefingId: string; reason: string }) {
+  const session = await requireBriefingAccess();
+  const reason = input.reason?.trim();
+  if (!reason) throw new ActionError("errFieldMissing");
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const { data: updated, error } = await supabase
+    .from("staff_briefing_participants")
+    .update({ status: "absent", absent_reason: reason })
+    .eq("briefing_id", input.briefingId)
+    .eq("organization_id", orgId)
+    .eq("status", "pending")
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "staff_briefing",
+    entityId: input.briefingId,
+    action: "marked_remaining_absent",
+    payload: { reason, count: updated?.length ?? 0 },
+  });
+  revalidatePath(pathFor(input.briefingId));
+  return { count: updated?.length ?? 0 };
+}
+
+// ---------------------------------------------------------------------------
+// Закрытие, аннулирование, удаление, пересчёт состава
+// ---------------------------------------------------------------------------
+
+/**
+ * `canClose` объясняет отказ теми же кодами, что вернёт страж БД при гонке
+ * (два человека закрывают одновременно) — см. explainDbError. Порядок:
+ * приложение первым, база — последняя линия.
+ */
+export async function closeBriefing(input: { briefingId: string }) {
+  const session = await requireBriefingAccess();
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const { data: briefing, error: briefingError } = await supabase
+    .from("staff_briefings")
+    .select("category, delivery_mode, comprehension_checked, questions_logged, status")
+    .eq("id", input.briefingId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (briefingError) throw new ActionError(explainDbError(briefingError));
+  if (!briefing) throw new ActionError("errNoRightsHere");
+  if (briefing.status !== "draft") throw new ActionError("errNoRightsHere");
+
+  const { data: rows, error: rowsError } = await supabase
+    .from("staff_briefing_participants")
+    .select("status")
+    .eq("briefing_id", input.briefingId)
+    .eq("organization_id", orgId);
+  if (rowsError) throw new ActionError(explainDbError(rowsError));
+
+  const verdict = canClose(briefing, rows ?? []);
+  if (!verdict.ok) throw new ActionError(verdict.code);
+
+  const { data: updated, error } = await supabase
+    .from("staff_briefings")
+    .update({ status: "closed" })
+    .eq("id", input.briefingId)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!updated?.length) throw new ActionError("errNoRightsHere");
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "staff_briefing",
+    entityId: input.briefingId,
+    action: "closed",
+    payload: {},
+  });
+  revalidatePath("/compliance/briefings");
+  revalidatePath(pathFor(input.briefingId));
+}
+
+export async function annulBriefing(input: { briefingId: string; reason: string }) {
+  const session = await requireBriefingAccess();
+  const reason = input.reason?.trim();
+  if (!reason) throw new ActionError("briefingAnnulReasonRequired");
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const { data: updated, error } = await supabase
+    .from("staff_briefings")
+    .update({ status: "annulled", annul_reason: reason })
+    .eq("id", input.briefingId)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!updated?.length) throw new ActionError("errNoRightsHere");
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "staff_briefing",
+    entityId: input.briefingId,
+    action: "annulled",
+    payload: { reason },
+  });
+  revalidatePath("/compliance/briefings");
+  revalidatePath(pathFor(input.briefingId));
+}
+
+/** Только черновик без единой подписи/скана/отмены — иначе `briefingHasSignatures`. */
+export async function deleteDraftBriefing(input: { briefingId: string }) {
+  const session = await requireBriefingAccess();
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const { data: rows, error: rowsError } = await supabase
+    .from("staff_briefing_participants")
+    .select("status")
+    .eq("briefing_id", input.briefingId)
+    .eq("organization_id", orgId);
+  if (rowsError) throw new ActionError(explainDbError(rowsError));
+  if ((rows ?? []).some((r) => r.status !== "pending")) throw new ActionError("briefingHasSignatures");
+
+  const { data: removed, error } = await supabase
+    .from("staff_briefings")
+    .delete()
+    .eq("id", input.briefingId)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!removed?.length) throw new ActionError("errNoRightsHere");
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "staff_briefing",
+    entityId: input.briefingId,
+    action: "deleted",
+    payload: {},
+  });
+  revalidatePath("/compliance/briefings");
+}
+
+/**
+ * Пересчитывает состав по актуальным сотрудникам и текущим `job_roles`/
+ * `briefing_date` черновика. Подписавший, выпавший из нового набора, блокирует
+ * пересчёт целиком (`briefingRecomposeSigned`, имена — в журнал): удалить
+ * живую подпись всё равно не даст страж, а молча оставить её «вне ведомости»
+ * означало бы недостоверный протокол.
+ */
+export async function recomposeParticipants(input: { briefingId: string }) {
+  const session = await requireBriefingAccess();
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const { data: briefing, error: briefingError } = await supabase
+    .from("staff_briefings")
+    .select("job_roles, briefing_date, status")
+    .eq("id", input.briefingId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (briefingError) throw new ActionError(explainDbError(briefingError));
+  if (!briefing) throw new ActionError("errNoRightsHere");
+  if (briefing.status !== "draft") throw new ActionError("errNoRightsHere");
+
+  const employees = await query.getBriefingEmployees(supabase, orgId);
+  const { included } = participantsFor(employees, briefing.job_roles as JobRole[], briefing.briefing_date as string);
+  const includedIds = new Set(included.map((r) => r.employee_id));
+
+  const { data: currentRows, error: partError } = await supabase
+    .from("staff_briefing_participants")
+    .select("id, employee_id, status, employees(full_name)")
+    .eq("briefing_id", input.briefingId)
+    .eq("organization_id", orgId)
+    .neq("status", "voided");
+  if (partError) throw new ActionError(explainDbError(partError));
+
+  const current = currentRows ?? [];
+  const currentIds = new Set(current.map((r) => r.employee_id as string));
+
+  const droppedSigned = current.filter(
+    (r) => !includedIds.has(r.employee_id as string) && (r.status === "signed" || r.status === "paper"),
+  );
+  if (droppedSigned.length) {
+    const names = droppedSigned.map((r) => {
+      const employeeRaw = r.employees as unknown as { full_name: string } | { full_name: string }[] | null;
+      const employee = Array.isArray(employeeRaw) ? employeeRaw[0] : employeeRaw;
+      return employee?.full_name ?? (r.employee_id as string);
+    });
+    await recordAuditEvent({
+      organizationId: orgId,
+      actorId: session.userId,
+      entityType: "staff_briefing",
+      entityId: input.briefingId,
+      action: "recompose_blocked",
+      payload: { names },
+    });
+    throw new ActionError("briefingRecomposeSigned");
+  }
+
+  const toRemove = current
+    .filter((r) => !includedIds.has(r.employee_id as string) && r.status === "pending")
+    .map((r) => r.id as string);
+  const toAdd = included.filter((r) => !currentIds.has(r.employee_id));
+
+  if (toRemove.length) {
+    const { error } = await supabase
+      .from("staff_briefing_participants")
+      .delete()
+      .in("id", toRemove)
+      .eq("organization_id", orgId)
+      .select("id");
+    if (error) throw new ActionError(explainDbError(error));
+  }
+  if (toAdd.length) {
+    const rows = toAdd.map((r) => ({
+      organization_id: orgId,
+      briefing_id: input.briefingId,
+      employee_id: r.employee_id,
+      job_role: r.job_role,
+      cycle_months: r.cycle_months,
+      status: "pending" as const,
+    }));
+    const { error } = await supabase.from("staff_briefing_participants").insert(rows);
+    if (error) throw new ActionError(explainDbError(error));
+  }
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "staff_briefing",
+    entityId: input.briefingId,
+    action: "recomposed",
+    payload: { added: toAdd.length, removed: toRemove.length },
+  });
+  revalidatePath(pathFor(input.briefingId));
+  return { added: toAdd.length, removed: toRemove.length };
+}
+
+// ---------------------------------------------------------------------------
+// Чтения (гард — hasModuleAccess, без биллинг-гейта: смотреть можно и read-only)
+// ---------------------------------------------------------------------------
+
+export async function listBriefings() {
+  const session = await requireBriefingRead();
+  const supabase = await createClient();
+  return query.listBriefings(supabase, session.organization.id);
+}
+
+export async function getBriefing(input: { id: string }) {
+  const session = await requireBriefingRead();
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+  const [briefing, participants] = await Promise.all([
+    query.getBriefing(supabase, orgId, input.id),
+    query.getRoundList(supabase, orgId, input.id),
+  ]);
+  if (!briefing) return null;
+  return { briefing, participants };
+}
+
+export async function getRoundList(input: { briefingId: string }) {
+  const session = await requireBriefingRead();
+  const supabase = await createClient();
+  return query.getRoundList(supabase, session.organization.id, input.briefingId);
+}
+
+export async function getCoverage() {
+  const session = await requireBriefingRead();
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+  return query.getCoverage(supabase, orgId, todayIn(session.organization.timezone));
+}

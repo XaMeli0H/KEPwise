@@ -27,6 +27,18 @@ const RAISED: [string, string][] = [
   ["forbidden_org_settings", "errNoRightsHere"],
   ["forbidden_depot_settings", "errNoRightsHere"],
   ["forbidden_consent", "errConsentMemberOnly"],
+  // Стражи инструктажа (153). Приложение проверяет то же самое ДО отправки
+  // (canClose/явные гарды в briefings.ts) — сюда попадает только гонка
+  // (два человека закрывают/подписывают одновременно), и текст обязан
+  // совпасть с тем, что уже объяснил интерфейс, а не откатиться к общему
+  // "не сошлись даты" через код 23514.
+  ["briefing_signature_immutable", "briefingSignatureImmutable"],
+  ["briefing_participants_pending", "briefingParticipantsPending"],
+  ["briefing_proof_incomplete", "briefingProofIncomplete"],
+  ["briefing_oral_required", "briefingOralRequired"],
+  ["briefing_no_participants", "briefingNoParticipants"],
+  ["briefing_org_mismatch", "errNoRightsHere"],
+  ["briefing_closed_immutable", "errNoRightsHere"],
 ];
 
 /** Ответ базы в том виде, в каком его отдаёт supabase-js. */
