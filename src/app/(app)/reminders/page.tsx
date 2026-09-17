@@ -43,6 +43,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "remCatInsurance");
     case "onboarding":
       return t(l, "remCatOnboarding");
+    case "briefing":
+      return t(l, "remCatBriefing");
   }
 }
 

@@ -51,6 +51,10 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    remCatBriefing: "Unterweisung",
+    remBriefingDueSoon: "Unterweisung läuft ab: {count} Mitarbeiter",
+    remBriefingNever: "Ohne Unterweisung: {count} Mitarbeiter",
+    remBriefingOverdue: "Jahresunterweisung überfällig: {count} Mitarbeiter",
     briefingNachweisPerson: "Mitarbeiter",
     briefingNachweisNoSignatures: "Keine Unterschriften in dieser Liste.",
     briefingNachweisSheetLang: "Sprache des Blattes",
@@ -2322,6 +2326,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    remCatBriefing: "Инструктаж",
+    remBriefingDueSoon: "Инструктаж истекает: {count} сотрудников",
+    remBriefingNever: "Без инструктажа: {count} сотрудников",
+    remBriefingOverdue: "Инструктаж просрочен: {count} сотрудников",
     briefingNachweisPerson: "Сотрудник",
     briefingNachweisNoSignatures: "В этой ведомости нет подписей.",
     briefingNachweisSheetLang: "Язык листа",
@@ -4593,6 +4601,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    remCatBriefing: "Instruire",
+    remBriefingDueSoon: "Instruirea expiră: {count} angajați",
+    remBriefingNever: "Fără instruire: {count} angajați",
+    remBriefingOverdue: "Instruirea anuală a expirat: {count} angajați",
     briefingNachweisPerson: "Angajat",
     briefingNachweisNoSignatures: "În această listă nu există semnături.",
     briefingNachweisSheetLang: "Limba foii",
@@ -6864,6 +6876,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    remCatBriefing: "Briefing",
+    remBriefingDueSoon: "Briefing expiring: {count} employees",
+    remBriefingNever: "With no briefing: {count} employees",
+    remBriefingOverdue: "Annual briefing overdue: {count} employees",
     briefingNachweisPerson: "Employee",
     briefingNachweisNoSignatures: "No signatures in this record.",
     briefingNachweisSheetLang: "Sheet language",
@@ -9135,6 +9151,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    remCatBriefing: "Bilgilendirme",
+    remBriefingDueSoon: "Bilgilendirme bitiyor: {count} çalışan",
+    remBriefingNever: "Bilgilendirilmemiş: {count} çalışan",
+    remBriefingOverdue: "Yıllık bilgilendirme gecikti: {count} çalışan",
     briefingNachweisPerson: "Çalışan",
     briefingNachweisNoSignatures: "Bu belgede imza yok.",
     briefingNachweisSheetLang: "Sayfa dili",
@@ -11406,6 +11426,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    remCatBriefing: "Szkolenie",
+    remBriefingDueSoon: "Szkolenie wygasa: {count} pracowników",
+    remBriefingNever: "Bez szkolenia: {count} pracowników",
+    remBriefingOverdue: "Szkolenie roczne przeterminowane: {count} pracowników",
     briefingNachweisPerson: "Pracownik",
     briefingNachweisNoSignatures: "W tym dowodzie nie ma podpisów.",
     briefingNachweisSheetLang: "Język arkusza",

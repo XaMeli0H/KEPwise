@@ -25,6 +25,9 @@ import { registrationReminder } from "@/lib/marktzugang/readiness";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
 import { isBirthdaySoon } from "@/lib/reminders/birthday";
+import { briefingReminders } from "@/lib/reminders/briefing-block";
+import { toCoverageCandidate } from "@/lib/briefings/query";
+import type { BriefingCategory, BriefingStatus, JobRole } from "@/types/database";
 import { newcomerSince } from "@/lib/personnel/internship";
 import { policyDeadlines } from "@/lib/insurance/deadlines";
 import { insuranceKindInfo } from "@/lib/insurance/kinds";
@@ -56,7 +59,8 @@ export type ReminderCategory =
   | "uvv"
   | "card"
   | "insurance"
-  | "onboarding";
+  | "onboarding"
+  | "briefing";
 export type Reminder = {
   key: string;
   category: ReminderCategory;
@@ -136,6 +140,9 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   // через `Reminder.memberId`, а всё остальное (конец стажировки, решение по
   // человеку) — кадровику.
   onboarding: "hr",
+  // Годовой инструктаж — раздел Compliance: у просроченного инструктажа один
+  // хозяин, в отличие от дня рождения, который идёт всем.
+  briefing: "compliance",
 };
 
 // Категории, которые идут ВСЕМ, а не одному адресату. Это не задача, а новость
@@ -929,6 +936,52 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
       actionRequired: true,
     });
   }
+
+  // 16. Годовой инструктаж: просрочен, не проведён ни разу, истекает. Строка —
+  // ОДНА НА ГРУППУ (расчёт в briefing-block.ts): через год после первого
+  // инструктажа краснеют разом все водители, и лента из пятидесяти одинаковых
+  // строк утопила бы сроки ТО и страховок.
+  //
+  // Обе таблицы растут из года в год (ведомости — append-only улика), поэтому
+  // readAll: голый select молча отдал бы первую тысячу строк, и охват части
+  // людей выглядел бы отсутствующим.
+  const [briefingRows, coverageRows] = await Promise.all([
+    readAll<{ category: BriefingCategory; job_roles: JobRole[]; status: BriefingStatus }>((a, b) =>
+      supabase
+        .from("staff_briefings")
+        .select("category, job_roles, status")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(a, b),
+    ),
+    readAll<Parameters<typeof toCoverageCandidate>[0]>((a, b) =>
+      supabase
+        .from("staff_briefing_participants")
+        .select("employee_id, status, cycle_months, staff_briefings!inner(category, briefing_date, status)")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(a, b),
+    ),
+  ]);
+  if (briefingRows.error) console.error("[reminders] инструктажи не прочитаны", briefingRows.error.message);
+  if (coverageRows.error) console.error("[reminders] охват не прочитан", coverageRows.error.message);
+  out.push(
+    ...briefingReminders({
+      staff: staff.map((e) => ({
+        id: e.id as string,
+        job_role: e.job_role as JobRole,
+        is_active: true, // выборка сотрудников уже исключает архивных
+        birth_date: e.birth_date as string | null,
+        employed_since: e.employed_since as string | null,
+        internship_started_on: e.internship_started_on as string | null,
+        employed_until: e.employed_until as string | null,
+        archived_at: e.archived_at as string | null,
+      })),
+      briefings: briefingRows.data,
+      coverage: coverageRows.data.map(toCoverageCandidate),
+      today,
+    }),
+  );
 
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "red" ? -1 : 1));
 });
