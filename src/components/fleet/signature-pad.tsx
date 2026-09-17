@@ -32,7 +32,7 @@ interface SignaturePadProps {
    * локали менеджера, а подписывает румын или турок, и § 12 ArbSchG требует
    * понятности — поэтому лист подтверждения передаёт свои тексты.
    */
-  labels?: { clear: string; save: string; cancel: string }
+  labels?: { clear: string; save: string }
 }
 
 export function SignaturePad({ value, onChange, labels }: SignaturePadProps) {
@@ -197,7 +197,7 @@ function FullscreenSignature({
   onCancel,
 }: {
   /** Подписи на языке подписывающего; без них — локаль сессии (акты передачи). */
-  labels?: { clear: string; save: string; cancel: string }
+  labels?: { clear: string; save: string }
   onDone: (dataUrl: string | null) => void
   onCancel: () => void
 }) {

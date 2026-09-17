@@ -34,6 +34,7 @@ export function BriefingCardActions({
   category,
   canEdit,
   pendingCount,
+  aliveCount,
   hasSignatures,
   labels,
 }: {
@@ -41,6 +42,8 @@ export function BriefingCardActions({
   status: BriefingStatus;
   category: BriefingCategory;
   canEdit: boolean;
+  /** Живые строки ведомости (без отменённых подписей) — для шага закрытия. */
+  aliveCount: number;
   pendingCount: number;
   /** Есть ли хоть одна подпись, бумага, отметка отсутствия или отмена. */
   hasSignatures: boolean;
@@ -146,6 +149,7 @@ export function BriefingCardActions({
           briefingId={briefingId}
           category={category}
           pendingCount={pendingCount}
+          aliveCount={aliveCount}
           labels={labels.closeDialog}
           onClose={() => setClosing(false)}
         />

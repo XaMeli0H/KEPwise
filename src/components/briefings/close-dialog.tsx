@@ -36,6 +36,7 @@ export function CloseDialog({
   briefingId,
   category,
   pendingCount,
+  aliveCount,
   labels,
   onClose,
 }: {
@@ -43,6 +44,13 @@ export function CloseDialog({
   /** Нужна для того же правила, что проверит сервер: `gefahrstoffe` — только очно. */
   category: BriefingCategory;
   pendingCount: number;
+  /**
+   * Сколько в ведомости живых строк (всё, кроме отменённых подписей). Нужен,
+   * чтобы клиентский вердикт совпадал с серверным на ПУСТОЙ ведомости: она
+   * бывает настоящей (пересбор состава, когда все подходящие сотрудники ушли),
+   * и без этого числа кнопка предлагала закрыть то, что сервер отвергнет.
+   */
+  aliveCount: number;
   labels: CloseDialogLabels;
   onClose: () => void;
 }) {
@@ -74,9 +82,15 @@ export function CloseDialog({
       comprehension_checked: comprehension,
       questions_logged: questions,
     },
+    // Ведомость собираем по числам, а не по статусам: `canClose` смотрит на
+    // «есть ли pending» и «есть ли хоть одна живая строка», и этих двух чисел
+    // ему достаточно. Пустая ведомость даёт пустой массив — тот же отказ, что
+    // у сервера, и кнопка гаснет с причиной.
     [
       ...Array.from({ length: pendingCount }, () => ({ status: "pending" as const })),
-      { status: "signed" as const },
+      ...Array.from({ length: Math.max(aliveCount - pendingCount, 0) }, () => ({
+        status: "signed" as const,
+      })),
     ],
   );
   const blockedReason = verdict.ok ? null : tError(verdict.code);

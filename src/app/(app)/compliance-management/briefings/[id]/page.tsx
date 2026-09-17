@@ -137,6 +137,7 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
         category={briefing.category}
         canEdit={canEdit}
         pendingCount={pendingCount}
+        aliveCount={alive.length}
         hasSignatures={hasSignatures}
         labels={{
           round: t(locale, "briefingCardRoundBtn"),

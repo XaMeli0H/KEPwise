@@ -434,74 +434,11 @@ export async function markRemainingAbsent(input: { briefingId: string; reason: s
 // Закрытие, аннулирование, удаление, пересчёт состава
 // ---------------------------------------------------------------------------
 
-export interface SetBriefingProofInput {
-  briefingId: string;
-  deliveryMode: BriefingDeliveryMode;
-  comprehensionChecked: boolean;
-  comprehensionNote?: string;
-  questionsLogged: boolean;
-}
-
-/**
- * Формат проведения и отметки «понимание проверено» / «вопросы были» — правка
- * ЧЕРНОВИКА перед закрытием.
- *
- * Почему отдельное действие, а не поля закрытия: человек узнаёт эти три вещи
- * только когда инструктаж реально проведён, а ведомость создаётся заранее — на
- * создании их честно заполнить нечем. Закрывающее действие их не принимает
- * намеренно: оно проверяет то, что уже ЗАПИСАНО, ровно как страж в базе, иначе
- * «проверка понимания» превратилась бы в галочку в том же запросе, который
- * закрывает запись.
- *
- * Закрытую и аннулированную запись не правим: страж 153 всё равно откажет
- * (`briefing_closed_immutable`), поэтому отказываем раньше и понятным кодом.
- */
-export async function setBriefingProof(input: SetBriefingProofInput) {
-  const session = await requireBriefingAccess();
-  if (!BRIEFING_DELIVERY_MODES.includes(input.deliveryMode)) {
-    throw new ActionError("errValueUnsupported");
-  }
-  const supabase = await createClient();
-  const orgId = session.organization.id;
-
-  const { data: current, error: readError } = await supabase
-    .from("staff_briefings")
-    .select("status")
-    .eq("id", input.briefingId)
-    .eq("organization_id", orgId)
-    .maybeSingle();
-  if (readError) throw new ActionError(explainDbError(readError));
-  if (!current) throw new ActionError("errNoRightsHere");
-  if (current.status !== "draft") throw new ActionError("briefingClosedImmutable");
-
-  const { data: updated, error } = await supabase
-    .from("staff_briefings")
-    .update({
-      delivery_mode: input.deliveryMode,
-      comprehension_checked: input.comprehensionChecked,
-      comprehension_note: input.comprehensionNote?.trim() ?? "",
-      questions_logged: input.questionsLogged,
-    })
-    .eq("id", input.briefingId)
-    .eq("organization_id", orgId)
-    .select("id");
-  if (error) throw new ActionError(explainDbError(error));
-  if (!updated?.length) throw new ActionError("errNoRightsHere");
-
-  await recordAuditEvent({
-    organizationId: orgId,
-    actorId: session.userId,
-    entityType: "staff_briefing",
-    entityId: input.briefingId,
-    action: "proof_set",
-    payload: {
-      delivery_mode: input.deliveryMode,
-      comprehension_checked: input.comprehensionChecked,
-      questions_logged: input.questionsLogged,
-    },
-  });
-  revalidatePath(pathFor(input.briefingId));
-}
+// Отдельного действия «записать формат и отметки» больше нет: его роль забрал
+// `closeBriefing` с полем `proof`. Двумя шагами при отказе оставался черновик с
+// форматом, которым инструктаж не проводили, и запись в журнале о «поставленном
+// подтверждении» без закрытия. Теперь правило проверяется до записи, одним
+// вызовом (ревью 17.09).
 
 /**
  * `canClose` объясняет отказ теми же кодами, что вернёт страж БД при гонке

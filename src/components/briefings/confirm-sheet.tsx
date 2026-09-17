@@ -108,7 +108,7 @@ export function ConfirmSheet({
         <SignaturePad
           value={dataUrl}
           onChange={setDataUrl}
-          labels={{ clear: tx.clear, save: tx.done, cancel: tx.cancel }}
+          labels={{ clear: tx.clear, save: tx.done }}
         />
 
         <div className="flex justify-end gap-2">
