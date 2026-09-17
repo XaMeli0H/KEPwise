@@ -8,6 +8,7 @@ import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
+import { getSignedUrls } from "@/lib/storage/client";
 import { readAll } from "@/lib/supabase/paged";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { getBriefing, getRoundList } from "@/lib/briefings/query";
@@ -42,6 +43,17 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
   const pendingCount = alive.filter((r) => r.status === "pending").length;
   const minors = alive.filter((r) => r.cycle_months === 6).length;
   const hasSignatures = roster.some((r) => r.status !== "pending");
+
+  // Ссылка на материал (спек § 7.3 и порядок работы: презентацию раздаёт сам
+  // менеджер, ссылкой из программы). Без неё загруженный файл недостижим — его
+  // имя печаталось в Nachweis, а открыть было нечем.
+  // Отдельным запросом, а не общей волной: путь известен только ПОСЛЕ чтения
+  // записи. Запрос уходит лишь когда материал есть, и через getSignedUrls —
+  // он не бросает исключение на испорченном пути, то есть один плохой путь не
+  // уронит всю карточку.
+  const materialUrl = briefing.material_path
+    ? (await getSignedUrls("documents", [briefing.material_path])).get(briefing.material_path)
+    : undefined;
 
   // Отсутствие даты рождения по строке ведомости не видно: в ней лежит уже
   // посчитанный цикл, и 12 месяцев у человека без даты неотличимы от 12 у
@@ -105,6 +117,24 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
       {briefing.content_summary && (
         <p className="whitespace-pre-line rounded-2xl bg-card p-4 text-sm shadow-sm">
           {briefing.content_summary}
+        </p>
+      )}
+
+      {/* Материал: обычной ссылкой <a> на подписанный адрес хранилища — это не
+          страница приложения, клиентская навигация тут не при чём. Файл есть, а
+          ссылка не подписалась — говорим это, а не показываем пустоту. */}
+      {briefing.material_name && (
+        <p className="rounded-2xl bg-card p-4 text-sm shadow-sm">
+          <span className="text-muted-foreground">{t(locale, "briefingCardMaterial")}: </span>
+          {materialUrl ? (
+            <a href={materialUrl} target="_blank" rel="noopener noreferrer" className="underline">
+              {briefing.material_name}
+            </a>
+          ) : (
+            <span>
+              {briefing.material_name} · {t(locale, "briefingMaterialUnavailable")}
+            </span>
+          )}
         </p>
       )}
 
