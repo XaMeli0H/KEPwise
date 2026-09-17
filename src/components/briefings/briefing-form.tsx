@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { createBriefing } from "@/lib/actions/briefings";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
+import { uploadBriefingMaterial, type UploadedMaterial } from "@/lib/briefings/material-upload";
 import { RolePicker, type RolePickerLabels, type RosterPerson } from "./role-picker";
 import type { BriefingCategory, JobRole } from "@/types/database";
 
@@ -21,6 +22,8 @@ export interface BriefingFormLabels extends RolePickerLabels {
   instructor: string;
   instructorRole: string;
   topics: string;
+  material: string;
+  materialFailed: string;
   submit: string;
   rolesRequired: string;
 }
@@ -30,12 +33,15 @@ export function BriefingForm({
   roleOptions,
   categoryOptions,
   today,
+  orgId,
   labels,
 }: {
   roster: RosterPerson[];
   roleOptions: { value: JobRole; label: string }[];
   categoryOptions: { value: BriefingCategory; label: string }[];
   today: string;
+  /** Нужен для пути в бакете: файл грузится из браузера, мимо лимита server action. */
+  orgId: string;
   labels: BriefingFormLabels;
 }) {
   const { tError } = useI18n();
@@ -51,6 +57,8 @@ export function BriefingForm({
   const [instructorRole, setInstructorRole] = useState("");
   const [topics, setTopics] = useState("");
   const [roles, setRoles] = useState<JobRole[]>([]);
+  const [material, setMaterial] = useState<UploadedMaterial | null>(null);
+  const [uploading, setUploading] = useState(false);
 
   const field = "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm";
 
@@ -71,6 +79,8 @@ export function BriefingForm({
           instructor_name: instructor.trim(),
           instructor_role: instructorRole.trim(),
           job_roles: roles,
+          material_path: material?.path ?? null,
+          material_name: material?.name ?? null,
         });
         // createBriefing возвращает { id, participants } — уводим сразу в карточку.
         router.push(`/compliance-management/briefings/${created.id}`);
@@ -149,6 +159,35 @@ export function BriefingForm({
             rows={3}
             className={field}
           />
+        </label>
+
+        {/* Материал грузится СРАЗУ, до создания записи: файл идёт напрямую в
+            Storage (за лимитом тела server action), а в запись уезжают только
+            путь и имя. Имя печатается в Nachweis, поэтому храним как есть. */}
+        <label className="block space-y-1">
+          <span className="text-sm font-medium">{labels.material}</span>
+          <input
+            type="file"
+            accept=".pdf,.ppt,.pptx,.doc,.docx"
+            disabled={uploading || pending}
+            className={field}
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              setError(null);
+              setUploading(true);
+              try {
+                setMaterial(await uploadBriefingMaterial(orgId, file));
+              } catch {
+                setMaterial(null);
+                setError(labels.materialFailed);
+              } finally {
+                setUploading(false);
+              }
+            }}
+          />
+          {material && <span className="text-xs text-muted-foreground">{material.name}</span>}
         </label>
       </div>
 

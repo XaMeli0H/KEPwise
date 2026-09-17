@@ -1,0 +1,181 @@
+// Карточка инструктажа (§ 7.3 спека): шапка записи, ведомость и все обратные
+// пути — обход, закрытие, пересбор состава, аннулирование, удаление черновика.
+//
+// Кнопки показываются по состоянию записи, а не всегда: закрытую ведомость не
+// правят (стражи 153 откажут), и интерфейс не должен обещать того, чего не даст.
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { homePath } from "@/lib/auth/home";
+import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
+import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { getBriefing, getRoundList } from "@/lib/briefings/query";
+import { BriefingCardActions } from "@/components/briefings/card-actions";
+import {
+  BRIEFING_CATEGORY_KEY as CATEGORY_KEY,
+  BRIEFING_PARTICIPANT_STATUS_KEY as PARTICIPANT_STATUS_KEY,
+  BRIEFING_STATUS_KEY,
+} from "@/lib/briefings/labels";
+import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
+
+export default async function BriefingCardPage({ params }: { params: Promise<{ id: string }> }) {
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+  if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) {
+    redirect(homePath(session));
+  }
+  const { id } = await params;
+  const locale: Locale = resolveLocale(session.profile?.locale);
+  const canEdit = canEditModule(session, "compliance");
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const [briefing, roster] = await Promise.all([
+    getBriefing(supabase, orgId, id),
+    getRoundList(supabase, orgId, id),
+  ]);
+  if (!briefing) notFound();
+
+  const alive = roster.filter((r) => r.status !== "voided");
+  const done = alive.filter((r) => r.status === "signed" || r.status === "paper").length;
+  const pendingCount = alive.filter((r) => r.status === "pending").length;
+  const minors = alive.filter((r) => r.cycle_months === 6).length;
+  const hasSignatures = roster.some((r) => r.status !== "pending");
+
+  // Отсутствие даты рождения по строке ведомости не видно: в ней лежит уже
+  // посчитанный цикл, и 12 месяцев у человека без даты неотличимы от 12 у
+  // совершеннолетнего. Поэтому — отдельный короткий запрос, иначе подсказка
+  // была бы ложной.
+  const employeeIds = alive.map((r) => r.employee_id);
+  let noBirthDate = 0;
+  if (employeeIds.length > 0) {
+    const withoutBirth = await readAll<{ id: string }>((a, b) =>
+      supabase
+        .from("employees")
+        .select("id")
+        .eq("organization_id", orgId)
+        .in("id", employeeIds)
+        .is("birth_date", null)
+        .order("id")
+        .range(a, b),
+    );
+    if (withoutBirth.error) {
+      console.error("BriefingCardPage: проверка дат рождения не удалась", withoutBirth.error.message);
+    }
+    noBirthDate = withoutBirth.data.length;
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-1">
+        <h1 className="text-xl font-semibold">{briefing.title}</h1>
+        <p className="text-sm text-muted-foreground">
+          {t(locale, CATEGORY_KEY[briefing.category])} ·{" "}
+          <span className="tabular-nums">{briefing.briefing_date}</span> ·{" "}
+          <span className="tabular-nums">{briefing.duration_minutes}</span> {t(locale, "minutesShort")}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {t(locale, "briefingFormInstructor")}: {briefing.instructor_name}
+          {briefing.instructor_role ? ` · ${briefing.instructor_role}` : ""}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {briefing.job_roles.map((r) => t(locale, JOB_ROLE_KEY[r])).join(" · ")}
+        </p>
+        <p className="text-sm font-medium tabular-nums">
+          {tFormat(locale, "briefingSignedOf", { done, total: alive.length })} ·{" "}
+          {t(locale, BRIEFING_STATUS_KEY[briefing.status])}
+        </p>
+      </div>
+
+      {briefing.status === "annulled" && briefing.annul_reason && (
+        <p className="rounded-2xl border border-danger/40 bg-danger/10 p-3 text-sm text-danger">
+          {t(locale, "briefingStatusAnnulled")}: {briefing.annul_reason}
+        </p>
+      )}
+
+      {briefing.content_summary && (
+        <p className="whitespace-pre-line rounded-2xl bg-card p-4 text-sm shadow-sm">
+          {briefing.content_summary}
+        </p>
+      )}
+
+      {(minors > 0 || noBirthDate > 0) && (
+        <div className="space-y-1 rounded-2xl border border-dashed border-border p-3">
+          {minors > 0 && (
+            <p className="text-xs tabular-nums text-muted-foreground">
+              {tFormat(locale, "briefingCardMinors", { n: minors })}
+            </p>
+          )}
+          {noBirthDate > 0 && (
+            <p className="text-xs tabular-nums text-muted-foreground">
+              {tFormat(locale, "briefingCardNoBirthDate", { n: noBirthDate })}
+            </p>
+          )}
+        </div>
+      )}
+
+      <BriefingCardActions
+        briefingId={briefing.id}
+        status={briefing.status}
+        canEdit={canEdit}
+        pendingCount={pendingCount}
+        hasSignatures={hasSignatures}
+        labels={{
+          round: t(locale, "briefingCardRoundBtn"),
+          close: t(locale, "briefingCardClose"),
+          // Кнопки выгрузки здесь пока нет намеренно: роут PDF-ведомости
+          // появляется в задаче 6, и кнопка, ведущая в 404, — обещание,
+          // которого экран не сдержит.
+          recompose: t(locale, "briefingCardRecompose"),
+          annul: t(locale, "briefingCardAnnul"),
+          annulReason: t(locale, "briefingAnnulReason"),
+          delete: t(locale, "delete"),
+          confirm: t(locale, "confirm"),
+          cancel: t(locale, "cancel"),
+          closeDialog: {
+            title: t(locale, "briefingCloseTitle"),
+            mode: t(locale, "briefingCloseMode"),
+            modePraesenz: t(locale, "briefingModePraesenz"),
+            modeVideoLive: t(locale, "briefingModeVideoLive"),
+            modeMaterialTalk: t(locale, "briefingModeMaterialTalk"),
+            comprehension: t(locale, "briefingCloseComprehension"),
+            questions: t(locale, "briefingCloseQuestions"),
+            note: t(locale, "briefingCloseNote"),
+            pendingLeftTemplate: t(locale, "briefingClosePendingLeft"),
+            markRest: t(locale, "briefingCloseMarkRest"),
+            reasonPlaceholder: t(locale, "briefingReasonPlaceholder"),
+            submit: t(locale, "briefingCardClose"),
+            cancel: t(locale, "cancel"),
+          },
+        }}
+      />
+
+      <section className="space-y-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {t(locale, "briefingFormRoles")}
+        </p>
+        {alive.map((row) => (
+          <div key={row.id} className="flex items-center justify-between gap-2 rounded-2xl bg-card p-3 shadow-sm">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{row.employee_name}</p>
+              <p className="text-xs text-muted-foreground">
+                {t(locale, JOB_ROLE_KEY[row.job_role])}
+                {row.cycle_months === 6 ? " · 6" : ""}
+                {row.absent_reason ? ` · ${row.absent_reason}` : ""}
+              </p>
+            </div>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {t(locale, PARTICIPANT_STATUS_KEY[row.status])}
+              {row.signed_at ? ` · ${row.signed_at.slice(0, 10)}` : ""}
+            </span>
+          </div>
+        ))}
+      </section>
+
+      <Link href="/compliance-management/briefings" className="block text-sm text-muted-foreground underline">
+        {t(locale, "back")}
+      </Link>
+    </div>
+  );
+}

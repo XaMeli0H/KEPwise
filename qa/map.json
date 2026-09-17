@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-17T03:09:04.734Z",
+  "generatedAt": "2026-09-17T04:07:35.897Z",
   "routes": [
     {
       "route": "/cards",
@@ -98,6 +98,24 @@
     {
       "route": "/compliance-management/briefings",
       "file": "src/app/(app)/compliance-management/briefings/page.tsx",
+      "params": [],
+      "modules": [
+        "compliance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/compliance-management/briefings/[id]",
+      "file": "src/app/(app)/compliance-management/briefings/[id]/page.tsx",
+      "params": [],
+      "modules": [
+        "compliance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/compliance-management/briefings/[id]/round",
+      "file": "src/app/(app)/compliance-management/briefings/[id]/round/page.tsx",
       "params": [],
       "modules": [
         "compliance"
@@ -2326,6 +2344,18 @@
       "helper": false
     },
     {
+      "name": "setBriefingProof",
+      "file": "briefings.ts",
+      "tables": [
+        "staff_briefings"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireBriefingAccess",
+      "helper": false
+    },
+    {
       "name": "setCardStatus",
       "file": "cards.ts",
       "tables": [
@@ -3713,6 +3743,14 @@
       "tested": true
     },
     {
+      "file": "src/lib/briefings/labels.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/briefings/material-upload.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/briefings/paper-scan.ts",
       "tested": true
     },
@@ -4570,6 +4608,8 @@
       "src/lib/billing/provider.ts",
       "src/lib/billing/sweep-server.ts",
       "src/lib/billing/vehicle-days-server.ts",
+      "src/lib/briefings/labels.ts",
+      "src/lib/briefings/material-upload.ts",
       "src/lib/cards/labels.ts",
       "src/lib/cards/pins.ts",
       "src/lib/cards/query.ts",

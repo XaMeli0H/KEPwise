@@ -10,34 +10,9 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t, type Locale } from "@/lib/i18n/messages";
 import { BriefingForm, type BriefingFormLabels } from "@/components/briefings/briefing-form";
 import type { RosterPerson } from "@/components/briefings/role-picker";
-import {
-  BRIEFING_CATEGORIES,
-  JOB_ROLES,
-  type BriefingCategory,
-  type JobRole,
-} from "@/types/database";
-
-const CATEGORY_KEY: Record<BriefingCategory, string> = {
-  arbeitsschutz: "briefingCatArbeitsschutz",
-  datenschutz: "briefingCatDatenschutz",
-  fahrer_uvv: "briefingCatFahrerUvv",
-  ladungssicherung: "briefingCatLadungssicherung",
-  brandschutz: "briefingCatBrandschutz",
-  gefahrstoffe: "briefingCatGefahrstoffe",
-};
-
-const JOB_ROLE_KEY: Record<JobRole, string> = {
-  driver: "jobRoleDriver",
-  dispatcher: "jobRoleDispatcher",
-  fleet_manager: "jobRoleFleetManager",
-  mechanic: "jobRoleMechanic",
-  warehouse: "jobRoleWarehouse",
-  accountant: "jobRoleAccountant",
-  hr: "jobRoleHr",
-  office: "jobRoleOffice",
-  management: "jobRoleManagement",
-  other: "jobRoleOther",
-};
+import { BRIEFING_CATEGORY_KEY as CATEGORY_KEY } from "@/lib/briefings/labels";
+import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
+import { BRIEFING_CATEGORIES, JOB_ROLES, type JobRole } from "@/types/database";
 
 /** Строка сотрудника для пересчёта состава в браузере. */
 interface RosterRow {
@@ -66,6 +41,8 @@ function labelsFor(locale: Locale): BriefingFormLabels {
     instructor: t(locale, "briefingFormInstructor"),
     instructorRole: t(locale, "briefingFormInstructorRole"),
     topics: t(locale, "briefingFormTopics"),
+    material: t(locale, "briefingFormMaterial"),
+    materialFailed: t(locale, "briefingMaterialFailed"),
     submit: t(locale, "briefingFormCreate"),
     rolesRequired: t(locale, "briefingFormRolesRequired"),
   };
@@ -122,6 +99,7 @@ export default async function NewBriefingPage() {
           label: t(locale, CATEGORY_KEY[value]),
         }))}
         today={today}
+        orgId={session.organization.id}
         labels={labelsFor(locale)}
       />
     </div>

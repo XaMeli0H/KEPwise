@@ -8,35 +8,9 @@ import { createClient } from "@/lib/supabase/server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { getCoverage, listBriefings, type BriefingListRow } from "@/lib/briefings/query";
-import type { BriefingCategory, BriefingStatus, JobRole } from "@/types/database";
-
-const CATEGORY_KEY: Record<BriefingCategory, string> = {
-  arbeitsschutz: "briefingCatArbeitsschutz",
-  datenschutz: "briefingCatDatenschutz",
-  fahrer_uvv: "briefingCatFahrerUvv",
-  ladungssicherung: "briefingCatLadungssicherung",
-  brandschutz: "briefingCatBrandschutz",
-  gefahrstoffe: "briefingCatGefahrstoffe",
-};
-
-const STATUS_KEY: Record<BriefingStatus, string> = {
-  draft: "briefingStatusDraft",
-  closed: "briefingStatusClosed",
-  annulled: "briefingStatusAnnulled",
-};
-
-const JOB_ROLE_KEY: Record<JobRole, string> = {
-  driver: "jobRoleDriver",
-  dispatcher: "jobRoleDispatcher",
-  fleet_manager: "jobRoleFleetManager",
-  mechanic: "jobRoleMechanic",
-  warehouse: "jobRoleWarehouse",
-  accountant: "jobRoleAccountant",
-  hr: "jobRoleHr",
-  office: "jobRoleOffice",
-  management: "jobRoleManagement",
-  other: "jobRoleOther",
-};
+import { BRIEFING_CATEGORY_KEY as CATEGORY_KEY, BRIEFING_STATUS_KEY as STATUS_KEY } from "@/lib/briefings/labels";
+import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
+import type { JobRole } from "@/types/database";
 
 function rolesLine(roles: JobRole[], locale: Locale): string {
   return roles.map((r) => t(locale, JOB_ROLE_KEY[r])).join(" · ");

@@ -1,0 +1,30 @@
+// Названия тем и состояний инструктажа → ключи словаря. Одно место на все
+// экраны: список, карточка, обход и PDF печатают одни и те же подписи, а
+// дублированная карта разъезжается при добавлении темы (образец — labels.ts
+// в мастерской).
+import type { BriefingCategory, BriefingParticipantStatus, BriefingStatus } from "@/types/database";
+
+export const BRIEFING_CATEGORY_KEY: Record<BriefingCategory, string> = {
+  arbeitsschutz: "briefingCatArbeitsschutz",
+  datenschutz: "briefingCatDatenschutz",
+  fahrer_uvv: "briefingCatFahrerUvv",
+  ladungssicherung: "briefingCatLadungssicherung",
+  brandschutz: "briefingCatBrandschutz",
+  gefahrstoffe: "briefingCatGefahrstoffe",
+};
+
+export const BRIEFING_STATUS_KEY: Record<BriefingStatus, string> = {
+  draft: "briefingStatusDraft",
+  closed: "briefingStatusClosed",
+  annulled: "briefingStatusAnnulled",
+};
+
+export const BRIEFING_PARTICIPANT_STATUS_KEY: Record<BriefingParticipantStatus, string> = {
+  signed: "briefingStatusSigned",
+  paper: "briefingStatusPaper",
+  absent: "briefingStatusAbsent",
+  pending: "briefingStatusPending",
+  // Отменённая подпись: в ведомости остаётся следом правки, отдельной подписи
+  // ей не нужно — показываем тем же словом, что и действие отмены.
+  voided: "briefingSignAgain",
+};
