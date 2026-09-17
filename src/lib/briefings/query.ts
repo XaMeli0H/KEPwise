@@ -57,6 +57,8 @@ export interface RoundListRow {
   id: string;
   employee_id: string;
   employee_name: string;
+  /** Табельный номер: в Nachweis он различает двух однофамильцев. */
+  employee_code: string | null;
   job_role: JobRole;
   status: BriefingParticipantStatus;
   signer_name: string | null;
@@ -82,7 +84,10 @@ interface RawRoundRow {
   void_reason: string | null;
   signed_at: string | null;
   created_at: string;
-  employees: { full_name: string } | { full_name: string }[] | null;
+  employees:
+    | { full_name: string; employee_code: string | null }
+    | { full_name: string; employee_code: string | null }[]
+    | null;
 }
 
 /**
@@ -97,7 +102,7 @@ export async function getRoundList(supabase: Db, orgId: string, briefingId: stri
       .from("staff_briefing_participants")
       .select(
         `id, employee_id, job_role, status, signer_name, signature_path, confirm_locale, cycle_months,
-        absent_reason, void_reason, signed_at, created_at, employees(full_name)`,
+        absent_reason, void_reason, signed_at, created_at, employees(full_name, employee_code)`,
       )
       .eq("organization_id", orgId)
       .eq("briefing_id", briefingId)
@@ -110,12 +115,16 @@ export async function getRoundList(supabase: Db, orgId: string, briefingId: stri
     return [];
   }
   return result.data.map((row) => {
-    const employeeRaw = row.employees as unknown as { full_name: string } | { full_name: string }[] | null;
+    const employeeRaw = row.employees as unknown as
+      | { full_name: string; employee_code: string | null }
+      | { full_name: string; employee_code: string | null }[]
+      | null;
     const employee = Array.isArray(employeeRaw) ? employeeRaw[0] : employeeRaw;
     return {
       id: row.id as string,
       employee_id: row.employee_id as string,
       employee_name: employee?.full_name ?? "",
+      employee_code: employee?.employee_code ?? null,
       job_role: row.job_role as JobRole,
       status: row.status as BriefingParticipantStatus,
       signer_name: row.signer_name as string | null,

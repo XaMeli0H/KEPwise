@@ -19,6 +19,7 @@ import type { BriefingCategory, BriefingStatus } from "@/types/database";
 export interface CardActionLabels {
   round: string;
   close: string;
+  exportNachweis: string;
   recompose: string;
   annul: string;
   annulReason: string;
@@ -97,6 +98,21 @@ export function BriefingCardActions({
               {labels.recompose}
             </button>
           </>
+        )}
+
+        {/* Выгрузка — обычной ссылкой <a>, не <Link>: на /api/ клиентская
+            навигация исполняет роут дважды, а каждый вызов пишет строку в
+            журнал выгрузок и кладёт файл в бакет (грабля из аудита топлива).
+            Черновик роут не отдаёт: состав ещё меняется, и такой «Nachweis»
+            завтра был бы другим. */}
+        {status !== "draft" && (
+          <a
+            href={`/api/reports/briefing?briefing=${briefingId}`}
+            className={btn}
+            rel="nofollow"
+          >
+            {labels.exportNachweis}
+          </a>
         )}
 
         {canEdit && status !== "annulled" && (

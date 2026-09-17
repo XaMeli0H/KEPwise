@@ -91,11 +91,17 @@ export async function sweepReportExports(db: StorageDb, now: Date = new Date()):
       for (const f of rows) if (f.id == null && f.name && !f.name.includes("/")) orgs.push(f.name);
       if (rows.length < LIST_PAGE) break;
     }
+    // Префиксы всех выгрузок: досье машины и ведомость инструктажа. Новый вид
+    // выгрузки надо добавлять сюда же — иначе его файлы копятся бессрочно у
+    // компании, которая перестала выгружать (а ночной проход единственный, кто
+    // за такими и убирает).
     for (const org of orgs) {
-      const r = await removeStaleExports(bucket, `${org}/dossier`, now);
       result.orgs++;
-      result.removed += r.removed;
-      if (r.error) result.errors.push(`${org}: ${r.error}`);
+      for (const prefix of [`${org}/dossier`, `${org}/briefing`]) {
+        const r = await removeStaleExports(bucket, prefix, now);
+        result.removed += r.removed;
+        if (r.error) result.errors.push(`${prefix}: ${r.error}`);
+      }
     }
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);

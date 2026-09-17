@@ -142,9 +142,7 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
         labels={{
           round: t(locale, "briefingCardRoundBtn"),
           close: t(locale, "briefingCardClose"),
-          // Кнопки выгрузки здесь пока нет намеренно: роут PDF-ведомости
-          // появляется в задаче 6, и кнопка, ведущая в 404, — обещание,
-          // которого экран не сдержит.
+          exportNachweis: t(locale, "briefingCardExport"),
           recompose: t(locale, "briefingCardRecompose"),
           annul: t(locale, "briefingCardAnnul"),
           annulReason: t(locale, "briefingAnnulReason"),

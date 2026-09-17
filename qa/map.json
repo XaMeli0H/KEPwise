@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-17T04:21:07.854Z",
+  "generatedAt": "2026-09-17T04:37:17.782Z",
   "routes": [
     {
       "route": "/cards",
@@ -2344,18 +2344,6 @@
       "helper": false
     },
     {
-      "name": "setBriefingProof",
-      "file": "briefings.ts",
-      "tables": [
-        "staff_briefings"
-      ],
-      "ops": [
-        "update"
-      ],
-      "guard": "requireBriefingAccess",
-      "helper": false
-    },
-    {
       "name": "setCardStatus",
       "file": "cards.ts",
       "tables": [
@@ -3740,6 +3728,10 @@
     },
     {
       "file": "src/lib/billing/vehicle-days.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/briefings/export-server.ts",
       "tested": true
     },
     {

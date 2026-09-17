@@ -1,0 +1,158 @@
+import { describe, it, expect } from "vitest";
+import { buildBriefingDocument, signatureImageKey, type NachweisData, type NachweisParticipant } from "./export-server";
+
+const participant = (over: Partial<NachweisParticipant> = {}): NachweisParticipant => ({
+  id: "p1",
+  employee_name: "Ion Popescu",
+  employee_code: "K-14",
+  job_role: "driver",
+  status: "signed",
+  signed_at: "2026-09-17T08:30:00Z",
+  confirm_locale: "ro",
+  cycle_months: 12,
+  absent_reason: null,
+  void_reason: null,
+  signatureKey: signatureImageKey("p1"),
+  ...over,
+});
+
+const data = (over: Partial<NachweisData> = {}): NachweisData => ({
+  company: "GLS Pilot GmbH",
+  briefing: {
+    id: "b1",
+    category: "arbeitsschutz",
+    title: "Годовой инструктаж 2026",
+    content_summary: "Осмотр перед выездом, крепление груза",
+    briefing_date: "2026-09-17",
+    duration_minutes: 45,
+    instructor_name: "Ruslan Chirtoaca",
+    instructor_role: "Geschäftsführer",
+    job_roles: ["driver"],
+    material_name: "unterweisung-2026.pdf",
+    delivery_mode: "praesenz",
+    comprehension_checked: true,
+    comprehension_note: "",
+    questions_logged: true,
+    status: "closed",
+    closed_at: "2026-09-17T09:00:00Z",
+    annulled_at: null,
+    annul_reason: null,
+    ...over.briefing,
+  },
+  participants: over.participants ?? [participant()],
+  generatedAt: "2026-09-17T10:00:00Z",
+  ...over,
+});
+
+function sectionIds(doc: ReturnType<typeof buildBriefingDocument>): string[] {
+  return doc.sections.map((s) => s.id);
+}
+
+describe("buildBriefingDocument", () => {
+  it("шапка несёт то, что требует образец Nachweis: дату, продолжительность, должности, инструктирующего", () => {
+    const doc = buildBriefingDocument(data(), "ru");
+    const labels = doc.summary.facts.map((f) => f.label);
+    expect(doc.company).toBe("GLS Pilot GmbH");
+    expect(doc.period).toBe("2026-09-17");
+    expect(labels).toContain("Дата");
+    expect(labels).toContain("Продолжительность, минут");
+    expect(labels).toContain("Должности");
+    expect(labels).toContain("Кто проводит");
+    // Имя файла материала печатается: проверяющий должен знать, по чему учили.
+    expect(doc.summary.facts.find((f) => f.value === "unterweisung-2026.pdf")).toBeDefined();
+  });
+
+  it("аннулированная ведомость говорит это ПЕРВЫМ разделом и не выглядит действующей", () => {
+    const doc = buildBriefingDocument(
+      data({
+        briefing: {
+          ...data().briefing,
+          status: "annulled",
+          annulled_at: "2026-09-18T07:00:00Z",
+          annul_reason: "не та дата",
+        },
+      }),
+      "ru",
+    );
+    expect(sectionIds(doc)[0]).toBe("annulled");
+    const note = doc.sections[0].blocks[0];
+    expect(note.kind).toBe("note");
+    expect(note.kind === "note" && note.text).toContain("не та дата");
+    expect(note.kind === "note" && note.text).toContain("недействительна");
+  });
+
+  it("подпись позже даты инструктажа помечается, иначе расхождение дат выглядит подделкой", () => {
+    const doc = buildBriefingDocument(
+      data({ participants: [participant({ signed_at: "2026-10-08T06:00:00Z" })] }),
+      "ru",
+    );
+    const table = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "table");
+    expect(table?.kind).toBe("table");
+    const cell = table?.kind === "table" ? String(table.rows[0][4]) : "";
+    expect(cell).toContain("подписано позже: 2026-10-08");
+  });
+
+  it("подпись в день инструктажа пометки не получает", () => {
+    const doc = buildBriefingDocument(data(), "ru");
+    const table = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "table");
+    const cell = table?.kind === "table" ? String(table.rows[0][4]) : "";
+    expect(cell).not.toContain("подписано позже");
+  });
+
+  it("отменённая подпись не попадает в ведомость, но попадает в «Исправления» с причиной", () => {
+    const doc = buildBriefingDocument(
+      data({
+        participants: [
+          participant({ id: "p1", status: "voided", void_reason: "тапнул не того", signatureKey: null }),
+          participant({ id: "p2", employee_name: "Dan Enache", signatureKey: signatureImageKey("p2") }),
+        ],
+      }),
+      "ru",
+    );
+    const roster = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "table");
+    const names = roster?.kind === "table" ? roster.rows.map((r) => String(r[0])) : [];
+    expect(names).toEqual(["Dan Enache"]);
+
+    const corrections = doc.sections.find((s) => s.id === "corrections");
+    expect(corrections).toBeDefined();
+    const table = corrections!.blocks.find((b) => b.kind === "table");
+    expect(table?.kind === "table" && String(table.rows[0][2])).toBe("тапнул не того");
+  });
+
+  it("раздела «Исправления» нет, когда ничего не правили", () => {
+    expect(sectionIds(buildBriefingDocument(data(), "ru"))).not.toContain("corrections");
+  });
+
+  it("строка охвата говорит, по какому правилу список полон", () => {
+    const doc = buildBriefingDocument(
+      data({ participants: [participant(), participant({ id: "p2", employee_name: "Dan Enache" })] }),
+      "ru",
+    );
+    const note = doc.sections.find((s) => s.id === "roster")!.blocks[0];
+    expect(note.kind === "note" && note.text).toContain("2 человек");
+    expect(note.kind === "note" && note.text).toContain("2026-09-17");
+    expect(note.kind === "note" && note.text).toContain("Водитель");
+  });
+
+  it("несовершеннолетний помечен полугодовым циклом со ссылкой на норму", () => {
+    const doc = buildBriefingDocument(data({ participants: [participant({ cycle_months: 6 })] }), "ru");
+    const table = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "table");
+    const cell = table?.kind === "table" ? String(table.rows[0][3]) : "";
+    expect(cell).toContain("JArbSchG");
+  });
+
+  it("подписи идут картинками по ключу строки участника, а не по сотруднику", () => {
+    const doc = buildBriefingDocument(data(), "ru");
+    const images = doc.sections.find((s) => s.id === "signatures")!.blocks.find((b) => b.kind === "images");
+    expect(images?.kind === "images" && images.images[0].key).toBe("sig-p1");
+  });
+
+  it("без подписей раздел не пустой, а объясняет себя", () => {
+    const doc = buildBriefingDocument(
+      data({ participants: [participant({ status: "absent", signatureKey: null, signed_at: null })] }),
+      "ru",
+    );
+    const block = doc.sections.find((s) => s.id === "signatures")!.blocks[0];
+    expect(block.kind).toBe("note");
+  });
+});

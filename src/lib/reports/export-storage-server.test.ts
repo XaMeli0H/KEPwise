@@ -94,7 +94,10 @@ describe("sweepReportExports — ночной крон", () => {
     const r = await sweepReportExports(db, NOW);
     expect(r.orgs).toBe(2);
     expect(r.removed).toBe(1);
-    expect(r.errors).toEqual(["org-a: remove: remove failed"]);
+    // Сообщение несёт ПРЕФИКС, а не только организацию: проходов на компанию
+    // теперь два — досье машины и ведомость инструктажа, — и без префикса
+    // непонятно, какая именно выгрузка не убралась.
+    expect(r.errors).toEqual(["org-a/dossier: remove: remove failed"]);
     expect(calls.remove.flat()).toContain("org-b/dossier/b1.pdf");
 
     const broken = fakeStorage({}, { list: [""] });
