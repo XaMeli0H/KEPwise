@@ -101,8 +101,22 @@ export async function createBriefing(input: CreateBriefingInput) {
   // мимо лимита тела server action) — значит это ВРАЖДЕБНОЕ значение. Без
   // проверки префикса можно записать в свою ведомость ссылку на чужой файл:
   // ровно так однажды чистка выписок удалила файл другой организации.
-  if (input.material_path && !input.material_path.startsWith(`${orgId}/briefings/`)) {
-    throw new ActionError("Forbidden");
+  //
+  // Одного префикса мало: `<org>/briefings/../employee-docs/<emp>/x.pdf`
+  // проверку на startsWith проходит, а ведёт в документы сотрудника. И тип
+  // файла нельзя оставлять на совести клиента — политика бакета разрешает
+  // внутри своей организации любой MIME, то есть подделанный клиент записал бы
+  // в Nachweis ссылку на .exe.
+  if (input.material_path) {
+    const path = input.material_path;
+    const allowedExt = /\.(pdf|pptx?|docx?)$/i;
+    if (
+      !path.startsWith(`${orgId}/briefings/`) ||
+      path.includes("..") ||
+      !allowedExt.test(path)
+    ) {
+      throw new ActionError("Forbidden");
+    }
   }
   if (!input.instructor_name?.trim()) throw new ActionError("errFieldMissing");
   if (!DATE_RE.test(input.briefing_date)) throw new ActionError("errDateInvalid");
@@ -497,20 +511,50 @@ export async function setBriefingProof(input: SetBriefingProofInput) {
  * до первой тысячи и пропустить `pending`, из-за которого `canClose` обязан
  * отказать.
  */
-export async function closeBriefing(input: { briefingId: string }) {
+export async function closeBriefing(input: {
+  briefingId: string;
+  /**
+   * Формат и отметки, если их задают тем же действием, что закрывает. Так и
+   * делает шаг закрытия: иначе при отказе (например, «опасные вещества только
+   * очно») формат уже записан, а ведомость осталась черновиком — в записи
+   * навсегда остался бы формат, которым инструктаж не проводили.
+   */
+  proof?: {
+    deliveryMode: BriefingDeliveryMode;
+    comprehensionChecked: boolean;
+    comprehensionNote?: string;
+    questionsLogged: boolean;
+  };
+}) {
   const session = await requireBriefingAccess();
   const supabase = await createClient();
   const orgId = session.organization.id;
 
-  const { data: briefing, error: briefingError } = await supabase
+  if (input.proof && !BRIEFING_DELIVERY_MODES.includes(input.proof.deliveryMode)) {
+    throw new ActionError("errValueUnsupported");
+  }
+
+  const { data: stored, error: briefingError } = await supabase
     .from("staff_briefings")
     .select("category, delivery_mode, comprehension_checked, questions_logged, status")
     .eq("id", input.briefingId)
     .eq("organization_id", orgId)
     .maybeSingle();
   if (briefingError) throw new ActionError(explainDbError(briefingError));
-  if (!briefing) throw new ActionError("errNoRightsHere");
-  if (briefing.status !== "draft") throw new ActionError("errNoRightsHere");
+  if (!stored) throw new ActionError("errNoRightsHere");
+  if (stored.status !== "draft") throw new ActionError("briefingClosedImmutable");
+
+  // Проверяем то, что БУДЕТ записано, и только потом пишем: правило одно
+  // (canClose), а порядок «сначала проверить» не оставляет следа от неудачной
+  // попытки.
+  const briefing = input.proof
+    ? {
+        ...stored,
+        delivery_mode: input.proof.deliveryMode,
+        comprehension_checked: input.proof.comprehensionChecked,
+        questions_logged: input.proof.questionsLogged,
+      }
+    : stored;
 
   const rowsResult = await readAll<{ status: BriefingParticipantStatus }>((a, b) =>
     supabase
@@ -528,7 +572,17 @@ export async function closeBriefing(input: { briefingId: string }) {
 
   const { data: updated, error } = await supabase
     .from("staff_briefings")
-    .update({ status: "closed" })
+    .update(
+      input.proof
+        ? {
+            status: "closed",
+            delivery_mode: input.proof.deliveryMode,
+            comprehension_checked: input.proof.comprehensionChecked,
+            comprehension_note: input.proof.comprehensionNote?.trim() ?? "",
+            questions_logged: input.proof.questionsLogged,
+          }
+        : { status: "closed" },
+    )
     .eq("id", input.briefingId)
     .eq("organization_id", orgId)
     .select("id");
@@ -541,7 +595,13 @@ export async function closeBriefing(input: { briefingId: string }) {
     entityType: "staff_briefing",
     entityId: input.briefingId,
     action: "closed",
-    payload: {},
+    payload: input.proof
+      ? {
+          delivery_mode: input.proof.deliveryMode,
+          comprehension_checked: input.proof.comprehensionChecked,
+          questions_logged: input.proof.questionsLogged,
+        }
+      : {},
   });
   revalidatePath(BRIEFINGS_LIST_PATH);
   revalidatePath(pathFor(input.briefingId));

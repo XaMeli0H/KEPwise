@@ -24,7 +24,8 @@ export const BRIEFING_PARTICIPANT_STATUS_KEY: Record<BriefingParticipantStatus, 
   paper: "briefingStatusPaper",
   absent: "briefingStatusAbsent",
   pending: "briefingStatusPending",
-  // Отменённая подпись: в ведомости остаётся следом правки, отдельной подписи
-  // ей не нужно — показываем тем же словом, что и действие отмены.
-  voided: "briefingSignAgain",
+  // Отменённая подпись остаётся в ведомости следом правки, и называть её надо
+  // состоянием («подпись отменена»), а не действием («отменить подпись») —
+  // иначе в Nachweis у проверяющего окажется кнопка вместо факта.
+  voided: "briefingStatusVoided",
 };

@@ -93,8 +93,12 @@ describe("explainDbError — почему так нельзя", () => {
     expect(explainDbError({ code: "42501", message: "briefing_signature_immutable" })).toBe(
       "briefingSignatureImmutable",
     );
+    // «Закрытую не правят» — своя причина, а не «нет прав здесь» (правка после
+    // ревью 17.09). Маскировка врала человеку, у которого право ЕСТЬ: он шёл к
+    // администратору за доступом вместо того, чтобы аннулировать запись и
+    // создать новую. Текст кода как раз это и предлагает.
     expect(explainDbError({ code: "42501", message: "briefing_closed_immutable" })).toBe(
-      "errNoRightsHere",
+      "briefingClosedImmutable",
     );
     expect(explainDbError({ code: "23514", message: "briefing_org_mismatch" })).toBe(
       "errNoRightsHere",

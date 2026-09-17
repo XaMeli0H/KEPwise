@@ -101,16 +101,17 @@ export function ConfirmSheet({
 
         <p className="text-sm text-foreground">{tx.sentence}</p>
 
-        <SignaturePad value={dataUrl} onChange={setDataUrl} />
+        {/* Подписи кнопок холста — на языке подписывающего: в портрете человек
+            подписывает в полноэкранном режиме, и его кнопки тоже должны быть
+            понятны (§ 12 ArbSchG). Своей кнопки «Очистить» рядом не держим —
+            она есть у самого холста, две подряд только путают. */}
+        <SignaturePad
+          value={dataUrl}
+          onChange={setDataUrl}
+          labels={{ clear: tx.clear, save: tx.done, cancel: tx.cancel }}
+        />
 
         <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => setDataUrl(null)}
-            className="min-h-10 rounded-lg border border-border px-3 text-sm text-muted-foreground"
-          >
-            {tx.clear}
-          </button>
           <button
             type="button"
             disabled={!dataUrl}

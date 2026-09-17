@@ -51,6 +51,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    briefingCardBirthCheckFailed: "Geburtsdaten konnten nicht geprüft werden — Zyklus 6/12 Monate bitte manuell prüfen.",
+    briefingStatusVoided: "Unterschrift widerrufen",
     briefingClosedImmutable: "Eine abgeschlossene Unterweisung wird nicht mehr geändert. Wenn etwas falsch ist, annulliere sie mit Grund und lege eine neue an.",
     briefingAlreadyAnnulled: "Diese Unterweisung ist schon annulliert.",
     briefingAnnulReasonRequired: "Zum Annullieren braucht es einen Grund — er steht später im Nachweis.",
@@ -2307,6 +2309,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    briefingCardBirthCheckFailed: "Не удалось проверить даты рождения — цикл 6/12 месяцев проверь вручную.",
+    briefingStatusVoided: "Подпись отменена",
     briefingClosedImmutable: "Закрытый инструктаж не правят. Если что-то не так — аннулируй его с причиной и создай новый.",
     briefingAlreadyAnnulled: "Этот инструктаж уже аннулирован.",
     briefingAnnulReasonRequired: "Для аннулирования нужна причина — она попадёт в документ для проверки.",
@@ -4563,6 +4567,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    briefingCardBirthCheckFailed: "Datele de naștere nu au putut fi verificate — verifică manual ciclul de 6/12 luni.",
+    briefingStatusVoided: "Semnătură anulată",
     briefingClosedImmutable: "O instruire închisă nu se mai modifică. Dacă e greșit ceva, anulează-o cu motiv și creează alta.",
     briefingAlreadyAnnulled: "Această instruire este deja anulată.",
     briefingAnnulReasonRequired: "Pentru anulare este nevoie de un motiv — el apare în dovadă.",
@@ -6819,6 +6825,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    briefingCardBirthCheckFailed: "Dates of birth could not be checked — verify the 6/12-month cycle manually.",
+    briefingStatusVoided: "Signature voided",
     briefingClosedImmutable: "A closed briefing is not edited any more. If something is wrong, annul it with a reason and create a new one.",
     briefingAlreadyAnnulled: "This briefing is already annulled.",
     briefingAnnulReasonRequired: "Annulment needs a reason — it goes into the proof document.",
@@ -9075,6 +9083,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    briefingCardBirthCheckFailed: "Doğum tarihleri kontrol edilemedi — 6/12 aylık döngüyü elle kontrol et.",
+    briefingStatusVoided: "İmza iptal edildi",
     briefingClosedImmutable: "Kapatılmış bilgilendirme artık değiştirilmez. Bir şey yanlışsa gerekçeyle iptal et ve yenisini oluştur.",
     briefingAlreadyAnnulled: "Bu bilgilendirme zaten iptal edilmiş.",
     briefingAnnulReasonRequired: "İptal için gerekçe gerekir — belgede görünür.",
@@ -11331,6 +11341,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    briefingCardBirthCheckFailed: "Nie udało się sprawdzić dat urodzenia — cykl 6/12 miesięcy sprawdź ręcznie.",
+    briefingStatusVoided: "Podpis anulowany",
     briefingClosedImmutable: "Zamkniętego szkolenia już się nie zmienia. Jeśli coś jest nie tak, anuluj je z powodem i utwórz nowe.",
     briefingAlreadyAnnulled: "To szkolenie jest już anulowane.",
     briefingAnnulReasonRequired: "Anulowanie wymaga powodu — trafia on do dowodu.",

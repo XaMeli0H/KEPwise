@@ -14,7 +14,7 @@ import { annulBriefing, deleteDraftBriefing, recomposeParticipants } from "@/lib
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { CloseDialog, type CloseDialogLabels } from "./close-dialog";
-import type { BriefingStatus } from "@/types/database";
+import type { BriefingCategory, BriefingStatus } from "@/types/database";
 
 export interface CardActionLabels {
   round: string;
@@ -31,6 +31,7 @@ export interface CardActionLabels {
 export function BriefingCardActions({
   briefingId,
   status,
+  category,
   canEdit,
   pendingCount,
   hasSignatures,
@@ -38,6 +39,7 @@ export function BriefingCardActions({
 }: {
   briefingId: string;
   status: BriefingStatus;
+  category: BriefingCategory;
   canEdit: boolean;
   pendingCount: number;
   /** Есть ли хоть одна подпись, бумага, отметка отсутствия или отмена. */
@@ -142,6 +144,7 @@ export function BriefingCardActions({
       {closing && (
         <CloseDialog
           briefingId={briefingId}
+          category={category}
           pendingCount={pendingCount}
           labels={labels.closeDialog}
           onClose={() => setClosing(false)}

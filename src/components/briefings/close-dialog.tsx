@@ -9,10 +9,11 @@
 // здесь оно живёт, чтобы человек узнал причину ДО отправки, а не после отказа.
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { closeBriefing, markRemainingAbsent, setBriefingProof } from "@/lib/actions/briefings";
+import { closeBriefing, markRemainingAbsent } from "@/lib/actions/briefings";
+import { canClose } from "@/lib/briefings/rules";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
-import type { BriefingDeliveryMode } from "@/types/database";
+import type { BriefingCategory, BriefingDeliveryMode } from "@/types/database";
 
 export interface CloseDialogLabels {
   title: string;
@@ -33,11 +34,14 @@ export interface CloseDialogLabels {
 
 export function CloseDialog({
   briefingId,
+  category,
   pendingCount,
   labels,
   onClose,
 }: {
   briefingId: string;
+  /** Нужна для того же правила, что проверит сервер: `gefahrstoffe` — только очно. */
+  category: BriefingCategory;
   pendingCount: number;
   labels: CloseDialogLabels;
   onClose: () => void;
@@ -57,6 +61,25 @@ export function CloseDialog({
     { value: "video_live", label: labels.modeVideoLive },
     { value: "material_plus_gespraech", label: labels.modeMaterialTalk },
   ];
+
+  // То же правило, что проверит сервер и страж базы — `canClose` из rules.ts,
+  // а не своя копия условий: иначе интерфейс и база разъедутся, и человек
+  // узнает причину только из отказа. Участников считаем как «остаток
+  // pending + хотя бы один отмеченный», этого достаточно для двух проверок,
+  // которые здесь и важны: неотмеченные и полнота подтверждения.
+  const verdict = canClose(
+    {
+      category,
+      delivery_mode: mode,
+      comprehension_checked: comprehension,
+      questions_logged: questions,
+    },
+    [
+      ...Array.from({ length: pendingCount }, () => ({ status: "pending" as const })),
+      { status: "signed" as const },
+    ],
+  );
+  const blockedReason = verdict.ok ? null : tError(verdict.code);
 
   function run(fn: () => Promise<unknown>, close: boolean) {
     setError(null);
@@ -154,6 +177,9 @@ export function CloseDialog({
         </div>
       )}
 
+      {/* Причина отказа — ДО отправки: человек видит, чего не хватает, пока
+          кнопка ещё неактивна, и не ловит отказ от базы. */}
+      {!error && blockedReason && <p className="text-sm text-muted-foreground">{blockedReason}</p>}
       {error && <p className="text-sm text-danger">{error}</p>}
 
       <div className="flex justify-end gap-2">
@@ -166,22 +192,22 @@ export function CloseDialog({
         </button>
         <button
           type="button"
-          disabled={pending || pendingCount > 0}
+          disabled={pending || !verdict.ok}
           onClick={() =>
+            // Один вызов: формат и отметки уходят вместе с закрытием, и сервер
+            // проверяет их ДО записи. Двумя шагами при отказе оставался
+            // черновик с форматом, которым инструктаж не проводили.
             run(
-              // Сначала запись формата и отметок, потом закрытие: закрывающее
-              // действие их не принимает и не должно — оно проверяет то, что
-              // уже записано (то же правило, что и у стража в базе).
-              async () => {
-                await setBriefingProof({
+              () =>
+                closeBriefing({
                   briefingId,
-                  deliveryMode: mode,
-                  comprehensionChecked: comprehension,
-                  comprehensionNote: note.trim(),
-                  questionsLogged: questions,
-                });
-                await closeBriefing({ briefingId });
-              },
+                  proof: {
+                    deliveryMode: mode,
+                    comprehensionChecked: comprehension,
+                    comprehensionNote: note.trim(),
+                    questionsLogged: questions,
+                  },
+                }),
               true,
             )
           }

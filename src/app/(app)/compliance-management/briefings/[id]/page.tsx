@@ -48,22 +48,30 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
   // совершеннолетнего. Поэтому — отдельный короткий запрос, иначе подсказка
   // была бы ложной.
   const employeeIds = alive.map((r) => r.employee_id);
-  let noBirthDate = 0;
-  if (employeeIds.length > 0) {
+  // Считаем чанками по 200: `in (…)` на тысячу идентификаторов даёт URL в
+  // десятки килобайт, и Kong отвечает 414 — подсказка исчезла бы именно у
+  // большой компании, которой она нужнее всего.
+  // И различаем «таких нет» (0) от «не смогли проверить» (null): показывать
+  // ноль при сбое значит тихо снять предупреждение.
+  let noBirthDate: number | null = 0;
+  for (let i = 0; i < employeeIds.length; i += 200) {
+    const chunk = employeeIds.slice(i, i + 200);
     const withoutBirth = await readAll<{ id: string }>((a, b) =>
       supabase
         .from("employees")
         .select("id")
         .eq("organization_id", orgId)
-        .in("id", employeeIds)
+        .in("id", chunk)
         .is("birth_date", null)
         .order("id")
         .range(a, b),
     );
     if (withoutBirth.error) {
       console.error("BriefingCardPage: проверка дат рождения не удалась", withoutBirth.error.message);
+      noBirthDate = null;
+      break;
     }
-    noBirthDate = withoutBirth.data.length;
+    noBirthDate = (noBirthDate ?? 0) + withoutBirth.data.length;
   }
 
   return (
@@ -100,17 +108,22 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
         </p>
       )}
 
-      {(minors > 0 || noBirthDate > 0) && (
+      {(minors > 0 || noBirthDate === null || (noBirthDate ?? 0) > 0) && (
         <div className="space-y-1 rounded-2xl border border-dashed border-border p-3">
           {minors > 0 && (
             <p className="text-xs tabular-nums text-muted-foreground">
               {tFormat(locale, "briefingCardMinors", { n: minors })}
             </p>
           )}
-          {noBirthDate > 0 && (
+          {noBirthDate !== null && noBirthDate > 0 && (
             <p className="text-xs tabular-nums text-muted-foreground">
               {tFormat(locale, "briefingCardNoBirthDate", { n: noBirthDate })}
             </p>
+          )}
+          {/* Проверка не прошла — говорим об этом, а не показываем ноль:
+              тихо снятое предупреждение хуже отсутствующего. */}
+          {noBirthDate === null && (
+            <p className="text-xs text-muted-foreground">{t(locale, "briefingCardBirthCheckFailed")}</p>
           )}
         </div>
       )}
@@ -118,6 +131,10 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
       <BriefingCardActions
         briefingId={briefing.id}
         status={briefing.status}
+        // Тема нужна шагу закрытия: «опасные вещества» закрываются только очно
+        // (§ 14 Abs. 2 GefStoffV), и человек должен узнать это ДО отправки, а не
+        // от отказа базы.
+        category={briefing.category}
         canEdit={canEdit}
         pendingCount={pendingCount}
         hasSignatures={hasSignatures}

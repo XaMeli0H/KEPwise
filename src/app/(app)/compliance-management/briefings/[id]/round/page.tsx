@@ -65,6 +65,7 @@ export default async function BriefingRoundPage({ params }: { params: Promise<{ 
     statusAbsent: t(locale, "briefingStatusAbsent"),
     statusPending: t(locale, "briefingStatusPending"),
     closed: t(locale, "briefingStatusClosed"),
+    scanTooLarge: t(locale, "briefingScanTooLarge"),
   };
 
   // Язык менеджера первым: чаще всего подписывают на нём, остальные — рядом.

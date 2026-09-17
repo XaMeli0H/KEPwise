@@ -38,7 +38,10 @@ const RAISED: [string, string][] = [
   ["briefing_oral_required", "briefingOralRequired"],
   ["briefing_no_participants", "briefingNoParticipants"],
   ["briefing_org_mismatch", "errNoRightsHere"],
-  ["briefing_closed_immutable", "errNoRightsHere"],
+  // «Закрытую не правят» — своя причина, а не «нет прав здесь»: человек с
+  // правом решит, что у него отобрали доступ, и пойдёт к администратору вместо
+  // того, чтобы аннулировать запись и создать новую.
+  ["briefing_closed_immutable", "briefingClosedImmutable"],
 ];
 
 /** Ответ базы в том виде, в каком его отдаёт supabase-js. */

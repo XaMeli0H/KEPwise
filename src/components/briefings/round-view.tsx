@@ -41,9 +41,19 @@ export interface RoundLabels {
   statusAbsent: string;
   statusPending: string;
   closed: string;
+  /** «Файл слишком большой» — показываем до отправки, см. PAPER_MAX_BYTES. */
+  scanTooLarge: string;
 }
 
 const PAPER_ACCEPT = "image/png,image/jpeg,application/pdf";
+
+/**
+ * Тот же потолок, что у разбора скана на сервере, но проверяем ДО отправки:
+ * тело server action ограничено 2 МБ, и фото с телефона на 10 МБ Next отвергает
+ * раньше, чем код доходит до понятного «файл слишком большой» — человек видел
+ * бы безликую «Ошибку» ровно в том случае, для которого текст и написан.
+ */
+const PAPER_MAX_BYTES = 2 * 1024 * 1024;
 
 function readAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -192,11 +202,16 @@ export function RoundView({
                         const file = e.target.files?.[0];
                         e.target.value = "";
                         if (!file) return;
+                        if (file.size > PAPER_MAX_BYTES) {
+                          setError(labels.scanTooLarge);
+                          return;
+                        }
                         const dataUrl = await readAsDataUrl(file);
-                        run(
-                          () => markParticipantPaper({ briefingId, participantId: row.id, dataUrl }),
-                          row.id,
-                        );
+                        // Без afterId: лист подписи открывается только после
+                        // подписи. Иначе после «бумаги» или «отсутствовал» на
+                        // планшете сам собой всплывает чужой лист, и подписать
+                        // его может кто угодно, кто держит устройство.
+                        run(() => markParticipantPaper({ briefingId, participantId: row.id, dataUrl }));
                       }}
                     />
                   </label>
@@ -233,14 +248,15 @@ export function RoundView({
                   type="button"
                   disabled={pending}
                   onClick={() =>
-                    run(
-                      () =>
-                        markParticipantAbsent({
-                          briefingId,
-                          participantId: row.id,
-                          reason: reasonOf(row.id).trim() || undefined,
-                        }).then(() => setReasonFor(null)),
-                      row.id,
+                    // Без afterId: после отметки отсутствия лист подписи не
+                    // открываем — подписывать некому, а всплывший лист на
+                    // планшете подпишет тот, кто держит устройство.
+                    run(() =>
+                      markParticipantAbsent({
+                        briefingId,
+                        participantId: row.id,
+                        reason: reasonOf(row.id).trim() || undefined,
+                      }).then(() => setReasonFor(null)),
                     )
                   }
                   className="min-h-9 rounded-lg bg-accent px-3 text-xs font-medium text-accent-foreground"
