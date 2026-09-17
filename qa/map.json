@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-17T05:19:40.155Z",
+  "generatedAt": "2026-09-17T06:07:37.391Z",
   "routes": [
     {
       "route": "/cards",
@@ -2042,6 +2042,18 @@
         "update"
       ],
       "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "reopenParticipant",
+      "file": "briefings.ts",
+      "tables": [
+        "staff_briefing_participants"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireBriefingAccess",
       "helper": false
     },
     {
