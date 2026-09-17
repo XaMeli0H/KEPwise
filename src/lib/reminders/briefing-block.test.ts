@@ -16,6 +16,34 @@ const employee = (over: Partial<BriefingReminderInput["staff"][number]> = {}) =>
 describe("briefingReminders", () => {
   const today = "2026-09-17";
 
+  it("принятый со следующего месяца в счёт не идёт — как и в составе ведомости", () => {
+    // Правило «работает на эту дату» одно (worksOn) и для состава, и для
+    // напоминаний. Пока блок фильтровал людей своим кодом, он не проверял, начал
+    // ли человек работать: будущий сотрудник попадал в красную строку «без
+    // инструктажа», хотя ни в ведомость, ни в блок долгов на экране не входит —
+    // и цифры на двух экранах спорили друг с другом.
+    const out = briefingReminders({
+      staff: [employee(), employee({ id: "e2", employed_since: "2026-10-01" })],
+      briefings: [{ category: "arbeitsschutz", job_roles: ["driver"], status: "closed" }],
+      coverage: [
+        {
+          employee_id: "e1",
+          category: "arbeitsschutz",
+          briefing_date: "2025-09-01",
+          cycle_months: 12,
+          participant_status: "signed",
+          briefing_status: "closed",
+        },
+      ],
+      today,
+    });
+    expect(out).toHaveLength(1);
+    expect(out[0].key).toBe("briefing-arbeitsschutz-overdue");
+    // Ровно один просроченный: будущего сотрудника здесь быть не должно ни как
+    // просроченного, ни как «ни разу не инструктированного».
+    expect(out[0].detail).toBe("1");
+  });
+
   it("организация без инструктажей не получает ни одного напоминания", () => {
     // Иначе новая компания краснеет в первый же день, а сроки ТО и страховок
     // тонут в строках про то, чего она ещё не начинала.
