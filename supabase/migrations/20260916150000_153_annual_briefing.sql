@@ -123,13 +123,25 @@ begin
       new.annulled_by := auth.uid();
       return new;
     end if;
+    -- Материал ДОГРУЖАЮТ после закрытия — это разрешено, — но подменить уже
+    -- приложенный нельзя: его имя печатается в Nachweis как то, по чему учили,
+    -- и подмена задним числом меняет смысл документа.
+    if (old.material_path is not null and new.material_path is distinct from old.material_path)
+       or (old.material_name is not null and new.material_name is distinct from old.material_name) then
+      raise exception 'briefing_closed_immutable' using errcode = '42501';
+    end if;
+    -- `closed_at` и `comprehension_note` тоже в кортеже: оба печатаются в
+    -- Nachweis (время закрытия и пометка о проверке понимания), а значит
+    -- переписать их после закрытия — переписать доказательство.
     if (new.id, new.organization_id, new.category, new.title, new.content_summary, new.briefing_date,
         new.duration_minutes, new.instructor_name, new.instructor_role, new.job_roles, new.delivery_mode,
-        new.comprehension_checked, new.questions_logged, new.status, new.created_by)
+        new.comprehension_checked, new.comprehension_note, new.questions_logged, new.status,
+        new.closed_at, new.annul_reason, new.created_by)
        is distinct from
        (old.id, old.organization_id, old.category, old.title, old.content_summary, old.briefing_date,
         old.duration_minutes, old.instructor_name, old.instructor_role, old.job_roles, old.delivery_mode,
-        old.comprehension_checked, old.questions_logged, old.status, old.created_by) then
+        old.comprehension_checked, old.comprehension_note, old.questions_logged, old.status,
+        old.closed_at, old.annul_reason, old.created_by) then
       raise exception 'briefing_closed_immutable' using errcode = '42501';
     end if;
     return new;

@@ -347,6 +347,45 @@ export async function markParticipantAbsent(input: { briefingId: string; partici
 }
 
 /**
+ * Вернуть отсутствовавшего в список: человек пришёл позже, и его надо подписать.
+ *
+ * Без этого отметка «Отсутствовал» была тупиком — единственным выходом было
+ * аннулировать всю ведомость и собирать подписи заново. Причина отсутствия
+ * стирается: иначе она оставалась в строке и печаталась в документе как
+ * «Подписал · krank».
+ *
+ * Только из `absent`: подпись и бумага — улика, их обратный путь другой
+ * (отмена подписи с причиной, отдельной строкой), и страж базы такую правку
+ * всё равно не пропустит.
+ */
+export async function reopenParticipant(input: { briefingId: string; participantId: string }) {
+  const session = await requireBriefingAccess();
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const { data: updated, error } = await supabase
+    .from("staff_briefing_participants")
+    .update({ status: "pending", absent_reason: null })
+    .eq("id", input.participantId)
+    .eq("briefing_id", input.briefingId)
+    .eq("organization_id", orgId)
+    .eq("status", "absent")
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!updated?.length) throw new ActionError("errNoRightsHere");
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "staff_briefing_participant",
+    entityId: input.participantId,
+    action: "reopened",
+    payload: { briefing_id: input.briefingId },
+  });
+  revalidatePath(pathFor(input.briefingId));
+}
+
+/**
  * Отменённая подпись остаётся уликой навсегда (терминальный `voided`, страж не
  * даёт её тронуть). «Подписать заново» — НОВАЯ строка `pending` для того же
  * сотрудника: частичный уникальный индекс (153) это разрешает, т.к. voided-

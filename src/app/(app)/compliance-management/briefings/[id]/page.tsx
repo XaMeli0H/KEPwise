@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getSignedUrls } from "@/lib/storage/client";
 import { readAll } from "@/lib/supabase/paged";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
 import { getBriefing, getRoundList } from "@/lib/briefings/query";
 import { BriefingCardActions } from "@/components/briefings/card-actions";
 import {
@@ -31,6 +32,9 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
   const canEdit = canEditModule(session, "compliance");
   const supabase = await createClient();
   const orgId = session.organization.id;
+  // Пояс организации берём здесь: внутри разметки TypeScript уже не видит
+  // проверку на null выше.
+  const tz = session.organization.timezone;
 
   const [briefing, roster] = await Promise.all([
     getBriefing(supabase, orgId, id),
@@ -54,6 +58,16 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
   const materialUrl = briefing.material_path
     ? (await getSignedUrls("documents", [briefing.material_path])).get(briefing.material_path)
     : undefined;
+
+  // Ссылки на бумажные сканы — тем же приёмом. Пометка в Nachweis велит
+  // «показать файл отдельно», значит путь к файлу обязан быть хоть на одном
+  // экране: собранная как улика бумага, которую нельзя открыть, доказательством
+  // не является. Пачкой: у ведомости таких строк может быть много.
+  const scanPaths = alive
+    .map((r) => r.signature_path)
+    .filter((p): p is string => Boolean(p?.includes("/paper-")));
+  const scanUrls =
+    scanPaths.length > 0 ? await getSignedUrls("signatures", scanPaths) : new Map<string, string>();
 
   // Отсутствие даты рождения по строке ведомости не видно: в ней лежит уже
   // посчитанный цикл, и 12 месяцев у человека без даты неотличимы от 12 у
@@ -209,12 +223,34 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
               <p className="text-xs text-muted-foreground">
                 {t(locale, JOB_ROLE_KEY[row.job_role])}
                 {row.cycle_months === 6 ? " · 6" : ""}
-                {row.absent_reason ? ` · ${row.absent_reason}` : ""}
+                {/* Причина — только у отсутствовавшего. Она печаталась у любого
+                    статуса, и человек, подписавший позже, выглядел как
+                    «Подписал · krank». */}
+                {row.status === "absent" && row.absent_reason ? ` · ${row.absent_reason}` : ""}
               </p>
             </div>
             <span className="shrink-0 text-xs text-muted-foreground">
               {t(locale, PARTICIPANT_STATUS_KEY[row.status])}
-              {row.signed_at ? ` · ${row.signed_at.slice(0, 10)}` : ""}
+              {/* Дата — в поясе организации, как в документе. Нарезка ISO давала
+                  UTC, и подпись после 01:00 по Берлину показывалась вчерашней —
+                  карточка спорила с Nachweis. */}
+              {row.signed_at ? ` · ${formatDate(row.signed_at, tz, locale)}` : ""}
+              {/* Бумажный скан открывается ссылкой: собранная как улика бумага,
+                  до которой нет пути, доказательством не является — а пометка в
+                  Nachweis прямо велит показать этот файл. */}
+              {row.signature_path && scanUrls.get(row.signature_path) ? (
+                <>
+                  {" · "}
+                  <a
+                    href={scanUrls.get(row.signature_path)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  >
+                    {t(locale, "briefingCardScan")}
+                  </a>
+                </>
+              ) : null}
             </span>
           </div>
         ))}

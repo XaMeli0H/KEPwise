@@ -51,6 +51,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    briefingCardScan: "Scan",
+    briefingRoundReopen: "Zurück in die Liste",
     briefingMaterialUnavailable: "Datei nicht verfügbar",
     briefingNachweisPaperPdf: "Unterschriften auf Papier als PDF-Datei: {n}. Sie liegen im System, werden hier aber nicht abgedruckt — zeig die Datei separat.",
     briefingExporting: "Erstelle den Nachweis…",
@@ -2331,6 +2333,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    briefingCardScan: "скан",
+    briefingRoundReopen: "Вернуть в список",
     briefingMaterialUnavailable: "файл недоступен",
     briefingNachweisPaperPdf: "Бумажных подписей, приложенных файлом PDF: {n}. Они хранятся в системе, но в этом документе не печатаются — покажи файл отдельно.",
     briefingExporting: "Собираю документ…",
@@ -4611,6 +4615,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    briefingCardScan: "scan",
+    briefingRoundReopen: "Înapoi în listă",
     briefingMaterialUnavailable: "fișierul nu este disponibil",
     briefingNachweisPaperPdf: "Semnături pe hârtie atașate ca PDF: {n}. Sunt păstrate în sistem, dar nu se tipăresc aici — arată fișierul separat.",
     briefingExporting: "Pregătesc dovada…",
@@ -6891,6 +6897,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    briefingCardScan: "scan",
+    briefingRoundReopen: "Back to the list",
     briefingMaterialUnavailable: "file unavailable",
     briefingNachweisPaperPdf: "Paper signatures attached as a PDF file: {n}. They are kept in the system but are not printed here — show the file separately.",
     briefingExporting: "Building the record…",
@@ -9171,6 +9179,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    briefingCardScan: "tarama",
+    briefingRoundReopen: "Listeye geri al",
     briefingMaterialUnavailable: "dosya kullanılamıyor",
     briefingNachweisPaperPdf: "PDF olarak eklenen kâğıt imzalar: {n}. Sistemde saklanıyor ama burada basılmıyor — dosyayı ayrıca göster.",
     briefingExporting: "Belge hazırlanıyor…",
@@ -11451,6 +11461,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    briefingCardScan: "skan",
+    briefingRoundReopen: "Przywróć na listę",
     briefingMaterialUnavailable: "plik niedostępny",
     briefingNachweisPaperPdf: "Podpisy na papierze załączone jako PDF: {n}. Są w systemie, ale nie są tu drukowane — pokaż plik osobno.",
     briefingExporting: "Przygotowuję dokument…",

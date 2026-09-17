@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import {
   markParticipantAbsent,
   markParticipantPaper,
+  reopenParticipant,
   signParticipant,
   voidParticipantSignature,
 } from "@/lib/actions/briefings";
@@ -34,6 +35,8 @@ export interface RoundLabels {
   progressTemplate: string;
   markPaper: string;
   markAbsent: string;
+  /** «Вернуть в список» — обратный путь у отметки отсутствия. */
+  reopen: string;
   voidSignature: string;
   reasonPlaceholder: string;
   statusSigned: string;
@@ -186,7 +189,9 @@ export function RoundView({
                 <p className="truncate font-medium">{row.employee_name}</p>
                 <p className="text-xs text-muted-foreground">
                   {statusLabel(row.status)}
-                  {row.absent_reason ? ` · ${row.absent_reason}` : ""}
+                  {/* Причина — только у отсутствовавшего: у подписавшего позже
+                      она читалась бы как «Подписал · krank». */}
+                  {row.status === "absent" && row.absent_reason ? ` · ${row.absent_reason}` : ""}
                 </p>
               </button>
 
@@ -232,6 +237,22 @@ export function RoundView({
                     {labels.markAbsent}
                   </button>
                 </div>
+              )}
+
+              {/* Обратный путь у отметки отсутствия: человек пришёл позже, и его
+                  надо подписать. Без этой кнопки единственным выходом было
+                  аннулировать всю ведомость и собирать подписи заново. Причину
+                  действие стирает — иначе она оставалась в строке и печаталась
+                  в документе как «Подписал · krank». */}
+              {editable && row.status === "absent" && (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => run(() => reopenParticipant({ briefingId, participantId: row.id }))}
+                  className="min-h-9 shrink-0 rounded-lg border border-border px-2 text-xs text-muted-foreground"
+                >
+                  {labels.reopen}
+                </button>
               )}
 
               {editable && (row.status === "signed" || row.status === "paper") && (

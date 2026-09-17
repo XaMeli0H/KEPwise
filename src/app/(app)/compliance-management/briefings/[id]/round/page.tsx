@@ -58,6 +58,7 @@ export default async function BriefingRoundPage({ params }: { params: Promise<{ 
     progressTemplate: t(locale, "briefingSignedOf"),
     markPaper: t(locale, "briefingMarkPaper"),
     markAbsent: t(locale, "briefingMarkAbsent"),
+    reopen: t(locale, "briefingRoundReopen"),
     voidSignature: t(locale, "briefingSignAgain"),
     reasonPlaceholder: t(locale, "briefingReasonPlaceholder"),
     statusSigned: t(locale, "briefingStatusSigned"),
