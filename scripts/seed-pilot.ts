@@ -1760,6 +1760,169 @@ async function main() {
     }
   }
 
+  // ——— Годовой инструктаж: прошлогодний закрытый и черновик в работе.
+  //
+  // Четыре состояния, которых иначе не увидеть ни на экранах, ни в напоминаниях:
+  //   • закрытая ведомость годичной давности — «просрочен» в напоминаниях (через
+  //     год краснеет вся должность разом) и непустая история на карточке;
+  //   • отсутствовавший в той ведомости — охваченным он НЕ считается, значит
+  //     блок долгов показывает человека без охвата, а не ровный зелёный список;
+  //   • черновик с частью подписей — обход, который можно продолжить, и живой
+  //     шлагбаум закрытия (остальные строки ещё pending);
+  //   • IMP01 в состав не попадает: он заводится ниже, последним.
+  //
+  // Порядок задают стражи миграции 153, и сид идёт тем же путём, что человек в
+  // приложении: ведомость рождается только черновиком, участник — только в
+  // 'pending', подпись появляется обновлением, а closed_at ставит сам страж при
+  // переходе в 'closed'. Подписи кладём настоящими файлами в бакет signatures:
+  // иначе выгрузка Nachweis честно показала бы «нет файла картинки» на каждом
+  // участнике, и демо-данные выглядели бы поломкой.
+  {
+    const { count: briefingCount } = await supabase
+      .from("staff_briefings")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+
+    if (!briefingCount) {
+      const adminId = userIdByEmail.get("admin@kepwise.local") ?? null;
+      const { data: briefingDrivers } = await supabase
+        .from("employees")
+        .select("id, full_name")
+        .eq("organization_id", orgId)
+        .eq("job_role", "driver")
+        .neq("employee_code", "IMP01")
+        .limit(6);
+
+      const roster = briefingDrivers ?? [];
+      if (roster.length < 3) {
+        console.log("staff briefings skipped: мало водителей в организации");
+      } else {
+        const iso = (d: Date) => d.toISOString().slice(0, 10);
+        const SIGN_WAVE = "M 18 108 C 58 44, 98 148, 142 88 S 222 48, 258 100 S 338 130, 382 74";
+        const signaturePng = async () =>
+          sharp(
+            Buffer.from(
+              `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><path d="${SIGN_WAVE}" stroke="#1e2a4a" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`,
+            ),
+          )
+            .png()
+            .toBuffer();
+        const LOCALES = ["de", "ro", "ru", "pl", "tr", "en"];
+
+        /** Подпись строки ведомости: файл в бакет по боевому пути, затем статус. */
+        const sign = async (
+          briefingId: string,
+          participantId: string,
+          employeeName: string,
+          at: string,
+          locale: string,
+        ) => {
+          const path = `${orgId}/briefing/${briefingId}/${participantId}.png`;
+          const up = await supabase.storage
+            .from("signatures")
+            .upload(path, await signaturePng(), { contentType: "image/png", upsert: true });
+          // Файл не лёг — строку всё равно подписываем: экраны читают базу, а в
+          // выгрузке на месте картинки честно встанет плашка «нет файла».
+          if (up.error) console.log("signature upload skipped:", up.error.message);
+          const { error } = await supabase
+            .from("staff_briefing_participants")
+            .update({
+              status: "signed",
+              signature_path: path,
+              signed_at: at,
+              signer_name: employeeName,
+              confirm_locale: locale,
+            })
+            .eq("id", participantId)
+            .select("id");
+          if (error) throw new Error(`briefing sign failed: ${error.message}`);
+        };
+
+        /** Ведомость с составом: только черновик — таким её создаёт и человек. */
+        const draftBriefing = async (row: Record<string, unknown>) => {
+          const { data: made, error } = await supabase
+            .from("staff_briefings")
+            .insert({ organization_id: orgId, created_by: adminId, job_roles: ["driver"], ...row })
+            .select("id")
+            .single();
+          if (error || !made) throw new Error(`briefing insert failed: ${error?.message}`);
+          const { data: parts, error: pErr } = await supabase
+            .from("staff_briefing_participants")
+            .insert(
+              roster.map((e) => ({
+                organization_id: orgId,
+                briefing_id: made.id,
+                employee_id: e.id,
+                job_role: "driver",
+                cycle_months: 12,
+              })),
+            )
+            .select("id, employee_id");
+          if (pErr || !parts) throw new Error(`briefing participants failed: ${pErr?.message}`);
+          const named = parts.map((p) => ({
+            ...p,
+            name: roster.find((e) => e.id === p.employee_id)?.full_name ?? "—",
+          }));
+          return { id: made.id as string, participants: named };
+        };
+
+        // 1. Прошлогодняя закрытая: годовой срок вышел → напоминание «просрочен».
+        const lastYear = new Date(Date.now() - 400 * 86_400_000);
+        const past = await draftBriefing({
+          category: "arbeitsschutz",
+          title: "Jahresunterweisung Arbeitsschutz",
+          content_summary:
+            "Abfahrtkontrolle, Ladungssicherung, Verhalten bei Unfall und Panne, Ladungsdiebstahl",
+          briefing_date: iso(lastYear),
+          duration_minutes: 45,
+          instructor_name: "Ruslan Chirtoaca",
+          instructor_role: "Geschäftsführer",
+          delivery_mode: "praesenz",
+          comprehension_checked: true,
+          questions_logged: true,
+          material_name: "jahresunterweisung.pdf",
+        });
+        for (const [i, p] of past.participants.entries()) {
+          if (i === past.participants.length - 1) {
+            // Последний в тот день болел: отсутствие — не охват, и это видно.
+            const { error } = await supabase
+              .from("staff_briefing_participants")
+              .update({ status: "absent", absent_reason: "krank" })
+              .eq("id", p.id)
+              .select("id");
+            if (error) throw new Error(`briefing absent failed: ${error.message}`);
+          } else {
+            await sign(past.id, p.id, p.name, `${iso(lastYear)}T07:${20 + i * 4}:00Z`, LOCALES[i % LOCALES.length]);
+          }
+        }
+        const { error: closeErr } = await supabase
+          .from("staff_briefings")
+          .update({ status: "closed" })
+          .eq("id", past.id)
+          .select("id");
+        if (closeErr) throw new Error(`briefing close failed: ${closeErr.message}`);
+
+        // 2. Черновик в работе: подписали двоих, остальные ждут обхода.
+        const recent = new Date(Date.now() - 3 * 86_400_000);
+        const draft = await draftBriefing({
+          category: "fahrer_uvv",
+          title: "UVV-Unterweisung Fahrer",
+          content_summary: "Sichtprüfung, Reifen, Bremsen, Beladung, Rangieren mit Einweiser",
+          briefing_date: iso(recent),
+          duration_minutes: 30,
+          instructor_name: "Petru Rusu",
+          instructor_role: "Fuhrparkleiter",
+        });
+        for (const [i, p] of draft.participants.slice(0, 2).entries()) {
+          await sign(draft.id, p.id, p.name, `${iso(recent)}T08:${15 + i * 7}:00Z`, LOCALES[i % LOCALES.length]);
+        }
+        console.log(
+          `Inserted 2 staff briefings: закрытая от ${iso(lastYear)} (${past.participants.length - 1} подписей, 1 отсутствие) и черновик от ${iso(recent)} (2 из ${draft.participants.length})`,
+        );
+      }
+    }
+  }
+
   // ——— «Голый» сотрудник: как он приезжает импортом из файла.
   //
   // Заводится ПОСЛЕДНИМ и намеренно: ни один блок выше не успеет прицепить к
