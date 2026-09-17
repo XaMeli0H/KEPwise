@@ -95,10 +95,16 @@ export async function GET(request: Request) {
   // забираем сервисным ключом, уже ПОСЛЕ гарда и записи в журнал.
   const admin = createAdminClient();
   const images: ImageMap = {};
+  let missingSignatures = 0;
   for (const row of roster) {
     if (!row.signature_path || row.status === "voided") continue;
     const file = await admin.storage.from(STORAGE_BUCKETS.signatures).download(row.signature_path);
     if (file.error || !file.data) {
+      // Файл не скачался — человек ОСТАЁТСЯ в разделе подписей: на его месте
+      // печатается плашка «нет файла», а раздел получает пометку с числом.
+      // Молча пропустить значило бы отдать документ, где в составе стоит
+      // «Подписал» со временем, а подписи нет и ничто на это не указывает.
+      missingSignatures++;
       console.error("[reports/briefing] подпись не скачалась", row.signature_path, file.error?.message);
       continue;
     }
@@ -119,9 +125,9 @@ export async function GET(request: Request) {
     cycle_months: row.cycle_months,
     absent_reason: row.absent_reason,
     void_reason: row.void_reason,
-    // Ключ только у тех, чья картинка реально скачалась: иначе рендерер
-    // напечатает серую плашку «фото недоступно» вместо подписи.
-    signatureKey: images[signatureImageKey(row.id)] ? signatureImageKey(row.id) : null,
+    // Ключ у каждого, чья подпись должна быть в документе, — даже если файл не
+    // скачался: тогда рендерер печатает плашку «нет файла» под его именем.
+    signatureKey: row.signature_path && row.status !== "voided" ? signatureImageKey(row.id) : null,
   }));
 
   const today = todayIn(session.organization.timezone);
@@ -150,6 +156,8 @@ export async function GET(request: Request) {
       },
       participants,
       generatedAt: new Date().toISOString(),
+      timeZone: session.organization.timezone,
+      missingSignatures,
     },
     locale,
   );

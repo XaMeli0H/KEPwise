@@ -41,6 +41,7 @@ const data = (over: Partial<NachweisData> = {}): NachweisData => ({
   },
   participants: over.participants ?? [participant()],
   generatedAt: "2026-09-17T10:00:00Z",
+  timeZone: "Europe/Berlin",
   ...over,
 });
 
@@ -53,7 +54,8 @@ describe("buildBriefingDocument", () => {
     const doc = buildBriefingDocument(data(), "ru");
     const labels = doc.summary.facts.map((f) => f.label);
     expect(doc.company).toBe("GLS Pilot GmbH");
-    expect(doc.period).toBe("2026-09-17");
+    // Дата — в формате локали, а не ISO: документ читает человек, а не машина.
+    expect(doc.period).toBe("17.09.2026");
     expect(labels).toContain("Дата");
     expect(labels).toContain("Продолжительность, минут");
     expect(labels).toContain("Должности");
@@ -81,6 +83,30 @@ describe("buildBriefingDocument", () => {
     expect(note.kind === "note" && note.text).toContain("недействительна");
   });
 
+  it("аннулирование видно на ТИТУЛЬНОЙ странице, а не только во втором разделе", () => {
+    // Раздела недостаточно: первый лист и есть то, что смотрит проверяющий, —
+    // документ без плашки на титуле выглядит действующим (§ 8 спека).
+    const doc = buildBriefingDocument(
+      data({
+        briefing: {
+          ...data().briefing,
+          status: "annulled",
+          annulled_at: "2026-09-18T07:00:00Z",
+          annul_reason: "не та дата",
+        },
+      }),
+      "ru",
+    );
+    expect(doc.summary.tiles).toHaveLength(1);
+    expect(doc.summary.tiles[0].tone).toBe("alert");
+    expect(doc.summary.tiles[0].value).toBe("18.09.2026");
+    expect(doc.summary.tiles[0].note).toBe("не та дата");
+  });
+
+  it("действующая ведомость плашек на титуле не несёт", () => {
+    expect(buildBriefingDocument(data(), "ru").summary.tiles).toEqual([]);
+  });
+
   it("подпись позже даты инструктажа помечается, иначе расхождение дат выглядит подделкой", () => {
     const doc = buildBriefingDocument(
       data({ participants: [participant({ signed_at: "2026-10-08T06:00:00Z" })] }),
@@ -89,7 +115,7 @@ describe("buildBriefingDocument", () => {
     const table = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "table");
     expect(table?.kind).toBe("table");
     const cell = table?.kind === "table" ? String(table.rows[0][4]) : "";
-    expect(cell).toContain("подписано позже: 2026-10-08");
+    expect(cell).toContain("подписано позже: 08.10.2026");
   });
 
   it("подпись в день инструктажа пометки не получает", () => {
@@ -97,6 +123,20 @@ describe("buildBriefingDocument", () => {
     const table = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "table");
     const cell = table?.kind === "table" ? String(table.rows[0][4]) : "";
     expect(cell).not.toContain("подписано позже");
+  });
+
+  it("дата подписи — по часовому поясу фирмы, а не по UTC", () => {
+    // 22:30 UTC — это 00:30 следующего дня по Берлину. Нарезка ISO-строки дала бы
+    // день инструктажа и промолчала бы о переносе; в документе для проверки это
+    // расхождение с базой, которое объяснять придётся человеку.
+    const doc = buildBriefingDocument(
+      data({ participants: [participant({ signed_at: "2026-09-17T22:30:00Z" })] }),
+      "ru",
+    );
+    const table = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "table");
+    const cell = table?.kind === "table" ? String(table.rows[0][4]) : "";
+    expect(cell).toContain("18.09.2026, 00:30");
+    expect(cell).toContain("подписано позже: 18.09.2026");
   });
 
   it("отменённая подпись не попадает в ведомость, но попадает в «Исправления» с причиной", () => {
@@ -130,7 +170,7 @@ describe("buildBriefingDocument", () => {
     );
     const note = doc.sections.find((s) => s.id === "roster")!.blocks[0];
     expect(note.kind === "note" && note.text).toContain("2 человек");
-    expect(note.kind === "note" && note.text).toContain("2026-09-17");
+    expect(note.kind === "note" && note.text).toContain("17.09.2026");
     expect(note.kind === "note" && note.text).toContain("Водитель");
   });
 
@@ -144,7 +184,10 @@ describe("buildBriefingDocument", () => {
   it("подписи идут картинками по ключу строки участника, а не по сотруднику", () => {
     const doc = buildBriefingDocument(data(), "ru");
     const images = doc.sections.find((s) => s.id === "signatures")!.blocks.find((b) => b.kind === "images");
-    expect(images?.kind === "images" && images.images[0].key).toBe("sig-p1");
+    // Двоеточие, а не дефис: рендерер отчётов берёт вид картинки из части ключа
+    // до двоеточия. С `sig-p1` подпись попадала в ветку фотографии и печаталась
+    // в рамке 4:3 с обрезкой по краям. Менять разделитель нельзя.
+    expect(images?.kind === "images" && images.images[0].key).toBe("sig:p1");
   });
 
   it("без подписей раздел не пустой, а объясняет себя", () => {
@@ -154,5 +197,19 @@ describe("buildBriefingDocument", () => {
     );
     const block = doc.sections.find((s) => s.id === "signatures")!.blocks[0];
     expect(block.kind).toBe("note");
+  });
+
+  it("не приложенная картинка объявляется вслух и человек остаётся в разделе подписей", () => {
+    // Файл подписи не скачался. Пропустить строку значило бы отдать документ, в
+    // составе которого стоит «Подписал» со временем, а подписи нет и ничто на
+    // это не указывает — такой Nachweis выглядит полным.
+    const doc = buildBriefingDocument(data({ missingSignatures: 1 }), "ru");
+    const blocks = doc.sections.find((s) => s.id === "signatures")!.blocks;
+    expect(blocks[0].kind).toBe("note");
+    expect(blocks[0].kind === "note" && blocks[0].text).toContain("1");
+    expect(blocks[0].kind === "note" && blocks[0].text).toContain("неполный");
+    const images = blocks.find((b) => b.kind === "images");
+    expect(images?.kind === "images" && images.images[0].key).toBe("sig:p1");
+    expect(images?.kind === "images" && images.images[0].caption).toContain("Ion Popescu");
   });
 });

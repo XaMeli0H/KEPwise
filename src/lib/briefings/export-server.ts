@@ -12,9 +12,11 @@
 //     что в нём правили, теряет доказательную силу быстрее, чем документ с
 //     честной пометкой.
 // Аннулированная ведомость говорит это ПЕРВОЙ строкой: её нельзя предъявить как
-// действующую.
+// действующую. Плашка стоит на титульной странице, а не только в разделе:
+// проверяющий смотрит первый лист.
+import { dateIn, formatDate, formatDateTime } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
-import type { ImageMap, ReportDocument, ReportSection, TableCell } from "@/lib/reports/document";
+import type { ImageMap, ReportBlock, ReportDocument, ReportSection, TableCell } from "@/lib/reports/document";
 import { BRIEFING_CATEGORY_KEY, BRIEFING_PARTICIPANT_STATUS_KEY } from "./labels";
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import type { BriefingCategory, BriefingDeliveryMode, BriefingParticipantStatus, BriefingStatus, JobRole } from "@/types/database";
@@ -37,7 +39,12 @@ export interface NachweisParticipant {
   cycle_months: 6 | 12;
   absent_reason: string | null;
   void_reason: string | null;
-  /** Ключ картинки в ImageMap; null — подписи нет (бумага, отсутствие). */
+  /**
+   * Ключ картинки в ImageMap; null — подписи и не должно быть (бумага,
+   * отсутствие, отменённая строка). Если подпись есть, но файл не скачался,
+   * ключ всё равно стоит: на его месте печатается плашка «нет файла» под именем
+   * человека. Пропуск строки означал бы документ, который выглядит полным.
+   */
   signatureKey: string | null;
 }
 
@@ -65,14 +72,36 @@ export interface NachweisData {
   };
   participants: NachweisParticipant[];
   generatedAt: string;
+  /** Часовой пояс организации: в нём печатаются все отметки времени. */
+  timeZone: string | null;
+  /**
+   * Сколько картинок подписей не удалось приложить. Документ обязан сказать это
+   * вслух: иначе он выглядит полным, хотя доказательства в нём нет.
+   */
+  missingSignatures?: number;
 }
 
-function dateOnly(value: string | null): string {
-  return value ? value.slice(0, 10) : "—";
+/**
+ * Дата события (`timestamptz`) в часовом поясе организации. Нарезка ISO-строки
+ * давала бы UTC: подпись, поставленная 8 октября в 01:30 по Берлину, печаталась
+ * бы как 7 октября — и расходилась бы и с базой, и с пометкой «подписано позже».
+ */
+function stampDate(value: string | null, tz: string | null, locale: Locale): string {
+  return value ? formatDate(value, tz, locale) : "—";
 }
 
-function timeOf(value: string | null): string {
-  return value ? value.slice(0, 16).replace("T", " ") : "—";
+/** Дата и время события в часовом поясе организации. */
+function stamp(value: string | null, tz: string | null, locale: Locale): string {
+  return value ? formatDateTime(value, tz, locale) : "—";
+}
+
+/**
+ * Дата-колонка (`date`, без времени) — это уже календарная дата организации, и
+ * переводить её в часовой пояс нельзя: у пояса западнее UTC полночь уехала бы на
+ * сутки назад. Поэтому формат локали, но пояс UTC.
+ */
+function plainDate(value: string, locale: Locale): string {
+  return formatDate(value, "UTC", locale);
 }
 
 function yesNo(locale: Locale, value: boolean): string {
@@ -81,10 +110,16 @@ function yesNo(locale: Locale, value: boolean): string {
 
 export function buildBriefingDocument(data: NachweisData, locale: Locale): ReportDocument {
   const b = data.briefing;
+  const tz = data.timeZone;
+  const missing = data.missingSignatures ?? 0;
   const roles = b.job_roles.map((r) => t(locale, JOB_ROLE_KEY[r])).join(" · ");
   const alive = data.participants.filter((p) => p.status !== "voided");
   const voided = data.participants.filter((p) => p.status === "voided");
   const signed = alive.filter((p) => p.signatureKey);
+  const annulledText = tFormat(locale, "briefingNachweisAnnulled", {
+    date: stampDate(b.annulled_at, tz, locale),
+    reason: b.annul_reason ?? "—",
+  });
 
   const sections: ReportSection[] = [];
 
@@ -96,22 +131,14 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
       title: t(locale, "briefingStatusAnnulled"),
       internal: false,
       personal: false,
-      blocks: [
-        {
-          kind: "note",
-          text: tFormat(locale, "briefingNachweisAnnulled", {
-            date: dateOnly(b.annulled_at),
-            reason: b.annul_reason ?? "—",
-          }),
-        },
-      ],
+      blocks: [{ kind: "note", text: annulledText }],
     });
   }
 
   const rosterRows: TableCell[][] = alive.map((p) => {
     const later =
-      p.signed_at && p.signed_at.slice(0, 10) > b.briefing_date
-        ? ` · ${tFormat(locale, "briefingNachweisSignedLater", { date: dateOnly(p.signed_at) })}`
+      p.signed_at && dateIn(p.signed_at, tz) > b.briefing_date
+        ? ` · ${tFormat(locale, "briefingNachweisSignedLater", { date: stampDate(p.signed_at, tz, locale) })}`
         : "";
     const cycle = p.cycle_months === 6 ? ` · ${t(locale, "briefingNachweisMinorCycle")}` : "";
     const reason = p.absent_reason ? ` · ${p.absent_reason}` : "";
@@ -120,7 +147,7 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
       p.employee_code ?? "—",
       t(locale, JOB_ROLE_KEY[p.job_role]),
       `${t(locale, BRIEFING_PARTICIPANT_STATUS_KEY[p.status])}${reason}${cycle}`,
-      `${timeOf(p.signed_at)}${later}`,
+      `${stamp(p.signed_at, tz, locale)}${later}`,
       p.confirm_locale ?? "—",
     ];
   });
@@ -135,7 +162,7 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
         kind: "note",
         text: tFormat(locale, "briefingNachweisScope", {
           n: alive.length,
-          date: b.briefing_date,
+          date: plainDate(b.briefing_date, locale),
           roles,
         }),
       },
@@ -156,23 +183,31 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
     ],
   });
 
+  // Незагруженные картинки объявляются пометкой ПЕРЕД подписями: рядом с именем
+  // человека рендерер напечатает серую плашку, но само число «сколько не
+  // приложилось» должно стоять словами — плашку легко принять за оформление.
+  const signatureBlocks: ReportBlock[] = [];
+  if (missing > 0) {
+    signatureBlocks.push({ kind: "note", text: tFormat(locale, "briefingNachweisSignatureMissing", { n: missing }) });
+  }
+  if (signed.length > 0) {
+    signatureBlocks.push({
+      kind: "images",
+      images: signed.map((p) => ({
+        key: p.signatureKey!,
+        caption: `${p.employee_name} · ${stamp(p.signed_at, tz, locale)}`,
+      })),
+    });
+  } else if (missing === 0) {
+    signatureBlocks.push({ kind: "note", text: t(locale, "briefingNachweisNoSignatures") });
+  }
+
   sections.push({
     id: "signatures",
     title: t(locale, "briefingNachweisSignatures"),
     internal: false,
     personal: true,
-    blocks:
-      signed.length > 0
-        ? [
-            {
-              kind: "images",
-              images: signed.map((p) => ({
-                key: p.signatureKey!,
-                caption: `${p.employee_name} · ${timeOf(p.signed_at)}`,
-              })),
-            },
-          ]
-        : [{ kind: "note", text: t(locale, "briefingNachweisNoSignatures") }],
+    blocks: signatureBlocks,
   });
 
   if (voided.length > 0) {
@@ -189,7 +224,7 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
             t(locale, "briefingNachweisSignedAt"),
             t(locale, "briefingReasonPlaceholder"),
           ],
-          rows: voided.map((p) => [p.employee_name, timeOf(p.signed_at), p.void_reason ?? "—"]),
+          rows: voided.map((p) => [p.employee_name, stamp(p.signed_at, tz, locale), p.void_reason ?? "—"]),
         },
       ],
     });
@@ -199,14 +234,26 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
     locale,
     title: t(locale, "briefingNachweisTitle"),
     subject: `${t(locale, BRIEFING_CATEGORY_KEY[b.category])} · ${b.title}`,
-    subjectShort: `${t(locale, BRIEFING_CATEGORY_KEY[b.category])} · ${b.briefing_date}`,
-    period: b.briefing_date,
+    subjectShort: `${t(locale, BRIEFING_CATEGORY_KEY[b.category])} · ${plainDate(b.briefing_date, locale)}`,
+    period: plainDate(b.briefing_date, locale),
     generatedAt: data.generatedAt,
     company: data.company,
     summary: {
-      tiles: [],
+      // Плашка аннулирования на титульной странице (§ 8 спека): раздела на
+      // втором листе недостаточно — первый лист и есть то, что смотрят.
+      tiles:
+        b.status === "annulled"
+          ? [
+              {
+                label: t(locale, "briefingStatusAnnulled"),
+                value: stampDate(b.annulled_at, tz, locale),
+                note: b.annul_reason ?? "—",
+                tone: "alert",
+              },
+            ]
+          : [],
       facts: [
-        { label: t(locale, "briefingFormDate"), value: b.briefing_date },
+        { label: t(locale, "briefingFormDate"), value: plainDate(b.briefing_date, locale) },
         { label: t(locale, "briefingFormDuration"), value: String(b.duration_minutes) },
         { label: t(locale, "briefingFormRoles"), value: roles },
         {
@@ -229,7 +276,7 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
           ? [{ label: t(locale, "briefingCardMaterial"), value: b.material_name }]
           : []),
       ],
-      factsAsOf: dateOnly(b.closed_at ?? b.briefing_date),
+      factsAsOf: b.closed_at ? stampDate(b.closed_at, tz, locale) : plainDate(b.briefing_date, locale),
     },
     summaryTitle: t(locale, "briefingNachweisTitle"),
     factsTitle: t(locale, "toolsAnnualTraining"),
@@ -245,9 +292,16 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
   };
 }
 
-/** Ключ картинки подписи в ImageMap — по id строки ведомости. */
+/**
+ * Ключ картинки подписи в ImageMap — по id строки ведомости.
+ *
+ * Префикс `sig:` с ДВОЕТОЧИЕМ обязателен: рендерер отчётов различает вид
+ * картинки по части ключа до двоеточия (`key.split(":")[0]`). С дефисом
+ * подпись считалась бы фотографией и печаталась в рамке 4:3 с обрезкой по
+ * краям вместо того, чтобы вписаться целиком в реальных пропорциях.
+ */
 export function signatureImageKey(participantId: string): string {
-  return `sig-${participantId}`;
+  return `sig:${participantId}`;
 }
 
 export type { ImageMap };

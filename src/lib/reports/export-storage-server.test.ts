@@ -1,5 +1,6 @@
-// Уборка выгрузок досье (report-exports): при выгрузке — своя организация, ночным
-// кроном — все. Поддельный Storage: список по префиксу страницами, удаление пачками.
+// Уборка выгрузок (report-exports) — досье машины и ведомость инструктажа: при
+// выгрузке своя организация, ночным кроном все и оба префикса. Поддельный
+// Storage: список по префиксу страницами, удаление пачками.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EXPORT_TTL_MS, removeStaleExports, REPORT_EXPORTS_BUCKET, sweepReportExports } from "./export-storage-server";
 
@@ -70,6 +71,24 @@ describe("sweepReportExports — ночной крон", () => {
     expect(calls.remove.flat().sort()).toEqual(["org-a/dossier/a1.pdf", "org-b/dossier/b1.xlsx", "org-b/dossier/b2.pdf"]);
     // Файл в корне бакета — не папка организации, не трогается.
     expect(calls.list).not.toContain("stray.pdf/dossier");
+  });
+
+  it("убирает не только досье: у каждой организации проходятся ОБА префикса", async () => {
+    // Ведомость инструктажа кладётся под `<org>/briefing`. Крон — единственный,
+    // кто убирает за компанией, которая перестала выгружать, поэтому забытый
+    // префикс означает подписи всего штата, лежащие в бакете бессрочно.
+    const { db, calls } = fakeStorage({
+      "": [folder("org-a")],
+      "org-a/dossier": [file("d1.pdf", OLD)],
+      "org-a/briefing": [file("Unterweisung_arbeitsschutz_2026-09-17.pdf", OLD), file("fresh.pdf", FRESH)],
+    });
+    const r = await sweepReportExports(db, NOW);
+    expect(calls.list).toContain("org-a/briefing");
+    expect(r).toEqual({ orgs: 1, removed: 2, errors: [] });
+    expect(calls.remove.flat().sort()).toEqual([
+      "org-a/briefing/Unterweisung_arbeitsschutz_2026-09-17.pdf",
+      "org-a/dossier/d1.pdf",
+    ]);
   });
 
   it("корень бакета — страницами, но не больше предела", async () => {

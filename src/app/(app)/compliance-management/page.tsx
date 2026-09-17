@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
-import { getSessionContext } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { ComingSoonItem } from "@/components/ui/coming-soon-item";
+import { HubLink } from "@/components/ui/hub-link";
 
 // «Compliance requirements» (по-английски во всех локалях, кроме русской —
 // «Требования по соблюдению законодательства и нормативов», решение владельца
@@ -13,6 +14,9 @@ export default async function ComplianceManagementPage() {
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
   const soon = { badge: t(locale, "comingSoon"), note: t(locale, "comingSoonNote") };
+  // Страница открыта любому участнику (описание раздела читают все), а вход в
+  // инструктажи — по праву раздела.
+  const canBriefings = isAdmin(session) || hasModuleAccess(session, "compliance");
 
   return (
     <div className="space-y-3">
@@ -22,7 +26,24 @@ export default async function ComplianceManagementPage() {
       </div>
 
       <ComingSoonItem icon="lock" title={t(locale, "toolsDatenschutz")} desc={t(locale, "toolsDatenschutzDesc")} {...soon} />
-      <ComingSoonItem icon="bulb" title={t(locale, "toolsAnnualTraining")} desc={t(locale, "toolsAnnualTrainingDesc")} {...soon} />
+
+      {/* Годовой инструктаж уже работает. Без права раздела показываем ту же
+          карточку, но без ссылки и с объяснением: «в разработке» было бы
+          неправдой, а живая ссылка обещала бы то, чего клик не даст. */}
+      {canBriefings ? (
+        <HubLink
+          href="/compliance-management/briefings"
+          icon="bulb"
+          title={t(locale, "toolsAnnualTraining")}
+          desc={t(locale, "toolsAnnualTrainingDesc")}
+        />
+      ) : (
+        <div className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="text-sm font-medium">{t(locale, "toolsAnnualTraining")}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t(locale, "toolsAnnualTrainingDesc")}</p>
+          <p className="mt-2 text-xs text-muted-foreground">{t(locale, "briefingsNeedRight")}</p>
+        </div>
+      )}
 
       <section className="rounded-2xl border border-dashed border-border p-4">
         <p className="mb-1 text-sm font-medium">{t(locale, "plannedTitle")}</p>
