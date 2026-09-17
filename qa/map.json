@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-15T17:51:24.551Z",
+  "generatedAt": "2026-09-17T03:09:04.734Z",
   "routes": [
     {
       "route": "/cards",
@@ -93,6 +93,24 @@
       "file": "src/app/(app)/compliance-management/page.tsx",
       "params": [],
       "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/compliance-management/briefings",
+      "file": "src/app/(app)/compliance-management/briefings/page.tsx",
+      "params": [],
+      "modules": [
+        "compliance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/compliance-management/briefings/new",
+      "file": "src/app/(app)/compliance-management/briefings/new/page.tsx",
+      "params": [],
+      "modules": [
+        "compliance"
+      ],
       "redirects": true
     },
     {
@@ -910,6 +928,18 @@
       "helper": false
     },
     {
+      "name": "annulBriefing",
+      "file": "briefings.ts",
+      "tables": [
+        "staff_briefings"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireBriefingAccess",
+      "helper": false
+    },
+    {
       "name": "applyCouponToOrg",
       "file": "platform.ts",
       "tables": [
@@ -1069,6 +1099,19 @@
       "helper": false
     },
     {
+      "name": "closeBriefing",
+      "file": "briefings.ts",
+      "tables": [
+        "staff_briefings",
+        "staff_briefing_participants"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireBriefingAccess",
+      "helper": false
+    },
+    {
       "name": "completeRepair",
       "file": "maintenance.ts",
       "tables": [
@@ -1138,6 +1181,19 @@
         "insert"
       ],
       "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "createBriefing",
+      "file": "briefings.ts",
+      "tables": [
+        "staff_briefings",
+        "staff_briefing_participants"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireBriefingAccess",
       "helper": false
     },
     {
@@ -1258,6 +1314,19 @@
         "delete"
       ],
       "guard": "requireClaimsAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteDraftBriefing",
+      "file": "briefings.ts",
+      "tables": [
+        "staff_briefing_participants",
+        "staff_briefings"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireBriefingAccess",
       "helper": false
     },
     {
@@ -1527,6 +1596,16 @@
       "helper": false
     },
     {
+      "name": "dismissReminder",
+      "file": "reminders.ts",
+      "tables": [
+        "reminder_dismissals"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "dismissWhatsNew",
       "file": "whats-new.ts",
       "tables": [
@@ -1616,6 +1695,22 @@
       "helper": false
     },
     {
+      "name": "getBriefing",
+      "file": "briefings.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireBriefingRead",
+      "helper": false
+    },
+    {
+      "name": "getCoverage",
+      "file": "briefings.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireBriefingRead",
+      "helper": false
+    },
+    {
       "name": "getEmployeeCurrentVehicle",
       "file": "vehicle-handover-actions.ts",
       "tables": [
@@ -1623,6 +1718,14 @@
       ],
       "ops": [],
       "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "getRoundList",
+      "file": "briefings.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireBriefingRead",
       "helper": false
     },
     {
@@ -1698,6 +1801,14 @@
       "helper": false
     },
     {
+      "name": "listBriefings",
+      "file": "briefings.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireBriefingRead",
+      "helper": false
+    },
+    {
       "name": "logAiFeedback",
       "file": "ai-feedback.ts",
       "tables": [
@@ -1746,6 +1857,42 @@
       "helper": false
     },
     {
+      "name": "markParticipantAbsent",
+      "file": "briefings.ts",
+      "tables": [
+        "staff_briefing_participants"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireBriefingAccess",
+      "helper": false
+    },
+    {
+      "name": "markParticipantPaper",
+      "file": "briefings.ts",
+      "tables": [
+        "staff_briefing_participants"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireBriefingAccess",
+      "helper": false
+    },
+    {
+      "name": "markRemainingAbsent",
+      "file": "briefings.ts",
+      "tables": [
+        "staff_briefing_participants"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireBriefingAccess",
+      "helper": false
+    },
+    {
       "name": "moveEmployeeToLocation",
       "file": "depots.ts",
       "tables": [],
@@ -1779,6 +1926,20 @@
       "tables": [],
       "ops": [],
       "guard": "loadRun",
+      "helper": false
+    },
+    {
+      "name": "recomposeParticipants",
+      "file": "briefings.ts",
+      "tables": [
+        "staff_briefings",
+        "staff_briefing_participants"
+      ],
+      "ops": [
+        "insert",
+        "delete"
+      ],
+      "guard": "requireBriefingAccess",
       "helper": false
     },
     {
@@ -2620,6 +2781,18 @@
       "helper": false
     },
     {
+      "name": "signParticipant",
+      "file": "briefings.ts",
+      "tables": [
+        "staff_briefing_participants"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireBriefingAccess",
+      "helper": false
+    },
+    {
       "name": "startRepairWork",
       "file": "maintenance.ts",
       "tables": [
@@ -2876,6 +3049,19 @@
       "ops": [],
       "guard": "getSessionContext",
       "helper": false
+    },
+    {
+      "name": "voidParticipantSignature",
+      "file": "briefings.ts",
+      "tables": [
+        "staff_briefing_participants"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireBriefingAccess",
+      "helper": false
     }
   ],
   "tables": [
@@ -3130,6 +3316,11 @@
       "rls": true
     },
     {
+      "name": "reminder_dismissals",
+      "migration": "20260916140000_152_reminder_dismissals.sql",
+      "rls": true
+    },
+    {
       "name": "repair_parts",
       "migration": "20260618140000_016_maintenance.sql",
       "rls": true
@@ -3147,6 +3338,16 @@
     {
       "name": "sick_leaves",
       "migration": "20260614130000_010_personnel.sql",
+      "rls": true
+    },
+    {
+      "name": "staff_briefing_participants",
+      "migration": "20260916150000_153_annual_briefing.sql",
+      "rls": true
+    },
+    {
+      "name": "staff_briefings",
+      "migration": "20260916150000_153_annual_briefing.sql",
       "rls": true
     },
     {
@@ -3509,6 +3710,18 @@
     },
     {
       "file": "src/lib/billing/vehicle-days.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/briefings/paper-scan.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/briefings/query.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/briefings/rules.ts",
       "tested": true
     },
     {
@@ -3969,6 +4182,10 @@
     },
     {
       "file": "src/lib/reminders/birthday.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reminders/dismiss.ts",
       "tested": true
     },
     {
