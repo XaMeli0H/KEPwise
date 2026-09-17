@@ -212,4 +212,20 @@ describe("buildBriefingDocument", () => {
     expect(images?.kind === "images" && images.images[0].key).toBe("sig:p1");
     expect(images?.kind === "images" && images.images[0].caption).toContain("Ion Popescu");
   });
+
+  it("бумажный скан в PDF не печатается картинкой, но объявлен пометкой", () => {
+    // PDF картинкой не является: раньше роут объявлял любой файл подписи как PNG,
+    // и на таком скане рендерер падал — ведомость не выгружалась ВООБЩЕ. Теперь
+    // скан остаётся в системе, а документ говорит, сколько таких и где искать.
+    const doc = buildBriefingDocument(
+      data({ participants: [participant({ status: "paper", signatureKey: null })], paperPdfScans: 1 }),
+      "ru",
+    );
+    const blocks = doc.sections.find((s) => s.id === "signatures")!.blocks;
+    const notes = blocks.filter((b) => b.kind === "note");
+    // Ровно одна пометка: «подписей нет» здесь было бы неправдой — они есть.
+    expect(notes).toHaveLength(1);
+    expect(notes[0].kind === "note" && notes[0].text).toContain("PDF");
+    expect(blocks.some((b) => b.kind === "images")).toBe(false);
+  });
 });

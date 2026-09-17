@@ -143,6 +143,7 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
           round: t(locale, "briefingCardRoundBtn"),
           close: t(locale, "briefingCardClose"),
           exportNachweis: t(locale, "briefingCardExport"),
+          exporting: t(locale, "briefingExporting"),
           recompose: t(locale, "briefingCardRecompose"),
           annul: t(locale, "briefingCardAnnul"),
           annulReason: t(locale, "briefingAnnulReason"),

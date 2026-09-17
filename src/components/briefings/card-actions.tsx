@@ -20,6 +20,8 @@ export interface CardActionLabels {
   round: string;
   close: string;
   exportNachweis: string;
+  /** Подпись кнопки, пока документ собирается. */
+  exporting: string;
   recompose: string;
   annul: string;
   annulReason: string;
@@ -57,6 +59,31 @@ export function BriefingCardActions({
   const [closing, setClosing] = useState(false);
   const [annulling, setAnnulling] = useState(false);
   const [reason, setReason] = useState("");
+  const [exporting, setExporting] = useState(false);
+
+  /**
+   * Выгрузка Nachweis. Роут отдаёт не файл, а { url, fileName }: забираем
+   * подписанную ссылку запросом и уходим по ней — файл приходит вложением,
+   * страница остаётся на месте. Ошибку показываем тем же текстом, что и у
+   * действий: «Ошибка» без причины здесь стоит дорого, документ нужен на
+   * проверке.
+   */
+  async function exportNachweis() {
+    if (exporting) return;
+    setExporting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/reports/briefing?briefing=${briefingId}`, { cache: "no-store" });
+      const json = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+      if (res.ok && json?.url) window.location.assign(json.url);
+      // Не-JSON (таймаут шлюза и прочее) — тоже «не собралось», а не безымянная ошибка.
+      else setError(tError(json?.error ?? "rptErrBuild"));
+    } catch {
+      setError(tError("rptErrNetwork"));
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const isDraft = status === "draft";
   const btn = "min-h-10 rounded-xl border border-border px-3 text-sm";
@@ -100,19 +127,20 @@ export function BriefingCardActions({
           </>
         )}
 
-        {/* Выгрузка — обычной ссылкой <a>, не <Link>: на /api/ клиентская
-            навигация исполняет роут дважды, а каждый вызов пишет строку в
-            журнал выгрузок и кладёт файл в бакет (грабля из аудита топлива).
-            Черновик роут не отдаёт: состав ещё меняется, и такой «Nachweis»
-            завтра был бы другим. */}
-        {status !== "draft" && (
-          <a
-            href={`/api/reports/briefing?briefing=${briefingId}`}
-            className={btn}
-            rel="nofollow"
-          >
-            {labels.exportNachweis}
-          </a>
+        {/* Выгрузка идёт запросом, а НЕ ссылкой на /api/: роут отдаёт не файл, а
+            { url, fileName } — по прямой ссылке человек увидел бы голый JSON
+            вместо документа. Забираем ссылку и уходим по ней: файл приходит
+            вложением, страница остаётся на месте (тот же приём, что у досье
+            машины). Один вызов на нажатие — каждый пишет строку в журнал
+            выгрузок и кладёт файл в бакет.
+            Кнопка — только с правом на изменение раздела: роут требует его же
+            (плюс биллинг-гейт), и кнопка, ведущая к отказу, — обещание, которого
+            интерфейс не сдержит. Черновик роут не отдаёт: состав ещё меняется, и
+            такой «Nachweis» завтра был бы другим. */}
+        {canEdit && status !== "draft" && (
+          <button type="button" className={btn} disabled={exporting} onClick={exportNachweis}>
+            {exporting ? labels.exporting : labels.exportNachweis}
+          </button>
         )}
 
         {canEdit && status !== "annulled" && (

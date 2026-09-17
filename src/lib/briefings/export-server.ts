@@ -79,6 +79,13 @@ export interface NachweisData {
    * вслух: иначе он выглядит полным, хотя доказательства в нём нет.
    */
   missingSignatures?: number;
+  /**
+   * Сколько бумажных подписей приложено файлом PDF. Картинкой такой скан не
+   * является и в документ не встраивается — но молчать о нём нельзя: в составе
+   * у человека стоит «подписал на бумаге», и проверяющий должен знать, где
+   * лежит сам файл.
+   */
+  paperPdfScans?: number;
 }
 
 /**
@@ -112,6 +119,7 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
   const b = data.briefing;
   const tz = data.timeZone;
   const missing = data.missingSignatures ?? 0;
+  const paperPdf = data.paperPdfScans ?? 0;
   const roles = b.job_roles.map((r) => t(locale, JOB_ROLE_KEY[r])).join(" · ");
   const alive = data.participants.filter((p) => p.status !== "voided");
   const voided = data.participants.filter((p) => p.status === "voided");
@@ -190,6 +198,9 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
   if (missing > 0) {
     signatureBlocks.push({ kind: "note", text: tFormat(locale, "briefingNachweisSignatureMissing", { n: missing }) });
   }
+  if (paperPdf > 0) {
+    signatureBlocks.push({ kind: "note", text: tFormat(locale, "briefingNachweisPaperPdf", { n: paperPdf }) });
+  }
   if (signed.length > 0) {
     signatureBlocks.push({
       kind: "images",
@@ -198,7 +209,7 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
         caption: `${p.employee_name} · ${stamp(p.signed_at, tz, locale)}`,
       })),
     });
-  } else if (missing === 0) {
+  } else if (missing === 0 && paperPdf === 0) {
     signatureBlocks.push({ kind: "note", text: t(locale, "briefingNachweisNoSignatures") });
   }
 

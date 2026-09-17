@@ -40,6 +40,18 @@ export const maxDuration = 300;
 /** Срок подписанной ссылки — как у досье: скачать хватает, из истории гаснет. */
 const SIGNED_URL_SECONDS = 600;
 
+/**
+ * Тип файла подписи по расширению пути — его ставит сервер при загрузке
+ * (`<participant>.png` у пальца, `paper-<participant>.<ext>` у скана), поэтому
+ * расширению здесь можно верить. Чего нет в таблице, то не картинка: бумажный
+ * скан в PDF в документ не встраивается, о нём говорит отдельная пометка.
+ */
+const SIGNATURE_MIME: Record<string, "image/png" | "image/jpeg"> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+};
+
 function fail(status: number, code: string) {
   return NextResponse.json({ error: code }, { status, headers: { "cache-control": "private, no-store" } });
 }
@@ -96,8 +108,18 @@ export async function GET(request: Request) {
   const admin = createAdminClient();
   const images: ImageMap = {};
   let missingSignatures = 0;
+  // Бумажные подписи, приложенные PDF: картинкой не являются и в документ не
+  // встраиваются. Раньше роут объявлял КАЖДЫЙ файл подписи как image/png —
+  // на PDF-скане рендерер падал с «Unknown image format», и ведомость с такой
+  // строкой не выгружалась ВООБЩЕ, то есть инструктаж лишался доказательства.
+  const paperPdf = new Set<string>();
   for (const row of roster) {
     if (!row.signature_path || row.status === "voided") continue;
+    const mime = SIGNATURE_MIME[row.signature_path.split(".").pop()?.toLowerCase() ?? ""];
+    if (!mime) {
+      paperPdf.add(row.id);
+      continue;
+    }
     const file = await admin.storage.from(STORAGE_BUCKETS.signatures).download(row.signature_path);
     if (file.error || !file.data) {
       // Файл не скачался — человек ОСТАЁТСЯ в разделе подписей: на его месте
@@ -109,7 +131,7 @@ export async function GET(request: Request) {
       continue;
     }
     images[signatureImageKey(row.id)] = {
-      mime: "image/png",
+      mime,
       data: Buffer.from(await file.data.arrayBuffer()),
     };
   }
@@ -127,7 +149,10 @@ export async function GET(request: Request) {
     void_reason: row.void_reason,
     // Ключ у каждого, чья подпись должна быть в документе, — даже если файл не
     // скачался: тогда рендерер печатает плашку «нет файла» под его именем.
-    signatureKey: row.signature_path && row.status !== "voided" ? signatureImageKey(row.id) : null,
+    signatureKey:
+      row.signature_path && row.status !== "voided" && !paperPdf.has(row.id)
+        ? signatureImageKey(row.id)
+        : null,
   }));
 
   const today = todayIn(session.organization.timezone);
@@ -158,6 +183,7 @@ export async function GET(request: Request) {
       generatedAt: new Date().toISOString(),
       timeZone: session.organization.timezone,
       missingSignatures,
+      paperPdfScans: paperPdf.size,
     },
     locale,
   );

@@ -51,6 +51,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    briefingNachweisPaperPdf: "Unterschriften auf Papier als PDF-Datei: {n}. Sie liegen im System, werden hier aber nicht abgedruckt — zeig die Datei separat.",
+    briefingExporting: "Erstelle den Nachweis…",
     briefingNachweisSignatureMissing: "Unterschriften ohne Bilddatei: {n}. Diese Stellen sind grau markiert. Der Nachweis ist unvollständig: bitte erneut exportieren.",
     briefingsNeedRight: "Zugang zum Bereich Compliance nötig — bitte bei der Administration anfragen.",
     remCatBriefing: "Unterweisung",
@@ -2328,6 +2330,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    briefingNachweisPaperPdf: "Бумажных подписей, приложенных файлом PDF: {n}. Они хранятся в системе, но в этом документе не печатаются — покажи файл отдельно.",
+    briefingExporting: "Собираю документ…",
     briefingNachweisSignatureMissing: "Подписей без файла картинки: {n}. Такие места отмечены серой плашкой. Документ неполный: выгрузите ведомость заново.",
     briefingsNeedRight: "Нужен доступ к разделу Compliance — попроси администратора.",
     remCatBriefing: "Инструктаж",
@@ -4605,6 +4609,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    briefingNachweisPaperPdf: "Semnături pe hârtie atașate ca PDF: {n}. Sunt păstrate în sistem, dar nu se tipăresc aici — arată fișierul separat.",
+    briefingExporting: "Pregătesc dovada…",
     briefingNachweisSignatureMissing: "Semnături fără fișier imagine: {n}. Aceste locuri sunt marcate cu gri. Dovada este incompletă: exportați din nou.",
     briefingsNeedRight: "Este nevoie de acces la secțiunea Compliance — cere administratorului.",
     remCatBriefing: "Instruire",
@@ -6882,6 +6888,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    briefingNachweisPaperPdf: "Paper signatures attached as a PDF file: {n}. They are kept in the system but are not printed here — show the file separately.",
+    briefingExporting: "Building the record…",
     briefingNachweisSignatureMissing: "Signatures without an image file: {n}. Those spots are marked grey. The record is incomplete: please export it again.",
     briefingsNeedRight: "Access to the Compliance section is required — ask an administrator.",
     remCatBriefing: "Briefing",
@@ -9159,6 +9167,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    briefingNachweisPaperPdf: "PDF olarak eklenen kâğıt imzalar: {n}. Sistemde saklanıyor ama burada basılmıyor — dosyayı ayrıca göster.",
+    briefingExporting: "Belge hazırlanıyor…",
     briefingNachweisSignatureMissing: "Görüntü dosyası olmayan imzalar: {n}. Bu alanlar gri işaretlendi. Belge eksik: lütfen yeniden dışa aktarın.",
     briefingsNeedRight: "Compliance bölümüne erişim gerekiyor — yöneticiden isteyin.",
     remCatBriefing: "Bilgilendirme",
@@ -11436,6 +11446,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    briefingNachweisPaperPdf: "Podpisy na papierze załączone jako PDF: {n}. Są w systemie, ale nie są tu drukowane — pokaż plik osobno.",
+    briefingExporting: "Przygotowuję dokument…",
     briefingNachweisSignatureMissing: "Podpisy bez pliku obrazu: {n}. Te miejsca oznaczono na szaro. Dokument jest niepełny: wyeksportuj go ponownie.",
     briefingsNeedRight: "Potrzebny dostęp do sekcji Compliance — poproś administratora.",
     remCatBriefing: "Szkolenie",
