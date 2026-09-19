@@ -163,7 +163,7 @@ export default async function EmployeeDetailPage({
       // человека, которому всё провели вчера, — кадровик пошёл бы проводить
       // второй раз.
       canSeeBriefings
-        ? getEmployeeBriefings(supabase, orgId, id)
+        ? getEmployeeBriefings(supabase, orgId, id, todayIn(session.organization.timezone))
         : Promise.resolve([] as EmployeeBriefingRow[]),
       canSeeBriefings
         ? getLastClosedTexts(supabase, orgId)
@@ -854,6 +854,7 @@ export default async function EmployeeDetailPage({
           locale={locale}
           timezone={session.organization.timezone}
           canEdit={canEditBriefings}
+          archived={Boolean(e.archived_at)}
         />
       ) : (
         <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">

@@ -11,7 +11,13 @@
 // rules.ts, вызываемый из lastCoverage/coverageGaps.
 import { readAll } from "@/lib/supabase/paged";
 import type { createClient } from "@/lib/supabase/server";
-import { coverageGaps, isCountedCoverage, type BriefingEmployee, type CoverageCandidate } from "./rules";
+import {
+  briefingStatus,
+  coverageGaps,
+  lastCoverage,
+  type BriefingEmployee,
+  type CoverageCandidate,
+} from "./rules";
 import { MANDATORY_CATEGORIES } from "./presets";
 import type {
   BriefingCategory,
@@ -254,6 +260,13 @@ export interface EmployeeBriefingRow {
   /** Дата последней ЗАСЧИТАННОЙ подписи (подпись в закрытой ведомости) или null. */
   lastDate: string | null;
   /**
+   * Состояние темы ТЕМ ЖЕ правилом, что блок долгов и напоминания
+   * (`briefingStatus`). Считать здесь «подписано хоть когда-нибудь» значило бы
+   * показывать зелёную галочку там, где соседний экран пишет «просрочен»: у
+   * годового инструктажа двухлетней давности подпись есть, а силы у неё нет.
+   */
+  state: "ok" | "due_soon" | "overdue" | "never";
+  /**
    * Незакрытая приёмная ведомость по этой теме, если она есть. По ней поток
    * продолжают, а не заводят вторую: иначе прерванный приём (человек ушёл на
    * смену на третьей теме) оставлял бы в доказательной папке дубли, которые
@@ -267,6 +280,8 @@ export interface EmployeeBriefingRow {
 interface RawEmployeeBriefingRow {
   id: string;
   status: BriefingParticipantStatus;
+  /** Цикл зафиксирован в строке ведомости на момент инструктажа (6 у несовершеннолетних). */
+  cycle_months: 6 | 12;
   staff_briefings:
     | { id: string; category: BriefingCategory; briefing_date: string; status: BriefingStatus; hire_employee_id: string | null }
     | { id: string; category: BriefingCategory; briefing_date: string; status: BriefingStatus; hire_employee_id: string | null }[]
@@ -287,11 +302,14 @@ export async function getEmployeeBriefings(
   supabase: Db,
   orgId: string,
   employeeId: string,
+  today: string,
 ): Promise<EmployeeBriefingRow[]> {
   const result = await readAll<RawEmployeeBriefingRow>((a, b) =>
     supabase
       .from("staff_briefing_participants")
-      .select("id, status, staff_briefings!inner(id, category, briefing_date, status, hire_employee_id)")
+      .select(
+        "id, status, cycle_months, staff_briefings!inner(id, category, briefing_date, status, hire_employee_id)",
+      )
       .eq("organization_id", orgId)
       .eq("employee_id", employeeId)
       .order("id")
@@ -301,7 +319,10 @@ export async function getEmployeeBriefings(
     console.error("getEmployeeBriefings: чтение не удалось", result.error.message);
   }
 
-  const lastDate = new Map<BriefingCategory, string>();
+  // Кандидаты отдаём в rules.ts НЕОТФИЛЬТРОВАННЫМИ — что считается охватом,
+  // решает там `isCountedCoverage`, и дублировать это правило здесь нельзя:
+  // разойдясь, карточка и блок долгов начнут спорить о судьбе одного человека.
+  const candidates: CoverageCandidate[] = [];
   const open = new Map<BriefingCategory, { briefingId: string; participantId: string; status: BriefingParticipantStatus }>();
 
   for (const row of result.data) {
@@ -309,10 +330,14 @@ export async function getEmployeeBriefings(
     const parent = Array.isArray(parentRaw) ? parentRaw[0] : parentRaw;
     if (!parent) continue;
 
-    if (isCountedCoverage(row.status, parent.status)) {
-      const best = lastDate.get(parent.category);
-      if (!best || parent.briefing_date > best) lastDate.set(parent.category, parent.briefing_date);
-    }
+    candidates.push({
+      employee_id: employeeId,
+      category: parent.category,
+      briefing_date: parent.briefing_date,
+      cycle_months: row.cycle_months,
+      participant_status: row.status,
+      briefing_status: parent.status,
+    });
 
     // Незаконченным считаем только приёмную ведомость этого человека: чужой
     // общий черновик фирмы — не его незаконченное дело, и вести человека в него
@@ -324,9 +349,11 @@ export async function getEmployeeBriefings(
 
   return MANDATORY_CATEGORIES.map((category) => {
     const openRow = open.get(category) ?? null;
+    const last = lastCoverage(candidates, category);
     return {
       category,
-      lastDate: lastDate.get(category) ?? null,
+      lastDate: last?.briefing_date ?? null,
+      state: briefingStatus(last, today),
       openBriefingId: openRow?.briefingId ?? null,
       openParticipantId: openRow?.participantId ?? null,
       openParticipantStatus: openRow?.status ?? null,

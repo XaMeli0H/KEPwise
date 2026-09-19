@@ -180,6 +180,9 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
         // от отказа базы.
         category={briefing.category}
         canEdit={canEdit}
+        // Приёмная ведомость — на одного человека: пересобирать её состав
+        // действие отказывается, и кнопку показывать нельзя.
+        isHire={Boolean(briefing.hire_employee_id)}
         pendingCount={pendingCount}
         aliveCount={alive.length}
         hasSignatures={hasSignatures}

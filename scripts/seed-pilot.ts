@@ -1916,8 +1916,111 @@ async function main() {
         for (const [i, p] of draft.participants.slice(0, 2).entries()) {
           await sign(draft.id, p.id, p.name, `${iso(recent)}T08:${15 + i * 7}:00Z`, LOCALES[i % LOCALES.length]);
         }
+        // 3. Общий годовой инструктаж, проведён недавно и закрыт: без него
+        // демо-фирма красная по главной обязательной теме, и состояние «в
+        // порядке» на карточке сотрудника не отрисовывается ни разу.
+        const twoMonthsAgo = new Date(Date.now() - 60 * 86_400_000);
+        const general = await draftBriefing({
+          category: "gesamtunterweisung",
+          title: "Jährliche Gesamtunterweisung",
+          content_summary:
+            "Arbeitsschutz am Arbeitsplatz, Brandschutz und Fluchtwege, sicheres Arbeiten mit Geräten, Erste Hilfe",
+          briefing_date: iso(twoMonthsAgo),
+          duration_minutes: 60,
+          instructor_name: "Ruslan Chirtoaca",
+          instructor_role: "Geschäftsführer",
+          delivery_mode: "praesenz",
+          comprehension_checked: true,
+          questions_logged: true,
+        });
+        for (const [i, p] of general.participants.entries()) {
+          await sign(general.id, p.id, p.name, `${iso(twoMonthsAgo)}T07:15:00Z`, LOCALES[i % LOCALES.length]);
+        }
+        const { error: generalCloseErr } = await supabase
+          .from("staff_briefings")
+          .update({ status: "closed" })
+          .eq("id", general.id)
+          .select("id");
+        if (generalCloseErr) throw new Error(`briefing close failed: ${generalCloseErr.message}`);
+
+        /**
+         * Приёмная ведомость — на ОДНОГО человека (миграция 155). Отдельная
+         * вставка, а не `draftBriefing`: тот раздаёт участников всему составу по
+         * должности, а страж базы в приёмную ведомость никого, кроме её
+         * человека, не пустит.
+         */
+        const hireBriefing = async (row: Record<string, unknown>, person: { id: string; name: string }) => {
+          const { data: made, error } = await supabase
+            .from("staff_briefings")
+            .insert({
+              organization_id: orgId,
+              created_by: adminId,
+              job_roles: ["driver"],
+              hire_employee_id: person.id,
+              delivery_mode: "praesenz",
+              ...row,
+            })
+            .select("id")
+            .single();
+          if (error || !made) throw new Error(`hire briefing insert failed: ${error?.message}`);
+          const { data: part, error: pErr } = await supabase
+            .from("staff_briefing_participants")
+            .insert({
+              organization_id: orgId,
+              briefing_id: made.id,
+              employee_id: person.id,
+              job_role: "driver",
+              cycle_months: 12,
+            })
+            .select("id")
+            .single();
+          if (pErr || !part) throw new Error(`hire participant failed: ${pErr?.message}`);
+          return { id: made.id as string, participantId: part.id as string };
+        };
+
+        // 4. Приём на работу: одна тема подписана и закрыта, вторая не
+        // закончена. Оба состояния карточки сотрудника («подписано» и
+        // «продолжить начатый») должны существовать в сиде — иначе их видит
+        // только тот, кто пройдёт поток руками.
+        const hirePerson = general.participants[0];
+        if (hirePerson) {
+          const hireDay = new Date(Date.now() - 20 * 86_400_000);
+          const signedHire = await hireBriefing(
+            {
+              category: "datenschutz",
+              title: "Datenschutzunterweisung",
+              content_summary: "Umgang mit Empfängerdaten, Auskunftspflicht, Meldung von Vorfällen",
+              briefing_date: iso(hireDay),
+              duration_minutes: 30,
+              instructor_name: "Ruslan Chirtoaca",
+              instructor_role: "Geschäftsführer",
+            },
+            { id: hirePerson.employee_id as string, name: hirePerson.name },
+          );
+          await sign(signedHire.id, signedHire.participantId, hirePerson.name, `${iso(hireDay)}T09:00:00Z`, "ro");
+          const { error: hireCloseErr } = await supabase
+            .from("staff_briefings")
+            .update({ status: "closed" })
+            .eq("id", signedHire.id)
+            .select("id");
+          if (hireCloseErr) throw new Error(`hire briefing close failed: ${hireCloseErr.message}`);
+
+          await hireBriefing(
+            {
+              category: "gleichbehandlung",
+              title: "Gleichbehandlungsunterweisung (AGG)",
+              content_summary: "Benachteiligungsverbot, Beschwerdestelle, Verpflichtungserklärung",
+              briefing_date: iso(hireDay),
+              duration_minutes: 20,
+              instructor_name: "Ruslan Chirtoaca",
+              instructor_role: "Geschäftsführer",
+            },
+            { id: hirePerson.employee_id as string, name: hirePerson.name },
+          );
+        }
+
         console.log(
-          `Inserted 2 staff briefings: закрытая от ${iso(lastYear)} (${past.participants.length - 1} подписей, 1 отсутствие) и черновик от ${iso(recent)} (2 из ${draft.participants.length})`,
+          `Inserted 5 staff briefings: закрытая от ${iso(lastYear)} (${past.participants.length - 1} подписей, 1 отсутствие), черновик от ${iso(recent)} (2 из ${draft.participants.length}), общий годовой от ${iso(twoMonthsAgo)} и два приёмных (подписан + незакончен)`,
         );
       }
     }

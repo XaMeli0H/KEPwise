@@ -17,7 +17,8 @@
 // таких говорит экран (§ 7.6 спека).
 import { MANDATORY_CATEGORIES } from "@/lib/briefings/presets";
 import { briefingStatus, lastCoverage, worksOn, type CoverageCandidate } from "@/lib/briefings/rules";
-import { tFormat } from "@/lib/i18n/messages";
+import { t, tFormat } from "@/lib/i18n/messages";
+import { BRIEFING_CATEGORY_KEY } from "@/lib/briefings/labels";
 import type { BriefingCategory, BriefingStatus, JobRole } from "@/types/database";
 import type { Reminder } from "./query";
 
@@ -75,6 +76,10 @@ export function briefingReminders(input: BriefingReminderInput): Reminder[] {
 
   for (const [category, roles] of scope) {
     const buckets = { overdue: 0, never: 0, dueSoon: 0 };
+    // Тему называем в самой строке. Обязательных тем четыре, и без названия
+    // лента показывала четыре одинаковых «Без инструктажа: N сотрудников»,
+    // которые ещё и не убрать крестиком: строка требует действия.
+    const topic = t("de", BRIEFING_CATEGORY_KEY[category]);
 
     for (const person of input.staff) {
       // «Работает на эту дату» — ОБЩЕЙ функцией с составом ведомости, а не
@@ -101,7 +106,7 @@ export function briefingReminders(input: BriefingReminderInput): Reminder[] {
       out.push({
         key: `briefing-${category}-overdue`,
         category: "briefing",
-        title: tFormat("de", "remBriefingOverdue", { count: String(buckets.overdue) }),
+        title: tFormat("de", "remBriefingOverdue", { count: String(buckets.overdue), topic }),
         detail: String(buckets.overdue),
         href: HREF,
         severity: "red",
@@ -112,7 +117,7 @@ export function briefingReminders(input: BriefingReminderInput): Reminder[] {
       out.push({
         key: `briefing-${category}-never`,
         category: "briefing",
-        title: tFormat("de", "remBriefingNever", { count: String(buckets.never) }),
+        title: tFormat("de", "remBriefingNever", { count: String(buckets.never), topic }),
         detail: String(buckets.never),
         href: HREF,
         severity: "red",
@@ -123,7 +128,7 @@ export function briefingReminders(input: BriefingReminderInput): Reminder[] {
       out.push({
         key: `briefing-${category}-due-soon`,
         category: "briefing",
-        title: tFormat("de", "remBriefingDueSoon", { count: String(buckets.dueSoon) }),
+        title: tFormat("de", "remBriefingDueSoon", { count: String(buckets.dueSoon), topic }),
         detail: String(buckets.dueSoon),
         href: HREF,
         severity: "yellow",

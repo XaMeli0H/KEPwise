@@ -169,6 +169,7 @@ export async function GET(request: Request) {
         instructor_name: briefing.instructor_name,
         instructor_role: briefing.instructor_role,
         job_roles: briefing.job_roles,
+        hire_employee_id: briefing.hire_employee_id,
         material_name: briefing.material_name,
         delivery_mode: briefing.delivery_mode,
         comprehension_checked: briefing.comprehension_checked,

@@ -60,6 +60,13 @@ export interface NachweisData {
     instructor_name: string;
     instructor_role: string;
     job_roles: JobRole[];
+    /**
+     * Приёмная ведомость — на одного человека (миграция 155). Меняет строку
+     * охвата: обычная утверждает, что в списке ВСЕ, кто работал в эту дату с
+     * такими должностями, и для ведомости на одного новичка это письменная
+     * неправда, опровергаемая соседним документом той же фирмы.
+     */
+    hire_employee_id: string | null;
     material_name: string | null;
     delivery_mode: BriefingDeliveryMode | null;
     comprehension_checked: boolean;
@@ -168,11 +175,18 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
     blocks: [
       {
         kind: "note",
-        text: tFormat(locale, "briefingNachweisScope", {
-          n: alive.length,
-          date: plainDate(b.briefing_date, locale),
-          roles,
-        }),
+        // Строка охвата объясняет проверяющему, по какому правилу список полон.
+        // У приёмной ведомости правило другое: она заведена на одного человека,
+        // и её должность стоит в записи только потому, что колонка обязательна.
+        text: b.hire_employee_id
+          ? tFormat(locale, "briefingNachweisScopeHire", {
+              date: plainDate(b.briefing_date, locale),
+            })
+          : tFormat(locale, "briefingNachweisScope", {
+              n: alive.length,
+              date: plainDate(b.briefing_date, locale),
+              roles,
+            }),
       },
       {
         kind: "table",

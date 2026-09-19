@@ -251,7 +251,15 @@ export async function createHiringBriefings(input: CreateHiringBriefingsInput) {
   if (!employee) throw new ActionError("errNoRightsHere");
   if (employee.archived_at) throw new ActionError("errValueUnsupported");
 
-  const state = await query.getEmployeeBriefings(supabase, orgId, input.employeeId);
+  // Состояние считаем на СЕГОДНЯ, а не на дату ведомости: вопрос «нужно ли
+  // проводить» решается сейчас, и человек с просроченной годовой темой не
+  // должен получить приёмную ведомость — её проводят обычной, на должность.
+  const state = await query.getEmployeeBriefings(
+    supabase,
+    orgId,
+    input.employeeId,
+    todayIn(session.organization.timezone),
+  );
   const byCategory = new Map(state.map((row) => [row.category, row]));
   const months = cycleMonths(
     { id: input.employeeId, job_role: employee.job_role as JobRole, is_active: true,

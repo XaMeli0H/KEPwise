@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-17T06:07:37.391Z",
+  "generatedAt": "2026-09-19T10:29:40.577Z",
   "routes": [
     {
       "route": "/cards",
@@ -169,6 +169,7 @@
       "modules": [
         "hr",
         "fleet",
+        "compliance",
         "scheduling",
         "depots"
       ],
@@ -1246,6 +1247,21 @@
         "insert"
       ],
       "guard": "requireEmployeeAccess",
+      "helper": false
+    },
+    {
+      "name": "createHiringBriefings",
+      "file": "briefings.ts",
+      "tables": [
+        "employees",
+        "staff_briefings",
+        "staff_briefing_participants"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireBriefingAccess",
       "helper": false
     },
     {
@@ -3749,6 +3765,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/briefings/image-shrink.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/briefings/labels.ts",
       "tested": false
     },
@@ -3758,6 +3778,10 @@
     },
     {
       "file": "src/lib/briefings/paper-scan.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/briefings/presets.ts",
       "tested": true
     },
     {
