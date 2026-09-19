@@ -11,7 +11,8 @@
 // rules.ts, вызываемый из lastCoverage/coverageGaps.
 import { readAll } from "@/lib/supabase/paged";
 import type { createClient } from "@/lib/supabase/server";
-import { coverageGaps, type BriefingEmployee, type CoverageCandidate } from "./rules";
+import { coverageGaps, isCountedCoverage, type BriefingEmployee, type CoverageCandidate } from "./rules";
+import { MANDATORY_CATEGORIES } from "./presets";
 import type {
   BriefingCategory,
   BriefingDeliveryMode,
@@ -31,7 +32,7 @@ type Db = Awaited<ReturnType<typeof createClient>>;
 const BRIEFING_COLUMNS = `id, organization_id, category, title, content_summary, briefing_date, duration_minutes,
   instructor_name, instructor_role, job_roles, material_path, material_name, delivery_mode,
   comprehension_checked, comprehension_note, questions_logged, status, closed_at, annulled_at,
-  annulled_by, annul_reason, created_by, created_at, updated_at`;
+  annulled_by, annul_reason, created_by, created_at, updated_at, hire_employee_id`;
 
 const BRIEFING_EMPLOYEE_COLUMNS =
   "id, job_role, is_active, birth_date, employed_since, internship_started_on, employed_until, archived_at";
@@ -164,6 +165,8 @@ export interface BriefingListRow {
   delivery_mode: BriefingDeliveryMode | null;
   closed_at: string | null;
   annulled_at: string | null;
+  /** Приёмная ведомость — на одного человека; в списке они идут отдельной группой. */
+  hire_employee_id: string | null;
   counts: { pending: number; signed: number; paper: number; absent: number; voided: number };
 }
 
@@ -181,7 +184,9 @@ export async function listBriefings(supabase: Db, orgId: string): Promise<Briefi
     readAll<Omit<BriefingListRow, "counts">>((a, b) =>
       supabase
         .from("staff_briefings")
-        .select("id, category, title, briefing_date, job_roles, status, delivery_mode, closed_at, annulled_at")
+        .select(
+          "id, category, title, briefing_date, job_roles, status, delivery_mode, closed_at, annulled_at, hire_employee_id",
+        )
         .eq("organization_id", orgId)
         .order("briefing_date", { ascending: false })
         .order("id")
@@ -241,6 +246,134 @@ export function toCoverageCandidate(row: RawCoverageRow): CoverageCandidate {
     participant_status: row.status,
     briefing_status: parent!.status,
   };
+}
+
+/** Состояние одной обязательной темы у одного человека — для карточки сотрудника. */
+export interface EmployeeBriefingRow {
+  category: BriefingCategory;
+  /** Дата последней ЗАСЧИТАННОЙ подписи (подпись в закрытой ведомости) или null. */
+  lastDate: string | null;
+  /**
+   * Незакрытая приёмная ведомость по этой теме, если она есть. По ней поток
+   * продолжают, а не заводят вторую: иначе прерванный приём (человек ушёл на
+   * смену на третьей теме) оставлял бы в доказательной папке дубли, которые
+   * убираются только аннулированием.
+   */
+  openBriefingId: string | null;
+  openParticipantId: string | null;
+  openParticipantStatus: BriefingParticipantStatus | null;
+}
+
+interface RawEmployeeBriefingRow {
+  id: string;
+  status: BriefingParticipantStatus;
+  staff_briefings:
+    | { id: string; category: BriefingCategory; briefing_date: string; status: BriefingStatus; hire_employee_id: string | null }
+    | { id: string; category: BriefingCategory; briefing_date: string; status: BriefingStatus; hire_employee_id: string | null }[]
+    | null;
+}
+
+/**
+ * Четыре обязательные темы глазами одного человека: что подписано и когда, и не
+ * остался ли незаконченный приёмный инструктаж. Порядок строк — как в
+ * справочнике (`MANDATORY_CATEGORIES`), чтобы номера тем на карточке совпадали
+ * с номерами в форме создания.
+ *
+ * Читает ВСЕ ведомости этого человека, а не только приёмные: подпись, собранная
+ * общей ведомостью фирмы, засчитывается точно так же — иначе карточка требовала
+ * бы провести заново то, что человек уже подписал вместе со всеми.
+ */
+export async function getEmployeeBriefings(
+  supabase: Db,
+  orgId: string,
+  employeeId: string,
+): Promise<EmployeeBriefingRow[]> {
+  const result = await readAll<RawEmployeeBriefingRow>((a, b) =>
+    supabase
+      .from("staff_briefing_participants")
+      .select("id, status, staff_briefings!inner(id, category, briefing_date, status, hire_employee_id)")
+      .eq("organization_id", orgId)
+      .eq("employee_id", employeeId)
+      .order("id")
+      .range(a, b),
+  );
+  if (result.error) {
+    console.error("getEmployeeBriefings: чтение не удалось", result.error.message);
+  }
+
+  const lastDate = new Map<BriefingCategory, string>();
+  const open = new Map<BriefingCategory, { briefingId: string; participantId: string; status: BriefingParticipantStatus }>();
+
+  for (const row of result.data) {
+    const parentRaw = row.staff_briefings;
+    const parent = Array.isArray(parentRaw) ? parentRaw[0] : parentRaw;
+    if (!parent) continue;
+
+    if (isCountedCoverage(row.status, parent.status)) {
+      const best = lastDate.get(parent.category);
+      if (!best || parent.briefing_date > best) lastDate.set(parent.category, parent.briefing_date);
+    }
+
+    // Незаконченным считаем только приёмную ведомость этого человека: чужой
+    // общий черновик фирмы — не его незаконченное дело, и вести человека в него
+    // с карточки было бы вмешательством в чужую ведомость.
+    if (parent.status === "draft" && parent.hire_employee_id === employeeId) {
+      open.set(parent.category, { briefingId: parent.id, participantId: row.id, status: row.status });
+    }
+  }
+
+  return MANDATORY_CATEGORIES.map((category) => {
+    const openRow = open.get(category) ?? null;
+    return {
+      category,
+      lastDate: lastDate.get(category) ?? null,
+      openBriefingId: openRow?.briefingId ?? null,
+      openParticipantId: openRow?.participantId ?? null,
+      openParticipantStatus: openRow?.status ?? null,
+    };
+  });
+}
+
+/**
+ * Название и содержание последней ЗАКРЫТОЙ ведомости фирмы по каждой
+ * обязательной теме. Ими заполняется приёмный инструктаж: у фирмы этот текст
+ * уже выправлен под свои материалы и уже стоял в документе, который подписывали,
+ * — брать вместо него черновик по нормам значило бы, что у новичка в Nachweis
+ * окажется не то, по чему учат всех остальных.
+ */
+export async function getLastClosedTexts(
+  supabase: Db,
+  orgId: string,
+): Promise<Map<BriefingCategory, { title: string; content_summary: string }>> {
+  const result = await readAll<{
+    category: BriefingCategory;
+    title: string;
+    content_summary: string;
+    briefing_date: string;
+  }>((a, b) =>
+    supabase
+      .from("staff_briefings")
+      .select("category, title, content_summary, briefing_date")
+      .eq("organization_id", orgId)
+      .eq("status", "closed")
+      .in("category", MANDATORY_CATEGORIES)
+      .order("briefing_date", { ascending: false })
+      .order("id")
+      .range(a, b),
+  );
+  if (result.error) {
+    console.error("getLastClosedTexts: чтение не удалось", result.error.message);
+  }
+
+  const out = new Map<BriefingCategory, { title: string; content_summary: string }>();
+  for (const row of result.data) {
+    // Порядок — по дате убыванию, поэтому первая встреченная тема и есть
+    // последняя закрытая.
+    if (!out.has(row.category)) {
+      out.set(row.category, { title: row.title, content_summary: row.content_summary });
+    }
+  }
+  return out;
 }
 
 export interface CoverageOverview {

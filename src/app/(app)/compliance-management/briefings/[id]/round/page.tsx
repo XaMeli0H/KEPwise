@@ -97,8 +97,17 @@ export default async function BriefingRoundPage({ params }: { params: Promise<{ 
         labels={labels}
       />
 
+      {/* Приёмный инструктаж ведут из карточки сотрудника — туда и возвращаем:
+          человек пришёл не из списка ведомостей, и «назад» в карточку ведомости
+          увело бы его из своего дела. Адрес берём из самой записи, а не из
+          параметра адресной строки: путь из пользовательского значения у нас
+          разрешён только через safeNextPath, и заводить его здесь незачем. */}
       <Link
-        href={`/compliance-management/briefings/${briefing.id}`}
+        href={
+          briefing.hire_employee_id
+            ? `/employees/${briefing.hire_employee_id}`
+            : `/compliance-management/briefings/${briefing.id}`
+        }
         className="block text-sm text-muted-foreground underline"
       >
         {t(locale, "back")}

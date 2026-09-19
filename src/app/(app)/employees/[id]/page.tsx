@@ -18,6 +18,10 @@ import { ageYears, tenure, vacationBase } from "@/lib/personnel/internship";
 // документов; держать его здесь дешевле, чем экспортировать из клиентского
 // компонента в серверный.
 import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
+import { getEmployeeBriefings, getLastClosedTexts, type EmployeeBriefingRow } from "@/lib/briefings/query";
+import { EmployeeBriefingsSection } from "@/components/personnel/employee-briefings-section";
+import { HiringBriefingForm, type HiringTopicOption } from "@/components/briefings/hiring-briefing-form";
+import { BRIEFING_PRESETS } from "@/lib/briefings/presets";
 import { DocumentsSection } from "@/components/personnel/documents-section";
 import { CopyValue } from "@/components/ui/copy-value";
 import { FocusScreen } from "@/components/ui/focus-screen";
@@ -56,6 +60,7 @@ import type {
   EmploymentType,
   JobRole,
   SickLeave,
+  BriefingCategory,
 } from "@/types/database";
 
 const EMPLOYMENT_KEY: Record<EmploymentType, string> = {
@@ -87,6 +92,11 @@ export default async function EmployeeDetailPage({
     hasModuleAccess(session, "fleet");
   if (!canAccess) redirect(homePath(session));
   const canEdit = canEditModule(session, "hr") || canEditModule(session, "fleet");
+  // Инструктажи — своё право, не кадровое. Читать ведомости и писать в них
+  // может только доступ к Compliance: ведомость с подписями — доказательный
+  // документ, и раздавать запись в неё по кадровому праву нельзя.
+  const canSeeBriefings = isAdmin(session) || hasModuleAccess(session, "compliance");
+  const canEditBriefings = canEditModule(session, "compliance");
   // Перемещение между локациями (132): владелец/админ компании, локаций больше одной.
   // Под read-only подпиской переезд закрыт, как и любая запись (панель по ?move=1 тоже).
   const canMove = isAdmin(session) && canWrite(session) && session.depots.length > 1;
@@ -103,6 +113,7 @@ export default async function EmployeeDetailPage({
   const showAddDoc = canEdit && sp.add === "doc";
   const addDocType: DocumentType = "contract";
   const showAddSick = canEditSickLeave && sp.add === "sick";
+  const showAddBriefing = canEditBriefings && sp.add === "briefing";
 
   const supabase = await createClient();
   const orgId = session.organization.id;
@@ -119,6 +130,8 @@ export default async function EmployeeDetailPage({
     // Пункты приёма настраивает компания: чек-лист карточки строится по ним,
     // а не по нашему списку из восьми.
     onboardingItems,
+    briefingRows,
+    briefingTexts,
     handovers,
     { data: orgVehicles },
     { data: orgTours },
@@ -145,6 +158,16 @@ export default async function EmployeeDetailPage({
         .eq("employee_id", id)
         .eq("organization_id", orgId),
       getOnboardingItems(orgId),
+      // Инструктажи спрашиваем ТОЛЬКО при праве на модуль. Без права RLS
+      // вернёт ноль строк без ошибки, и раздел нарисовал бы «не проведено» у
+      // человека, которому всё провели вчера, — кадровик пошёл бы проводить
+      // второй раз.
+      canSeeBriefings
+        ? getEmployeeBriefings(supabase, orgId, id)
+        : Promise.resolve([] as EmployeeBriefingRow[]),
+      canSeeBriefings
+        ? getLastClosedTexts(supabase, orgId)
+        : Promise.resolve(new Map<BriefingCategory, { title: string; content_summary: string }>()),
       // История передач: и то, что человек получал, и то, что сдавал.
       getHandoverHistory(orgId, { employeeId: id }),
       supabase
@@ -489,11 +512,20 @@ export default async function EmployeeDetailPage({
   // Действие из меню «⋯» — отдельным экраном, а не плашкой над карточкой:
   // форма занимает страницу целиком, «Сохранить» возвращает обратно в карточку,
   // где запись уже видна на своём месте.
-  if (showAddDoc || showAddSick || showEdit) {
+  if (showAddDoc || showAddSick || showEdit || showAddBriefing) {
     const back = `/employees/${id}`;
     return (
       <FocusScreen
-        title={t(locale, showAddDoc ? "addDocument" : showAddSick ? "addSickLeave" : "editEmployee")}
+        title={t(
+          locale,
+          showAddDoc
+            ? "addDocument"
+            : showAddSick
+              ? "addSickLeave"
+              : showAddBriefing
+                ? "empBriefingStart"
+                : "editEmployee",
+        )}
       >
         {showAddDoc && (
           <DocumentsSection
@@ -521,6 +553,44 @@ export default async function EmployeeDetailPage({
             showAdd
             canEdit={canEditSickLeave}
             returnTo={back}
+          />
+        )}
+        {showAddBriefing && (
+          <HiringBriefingForm
+            employeeId={id}
+            // Только недостающие темы: подписанное заново не предлагаем, иначе
+            // в доказательной папке появится вторая ведомость по тому же поводу.
+            options={BRIEFING_PRESETS.filter(
+              (p) => !briefingRows.find((r) => r.category === p.category)?.lastDate,
+            ).map<HiringTopicOption>((p) => {
+              const own = briefingTexts.get(p.category);
+              return {
+                category: p.category,
+                no: p.no,
+                // Текст своей фирмы, если он есть: по нему уже подписывали все
+                // остальные, и у новичка в Nachweis должно стоять то же самое.
+                title: own?.title ?? t(locale, p.titleKey),
+                content: own?.content_summary ?? t(locale, p.contentKey),
+                law: p.law,
+                recurrence: t(
+                  locale,
+                  p.recurrence === "annual" ? "briefingRecurrenceAnnual" : "briefingRecurrenceOnHire",
+                ),
+              };
+            })}
+            today={today}
+            defaultInstructor={session.profile?.full_name ?? ""}
+            defaultInstructorRole=""
+            labels={{
+              topics: t(locale, "briefingFormTopics"),
+              date: t(locale, "briefingFormDate"),
+              duration: t(locale, "briefingFormDuration"),
+              instructor: t(locale, "briefingFormInstructor"),
+              instructorRole: t(locale, "briefingFormInstructorRole"),
+              submit: t(locale, "empBriefingCreateAndSign"),
+              topicsRequired: t(locale, "empBriefingTopicsRequired"),
+              allDone: t(locale, "empBriefingAllDone"),
+            }}
           />
         )}
         {showEdit && (
@@ -772,6 +842,24 @@ export default async function EmployeeDetailPage({
         canEdit={canEdit}
         markLabels={markLabels}
       />
+
+      {/* Инструктажи — рядом с приёмом: кадровик, оформляющий новичка, решает
+          оба дела в одном месте. Без права на Compliance раздел говорит об
+          этом словами: пустота на его месте читалась бы как «инструктажей
+          нет», и человек пошёл бы проводить их заново. */}
+      {canSeeBriefings ? (
+        <EmployeeBriefingsSection
+          employeeId={id}
+          rows={briefingRows}
+          locale={locale}
+          timezone={session.organization.timezone}
+          canEdit={canEditBriefings}
+        />
+      ) : (
+        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
+          {t(locale, "empBriefingsNoAccess")}
+        </p>
+      )}
 
       {canManageAccess && !accessAal2 && (
         <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">

@@ -85,6 +85,14 @@ export interface StaffBriefing {
   instructor_name: string;
   instructor_role: string;
   job_roles: JobRole[];
+  /**
+   * Приёмный инструктаж: ведомость заведена на ОДНОГО сотрудника (миграция 155).
+   * `null` — обычная ведомость, состав которой считается по должностям. Признак
+   * неизменен после создания, и по нему такая запись не идёт в счёт охвата
+   * должностей: иначе один инструктаж одному новичку закрывал бы должность для
+   * всей фирмы и навязывал свою тему её сотрудникам.
+   */
+  hire_employee_id: string | null;
   material_path: string | null;
   material_name: string | null;
   delivery_mode: BriefingDeliveryMode | null;

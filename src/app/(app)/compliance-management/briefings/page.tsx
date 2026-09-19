@@ -67,6 +67,12 @@ export default async function BriefingsPage() {
   ]);
 
   const { never, overdue, dueSoon, uncoveredRoles } = coverage.gaps;
+  // Приёмных ведомостей по четыре на каждого новичка: при тридцати приёмах за
+  // год их сто двадцать против десятка настоящих годовых. В общем списке они
+  // похоронили бы именно то, что спрашивает проверка, поэтому стоят отдельной
+  // свёрнутой группой — не спрятаны, но и не мешают.
+  const ordinary = rows.filter((r) => !r.hire_employee_id);
+  const hire = rows.filter((r) => r.hire_employee_id);
   const hasDebts =
     never.length > 0 || overdue.length > 0 || dueSoon.length > 0 || uncoveredRoles.length > 0;
 
@@ -121,9 +127,23 @@ export default async function BriefingsPage() {
         </p>
       ) : (
         <div className="space-y-2">
-          {rows.map((row) => (
+          {ordinary.map((row) => (
             <BriefingRow key={row.id} row={row} locale={locale} />
           ))}
+
+          {hire.length > 0 && (
+            <details className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold">
+                <span>{t(locale, "briefingsHireGroup")}</span>
+                <span className="text-xs tabular-nums text-muted-foreground">{hire.length}</span>
+              </summary>
+              <div className="mt-3 space-y-2">
+                {hire.map((row) => (
+                  <BriefingRow key={row.id} row={row} locale={locale} />
+                ))}
+              </div>
+            </details>
+          )}
         </div>
       )}
     </div>
