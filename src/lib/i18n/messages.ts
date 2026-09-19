@@ -51,6 +51,8 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    briefingMaterialWrongType: "Dieses Format geht nicht. Lade PDF, PowerPoint oder Word.",
+    briefingMaterialTooLarge: "Die Datei ist zu groß (mehr als 50 MB). Speichere die Präsentation kleiner oder als PDF.",
     briefingCardScan: "Scan",
     briefingRoundReopen: "Zurück in die Liste",
     briefingMaterialUnavailable: "Datei nicht verfügbar",
@@ -2333,6 +2335,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    briefingMaterialWrongType: "Такой формат не подходит. Загрузи PDF, PowerPoint или Word.",
+    briefingMaterialTooLarge: "Файл слишком большой (больше 50 МБ). Сохрани презентацию полегче или в PDF.",
     briefingCardScan: "скан",
     briefingRoundReopen: "Вернуть в список",
     briefingMaterialUnavailable: "файл недоступен",
@@ -4615,6 +4619,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    briefingMaterialWrongType: "Acest format nu merge. Încarcă PDF, PowerPoint sau Word.",
+    briefingMaterialTooLarge: "Fișierul este prea mare (peste 50 MB). Salvează prezentarea mai mică sau ca PDF.",
     briefingCardScan: "scan",
     briefingRoundReopen: "Înapoi în listă",
     briefingMaterialUnavailable: "fișierul nu este disponibil",
@@ -6897,6 +6903,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    briefingMaterialWrongType: "This format will not work. Upload a PDF, PowerPoint or Word file.",
+    briefingMaterialTooLarge: "The file is too large (over 50 MB). Save the presentation smaller or as a PDF.",
     briefingCardScan: "scan",
     briefingRoundReopen: "Back to the list",
     briefingMaterialUnavailable: "file unavailable",
@@ -9179,6 +9187,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    briefingMaterialWrongType: "Bu biçim olmaz. PDF, PowerPoint veya Word yükle.",
+    briefingMaterialTooLarge: "Dosya çok büyük (50 MB üzeri). Sunumu daha küçük ya da PDF olarak kaydet.",
     briefingCardScan: "tarama",
     briefingRoundReopen: "Listeye geri al",
     briefingMaterialUnavailable: "dosya kullanılamıyor",
@@ -11461,6 +11471,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    briefingMaterialWrongType: "Ten format nie zadziała. Wgraj PDF, PowerPoint albo Word.",
+    briefingMaterialTooLarge: "Plik jest za duży (ponad 50 MB). Zapisz prezentację mniejszą albo jako PDF.",
     briefingCardScan: "skan",
     briefingRoundReopen: "Przywróć na listę",
     briefingMaterialUnavailable: "plik niedostępny",

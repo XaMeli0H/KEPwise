@@ -43,6 +43,8 @@ function labelsFor(locale: Locale): BriefingFormLabels {
     topics: t(locale, "briefingFormTopics"),
     material: t(locale, "briefingFormMaterial"),
     materialFailed: t(locale, "briefingMaterialFailed"),
+    materialTooLarge: t(locale, "briefingMaterialTooLarge"),
+    materialWrongType: t(locale, "briefingMaterialWrongType"),
     submit: t(locale, "briefingFormCreate"),
     rolesRequired: t(locale, "briefingFormRolesRequired"),
   };

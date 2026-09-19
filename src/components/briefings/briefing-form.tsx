@@ -24,6 +24,10 @@ export interface BriefingFormLabels extends RolePickerLabels {
   topics: string;
   material: string;
   materialFailed: string;
+  /** Файл тяжелее потолка хранилища. */
+  materialTooLarge: string;
+  /** Формат не из списка (не PDF, не презентация, не документ). */
+  materialWrongType: string;
   submit: string;
   rolesRequired: string;
 }
@@ -179,9 +183,18 @@ export function BriefingForm({
               setUploading(true);
               try {
                 setMaterial(await uploadBriefingMaterial(orgId, file));
-              } catch {
+              } catch (err) {
                 setMaterial(null);
-                setError(labels.materialFailed);
+                // Причина отказа должна быть названа: «не получилось» на файле в
+                // 28 МБ оставляет человека гадать, что он сделал не так.
+                const code = err instanceof Error ? err.message : "";
+                setError(
+                  code === "file_too_large"
+                    ? labels.materialTooLarge
+                    : code === "file_type_unsupported"
+                      ? labels.materialWrongType
+                      : labels.materialFailed,
+                );
               } finally {
                 setUploading(false);
               }
