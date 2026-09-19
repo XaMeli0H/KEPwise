@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { addInspection } from "@/lib/actions/inspection";
 import { INSPECTION_EQUIPMENT, type InspectionEquipmentKey } from "@/types/database";
 
@@ -31,9 +32,17 @@ export function InspectionForm({
   vehicleId: string;
   defaultOdometer: number;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
+  // Запись прошла — кнопку больше не открываем. Переход на список стоит ВНУТРИ
+  // того же ожидания, и на медленном соединении он длится дольше самой записи:
+  // человек видит крутящуюся кнопку, думает, что не сработало, и жмёт ещё раз.
+  // Пока ожидание идёт, второе нажатие не проходит (кнопка заблокирована), но
+  // стоит ожиданию закончиться на той же странице — и следующий тык завёл бы
+  // ВТОРОЙ обход той же машины.
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [date, setDate] = useState(todayISO());
   const [odometer, setOdometer] = useState(String(defaultOdometer || ""));
   const [condition, setCondition] = useState<number | null>(null);
@@ -45,15 +54,25 @@ export function InspectionForm({
   }
 
   function save() {
+    if (pending || saved) return;
+    setError(null);
     start(async () => {
-      await addInspection({
-        vehicleId,
-        inspectedOn: date,
-        odometer: odometer ? Number(odometer) : null,
-        condition,
-        equipment: equip,
-        notes: notes.trim(),
-      });
+      try {
+        await addInspection({
+          vehicleId,
+          inspectedOn: date,
+          odometer: odometer ? Number(odometer) : null,
+          condition,
+          equipment: equip,
+          notes: notes.trim(),
+        });
+      } catch (e) {
+        // Без этого отказ выглядел точно так же, как долгая запись: кнопка
+        // отпускалась, ничего не менялось, и причина не называлась.
+        setError(tError(errorCode(e)));
+        return;
+      }
+      setSaved(true);
       router.push("/inspection");
     });
   }
@@ -132,7 +151,15 @@ export function InspectionForm({
         />
       </div>
 
-      <Button type="button" onClick={save} loading={pending} className="w-full">
+      {error && <p className="text-sm text-danger">{error}</p>}
+
+      <Button
+        type="button"
+        onClick={save}
+        loading={pending}
+        disabled={saved}
+        className="w-full"
+      >
         {t("save")}
       </Button>
     </section>
