@@ -106,8 +106,16 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
         <h1 className="text-xl font-semibold">{briefing.title}</h1>
         <p className="text-sm text-muted-foreground">
           {t(locale, CATEGORY_KEY[briefing.category])} ·{" "}
-          <span className="tabular-nums">{briefing.briefing_date}</span> ·{" "}
-          <span className="tabular-nums">{briefing.duration_minutes}</span> {t(locale, "minutesShort")}
+          <span className="tabular-nums">{briefing.briefing_date}</span>
+          {/* Продолжительность необязательна (156): без значения не печатаем ни
+              число, ни слово «мин» — иначе в шапке повисает «· мин» без цифры. */}
+          {briefing.duration_minutes ? (
+            <>
+              {" · "}
+              <span className="tabular-nums">{briefing.duration_minutes}</span>{" "}
+              {t(locale, "minutesShort")}
+            </>
+          ) : null}
         </p>
         <p className="text-sm text-muted-foreground">
           {t(locale, "briefingFormInstructor")}: {briefing.instructor_name}

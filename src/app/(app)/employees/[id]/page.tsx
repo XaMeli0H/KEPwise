@@ -18,6 +18,7 @@ import { ageYears, tenure, vacationBase } from "@/lib/personnel/internship";
 // документов; держать его здесь дешевле, чем экспортировать из клиентского
 // компонента в серверный.
 import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
+import { readAll } from "@/lib/supabase/paged";
 import { getEmployeeBriefings, getLastClosedTexts, type EmployeeBriefingRow } from "@/lib/briefings/query";
 import { EmployeeBriefingsSection } from "@/components/personnel/employee-briefings-section";
 import { HiringBriefingForm, type HiringTopicOption } from "@/components/briefings/hiring-briefing-form";
@@ -132,6 +133,7 @@ export default async function EmployeeDetailPage({
     onboardingItems,
     briefingRows,
     briefingTexts,
+    instructorNameRows,
     handovers,
     { data: orgVehicles },
     { data: orgTours },
@@ -168,6 +170,21 @@ export default async function EmployeeDetailPage({
       canSeeBriefings
         ? getLastClosedTexts(supabase, orgId)
         : Promise.resolve(new Map<BriefingCategory, { title: string; content_summary: string }>()),
+      // ФИО сотрудников — подсказки к полю «кто проводит» на экране приёма.
+      // Через readAll, а не голый select: список растёт, а обрезанный молча по
+      // первой тысяче выглядел бы как «такого человека нет».
+      canEditBriefings
+        ? readAll<{ full_name: string }>((a, b) =>
+            supabase
+              .from("employees")
+              .select("full_name")
+              .eq("organization_id", orgId)
+              .eq("is_active", true)
+              .order("full_name")
+              .order("id")
+              .range(a, b),
+          )
+        : Promise.resolve({ data: [] as { full_name: string }[], error: null }),
       // История передач: и то, что человек получал, и то, что сдавал.
       getHandoverHistory(orgId, { employeeId: id }),
       supabase
@@ -580,13 +597,12 @@ export default async function EmployeeDetailPage({
             })}
             today={today}
             defaultInstructor={session.profile?.full_name ?? ""}
-            defaultInstructorRole=""
+            instructorNames={instructorNameRows.data.map((r) => r.full_name)}
             labels={{
               topics: t(locale, "briefingFormTopics"),
               date: t(locale, "briefingFormDate"),
-              duration: t(locale, "briefingFormDuration"),
               instructor: t(locale, "briefingFormInstructor"),
-              instructorRole: t(locale, "briefingFormInstructorRole"),
+              nothingFound: t(locale, "nothingFound"),
               submit: t(locale, "empBriefingCreateAndSign"),
               topicsRequired: t(locale, "empBriefingTopicsRequired"),
               allDone: t(locale, "empBriefingAllDone"),

@@ -81,7 +81,12 @@ export interface StaffBriefing {
   title: string;
   content_summary: string;
   briefing_date: string;
-  duration_minutes: number;
+  /**
+   * Продолжительность в минутах или `null`, если не указана (миграция 156).
+   * Поля в форме нет: остаётся дата — «когда провели». Подставлять число за
+   * человека нельзя, оно печатается в Nachweis как доказательство.
+   */
+  duration_minutes: number | null;
   instructor_name: string;
   instructor_role: string;
   job_roles: JobRole[];

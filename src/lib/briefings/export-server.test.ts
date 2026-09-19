@@ -104,6 +104,19 @@ describe("buildBriefingDocument", () => {
     expect(doc.summary.tiles[0].note).toBe("не та дата");
   });
 
+  it("без продолжительности строки в документе нет, а не «0 минут»", () => {
+    // Поля продолжительности в форме больше нет (156). Напечатать здесь число
+    // за человека — вписать в документ для надзора факт, которого никто не
+    // подтверждал; пустая строка честнее.
+    const doc = buildBriefingDocument(
+      data({ briefing: { ...data().briefing, duration_minutes: null } }),
+      "ru",
+    );
+    expect(doc.summary.facts.map((f) => f.label)).not.toContain("Продолжительность, минут");
+    // Дата остаётся: она и есть ответ на вопрос «когда провели».
+    expect(doc.summary.facts.map((f) => f.label)).toContain("Дата");
+  });
+
   it("действующая ведомость плашек на титуле не несёт", () => {
     expect(buildBriefingDocument(data(), "ru").summary.tiles).toEqual([]);
   });

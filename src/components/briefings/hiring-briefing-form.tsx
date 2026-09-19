@@ -4,18 +4,18 @@
 //
 // Почему одним экраном, а не мастером с шагами: в проекте уже решено, что
 // «мастер» — это одна прокручиваемая страница без кнопок «дальше» (образец —
-// замена автомобиля). Кадровик заполняет дату, продолжительность и кто
-// проводит один раз на все четыре темы: спрашивать это четырежды значило бы
-// заставить его вводить одно и то же.
+// замена автомобиля). Дата и кто проводит заполняются один раз на все четыре
+// темы: спрашивать это четырежды значило бы заставить вводить одно и то же.
 //
-// Продолжительность — ВИДИМОЕ поле, а не подставленное молча. Она печатается в
-// Nachweis, который читает инспектор, и число, которого никто не вводил, в
-// доказательном документе — выдуманное доказательство.
+// Продолжительности в форме нет (решение владельца, 19.09): остаётся дата —
+// «когда провели». Подставить число за человека нельзя, оно печатается в
+// Nachweis, который читает проверяющий.
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createHiringBriefings, type HiringTopicInput } from "@/lib/actions/briefings";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
+import { InstructorField } from "./instructor-field";
 import type { BriefingCategory } from "@/types/database";
 
 /** Тема, которой у человека ещё нет — с готовым текстом от сервера. */
@@ -32,9 +32,9 @@ export interface HiringTopicOption {
 export interface HiringFormLabels {
   topics: string;
   date: string;
-  duration: string;
   instructor: string;
-  instructorRole: string;
+  /** Подсказка, когда среди сотрудников нет совпадений. */
+  nothingFound: string;
   submit: string;
   topicsRequired: string;
   /** Все четыре уже подписаны — заводить нечего. */
@@ -46,14 +46,15 @@ export function HiringBriefingForm({
   options,
   today,
   defaultInstructor,
-  defaultInstructorRole,
+  instructorNames = [],
   labels,
 }: {
   employeeId: string;
   options: HiringTopicOption[];
   today: string;
   defaultInstructor: string;
-  defaultInstructorRole: string;
+  /** ФИО сотрудников — подсказки, а не ограничение: инструктаж ведёт и внешний. */
+  instructorNames?: string[];
   labels: HiringFormLabels;
 }) {
   const { tError } = useI18n();
@@ -65,9 +66,7 @@ export function HiringBriefingForm({
   // снять лишнюю дешевле, чем вспомнить про забытую.
   const [picked, setPicked] = useState<BriefingCategory[]>(options.map((o) => o.category));
   const [date, setDate] = useState(today);
-  const [duration, setDuration] = useState("45");
   const [instructor, setInstructor] = useState(defaultInstructor);
-  const [instructorRole, setInstructorRole] = useState(defaultInstructorRole);
 
   const field = "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm";
 
@@ -93,9 +92,7 @@ export function HiringBriefingForm({
           employeeId,
           topics,
           briefing_date: date,
-          duration_minutes: Number(duration),
           instructor_name: instructor.trim(),
-          instructor_role: instructorRole.trim(),
         });
         // Ведём к первой ведомости, которую предстоит подписать: созданной или
         // уже начатой. Если подписывать нечего (всё подписано другим человеком
@@ -155,42 +152,24 @@ export function HiringBriefingForm({
       </section>
 
       <div className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-        <div className="flex gap-3">
-          <label className="block flex-1 space-y-1">
-            <span className="text-sm font-medium">{labels.date}</span>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className={`${field} tabular-nums`}
-            />
-          </label>
-          <label className="block w-32 space-y-1">
-            <span className="text-sm font-medium">{labels.duration}</span>
-            <input
-              type="number"
-              min={1}
-              max={600}
-              value={duration}
-              onChange={(e) => setDuration(e.target.value)}
-              className={`${field} tabular-nums`}
-            />
-          </label>
-        </div>
+        <label className="block space-y-1">
+          <span className="text-sm font-medium">{labels.date}</span>
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className={`${field} tabular-nums`}
+          />
+        </label>
 
-        <div className="flex gap-3">
-          <label className="block flex-1 space-y-1">
-            <span className="text-sm font-medium">{labels.instructor}</span>
-            <input value={instructor} onChange={(e) => setInstructor(e.target.value)} className={field} />
-          </label>
-          <label className="block flex-1 space-y-1">
-            <span className="text-sm font-medium">{labels.instructorRole}</span>
-            <input
-              value={instructorRole}
-              onChange={(e) => setInstructorRole(e.target.value)}
-              className={field}
-            />
-          </label>
+        <div className="space-y-1">
+          <span className="text-sm font-medium">{labels.instructor}</span>
+          <InstructorField
+            value={instructor}
+            onChange={setInstructor}
+            names={instructorNames}
+            nothingFound={labels.nothingFound}
+          />
         </div>
       </div>
 

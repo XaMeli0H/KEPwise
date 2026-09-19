@@ -63,7 +63,12 @@ export interface CreateBriefingInput {
   title: string;
   content_summary?: string;
   briefing_date: string;
-  duration_minutes: number;
+  /**
+   * Необязательна (156): поля в форме нет, остаётся дата. Если значение всё же
+   * приходит (старый вызов, API), проверяем диапазон — 0 или 10 000 минут в
+   * документе для надзора бессмысленны.
+   */
+  duration_minutes?: number | null;
   instructor_name: string;
   instructor_role?: string;
   job_roles: JobRole[];
@@ -121,6 +126,12 @@ export async function createBriefing(input: CreateBriefingInput) {
   }
   if (!input.instructor_name?.trim()) throw new ActionError("errFieldMissing");
   if (!DATE_RE.test(input.briefing_date)) throw new ActionError("errDateInvalid");
+  if (
+    input.duration_minutes != null &&
+    (!Number.isInteger(input.duration_minutes) || input.duration_minutes < 1 || input.duration_minutes > 600)
+  ) {
+    throw new ActionError("errValueUnsupported");
+  }
   if (input.delivery_mode != null && !BRIEFING_DELIVERY_MODES.includes(input.delivery_mode)) {
     throw new ActionError("errValueUnsupported");
   }
@@ -136,7 +147,7 @@ export async function createBriefing(input: CreateBriefingInput) {
       title: input.title.trim(),
       content_summary: input.content_summary?.trim() ?? "",
       briefing_date: input.briefing_date,
-      duration_minutes: input.duration_minutes,
+      duration_minutes: input.duration_minutes ?? null,
       instructor_name: input.instructor_name.trim(),
       instructor_role: input.instructor_role?.trim() ?? "",
       job_roles: jobRoles,
@@ -197,7 +208,8 @@ export interface CreateHiringBriefingsInput {
   employeeId: string;
   topics: HiringTopicInput[];
   briefing_date: string;
-  duration_minutes: number;
+  /** Необязательна (156) — в форме приёма поля нет, остаётся дата. */
+  duration_minutes?: number | null;
   instructor_name: string;
   instructor_role?: string;
 }
@@ -235,7 +247,10 @@ export async function createHiringBriefings(input: CreateHiringBriefingsInput) {
   if (input.topics.some((topic) => !topic.title?.trim())) throw new ActionError("errFieldMissing");
   if (!input.instructor_name?.trim()) throw new ActionError("errFieldMissing");
   if (!DATE_RE.test(input.briefing_date)) throw new ActionError("errDateInvalid");
-  if (!Number.isInteger(input.duration_minutes) || input.duration_minutes < 1 || input.duration_minutes > 600) {
+  if (
+    input.duration_minutes != null &&
+    (!Number.isInteger(input.duration_minutes) || input.duration_minutes < 1 || input.duration_minutes > 600)
+  ) {
     throw new ActionError("errValueUnsupported");
   }
 
@@ -295,7 +310,7 @@ export async function createHiringBriefings(input: CreateHiringBriefingsInput) {
         title: topic.title.trim(),
         content_summary: topic.content_summary?.trim() ?? "",
         briefing_date: input.briefing_date,
-        duration_minutes: input.duration_minutes,
+        duration_minutes: input.duration_minutes ?? null,
         instructor_name: input.instructor_name.trim(),
         instructor_role: input.instructor_role?.trim() ?? "",
         // Должность обязательна схемой, но охват должностей по этой записи не

@@ -8,6 +8,10 @@
 // остался отдельной карточкой рядом: он редкий, но без него фирма не проведёт
 // тему, которой нет в справочнике.
 //
+// Продолжительности и роли инструктирующего в форме нет (решение владельца,
+// 19.09): остаётся дата — «когда провели». Подставлять продолжительность за
+// человека нельзя, она печатается в Nachweis как доказательство.
+//
 // Все подписи приходят пропсами: компонент клиентский, а словарь разбирает
 // серверная страница, поэтому ключи i18n сюда не тянем.
 import { useState, useTransition } from "react";
@@ -16,6 +20,7 @@ import { createBriefing } from "@/lib/actions/briefings";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { uploadBriefingMaterial, type UploadedMaterial } from "@/lib/briefings/material-upload";
+import { InstructorField } from "./instructor-field";
 import { RolePicker, type RolePickerLabels, type RosterPerson } from "./role-picker";
 import type { BriefingCategory, JobRole } from "@/types/database";
 
@@ -39,9 +44,9 @@ export interface BriefingFormLabels extends RolePickerLabels {
   category: string;
   title: string;
   date: string;
-  duration: string;
   instructor: string;
-  instructorRole: string;
+  /** Подсказка, когда среди сотрудников нет совпадений. */
+  nothingFound: string;
   topics: string;
   material: string;
   materialFailed: string;
@@ -58,6 +63,7 @@ export function BriefingForm({
   roleOptions,
   categoryOptions,
   presetOptions,
+  instructorNames,
   today,
   orgId,
   labels,
@@ -66,6 +72,8 @@ export function BriefingForm({
   roleOptions: { value: JobRole; label: string }[];
   categoryOptions: { value: BriefingCategory; label: string }[];
   presetOptions: PresetOption[];
+  /** ФИО сотрудников — подсказки к полю «кто проводит», не ограничение. */
+  instructorNames: string[];
   today: string;
   /** Нужен для пути в бакете: файл грузится из браузера, мимо лимита server action. */
   orgId: string;
@@ -86,9 +94,7 @@ export function BriefingForm({
   const [title, setTitle] = useState(first?.title ?? "");
   const [topics, setTopics] = useState(first?.content ?? "");
   const [briefingDate, setBriefingDate] = useState(today);
-  const [duration, setDuration] = useState("45");
   const [instructor, setInstructor] = useState("");
-  const [instructorRole, setInstructorRole] = useState("");
   const [roles, setRoles] = useState<JobRole[]>([]);
   const [material, setMaterial] = useState<UploadedMaterial | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -129,9 +135,7 @@ export function BriefingForm({
           title: title.trim(),
           content_summary: topics.trim(),
           briefing_date: briefingDate,
-          duration_minutes: Number(duration),
           instructor_name: instructor.trim(),
-          instructor_role: instructorRole.trim(),
           job_roles: roles,
           material_path: material?.path ?? null,
           material_name: material?.name ?? null,
@@ -208,42 +212,27 @@ export function BriefingForm({
           <input value={title} onChange={(e) => setTitle(e.target.value)} className={field} />
         </label>
 
-        <div className="flex gap-3">
-          <label className="block flex-1 space-y-1">
-            <span className="text-sm font-medium">{labels.date}</span>
-            <input
-              type="date"
-              value={briefingDate}
-              onChange={(e) => setBriefingDate(e.target.value)}
-              className={`${field} tabular-nums`}
-            />
-          </label>
-          <label className="block w-32 space-y-1">
-            <span className="text-sm font-medium">{labels.duration}</span>
-            <input
-              type="number"
-              min={1}
-              max={600}
-              value={duration}
-              onChange={(e) => setDuration(e.target.value)}
-              className={`${field} tabular-nums`}
-            />
-          </label>
-        </div>
+        <label className="block space-y-1">
+          <span className="text-sm font-medium">{labels.date}</span>
+          <input
+            type="date"
+            value={briefingDate}
+            onChange={(e) => setBriefingDate(e.target.value)}
+            className={`${field} tabular-nums`}
+          />
+        </label>
 
-        <div className="flex gap-3">
-          <label className="block flex-1 space-y-1">
-            <span className="text-sm font-medium">{labels.instructor}</span>
-            <input value={instructor} onChange={(e) => setInstructor(e.target.value)} className={field} />
-          </label>
-          <label className="block flex-1 space-y-1">
-            <span className="text-sm font-medium">{labels.instructorRole}</span>
-            <input
-              value={instructorRole}
-              onChange={(e) => setInstructorRole(e.target.value)}
-              className={field}
-            />
-          </label>
+        {/* Имя, а не ссылка на сотрудника: оно печатается в Nachweis и не должно
+            меняться задним числом, а инструктаж бывает и от внешнего
+            специалиста, которого в списке нет. */}
+        <div className="space-y-1">
+          <span className="text-sm font-medium">{labels.instructor}</span>
+          <InstructorField
+            value={instructor}
+            onChange={setInstructor}
+            names={instructorNames}
+            nothingFound={labels.nothingFound}
+          />
         </div>
 
         <label className="block space-y-1">

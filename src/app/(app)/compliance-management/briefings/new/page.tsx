@@ -41,9 +41,8 @@ function labelsFor(locale: Locale): BriefingFormLabels {
     category: t(locale, "briefingFormCategory"),
     title: t(locale, "briefingFormTitle"),
     date: t(locale, "briefingFormDate"),
-    duration: t(locale, "briefingFormDuration"),
     instructor: t(locale, "briefingFormInstructor"),
-    instructorRole: t(locale, "briefingFormInstructorRole"),
+    nothingFound: t(locale, "nothingFound"),
     topics: t(locale, "briefingFormTopics"),
     material: t(locale, "briefingFormMaterial"),
     materialFailed: t(locale, "briefingMaterialFailed"),
@@ -118,6 +117,9 @@ export default async function NewBriefingPage() {
             p.recurrence === "annual" ? "briefingRecurrenceAnnual" : "briefingRecurrenceOnHire",
           ),
         }))}
+        // Подсказки к полю «кто проводит»: чаще всего инструктаж ведёт кто-то
+        // свой, но вписать можно и внешнего специалиста.
+        instructorNames={people.map((p) => p.full_name)}
         today={today}
         orgId={session.organization.id}
         labels={labelsFor(locale)}

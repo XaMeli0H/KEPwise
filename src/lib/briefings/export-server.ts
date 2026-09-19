@@ -56,7 +56,8 @@ export interface NachweisData {
     title: string;
     content_summary: string;
     briefing_date: string;
-    duration_minutes: number;
+    /** `null` — не указана: строки в документе тогда нет вовсе (миграция 156). */
+    duration_minutes: number | null;
     instructor_name: string;
     instructor_role: string;
     job_roles: JobRole[];
@@ -279,7 +280,12 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
           : [],
       facts: [
         { label: t(locale, "briefingFormDate"), value: plainDate(b.briefing_date, locale) },
-        { label: t(locale, "briefingFormDuration"), value: String(b.duration_minutes) },
+        // Продолжительность печатается, только если её кто-то указал. Подставить
+        // сюда число за человека — значит вписать в доказательный документ факт,
+        // которого никто не подтверждал.
+        ...(b.duration_minutes
+          ? [{ label: t(locale, "briefingFormDuration"), value: String(b.duration_minutes) }]
+          : []),
         { label: t(locale, "briefingFormRoles"), value: roles },
         {
           label: t(locale, "briefingFormInstructor"),
