@@ -131,6 +131,16 @@ export default async function InspectionRecordPage({
                           );
                         })}
                       </ul>
+                      {/* Ответственный за машину — НЕ тот, кто внёс обход:
+                          в шапке строки стоит автор записи, а здесь водитель,
+                          закреплённый на ту дату. Без подписи два имени в
+                          одной карточке были бы неразличимы. */}
+                      {h.responsibleName && (
+                        <p className="text-xs text-muted-foreground">
+                          <AppIcon name="user" className="inline size-3.5 -translate-y-px" />{" "}
+                          {t(locale, "inspResponsible")}: {h.responsibleName}
+                        </p>
+                      )}
                       {h.odometer != null && (
                         <p className="text-xs text-muted-foreground"><AppIcon name="gauge" className="inline size-3.5 -translate-y-px" /> {h.odometer.toLocaleString(locale)} km</p>
                       )}

@@ -51,6 +51,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    inspResponsible: "Verantwortlich",
     briefingHireNext: "Nächstes Thema: noch {n}",
     empBriefingDueSoon: "Läuft bald ab",
     empBriefingOverdue: "Überfällig",
@@ -2363,6 +2364,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    inspResponsible: "Ответственный",
     briefingHireNext: "Следующая тема: осталось {n}",
     empBriefingDueSoon: "Скоро срок",
     empBriefingOverdue: "Просрочен",
@@ -4675,6 +4677,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    inspResponsible: "Responsabil",
     briefingHireNext: "Următoarea temă: au mai rămas {n}",
     empBriefingDueSoon: "Expiră curând",
     empBriefingOverdue: "Expirat",
@@ -6987,6 +6990,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    inspResponsible: "Responsible",
     briefingHireNext: "Next topic: {n} left",
     empBriefingDueSoon: "Due soon",
     empBriefingOverdue: "Overdue",
@@ -9299,6 +9303,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    inspResponsible: "Sorumlu",
     briefingHireNext: "Sonraki konu: {n} kaldı",
     empBriefingDueSoon: "Süresi yaklaşıyor",
     empBriefingOverdue: "Süresi geçti",
@@ -11611,6 +11616,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    inspResponsible: "Odpowiedzialny",
     briefingHireNext: "Następny temat: zostało {n}",
     empBriefingDueSoon: "Wkrótce termin",
     empBriefingOverdue: "Zaległy",
