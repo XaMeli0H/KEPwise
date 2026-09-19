@@ -15,6 +15,7 @@ import {
   signParticipant,
   voidParticipantSignature,
 } from "@/lib/actions/briefings";
+import { shrinkImageToDataUrl } from "@/lib/briefings/image-shrink";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/messages";
@@ -207,11 +208,25 @@ export function RoundView({
                         const file = e.target.files?.[0];
                         e.target.value = "";
                         if (!file) return;
-                        if (file.size > PAPER_MAX_BYTES) {
-                          setError(labels.scanTooLarge);
-                          return;
+                        // Фото с телефона — 5–30 МБ, в лимит server action оно не
+                        // влезет никогда. Поэтому снимок ужимаем прямо здесь, а не
+                        // просим человека посреди обхода переснимать лист мельче.
+                        // PDF сжать нельзя — его проверяем по размеру, как раньше.
+                        let dataUrl: string;
+                        if (file.type.startsWith("image/")) {
+                          try {
+                            dataUrl = await shrinkImageToDataUrl(file, PAPER_MAX_BYTES);
+                          } catch {
+                            setError(labels.scanTooLarge);
+                            return;
+                          }
+                        } else {
+                          if (file.size > PAPER_MAX_BYTES) {
+                            setError(labels.scanTooLarge);
+                            return;
+                          }
+                          dataUrl = await readAsDataUrl(file);
                         }
-                        const dataUrl = await readAsDataUrl(file);
                         // Проверяем ещё и готовую строку: base64 больше файла
                         // примерно на треть, поэтому фото на 1,6 МБ проходит
                         // проверку по размеру файла, а тело запроса уже не
