@@ -51,6 +51,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    briefingHireNoRecompose: "Die Teilnehmerliste einer Einstellungsunterweisung wird nicht neu berechnet — sie gilt einer Person.",
+    briefingHireSingleEmployee: "In eine Einstellungsunterweisung gehört nur die Person, für die sie angelegt wurde.",
+    briefingHireTargetImmutable: "Eine Einstellungsunterweisung ist auf eine Person ausgestellt — übertragen lässt sie sich nicht.",
     briefingRecurrenceOnHire: "Bei der Einstellung",
     briefingRecurrenceAnnual: "Jedes Jahr",
     briefingCustomTitle: "Eigene Unterweisung",
@@ -2347,6 +2350,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    briefingHireNoRecompose: "Состав приёмного инструктажа не пересобирают: он заведён на одного сотрудника.",
+    briefingHireSingleEmployee: "В приёмный инструктаж входит только тот сотрудник, для которого он заведён.",
+    briefingHireTargetImmutable: "Приёмный инструктаж закреплён за своим сотрудником — открепить его нельзя.",
     briefingRecurrenceOnHire: "При приёме на работу",
     briefingRecurrenceAnnual: "Каждый год",
     briefingCustomTitle: "Свой инструктаж",
@@ -4643,6 +4649,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    briefingHireNoRecompose: "Lista instructajului la angajare nu se recalculează: este pentru o singură persoană.",
+    briefingHireSingleEmployee: "În instructajul la angajare intră doar persoana pentru care a fost creat.",
+    briefingHireTargetImmutable: "Instructajul la angajare rămâne la persoana lui — nu poate fi desprins.",
     briefingRecurrenceOnHire: "La angajare",
     briefingRecurrenceAnnual: "În fiecare an",
     briefingCustomTitle: "Instructaj propriu",
@@ -6939,6 +6948,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    briefingHireNoRecompose: "A hiring briefing roster is not recomputed — it covers one person.",
+    briefingHireSingleEmployee: "A hiring briefing holds only the employee it was created for.",
+    briefingHireTargetImmutable: "A hiring briefing stays with its employee — it cannot be reassigned.",
     briefingRecurrenceOnHire: "When hired",
     briefingRecurrenceAnnual: "Every year",
     briefingCustomTitle: "Custom briefing",
@@ -9235,6 +9247,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    briefingHireNoRecompose: "İşe alım eğitiminin katılımcı listesi yeniden hesaplanmaz — tek kişiliktir.",
+    briefingHireSingleEmployee: "İşe alım eğitiminde yalnızca oluşturulduğu kişi yer alır.",
+    briefingHireTargetImmutable: "İşe alım eğitimi kendi çalışanına bağlıdır — başkasına aktarılamaz.",
     briefingRecurrenceOnHire: "İşe alımda",
     briefingRecurrenceAnnual: "Her yıl",
     briefingCustomTitle: "Kendi eğitimin",
@@ -11531,6 +11546,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    briefingHireNoRecompose: "Lista instruktażu przy zatrudnieniu nie jest przeliczana — dotyczy jednej osoby.",
+    briefingHireSingleEmployee: "W instruktażu przy zatrudnieniu jest tylko pracownik, dla którego go utworzono.",
+    briefingHireTargetImmutable: "Instruktaż przy zatrudnieniu zostaje przy swoim pracowniku — nie można go przenieść.",
     briefingRecurrenceOnHire: "Przy zatrudnieniu",
     briefingRecurrenceAnnual: "Co roku",
     briefingCustomTitle: "Własny instruktaż",

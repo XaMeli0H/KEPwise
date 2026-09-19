@@ -222,11 +222,25 @@ export function canClose(
 export function coverageGaps(
   employees: BriefingEmployee[],
   rows: CoverageCandidate[],
-  briefings: { category: BriefingCategory; job_roles: JobRole[]; status: BriefingStatus }[],
+  briefings: {
+    category: BriefingCategory;
+    job_roles: JobRole[];
+    status: BriefingStatus;
+    /** Приёмная ведомость — на одного человека (миграция 155). */
+    hire_employee_id?: string | null;
+  }[],
   today: string,
 ): { never: string[]; overdue: string[]; dueSoon: string[]; uncoveredRoles: JobRole[] } {
   const active = employees.filter((e) => worksOn(e, today));
-  const closed = briefings.filter((b) => b.status === "closed");
+  // Приёмная ведомость не говорит ничего обо всей фирме: она заведена на одного
+  // человека, и её должность попала туда лишь потому, что колонка обязательна.
+  // Если считать её наравне с ролевой, один инструктаж одному новичку и гасит
+  // строку «по этой должности не было ни одного инструктажа» для всех, и
+  // начинает требовать свою тему со всех сотрудников этой должности — две
+  // неверные цифры в разные стороны в том самом отчёте, которым фирма
+  // отчитывается на проверке. Сама подпись новичка при этом не теряется: охват
+  // считается по строкам участников (`rows`), а не по этому списку.
+  const closed = briefings.filter((b) => b.status === "closed" && !b.hire_employee_id);
 
   const rolesCovered = new Set<JobRole>();
   for (const b of closed) for (const r of b.job_roles) rolesCovered.add(r);

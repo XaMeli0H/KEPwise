@@ -42,6 +42,12 @@ const RAISED: [string, string][] = [
   // правом решит, что у него отобрали доступ, и пойдёт к администратору вместо
   // того, чтобы аннулировать запись и создать новую.
   ["briefing_closed_immutable", "briefingClosedImmutable"],
+  // Стражи приёмной ведомости (155). Причина у них своя по той же причине, что
+  // и у «закрытую не правят»: оба кода — 42501, и без разбора человек прочёл бы
+  // «нет прав здесь» там, где дело не в правах, а в том, что ведомость заведена
+  // лично на одного сотрудника.
+  ["briefing_hire_target_immutable", "briefingHireTargetImmutable"],
+  ["briefing_hire_single_employee", "briefingHireSingleEmployee"],
 ];
 
 /** Ответ базы в том виде, в каком его отдаёт supabase-js. */

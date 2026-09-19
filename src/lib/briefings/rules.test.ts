@@ -223,6 +223,21 @@ describe("coverageGaps", () => {
     expect(res.uncoveredRoles).toEqual(["driver"]);
   });
 
+  it("приёмная ведомость не закрывает должность: она заведена на одного человека", () => {
+    // Должность попала в приёмную ведомость только потому, что колонка
+    // обязательна. Считать её ролевой — значит погасить для всей фирмы строку
+    // «по этой должности не было ни одного инструктажа» после первого же
+    // инструктажа одному новичку.
+    const hire = {
+      category: "arbeitsschutz" as const,
+      job_roles: ["driver" as const],
+      status: "closed" as const,
+      hire_employee_id: "e1",
+    };
+    const res = coverageGaps([base], [], [hire], "2026-09-16");
+    expect(res.uncoveredRoles).toEqual(["driver"]);
+  });
+
   it("неотфильтрованная строка (pending/voided/из аннулированного) не маскирует пропуск как охват", () => {
     const rows = [
       { employee_id: "e1", category: "arbeitsschutz" as const, briefing_date: "2026-09-01", cycle_months: 12 as const, participant_status: "pending" as const, briefing_status: "closed" as const },

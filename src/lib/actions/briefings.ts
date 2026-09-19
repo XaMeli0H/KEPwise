@@ -701,13 +701,20 @@ export async function recomposeParticipants(input: { briefingId: string }) {
 
   const { data: briefing, error: briefingError } = await supabase
     .from("staff_briefings")
-    .select("job_roles, briefing_date, status")
+    .select("job_roles, briefing_date, status, hire_employee_id")
     .eq("id", input.briefingId)
     .eq("organization_id", orgId)
     .maybeSingle();
   if (briefingError) throw new ActionError(explainDbError(briefingError));
   if (!briefing) throw new ActionError("errNoRightsHere");
   if (briefing.status !== "draft") throw new ActionError("errNoRightsHere");
+  // Приёмную ведомость не пересобирают: она заведена на одного человека, а
+  // пересборка считает состав ПО ДОЛЖНОСТЯМ и втянула бы в документ весь штат
+  // этой должности. Страж базы такую вставку отобьёт, но сначала действие
+  // успеет удалить pending-строку самого новичка (удаление и вставка — два
+  // отдельных запроса, общей транзакции нет), и ведомость останется без
+  // участников, то есть незакрываемой. Поэтому отказ здесь, до первой записи.
+  if (briefing.hire_employee_id) throw new ActionError("briefingHireNoRecompose");
 
   const employees = await query.getBriefingEmployees(supabase, orgId);
   const { included } = participantsFor(employees, briefing.job_roles as JobRole[], briefing.briefing_date as string);

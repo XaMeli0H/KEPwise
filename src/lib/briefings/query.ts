@@ -266,10 +266,17 @@ export async function getCoverage(supabase: Db, orgId: string, today: string): P
         .order("id")
         .range(a, b),
     ),
-    readAll<{ category: BriefingCategory; job_roles: JobRole[]; status: BriefingStatus }>((a, b) =>
+    readAll<{
+      category: BriefingCategory;
+      job_roles: JobRole[];
+      status: BriefingStatus;
+      hire_employee_id: string | null;
+    }>((a, b) =>
       supabase
         .from("staff_briefings")
-        .select("category, job_roles, status")
+        // `hire_employee_id` нужен именно здесь: без него приёмная ведомость
+        // считается ролевой и портит обе цифры охвата (см. coverageGaps).
+        .select("category, job_roles, status, hire_employee_id")
         .eq("organization_id", orgId)
         .order("id")
         .range(a, b),

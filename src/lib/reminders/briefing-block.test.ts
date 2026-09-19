@@ -272,6 +272,32 @@ describe("briefingReminders", () => {
     expect(own(out, "arbeitsschutz")).toEqual([]);
   });
 
+  it("приёмная ведомость не делает свою тему общей для должности", () => {
+    const staff = [employee(), employee({ id: "e2" })];
+    const row = {
+      category: "ladungssicherung" as const,
+      job_roles: ["driver" as const],
+      status: "closed" as const,
+    };
+
+    // Ролевая ведомость по теме: тема спрашивается со всех водителей.
+    const asRole = briefingReminders({ staff, briefings: [row], coverage: [], today });
+    expect(own(asRole, "ladungssicherung").map((r) => r.key)).toEqual([
+      "briefing-ladungssicherung-never",
+    ]);
+
+    // Та же запись, заведённая на одного новичка, молчит: иначе инструктаж,
+    // проведённый одному человеку при приёме, внезапно потребовался бы со всей
+    // должности.
+    const asHire = briefingReminders({
+      staff,
+      briefings: [{ ...row, hire_employee_id: "e2" }],
+      coverage: [],
+      today,
+    });
+    expect(own(asHire, "ladungssicherung")).toEqual([]);
+  });
+
   it("несовершеннолетний просрочен через полгода, а не через год", () => {
     const out = briefingReminders({
       staff: [employee({ birth_date: "2009-10-01" })],

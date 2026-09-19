@@ -33,7 +33,13 @@ export interface BriefingReminderInput {
     archived_at: string | null;
   }[];
   /** Инструктажи организации: нужны только тема, должности и статус. */
-  briefings: { category: BriefingCategory; job_roles: JobRole[]; status: BriefingStatus }[];
+  briefings: {
+    category: BriefingCategory;
+    job_roles: JobRole[];
+    status: BriefingStatus;
+    /** Приёмная ведомость — на одного человека (миграция 155). */
+    hire_employee_id?: string | null;
+  }[];
   /** Строки охвата (участник × родительская ведомость) — фильтрует rules.ts. */
   coverage: CoverageCandidate[];
   today: string;
@@ -48,6 +54,10 @@ export function briefingReminders(input: BriefingReminderInput): Reminder[] {
   const coveredRoles = new Map<BriefingCategory, Set<JobRole>>();
   for (const b of input.briefings) {
     if (b.status !== "closed") continue;
+    // Приёмная ведомость заведена на одного человека, и её должность в этот
+    // счёт не идёт: иначе своя тема, проведённая одному новичку, начнёт
+    // спрашиваться со всех сотрудников его должности.
+    if (b.hire_employee_id) continue;
     const set = coveredRoles.get(b.category) ?? new Set<JobRole>();
     for (const role of b.job_roles) set.add(role);
     coveredRoles.set(b.category, set);
