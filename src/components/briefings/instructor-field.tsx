@@ -48,7 +48,7 @@ export function InstructorField({
     .slice(0, 20);
 
   return (
-    <div ref={boxRef} className="relative">
+    <div ref={boxRef} className="relative isolate">
       <input
         value={value}
         onChange={(e) => {
@@ -62,8 +62,12 @@ export function InstructorField({
         placeholder={placeholder}
         className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm"
       />
+      {/* Список висит НАД содержимым, а не раздвигает его: в потоке он выдавливал
+          вниз соседнее поле «Темы» и его подпись пряталась под подсказками.
+          `isolate` на обёртке — чтобы слой считался от неё, иначе карточка формы
+          со своим фоном перекрывала выпадающий список. */}
       {open && names.length > 0 && (
-        <div className="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-xl border border-border bg-card shadow-lg">
+        <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded-xl border border-border bg-card shadow-lg">
           {matches.length === 0 ? (
             <p className="px-3 py-2 text-sm text-muted-foreground">{nothingFound}</p>
           ) : (
