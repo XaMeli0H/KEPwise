@@ -46,7 +46,7 @@ export const TOOLS: AssistantTool[] = [
     name: "list_inspections",
     module: "inspection",
     mode: "read",
-    description: "Обзор обходов: когда последний, состояние, кто просрочен.",
+    description: "Обзор обходов: когда последний, чистота машины (1–10, где 10 — чисто), кто просрочен. Отвечает на «какая машина самая грязная» и «список грязных машин» — сортируй по чистоте по возрастанию.",
     input_schema: { type: "object", properties: {} },
   },
   {
@@ -183,7 +183,7 @@ export const TOOLS: AssistantTool[] = [
         ...vehicleRef,
         inspectedOn: { type: "string", description: "Дата YYYY-MM-DD; сегодня, если не сказано иное" },
         odometer: { type: "number", description: "Пробег, км (необязательно)" },
-        condition: { type: "number", description: "Состояние 1–10 (необязательно)" },
+        condition: { type: "number", description: "Чистота 1–10, где 10 — чисто (необязательно)" },
         equipment: {
           type: "object",
           description:

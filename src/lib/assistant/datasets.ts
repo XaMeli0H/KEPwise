@@ -103,8 +103,8 @@ export const DATASETS: Dataset[] = [
   {
     name: "ai.inspections",
     module: "inspection",
-    purpose: "Осмотры машин (Abfahrtkontrolle): когда, кем, в каком состоянии.",
-    columns: "plate_number text, inspected_on date, odometer int, condition int (1–10), inspected_by text",
+    purpose: "Обходы машин: когда, кем и насколько машина чистая. По ней отвечают на «самая грязная машина» и «список грязных».",
+    columns: "plate_number text, inspected_on date, odometer int, condition int (1–10 — ЧИСТОТА машины, 10 чисто, 1 грязно), inspected_by text",
   },
   {
     name: "ai.damages",
