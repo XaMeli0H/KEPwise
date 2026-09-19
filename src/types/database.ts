@@ -52,11 +52,18 @@ export const JOB_ROLES: JobRole[] = [
   "other",
 ];
 
+/**
+ * Тема инструктажа. Первые четыре — обязательный годовой цикл фирмы
+ * (см. BRIEFING_PRESETS), остальные остаются для «своего» инструктажа и для
+ * ведомостей, созданных до миграции 154.
+ */
 export type BriefingCategory =
-  | "arbeitsschutz" | "datenschutz" | "fahrer_uvv"
+  | "gesamtunterweisung" | "datenschutz" | "gleichbehandlung" | "ausweispflicht"
+  | "arbeitsschutz" | "fahrer_uvv"
   | "ladungssicherung" | "brandschutz" | "gefahrstoffe";
 export const BRIEFING_CATEGORIES: BriefingCategory[] = [
-  "arbeitsschutz", "datenschutz", "fahrer_uvv", "ladungssicherung", "brandschutz", "gefahrstoffe",
+  "gesamtunterweisung", "datenschutz", "gleichbehandlung", "ausweispflicht",
+  "arbeitsschutz", "fahrer_uvv", "ladungssicherung", "brandschutz", "gefahrstoffe",
 ];
 export type BriefingStatus = "draft" | "closed" | "annulled";
 export type BriefingDeliveryMode = "praesenz" | "video_live" | "material_plus_gespraech";
