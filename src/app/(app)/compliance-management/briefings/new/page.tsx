@@ -11,6 +11,7 @@ import { resolveLocale, t, type Locale } from "@/lib/i18n/messages";
 import { BriefingForm, type BriefingFormLabels } from "@/components/briefings/briefing-form";
 import type { RosterPerson } from "@/components/briefings/role-picker";
 import { BRIEFING_CATEGORY_KEY as CATEGORY_KEY } from "@/lib/briefings/labels";
+import { BRIEFING_PRESETS } from "@/lib/briefings/presets";
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import { BRIEFING_CATEGORIES, JOB_ROLES, type JobRole } from "@/types/database";
 
@@ -28,6 +29,9 @@ interface RosterRow {
 
 function labelsFor(locale: Locale): BriefingFormLabels {
   return {
+    presetsTitle: t(locale, "briefingPresetsTitle"),
+    presetsHint: t(locale, "briefingPresetsHint"),
+    customTitle: t(locale, "briefingCustomTitle"),
     rolesTitle: t(locale, "briefingFormRoles"),
     includedTemplate: t(locale, "briefingFormIncluded"),
     excludedTemplate: t(locale, "briefingFormExcluded"),
@@ -99,6 +103,20 @@ export default async function NewBriefingPage() {
         categoryOptions={BRIEFING_CATEGORIES.map((value) => ({
           value,
           label: t(locale, CATEGORY_KEY[value]),
+        }))}
+        // Содержание готовых тем — черновик по нормам: его правят под материалы
+        // своей фирмы. Переводим здесь, на сервере: форма клиентская, словаря у
+        // неё нет.
+        presetOptions={BRIEFING_PRESETS.map((p) => ({
+          no: p.no,
+          category: p.category,
+          title: t(locale, p.titleKey),
+          content: t(locale, p.contentKey),
+          law: p.law,
+          recurrence: t(
+            locale,
+            p.recurrence === "annual" ? "briefingRecurrenceAnnual" : "briefingRecurrenceOnHire",
+          ),
         }))}
         today={today}
         orgId={session.organization.id}

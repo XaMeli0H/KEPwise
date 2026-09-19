@@ -126,6 +126,17 @@ describe("briefingStatus", () => {
     expect(briefingStatus(row("2026-06-01", 12), "2026-09-16")).toBe("ok"));
   it("today === due — due_soon, не overdue", () =>
     expect(briefingStatus(row("2025-09-16", 12), "2026-09-16")).toBe("due_soon"));
+  it("разовая тема с подписью — ok навсегда, срока у неё нет", () => {
+    // Защита данных, равное обращение и документы при себе проводятся один раз
+    // при приёме на работу. Через три года человек с подписью не просрочен —
+    // повтора закон не требует, и требовать его от фирмы программа не вправе.
+    const signed = {
+      briefing_date: "2023-04-01",
+      cycle_months: 12 as const,
+      category: "datenschutz" as const,
+    };
+    expect(briefingStatus(signed, "2026-09-16")).toBe("ok");
+  });
 });
 
 describe("canClose", () => {
@@ -172,20 +183,44 @@ describe("coverageGaps", () => {
     const office = { ...base, id: "e2", job_role: "office" as const };
     const res = coverageGaps([base, office], [], briefings, "2026-09-16");
     expect(res.uncoveredRoles).toEqual(["office"]);
-    // office не попадает в never — по его должности ни разу не проводили инструктаж арбайтсшутц,
-    // это отдельная проблема (uncoveredRoles), а не "просрочен".
-    expect(res.never).toEqual(["e1"]);
+    // По СВОЕЙ теме (арбайтсшутц) office пропуском не считается: по его
+    // должности её ни разу не проводили, и это отдельная проблема
+    // (uncoveredRoles), а не «просрочен». Но четыре обязательные темы
+    // обязательны каждому, поэтому в never он всё равно попадает — из-за них.
+    expect(res.never).toEqual(["e1", "e2"]);
   });
 
-  it("свежая подпись из закрытого инструктажа — ok, вне списков", () => {
-    const rows = [{
-      employee_id: "e1", category: "arbeitsschutz" as const, briefing_date: "2026-06-01", cycle_months: 12 as const,
+  it("все подписи на месте — человек вне списков", () => {
+    // Чист тот, у кого есть и своя тема, и четыре обязательные. Раньше хватало
+    // одной подписи: обязательные темы не спрашивались вовсе, пока фирма их не
+    // проводила, и человек без единого годового инструктажа выглядел чистым.
+    const signed = (
+      category: "arbeitsschutz" | "gesamtunterweisung" | "datenschutz" | "gleichbehandlung" | "ausweispflicht",
+      date: string,
+    ) => ({
+      employee_id: "e1", category, briefing_date: date, cycle_months: 12 as const,
       participant_status: "signed" as const, briefing_status: "closed" as const,
-    }];
+    });
+    const rows = [
+      signed("arbeitsschutz", "2026-06-01"),
+      signed("gesamtunterweisung", "2026-06-01"),
+      // Разовые — при приёме, два года назад, и это по-прежнему в порядке.
+      signed("datenschutz", "2024-01-15"),
+      signed("gleichbehandlung", "2024-01-15"),
+      signed("ausweispflicht", "2024-01-15"),
+    ];
     const res = coverageGaps([base], rows, briefings, "2026-09-16");
     expect(res.never).toEqual([]);
     expect(res.overdue).toEqual([]);
     expect(res.dueSoon).toEqual([]);
+  });
+
+  it("обязательные темы спрашиваются с фирмы, которая не проводила ничего", () => {
+    // Ни одной ведомости и ни одной подписи: человек — пропуск по всем четырём
+    // обязательным темам, а не «нечего считать».
+    const res = coverageGaps([base], [], [], "2026-09-16");
+    expect(res.never).toEqual(["e1"]);
+    expect(res.uncoveredRoles).toEqual(["driver"]);
   });
 
   it("неотфильтрованная строка (pending/voided/из аннулированного) не маскирует пропуск как охват", () => {

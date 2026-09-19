@@ -2,6 +2,7 @@
 // (Jahresunterweisung, § 12 ArbSchG, § 4 DGUV Vorschrift 1). Чистая логика,
 // без I/O: даты приходят параметром, часы никто не читает. ISO-строки
 // YYYY-MM-DD сравниваются лексикографически — совпадает с календарём.
+import { MANDATORY_CATEGORIES, repeatsAnnually } from "./presets";
 import type {
   BriefingCategory,
   BriefingParticipantStatus,
@@ -162,9 +163,16 @@ export function lastCoverage(rows: CoverageCandidate[], category: BriefingCatego
 /**
  * Статус охвата на сегодня: `never` без единой валидной подписи, `overdue`
  * после срока, `due_soon` в последние 30 дней до срока, иначе `ok`.
+ *
+ * У разовой темы (защита данных, равное обращение, документы при себе — их
+ * проводят при приёме) срока нет вовсе: подпись есть — `ok` навсегда. Считать
+ * ей год значило бы требовать повтора, которого закон не просит; отсутствие
+ * подписи при этом остаётся пропуском (`never`), приём на работу без этих тем
+ * не закрыт.
  */
 export function briefingStatus(last: CoverageRow | null, today: string): "ok" | "due_soon" | "overdue" | "never" {
   if (!last) return "never";
+  if (!repeatsAnnually(last.category)) return "ok";
   const due = nextDueOn(last.briefing_date, last.cycle_months);
   if (today > due) return "overdue";
   if (today >= addDays(due, -30)) return "due_soon";
@@ -204,6 +212,12 @@ export function canClose(
  * было закрытого инструктажа (ни один `briefings.status === "closed"` не
  * включал эту должность) — отдельная проблема от `never`: там дело в
  * человеке, здесь — в самой должности.
+ *
+ * Четыре обязательные темы годового цикла (`MANDATORY_CATEGORIES`) считаются
+ * по КАЖДОМУ работающему, даже если фирма не проводила их ни разу: они
+ * обязательны по закону для всех, а не только для должностей, попавших в
+ * прошлые ведомости. Для остальных тем правило прежнее — тема, которой не
+ * было, в расчёт не идёт.
  */
 export function coverageGaps(
   employees: BriefingEmployee[],
@@ -225,8 +239,12 @@ export function coverageGaps(
   const dueSoon = new Set<string>();
 
   for (const e of active) {
-    if (!rolesCovered.has(e.job_role)) continue; // должность без инструктажа — это uncoveredRoles, не пропуск человека
-    const categories = new Set<BriefingCategory>();
+    // Обязательные темы спрашиваются с каждого работающего всегда. Прежде здесь
+    // стояло `if (!rolesCovered.has(e.job_role)) continue` — должность, по
+    // которой не было ни одного инструктажа, выпадала из счёта целиком. Для
+    // своих тем это верно (о них говорит uncoveredRoles), для обязательных —
+    // нет: фирма, не проводившая AGG ни разу, выглядела бы чистой.
+    const categories = new Set<BriefingCategory>(MANDATORY_CATEGORIES);
     for (const b of closed) if (b.job_roles.includes(e.job_role)) categories.add(b.category);
 
     for (const category of categories) {

@@ -3,6 +3,11 @@
 // Создание инструктажа (§ 7.2 спека). Состав ведомости решает не эта форма, а
 // `participantsFor` внутри `RolePicker` — здесь только поля записи и отправка.
 //
+// Главный путь — четыре обязательные темы годового цикла: их выбирают
+// карточкой, и название с содержанием подставляются сами. Свой инструктаж
+// остался отдельной карточкой рядом: он редкий, но без него фирма не проведёт
+// тему, которой нет в справочнике.
+//
 // Все подписи приходят пропсами: компонент клиентский, а словарь разбирает
 // серверная страница, поэтому ключи i18n сюда не тянем.
 import { useState, useTransition } from "react";
@@ -14,7 +19,23 @@ import { uploadBriefingMaterial, type UploadedMaterial } from "@/lib/briefings/m
 import { RolePicker, type RolePickerLabels, type RosterPerson } from "./role-picker";
 import type { BriefingCategory, JobRole } from "@/types/database";
 
+/** Готовая тема из справочника — уже переведённая страницей. */
+export interface PresetOption {
+  no: number;
+  category: BriefingCategory;
+  title: string;
+  /** Черновик содержания: перечень того, что входит в тему. */
+  content: string;
+  /** Нормы — подсказкой на карточке. */
+  law: string;
+  /** «Каждый год» или «при приёме на работу». */
+  recurrence: string;
+}
+
 export interface BriefingFormLabels extends RolePickerLabels {
+  presetsTitle: string;
+  presetsHint: string;
+  customTitle: string;
   category: string;
   title: string;
   date: string;
@@ -36,6 +57,7 @@ export function BriefingForm({
   roster,
   roleOptions,
   categoryOptions,
+  presetOptions,
   today,
   orgId,
   labels,
@@ -43,6 +65,7 @@ export function BriefingForm({
   roster: RosterPerson[];
   roleOptions: { value: JobRole; label: string }[];
   categoryOptions: { value: BriefingCategory; label: string }[];
+  presetOptions: PresetOption[];
   today: string;
   /** Нужен для пути в бакете: файл грузится из браузера, мимо лимита server action. */
   orgId: string;
@@ -53,18 +76,45 @@ export function BriefingForm({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  const [category, setCategory] = useState<BriefingCategory>(categoryOptions[0]?.value ?? "arbeitsschutz");
-  const [title, setTitle] = useState("");
+  // Форма открывается на первой обязательной теме: так выглядит обычный день —
+  // фирма проводит годовой инструктаж, а не выдумывает свой.
+  const first = presetOptions[0] ?? null;
+  const [presetNo, setPresetNo] = useState<number | null>(first?.no ?? null);
+  const [category, setCategory] = useState<BriefingCategory>(
+    first?.category ?? categoryOptions[0]?.value ?? "arbeitsschutz",
+  );
+  const [title, setTitle] = useState(first?.title ?? "");
+  const [topics, setTopics] = useState(first?.content ?? "");
   const [briefingDate, setBriefingDate] = useState(today);
   const [duration, setDuration] = useState("45");
   const [instructor, setInstructor] = useState("");
   const [instructorRole, setInstructorRole] = useState("");
-  const [topics, setTopics] = useState("");
   const [roles, setRoles] = useState<JobRole[]>([]);
   const [material, setMaterial] = useState<UploadedMaterial | null>(null);
   const [uploading, setUploading] = useState(false);
 
   const field = "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm";
+  const card = (active: boolean) =>
+    `min-h-11 rounded-xl border p-3 text-left ${
+      active ? "border-accent bg-accent/10" : "border-border bg-background"
+    }`;
+
+  function choosePreset(p: PresetOption) {
+    setPresetNo(p.no);
+    setCategory(p.category);
+    setTitle(p.title);
+    setTopics(p.content);
+  }
+
+  function chooseCustom() {
+    setPresetNo(null);
+    // Поля черновика очищаем: чужой текст, оставшийся в своей ведомости, попал
+    // бы в Nachweis как содержание проведённого инструктажа.
+    const own = categoryOptions.find((o) => !presetOptions.some((p) => p.category === o.value));
+    setCategory(own?.value ?? categoryOptions[0]?.value ?? "arbeitsschutz");
+    setTitle("");
+    setTopics("");
+  }
 
   function submit() {
     setError(null);
@@ -96,22 +146,63 @@ export function BriefingForm({
 
   return (
     <div className="space-y-4">
-      <div className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-        <label className="block space-y-1">
-          <span className="text-sm font-medium">{labels.category}</span>
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value as BriefingCategory)}
-            className={field}
-          >
-            {categoryOptions.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
+      <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+        <div className="space-y-1">
+          <h2 className="text-sm font-semibold">{labels.presetsTitle}</h2>
+          <p className="text-xs text-muted-foreground">{labels.presetsHint}</p>
+        </div>
 
+        <div className="grid gap-2 sm:grid-cols-2">
+          {presetOptions.map((p) => (
+            <button
+              key={p.no}
+              type="button"
+              aria-pressed={presetNo === p.no}
+              onClick={() => choosePreset(p)}
+              className={card(presetNo === p.no)}
+            >
+              <span className="flex items-baseline gap-2">
+                <span className="text-xs tabular-nums text-muted-foreground">{p.no}</span>
+                <span className="text-sm font-medium">{p.title}</span>
+              </span>
+              <span className="mt-1 block text-xs text-muted-foreground">{p.law}</span>
+              {/* Периодичность решает, вернётся ли тема через год: годовой цикл
+                  только у общего инструктажа, остальные три — при приёме. */}
+              <span className="mt-1 block text-xs text-muted-foreground">{p.recurrence}</span>
+            </button>
+          ))}
+
+          <button
+            type="button"
+            aria-pressed={presetNo === null}
+            onClick={chooseCustom}
+            className={card(presetNo === null)}
+          >
+            <span className="text-sm font-medium">{labels.customTitle}</span>
+          </button>
+        </div>
+
+        {/* Список тем нужен только своему инструктажу: у готовой темы категория
+            уже выбрана карточкой, и второй выбор рядом только путал бы. */}
+        {presetNo === null && (
+          <label className="block space-y-1">
+            <span className="text-sm font-medium">{labels.category}</span>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as BriefingCategory)}
+              className={field}
+            >
+              {categoryOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </section>
+
+      <div className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
         <label className="block space-y-1">
           <span className="text-sm font-medium">{labels.title}</span>
           <input value={title} onChange={(e) => setTitle(e.target.value)} className={field} />

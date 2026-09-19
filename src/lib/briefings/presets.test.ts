@@ -1,7 +1,7 @@
 // Справочник обязательных инструктажей: состав годового цикла не должен
 // разъехаться с типами и словарём при добавлении темы.
 import { describe, it, expect } from "vitest";
-import { BRIEFING_PRESETS, MANDATORY_CATEGORIES, isMandatory, presetFor } from "./presets";
+import { BRIEFING_PRESETS, MANDATORY_CATEGORIES, isMandatory, presetFor, repeatsAnnually } from "./presets";
 import { BRIEFING_CATEGORY_KEY } from "./labels";
 import { BRIEFING_CATEGORIES } from "@/types/database";
 
@@ -36,6 +36,20 @@ describe("BRIEFING_PRESETS", () => {
     // Прежние темы остались для «своего» инструктажа и старых ведомостей.
     expect(isMandatory("ladungssicherung")).toBe(false);
     expect(isMandatory("gefahrstoffe")).toBe(false);
+  });
+
+  it("повторяется только общий инструктаж, остальные три — при приёме", () => {
+    // Решение владельца: годовой цикл у первой темы, темы 2–4 проводятся один
+    // раз при приёме на работу. Требовать их повтора программа не должна.
+    expect(repeatsAnnually("gesamtunterweisung")).toBe(true);
+    expect(repeatsAnnually("datenschutz")).toBe(false);
+    expect(repeatsAnnually("gleichbehandlung")).toBe(false);
+    expect(repeatsAnnually("ausweispflicht")).toBe(false);
+  });
+
+  it("своя тема считается повторяющейся: фирма завела её, значит проводит", () => {
+    expect(repeatsAnnually("ladungssicherung")).toBe(true);
+    expect(repeatsAnnually("gefahrstoffe")).toBe(true);
   });
 
   it("presetFor находит тему и молчит на чужой", () => {

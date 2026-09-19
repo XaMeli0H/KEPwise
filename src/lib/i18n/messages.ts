@@ -51,6 +51,11 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    briefingRecurrenceOnHire: "Bei der Einstellung",
+    briefingRecurrenceAnnual: "Jedes Jahr",
+    briefingCustomTitle: "Eigene Unterweisung",
+    briefingPresetsHint: "Thema wählen — Titel und Inhalt werden ausgefüllt, ändern kannst du alles.",
+    briefingPresetsTitle: "Pflichtunterweisungen",
     briefingPresetAusweisContent: "Pflicht, Personalausweis oder Pass bei der Arbeit mitzuführen und der Finanzkontrolle Schwarzarbeit (Zoll) vorzuzeigen; nicht zu verwechseln mit dem Kundenausweis von GLS oder DPD.",
     briefingPresetGleichbehandlungContent: "Verbot der Benachteiligung nach dem AGG, respektvoller Umgang im Team, Beschwerdestelle und Ansprechpartner, Verpflichtungserklärung der Mitarbeitenden.",
     briefingPresetDatenschutzContent: "Umgang mit personenbezogenen Daten von Kunden und Kollegen, Schweigepflicht, sichere Nutzung von Geräten und Messengern, Meldung von Datenpannen.",
@@ -2342,6 +2347,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    briefingRecurrenceOnHire: "При приёме на работу",
+    briefingRecurrenceAnnual: "Каждый год",
+    briefingCustomTitle: "Свой инструктаж",
+    briefingPresetsHint: "Выбери тему — название и содержание подставятся, менять можно всё.",
+    briefingPresetsTitle: "Обязательные инструктажи",
     briefingPresetAusweisContent: "Обязанность иметь при себе паспорт или удостоверение личности на работе и предъявлять его таможенному контролю (FKS); не путать с пропуском заказчика GLS или DPD.",
     briefingPresetGleichbehandlungContent: "Запрет дискриминации по AGG, уважительное общение в коллективе, куда обращаться с жалобой, обязательство сотрудника соблюдать правила.",
     briefingPresetDatenschutzContent: "Обращение с персональными данными клиентов и коллег, обязанность молчания, безопасное использование устройств и мессенджеров, сообщение об утечке данных.",
@@ -4633,6 +4643,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    briefingRecurrenceOnHire: "La angajare",
+    briefingRecurrenceAnnual: "În fiecare an",
+    briefingCustomTitle: "Instructaj propriu",
+    briefingPresetsHint: "Alege tema — titlul și conținutul se completează, poți schimba orice.",
+    briefingPresetsTitle: "Instructaje obligatorii",
     briefingPresetAusweisContent: "Obligația de a avea actul de identitate la tine în timpul lucrului și de a-l prezenta controlului vamal (FKS); a nu se confunda cu legitimația de la GLS sau DPD.",
     briefingPresetGleichbehandlungContent: "Interzicerea discriminării conform AGG, respect în echipă, unde se depune o plângere, angajamentul angajatului de a respecta regulile.",
     briefingPresetDatenschutzContent: "Prelucrarea datelor personale ale clienților și colegilor, obligația de confidențialitate, utilizarea sigură a dispozitivelor și a mesageriei, raportarea incidentelor.",
@@ -6924,6 +6939,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    briefingRecurrenceOnHire: "When hired",
+    briefingRecurrenceAnnual: "Every year",
+    briefingCustomTitle: "Custom briefing",
+    briefingPresetsHint: "Pick a topic — the title and content are filled in, you can change anything.",
+    briefingPresetsTitle: "Mandatory briefings",
     briefingPresetAusweisContent: "Duty to carry your ID card or passport at work and show it to customs control (FKS); not to be confused with the GLS or DPD client pass.",
     briefingPresetGleichbehandlungContent: "Ban on discrimination under the AGG, respectful conduct in the team, where to file a complaint, the employee declaration of commitment.",
     briefingPresetDatenschutzContent: "Handling personal data of customers and colleagues, duty of confidentiality, safe use of devices and messengers, reporting data breaches.",
@@ -9215,6 +9235,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    briefingRecurrenceOnHire: "İşe alımda",
+    briefingRecurrenceAnnual: "Her yıl",
+    briefingCustomTitle: "Kendi eğitimin",
+    briefingPresetsHint: "Konuyu seç — başlık ve içerik doldurulur, hepsini değiştirebilirsin.",
+    briefingPresetsTitle: "Zorunlu eğitimler",
     briefingPresetAusweisContent: "Çalışırken kimlik ya da pasaport taşıma ve gümrük denetimine (FKS) gösterme zorunluluğu; GLS veya DPD müşteri kartıyla karıştırılmamalı.",
     briefingPresetGleichbehandlungContent: "AGG uyarınca ayrımcılık yasağı, ekipte saygılı davranış, şikâyet mercii, çalışanın taahhüt beyanı.",
     briefingPresetDatenschutzContent: "Müşteri ve çalışanların kişisel verileri, gizlilik yükümlülüğü, cihaz ve mesajlaşma uygulamalarının güvenli kullanımı, ihlal bildirimi.",
@@ -11506,6 +11531,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    briefingRecurrenceOnHire: "Przy zatrudnieniu",
+    briefingRecurrenceAnnual: "Co roku",
+    briefingCustomTitle: "Własny instruktaż",
+    briefingPresetsHint: "Wybierz temat — tytuł i treść zostaną wypełnione, wszystko możesz zmienić.",
+    briefingPresetsTitle: "Obowiązkowe instruktaże",
     briefingPresetAusweisContent: "Obowiązek posiadania przy sobie dowodu lub paszportu w pracy i okazania go kontroli celnej (FKS); nie mylić z przepustką klienta GLS czy DPD.",
     briefingPresetGleichbehandlungContent: "Zakaz dyskryminacji według AGG, szacunek w zespole, gdzie złożyć skargę, oświadczenie pracownika o przestrzeganiu zasad.",
     briefingPresetDatenschutzContent: "Postępowanie z danymi osobowymi klientów i współpracowników, obowiązek zachowania tajemnicy, bezpieczne korzystanie z urządzeń i komunikatorów, zgłaszanie naruszeń.",

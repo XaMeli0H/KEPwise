@@ -5,10 +5,17 @@
 // утопила бы сроки ТО и страховок (тот же урок, что у блока приёма на работу).
 // Поимённо — на экране инструктажей.
 //
-// Считаем только по должностям, которые хоть раз попадали в ЗАКРЫТЫЙ инструктаж
-// этой темы: иначе новая компания краснеет в первый же день, ещё ничего не
-// начав. Обратная сторона правила — должность, не инструктированная ни разу,
-// молчит навсегда, поэтому о таких говорит экран (§ 7.6 спека).
+// Обязательные темы годового цикла (четыре — `MANDATORY_CATEGORIES`) напоминают
+// о себе ВСЕГДА и по всем работающим: § 12 ArbSchG требует инструктаж до начала
+// работы, поэтому фирма, не проводившая их ни разу, должна увидеть это сразу, а
+// не молчать до первой проверки.
+//
+// Свои темы — по прежнему правилу: считаем только по должностям, которые хоть
+// раз попадали в ЗАКРЫТЫЙ инструктаж этой темы, иначе новая компания краснеет
+// ещё и по тому, чего никогда не планировала проводить. Обратная сторона —
+// должность, не инструктированная ни разу, по своим темам молчит, поэтому о
+// таких говорит экран (§ 7.6 спека).
+import { MANDATORY_CATEGORIES } from "@/lib/briefings/presets";
 import { briefingStatus, lastCoverage, worksOn, type CoverageCandidate } from "@/lib/briefings/rules";
 import { tFormat } from "@/lib/i18n/messages";
 import type { BriefingCategory, BriefingStatus, JobRole } from "@/types/database";
@@ -46,7 +53,17 @@ export function briefingReminders(input: BriefingReminderInput): Reminder[] {
     coveredRoles.set(b.category, set);
   }
 
+  // Что считаем и по кому: `null` — по всем работающим (обязательная тема),
+  // множество должностей — только по ним (своя тема). Обязательные идут первыми
+  // и перекрывают запись из closed-ведомостей: тема обязательна для всех, даже
+  // если прошлая ведомость по ней собирала одних водителей.
+  const scope = new Map<BriefingCategory, Set<JobRole> | null>();
+  for (const category of MANDATORY_CATEGORIES) scope.set(category, null);
   for (const [category, roles] of coveredRoles) {
+    if (!scope.has(category)) scope.set(category, roles);
+  }
+
+  for (const [category, roles] of scope) {
     const buckets = { overdue: 0, never: 0, dueSoon: 0 };
 
     for (const person of input.staff) {
@@ -56,7 +73,9 @@ export function briefingReminders(input: BriefingReminderInput): Reminder[] {
       // инструктажа», хотя ни в состав, ни в блок долгов на экране он не
       // входит: одно правило в двух местах уже разошлось.
       if (!worksOn(person, input.today)) continue;
-      if (!roles.has(person.job_role)) continue;
+      // `null` — обязательная тема: спрашивается со всех работающих, без
+      // оглядки на должность.
+      if (roles && !roles.has(person.job_role)) continue;
 
       const rows = input.coverage.filter((r) => r.employee_id === person.id);
       const last = lastCoverage(rows, category);

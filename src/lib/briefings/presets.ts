@@ -7,8 +7,10 @@
 // отвечает работодатель (§ 12 ArbSchG), поэтому текст сознательно перечисляет
 // темы, а не пересказывает инструктаж.
 //
-// Цикл у всех четырёх — год. Несовершеннолетним полгода считает уже
-// `cycleMonths` из rules.ts (§ 29 Abs. 2 JArbSchG), отдельного правила тут нет.
+// Повторяются они по-разному, и это решение владельца, а не догадка кода:
+// годовой цикл — только у первой темы, остальные три проводятся один раз при
+// приёме на работу. Все четыре при этом обязательны КАЖДОМУ новичку, поэтому
+// человек без подписи считается пропуском по любой из них.
 import type { BriefingCategory } from "@/types/database";
 
 export interface BriefingPreset {
@@ -21,6 +23,13 @@ export interface BriefingPreset {
   contentKey: string;
   /** Нормы, на которые опирается тема — печатаются подсказкой под выбором. */
   law: string;
+  /**
+   * Как часто повторяется. `annual` — при приёме и дальше каждый год
+   * (несовершеннолетним полгода считает `cycleMonths`, § 29 Abs. 2 JArbSchG).
+   * `on_hire` — один раз при приёме: подписал, и вопрос закрыт; повтора
+   * программа не требует, но провести тему заново можно в любой день.
+   */
+  recurrence: "annual" | "on_hire";
 }
 
 export const BRIEFING_PRESETS: BriefingPreset[] = [
@@ -30,6 +39,7 @@ export const BRIEFING_PRESETS: BriefingPreset[] = [
     titleKey: "briefingCatGesamtunterweisung",
     contentKey: "briefingPresetGesamtContent",
     law: "§ 12 ArbSchG · § 4 DGUV Vorschrift 1 · BetrSichV · § 10 ArbSchG",
+    recurrence: "annual",
   },
   {
     no: 2,
@@ -37,6 +47,7 @@ export const BRIEFING_PRESETS: BriefingPreset[] = [
     titleKey: "briefingCatDatenschutz",
     contentKey: "briefingPresetDatenschutzContent",
     law: "Art. 32 DSGVO · § 53 BDSG",
+    recurrence: "on_hire",
   },
   {
     no: 3,
@@ -44,6 +55,7 @@ export const BRIEFING_PRESETS: BriefingPreset[] = [
     titleKey: "briefingCatGleichbehandlung",
     contentKey: "briefingPresetGleichbehandlungContent",
     law: "§ 12 Abs. 2 AGG",
+    recurrence: "on_hire",
   },
   {
     no: 4,
@@ -51,6 +63,7 @@ export const BRIEFING_PRESETS: BriefingPreset[] = [
     titleKey: "briefingCatAusweispflicht",
     contentKey: "briefingPresetAusweisContent",
     law: "§ 2a Abs. 1 SchwarzArbG",
+    recurrence: "on_hire",
   },
 ];
 
@@ -63,4 +76,13 @@ export function presetFor(category: BriefingCategory): BriefingPreset | undefine
 
 export function isMandatory(category: BriefingCategory): boolean {
   return MANDATORY_CATEGORIES.includes(category);
+}
+
+/**
+ * Повторяется ли тема из года в год. Своя тема, заведённая фирмой вручную, —
+ * повторяется: раз её проводят, программа считает её частью цикла. Разовые —
+ * только те три, которые владелец назвал разовыми.
+ */
+export function repeatsAnnually(category: BriefingCategory): boolean {
+  return presetFor(category)?.recurrence !== "on_hire";
 }
