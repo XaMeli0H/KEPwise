@@ -19,6 +19,11 @@ import { ageYears, tenure, vacationBase } from "@/lib/personnel/internship";
 // документов; держать его здесь дешевле, чем экспортировать из клиентского
 // компонента в серверный.
 import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
+import { readAll } from "@/lib/supabase/paged";
+import { getEmployeeBriefings, getLastClosedTexts, type EmployeeBriefingRow } from "@/lib/briefings/query";
+import { EmployeeBriefingsSection } from "@/components/personnel/employee-briefings-section";
+import { HiringBriefingForm, type HiringTopicOption } from "@/components/briefings/hiring-briefing-form";
+import { BRIEFING_PRESETS } from "@/lib/briefings/presets";
 import { DocumentsSection } from "@/components/personnel/documents-section";
 import { CopyValue } from "@/components/ui/copy-value";
 import { FocusScreen } from "@/components/ui/focus-screen";
@@ -57,6 +62,7 @@ import type {
   EmploymentType,
   JobRole,
   SickLeave,
+  BriefingCategory,
 } from "@/types/database";
 
 const EMPLOYMENT_KEY: Record<EmploymentType, string> = {
@@ -94,6 +100,11 @@ export default async function EmployeeDetailPage({
     hasModuleAccess(session, "fleet");
   if (!canAccess) redirect(homePath(session));
   const canEdit = canEditModule(session, "hr") || canEditModule(session, "fleet");
+  // Инструктажи — своё право, не кадровое. Читать ведомости и писать в них
+  // может только доступ к Compliance: ведомость с подписями — доказательный
+  // документ, и раздавать запись в неё по кадровому праву нельзя.
+  const canSeeBriefings = isAdmin(session) || hasModuleAccess(session, "compliance");
+  const canEditBriefings = canEditModule(session, "compliance");
   // Перемещение между локациями (132): владелец/админ компании, локаций больше одной.
   // Под read-only подпиской переезд закрыт, как и любая запись (панель по ?move=1 тоже).
   const canMove = isAdmin(session) && canWrite(session) && session.depots.length > 1;
@@ -110,6 +121,7 @@ export default async function EmployeeDetailPage({
   const showAddDoc = canEdit && sp.add === "doc";
   const addDocType: DocumentType = "contract";
   const showAddSick = canEditSickLeave && sp.add === "sick";
+  const showAddBriefing = canEditBriefings && sp.add === "briefing";
 
   const supabase = await createClient();
   const orgId = session.organization.id;
@@ -126,6 +138,9 @@ export default async function EmployeeDetailPage({
     // Пункты приёма настраивает компания: чек-лист карточки строится по ним,
     // а не по нашему списку из восьми.
     onboardingItems,
+    briefingRows,
+    briefingTexts,
+    instructorNameRows,
     handovers,
     { data: orgVehicles },
     { data: orgTours },
@@ -152,6 +167,31 @@ export default async function EmployeeDetailPage({
         .eq("employee_id", id)
         .eq("organization_id", orgId),
       getOnboardingItems(orgId),
+      // Инструктажи спрашиваем ТОЛЬКО при праве на модуль. Без права RLS
+      // вернёт ноль строк без ошибки, и раздел нарисовал бы «не проведено» у
+      // человека, которому всё провели вчера, — кадровик пошёл бы проводить
+      // второй раз.
+      canSeeBriefings
+        ? getEmployeeBriefings(supabase, orgId, id, todayIn(session.organization.timezone))
+        : Promise.resolve([] as EmployeeBriefingRow[]),
+      canSeeBriefings
+        ? getLastClosedTexts(supabase, orgId)
+        : Promise.resolve(new Map<BriefingCategory, { title: string; content_summary: string }>()),
+      // ФИО сотрудников — подсказки к полю «кто проводит» на экране приёма.
+      // Через readAll, а не голый select: список растёт, а обрезанный молча по
+      // первой тысяче выглядел бы как «такого человека нет».
+      canEditBriefings
+        ? readAll<{ full_name: string }>((a, b) =>
+            supabase
+              .from("employees")
+              .select("full_name")
+              .eq("organization_id", orgId)
+              .eq("is_active", true)
+              .order("full_name")
+              .order("id")
+              .range(a, b),
+          )
+        : Promise.resolve({ data: [] as { full_name: string }[], error: null }),
       // История передач: и то, что человек получал, и то, что сдавал.
       getHandoverHistory(orgId, { employeeId: id }),
       supabase
@@ -315,7 +355,10 @@ export default async function EmployeeDetailPage({
       ? adjustmentForBalance(balance, entitlement, leavesThisYear, year, {
           week,
           holidays: holidaySet,
-          employedUntil: String(formData.get("employed_until") ?? "").trim() || null,
+          // Дату увольнения форма больше не присылает — берём ту, что уже в
+          // записи. Иначе у уволенного она читалась бы как «пусто», и остаток
+          // отпуска пересчитался бы так, будто человек работает до конца года.
+          employedUntil: e.employed_until,
           employedSince: String(formData.get("employed_since") ?? "").trim() || null,
           contractSince: vacationBase({
             employed_since: String(formData.get("employed_since") ?? "").trim() || null,
@@ -339,7 +382,9 @@ export default async function EmployeeDetailPage({
       birth_date: String(formData.get("birth_date") ?? "").trim() || null,
       employed_since: String(formData.get("employed_since") ?? "").trim() || null,
       internship_started_on: String(formData.get("internship_started_on") ?? "").trim() || null,
-      employed_until: String(formData.get("employed_until") ?? "").trim() || null,
+      // Не из формы, а из записи: поля больше нет, и пустое значение стёрло бы
+      // дату увольнения при любой правке карточки уволенного.
+      employed_until: e.employed_until,
       notes: String(formData.get("notes") ?? "").trim(),
       is_flex: formData.get("is_flex") === "on",
       route_type:
@@ -420,6 +465,7 @@ export default async function EmployeeDetailPage({
     // Причина архива словами. Нужна прежде всего там, где человека убрала
     // ПРОГРАММА по наступившей дате: автора у такой записи нет, и без причины
     // карточка выглядела бы так же, как после ручного увольнения.
+    // Дату ухода у ещё работающего показывает блок выше — здесь она не нужна.
     ...(e.archived_at && e.archive_reason
       ? [{ label: t(locale, "archiveReasonLabel"), value: e.archive_reason }]
       : []),
@@ -537,11 +583,20 @@ export default async function EmployeeDetailPage({
   // Действие из меню «⋯» — отдельным экраном, а не плашкой над карточкой:
   // форма занимает страницу целиком, «Сохранить» возвращает обратно в карточку,
   // где запись уже видна на своём месте.
-  if (showAddDoc || showAddSick || showEdit) {
+  if (showAddDoc || showAddSick || showEdit || showAddBriefing) {
     const back = `/employees/${id}`;
     return (
       <FocusScreen
-        title={t(locale, showAddDoc ? "addDocument" : showAddSick ? "addSickLeave" : "editEmployee")}
+        title={t(
+          locale,
+          showAddDoc
+            ? "addDocument"
+            : showAddSick
+              ? "addSickLeave"
+              : showAddBriefing
+                ? "empBriefingStart"
+                : "editEmployee",
+        )}
       >
         {showAddDoc && (
           <DocumentsSection
@@ -569,6 +624,43 @@ export default async function EmployeeDetailPage({
             showAdd
             canEdit={canEditSickLeave}
             returnTo={back}
+          />
+        )}
+        {showAddBriefing && (
+          <HiringBriefingForm
+            employeeId={id}
+            // Только недостающие темы: подписанное заново не предлагаем, иначе
+            // в доказательной папке появится вторая ведомость по тому же поводу.
+            options={BRIEFING_PRESETS.filter(
+              (p) => !briefingRows.find((r) => r.category === p.category)?.lastDate,
+            ).map<HiringTopicOption>((p) => {
+              const own = briefingTexts.get(p.category);
+              return {
+                category: p.category,
+                no: p.no,
+                // Текст своей фирмы, если он есть: по нему уже подписывали все
+                // остальные, и у новичка в Nachweis должно стоять то же самое.
+                title: own?.title ?? t(locale, p.titleKey),
+                content: own?.content_summary ?? t(locale, p.contentKey),
+                law: p.law,
+                recurrence: t(
+                  locale,
+                  p.recurrence === "annual" ? "briefingRecurrenceAnnual" : "briefingRecurrenceOnHire",
+                ),
+              };
+            })}
+            today={today}
+            defaultInstructor={session.profile?.full_name ?? ""}
+            instructorNames={instructorNameRows.data.map((r) => r.full_name)}
+            labels={{
+              topics: t(locale, "briefingFormTopics"),
+              date: t(locale, "briefingFormDate"),
+              instructor: t(locale, "briefingFormInstructor"),
+              nothingFound: t(locale, "nothingFound"),
+              submit: t(locale, "empBriefingCreateAndSign"),
+              topicsRequired: t(locale, "empBriefingTopicsRequired"),
+              allDone: t(locale, "empBriefingAllDone"),
+            }}
           />
         )}
         {showEdit && (
@@ -657,15 +749,14 @@ export default async function EmployeeDetailPage({
             <div>
               <Label htmlFor="employed_since">{t(locale, "employedSince")}</Label>
               <Input id="employed_since" name="employed_since" type="date" defaultValue={e.employed_since ?? ""} />
-              <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "employedSinceHint")}</p>
               {/* Без этой строки поле читают как «с какого дня идёт отпуск», а
                   отпуск считается от контракта — это разные даты. */}
-              <p className="mt-1 text-xs text-muted-foreground">{t(locale, "employedSinceHint")}</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "employedSinceHint")}</p>
             </div>
-            <div>
-              <Label htmlFor="employed_until">{t(locale, "employedUntil")}</Label>
-              <Input id="employed_until" name="employed_until" type="date" defaultValue={e.employed_until ?? ""} />
-            </div>
+            {/* Даты увольнения здесь нет намеренно: увольнение — отдельный
+                процесс со своим экраном, причиной и сканом. Два пути к одной
+                колонке всегда расходятся, и правка «мимо» процесса оставляла бы
+                человека уволенным без причины и документа. */}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -846,6 +937,25 @@ export default async function EmployeeDetailPage({
         markLabels={markLabels}
       />
 
+      {/* Инструктажи — рядом с приёмом: кадровик, оформляющий новичка, решает
+          оба дела в одном месте. Без права на Compliance раздел говорит об
+          этом словами: пустота на его месте читалась бы как «инструктажей
+          нет», и человек пошёл бы проводить их заново. */}
+      {canSeeBriefings ? (
+        <EmployeeBriefingsSection
+          employeeId={id}
+          rows={briefingRows}
+          locale={locale}
+          timezone={session.organization.timezone}
+          canEdit={canEditBriefings}
+          archived={Boolean(e.archived_at)}
+        />
+      ) : (
+        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
+          {t(locale, "empBriefingsNoAccess")}
+        </p>
+      )}
+
       {canManageAccess && !accessAal2 && (
         <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
           {t(locale, "twoFaTeamGate")}{" "}
@@ -963,7 +1073,7 @@ export default async function EmployeeDetailPage({
             </div>
           ) : (
             // Двухшаговое увольнение: кнопка → компактная форма с основанием, датой и сканом.
-            <EmployeeDismissal orgId={orgId} employeeId={id} defaultDate={e.employed_until ?? today} />
+            <EmployeeDismissal orgId={orgId} employeeId={id} defaultDate={e.employed_until ?? today} today={today} />
           )}
           {/* Права субъекта данных (DSGVO Art. 15–17): выгрузка / безвозвратное удаление. */}
           <div className="mt-3 border-t border-border pt-3">

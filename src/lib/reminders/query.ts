@@ -946,10 +946,17 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // readAll: голый select молча отдал бы первую тысячу строк, и охват части
   // людей выглядел бы отсутствующим.
   const [briefingRows, coverageRows] = await Promise.all([
-    readAll<{ category: BriefingCategory; job_roles: JobRole[]; status: BriefingStatus }>((a, b) =>
+    readAll<{
+      category: BriefingCategory;
+      job_roles: JobRole[];
+      status: BriefingStatus;
+      hire_employee_id: string | null;
+    }>((a, b) =>
       supabase
         .from("staff_briefings")
-        .select("category, job_roles, status")
+        // Без `hire_employee_id` приёмная ведомость считалась бы ролевой, и её
+        // тема начала бы спрашиваться со всех сотрудников этой должности.
+        .select("category, job_roles, status, hire_employee_id")
         .eq("organization_id", orgId)
         .order("id")
         .range(a, b),

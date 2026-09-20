@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { briefingReminders, type BriefingReminderInput } from "./briefing-block";
+import type { Reminder } from "./query";
 
 const employee = (over: Partial<BriefingReminderInput["staff"][number]> = {}) => ({
   id: "e1",
@@ -12,6 +13,15 @@ const employee = (over: Partial<BriefingReminderInput["staff"][number]> = {}) =>
   archived_at: null,
   ...over,
 });
+
+/**
+ * Строки одной темы. Четыре обязательные темы годового цикла краснеют у любой
+ * фирмы, которая их не проводила, поэтому рядом со строками проверяемой темы в
+ * выдаче всегда стоят и они — проверки своей темы смотрят только на неё.
+ * Правило самих обязательных проверяется отдельным блоком ниже.
+ */
+const own = (out: Reminder[], category: string) =>
+  out.filter((r) => r.key.startsWith(`briefing-${category}-`));
 
 describe("briefingReminders", () => {
   const today = "2026-09-17";
@@ -37,19 +47,92 @@ describe("briefingReminders", () => {
       ],
       today,
     });
-    expect(out).toHaveLength(1);
-    expect(out[0].key).toBe("briefing-arbeitsschutz-overdue");
+    const rows = own(out, "arbeitsschutz");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].key).toBe("briefing-arbeitsschutz-overdue");
     // Ровно один просроченный: будущего сотрудника здесь быть не должно ни как
     // просроченного, ни как «ни разу не инструктированного».
-    expect(out[0].detail).toBe("1");
+    expect(rows[0].detail).toBe("1");
+    // И по обязательным темам он тоже не считается — работает только e1.
+    expect(own(out, "gesamtunterweisung")[0].detail).toBe("1");
   });
 
-  it("организация без инструктажей не получает ни одного напоминания", () => {
-    // Иначе новая компания краснеет в первый же день, а сроки ТО и страховок
-    // тонут в строках про то, чего она ещё не начинала.
-    expect(
-      briefingReminders({ staff: [employee(), employee({ id: "e2" })], briefings: [], coverage: [], today }),
-    ).toEqual([]);
+  it("свои темы у фирмы без инструктажей молчат — краснеют только обязательные", () => {
+    // Раньше молчало всё: иначе новая компания краснела в первый же день. Для
+    // своих тем правило осталось, для обязательных — нет: § 12 ArbSchG требует
+    // инструктаж до начала работы, и фирма должна узнать это сразу.
+    const out = briefingReminders({
+      staff: [employee(), employee({ id: "e2" })],
+      briefings: [],
+      coverage: [],
+      today,
+    });
+    expect(out.map((r) => r.key)).toEqual([
+      "briefing-gesamtunterweisung-never",
+      "briefing-datenschutz-never",
+      "briefing-gleichbehandlung-never",
+      "briefing-ausweispflicht-never",
+    ]);
+    expect(out.every((r) => r.severity === "red")).toBe(true);
+    // Оба работающих сотрудника, а не должность: тема касается каждого.
+    expect(out.every((r) => r.detail === "2")).toBe(true);
+  });
+
+  it("обязательная тема спрашивается и с должности, по которой ведомостей не было", () => {
+    // Общий инструктаж, защита данных, равное обращение и документы при себе
+    // обязательны всем, а не только водителям из прошлых ведомостей.
+    const out = briefingReminders({
+      staff: [employee({ id: "office-1", job_role: "office" })],
+      briefings: [{ category: "gesamtunterweisung", job_roles: ["driver"], status: "closed" }],
+      coverage: [],
+      today,
+    });
+    expect(own(out, "gesamtunterweisung").map((r) => r.detail)).toEqual(["1"]);
+  });
+
+  it("разовая тема после подписи молчит навсегда — повтора закон не требует", () => {
+    // Защита данных, равное обращение и документы при себе проводятся один раз
+    // при приёме. Через три года человек с подписью не просрочен.
+    const signedLongAgo = (category: "datenschutz" | "gleichbehandlung" | "ausweispflicht") => ({
+      employee_id: "e1",
+      category,
+      briefing_date: "2023-04-01",
+      cycle_months: 12 as const,
+      participant_status: "signed" as const,
+      briefing_status: "closed" as const,
+    });
+    const out = briefingReminders({
+      staff: [employee()],
+      briefings: [],
+      coverage: [
+        signedLongAgo("datenschutz"),
+        signedLongAgo("gleichbehandlung"),
+        signedLongAgo("ausweispflicht"),
+      ],
+      today,
+    });
+    expect(out.map((r) => r.key)).toEqual(["briefing-gesamtunterweisung-never"]);
+  });
+
+  it("общий инструктаж через год краснеет: он единственный из обязательных повторяется", () => {
+    const out = briefingReminders({
+      staff: [employee()],
+      briefings: [],
+      coverage: [
+        {
+          employee_id: "e1",
+          category: "gesamtunterweisung",
+          briefing_date: "2025-09-01",
+          cycle_months: 12,
+          participant_status: "signed",
+          briefing_status: "closed",
+        },
+      ],
+      today,
+    });
+    expect(own(out, "gesamtunterweisung").map((r) => r.key)).toEqual([
+      "briefing-gesamtunterweisung-overdue",
+    ]);
   });
 
   it("после закрытого инструктажа годовой давности — ОДНА красная строка на группу", () => {
@@ -86,12 +169,13 @@ describe("briefingReminders", () => {
     });
     // Строка на человека утопила бы ленту: через год после первого инструктажа
     // краснеют разом все водители компании.
-    expect(out).toHaveLength(1);
-    expect(out[0].key).toBe("briefing-arbeitsschutz-overdue");
-    expect(out[0].severity).toBe("red");
-    expect(out[0].category).toBe("briefing");
-    expect(out[0].detail).toContain("3");
-    expect(out[0].href).toBe("/compliance-management/briefings");
+    const rows = own(out, "arbeitsschutz");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].key).toBe("briefing-arbeitsschutz-overdue");
+    expect(rows[0].severity).toBe("red");
+    expect(rows[0].category).toBe("briefing");
+    expect(rows[0].detail).toContain("3");
+    expect(rows[0].href).toBe("/compliance-management/briefings");
   });
 
   it("неохваченный вовсе — своя красная строка: § 12 ArbSchG требует инструктаж до начала работы", () => {
@@ -110,8 +194,9 @@ describe("briefingReminders", () => {
       ],
       today,
     });
-    expect(out.map((r) => r.key)).toEqual(["briefing-arbeitsschutz-never"]);
-    expect(out[0].detail).toContain("1");
+    const rows = own(out, "arbeitsschutz");
+    expect(rows.map((r) => r.key)).toEqual(["briefing-arbeitsschutz-never"]);
+    expect(rows[0].detail).toContain("1");
   });
 
   it("за месяц до срока — жёлтая строка, не красная", () => {
@@ -130,9 +215,10 @@ describe("briefingReminders", () => {
       ],
       today,
     });
-    expect(out).toHaveLength(1);
-    expect(out[0].key).toBe("briefing-arbeitsschutz-due-soon");
-    expect(out[0].severity).toBe("yellow");
+    const rows = own(out, "arbeitsschutz");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].key).toBe("briefing-arbeitsschutz-due-soon");
+    expect(rows[0].severity).toBe("yellow");
   });
 
   it("отсутствовавший не считается охваченным: подпись — единственное доказательство", () => {
@@ -151,7 +237,7 @@ describe("briefingReminders", () => {
       ],
       today,
     });
-    expect(out.map((r) => r.key)).toEqual(["briefing-arbeitsschutz-never"]);
+    expect(own(out, "arbeitsschutz").map((r) => r.key)).toEqual(["briefing-arbeitsschutz-never"]);
   });
 
   it("черновик не даёт охвата: пока ведомость не закрыта, доказательства нет", () => {
@@ -173,17 +259,43 @@ describe("briefingReminders", () => {
       ],
       today,
     });
-    expect(out.map((r) => r.key)).toEqual(["briefing-arbeitsschutz-never"]);
+    expect(own(out, "arbeitsschutz").map((r) => r.key)).toEqual(["briefing-arbeitsschutz-never"]);
   });
 
-  it("должность, по которой инструктажей не было, в напоминания не попадает — о ней говорит экран", () => {
+  it("своя должность, по которой инструктажей не было, в напоминания не попадает — о ней говорит экран", () => {
     const out = briefingReminders({
       staff: [employee({ id: "office-1", job_role: "office" })],
       briefings: [{ category: "arbeitsschutz", job_roles: ["driver"], status: "closed" }],
       coverage: [],
       today,
     });
-    expect(out).toEqual([]);
+    expect(own(out, "arbeitsschutz")).toEqual([]);
+  });
+
+  it("приёмная ведомость не делает свою тему общей для должности", () => {
+    const staff = [employee(), employee({ id: "e2" })];
+    const row = {
+      category: "ladungssicherung" as const,
+      job_roles: ["driver" as const],
+      status: "closed" as const,
+    };
+
+    // Ролевая ведомость по теме: тема спрашивается со всех водителей.
+    const asRole = briefingReminders({ staff, briefings: [row], coverage: [], today });
+    expect(own(asRole, "ladungssicherung").map((r) => r.key)).toEqual([
+      "briefing-ladungssicherung-never",
+    ]);
+
+    // Та же запись, заведённая на одного новичка, молчит: иначе инструктаж,
+    // проведённый одному человеку при приёме, внезапно потребовался бы со всей
+    // должности.
+    const asHire = briefingReminders({
+      staff,
+      briefings: [{ ...row, hire_employee_id: "e2" }],
+      coverage: [],
+      today,
+    });
+    expect(own(asHire, "ladungssicherung")).toEqual([]);
   });
 
   it("несовершеннолетний просрочен через полгода, а не через год", () => {
@@ -202,6 +314,6 @@ describe("briefingReminders", () => {
       ],
       today,
     });
-    expect(out.map((r) => r.key)).toEqual(["briefing-fahrer_uvv-overdue"]);
+    expect(own(out, "fahrer_uvv").map((r) => r.key)).toEqual(["briefing-fahrer_uvv-overdue"]);
   });
 });

@@ -36,6 +36,7 @@ export function BriefingCardActions({
   status,
   category,
   canEdit,
+  isHire = false,
   pendingCount,
   aliveCount,
   hasSignatures,
@@ -45,6 +46,12 @@ export function BriefingCardActions({
   status: BriefingStatus;
   category: BriefingCategory;
   canEdit: boolean;
+  /**
+   * Приёмная ведомость — на одного человека (155). Пересборка состава на ней
+   * запрещена действием, и кнопка, ведущая к отказу, — обещание, которого
+   * интерфейс не сдержит (правило этого файла).
+   */
+  isHire?: boolean;
   /** Живые строки ведомости (без отменённых подписей) — для шага закрытия. */
   aliveCount: number;
   pendingCount: number;
@@ -116,14 +123,16 @@ export function BriefingCardActions({
             <button type="button" className={btn} onClick={() => setClosing((v) => !v)}>
               {labels.close}
             </button>
-            <button
-              type="button"
-              className={btn}
-              disabled={pending}
-              onClick={() => run(() => recomposeParticipants({ briefingId }))}
-            >
-              {labels.recompose}
-            </button>
+            {!isHire && (
+              <button
+                type="button"
+                className={btn}
+                disabled={pending}
+                onClick={() => run(() => recomposeParticipants({ briefingId }))}
+              >
+                {labels.recompose}
+              </button>
+            )}
           </>
         )}
 

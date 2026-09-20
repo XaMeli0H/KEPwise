@@ -132,11 +132,14 @@ export default async function InspectionRecordPage({
                         })}
                       </ul>
                       {/* Ответственный за машину В ДЕНЬ ОБХОДА — не тот, кто внёс
-                          запись (он назван в заголовке), и не сегодняшний водитель:
-                          спрашивать про отсутствующую аптечку будут именно его. */}
+                          запись (он назван в заголовке строки), и не сегодняшний
+                          водитель: спрашивать про отсутствующую аптечку будут
+                          именно его. Подпись отдельная («Ответственный»), иначе два
+                          имени в одной карточке неразличимы. */}
                       {h.driverName && (
                         <p className="text-xs text-muted-foreground">
-                          <AppIcon name="user" className="inline size-3.5 -translate-y-px" /> {t(locale, "driver")}: {h.driverName}
+                          <AppIcon name="user" className="inline size-3.5 -translate-y-px" />{" "}
+                          {t(locale, "inspResponsible")}: {h.driverName}
                         </p>
                       )}
                       {h.odometer != null && (

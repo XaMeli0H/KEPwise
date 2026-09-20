@@ -28,6 +28,7 @@ const data = (over: Partial<NachweisData> = {}): NachweisData => ({
     instructor_name: "Ruslan Chirtoaca",
     instructor_role: "Geschäftsführer",
     job_roles: ["driver"],
+    hire_employee_id: null,
     material_name: "unterweisung-2026.pdf",
     delivery_mode: "praesenz",
     comprehension_checked: true,
@@ -103,8 +104,42 @@ describe("buildBriefingDocument", () => {
     expect(doc.summary.tiles[0].note).toBe("не та дата");
   });
 
+  it("без продолжительности строки в документе нет, а не «0 минут»", () => {
+    // Поля продолжительности в форме больше нет (156). Напечатать здесь число
+    // за человека — вписать в документ для надзора факт, которого никто не
+    // подтверждал; пустая строка честнее.
+    const doc = buildBriefingDocument(
+      data({ briefing: { ...data().briefing, duration_minutes: null } }),
+      "ru",
+    );
+    expect(doc.summary.facts.map((f) => f.label)).not.toContain("Продолжительность, минут");
+    // Дата остаётся: она и есть ответ на вопрос «когда провели».
+    expect(doc.summary.facts.map((f) => f.label)).toContain("Дата");
+  });
+
   it("действующая ведомость плашек на титуле не несёт", () => {
     expect(buildBriefingDocument(data(), "ru").summary.tiles).toEqual([]);
+  });
+
+  it("обычная ведомость объясняет охват должностями, приёмная — одним человеком", () => {
+    // Строка охвата — не украшение: она говорит проверяющему, по какому правилу
+    // список полон. У ведомости на одного новичка обычный текст («все, кто
+    // работал в эту дату с такими должностями») превращается в письменное
+    // утверждение, которое опровергается соседним документом той же фирмы.
+    const scopeOf = (doc: ReturnType<typeof buildBriefingDocument>) => {
+      const roster = doc.sections.find((s) => s.id === "roster")!;
+      const note = roster.blocks[0];
+      return note.kind === "note" ? note.text : "";
+    };
+
+    expect(scopeOf(buildBriefingDocument(data(), "ru"))).toContain("все, кто работал");
+
+    const hire = buildBriefingDocument(
+      data({ briefing: { ...data().briefing, hire_employee_id: "e1" } }),
+      "ru",
+    );
+    expect(scopeOf(hire)).toContain("при приёме на работу");
+    expect(scopeOf(hire)).not.toContain("все, кто работал");
   });
 
   it("подпись позже даты инструктажа помечается, иначе расхождение дат выглядит подделкой", () => {

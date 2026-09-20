@@ -56,10 +56,18 @@ export interface NachweisData {
     title: string;
     content_summary: string;
     briefing_date: string;
-    duration_minutes: number;
+    /** `null` — не указана: строки в документе тогда нет вовсе (миграция 156). */
+    duration_minutes: number | null;
     instructor_name: string;
     instructor_role: string;
     job_roles: JobRole[];
+    /**
+     * Приёмная ведомость — на одного человека (миграция 155). Меняет строку
+     * охвата: обычная утверждает, что в списке ВСЕ, кто работал в эту дату с
+     * такими должностями, и для ведомости на одного новичка это письменная
+     * неправда, опровергаемая соседним документом той же фирмы.
+     */
+    hire_employee_id: string | null;
     material_name: string | null;
     delivery_mode: BriefingDeliveryMode | null;
     comprehension_checked: boolean;
@@ -168,11 +176,18 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
     blocks: [
       {
         kind: "note",
-        text: tFormat(locale, "briefingNachweisScope", {
-          n: alive.length,
-          date: plainDate(b.briefing_date, locale),
-          roles,
-        }),
+        // Строка охвата объясняет проверяющему, по какому правилу список полон.
+        // У приёмной ведомости правило другое: она заведена на одного человека,
+        // и её должность стоит в записи только потому, что колонка обязательна.
+        text: b.hire_employee_id
+          ? tFormat(locale, "briefingNachweisScopeHire", {
+              date: plainDate(b.briefing_date, locale),
+            })
+          : tFormat(locale, "briefingNachweisScope", {
+              n: alive.length,
+              date: plainDate(b.briefing_date, locale),
+              roles,
+            }),
       },
       {
         kind: "table",
@@ -265,7 +280,12 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
           : [],
       facts: [
         { label: t(locale, "briefingFormDate"), value: plainDate(b.briefing_date, locale) },
-        { label: t(locale, "briefingFormDuration"), value: String(b.duration_minutes) },
+        // Продолжительность печатается, только если её кто-то указал. Подставить
+        // сюда число за человека — значит вписать в доказательный документ факт,
+        // которого никто не подтверждал.
+        ...(b.duration_minutes
+          ? [{ label: t(locale, "briefingFormDuration"), value: String(b.duration_minutes) }]
+          : []),
         { label: t(locale, "briefingFormRoles"), value: roles },
         {
           label: t(locale, "briefingFormInstructor"),

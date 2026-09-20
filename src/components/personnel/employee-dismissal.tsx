@@ -27,11 +27,14 @@ export function EmployeeDismissal({
   orgId,
   employeeId,
   defaultDate,
+  today,
 }: {
   orgId: string;
   employeeId: string;
   /** Уже заданная дата увольнения или сегодня в поясе фирмы. */
   defaultDate: string;
+  /** Сегодня в поясе ФИРМЫ: по нему видно, увольнение назначается или проводится. */
+  today: string;
 }) {
   const [open, setOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -58,7 +61,7 @@ export function EmployeeDismissal({
         {t("dismissEmployee")}
       </Button>
       {open && (
-        <DismissalStep orgId={orgId} employeeId={employeeId} defaultDate={defaultDate} onCancel={close} />
+        <DismissalStep orgId={orgId} employeeId={employeeId} defaultDate={defaultDate} today={today} onCancel={close} />
       )}
     </div>
   );
@@ -68,11 +71,13 @@ function DismissalStep({
   orgId,
   employeeId,
   defaultDate,
+  today,
   onCancel,
 }: {
   orgId: string;
   employeeId: string;
   defaultDate: string;
+  today: string;
   onCancel: () => void;
 }) {
   const { t, tError } = useI18n();
@@ -91,6 +96,11 @@ function DismissalStep({
 
   const uploading = upload.state === "uploading";
   const canSubmit = !!type && !!until && !uploading && !pending;
+  // Дата в будущем — в архив человек сегодня не уходит: он работает до
+  // последнего дня, а убирает его ночной проход. Кнопка, обещающая архив,
+  // обещала бы то, чего не произойдёт. Сравниваем с СЕГОДНЯ в поясе фирмы, а не
+  // с датой по умолчанию: та бывает уже заполненной, и тогда сравнение врёт.
+  const scheduled = until > today;
 
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -188,7 +198,7 @@ function DismissalStep({
           {t("cancel")}
         </Button>
         <Button type="submit" variant="danger" disabled={!canSubmit} loading={pending} className="flex-1">
-          {t("terminateEmployee")}
+          {t(scheduled ? "dismissSchedule" : "terminateEmployee")}
         </Button>
       </div>
     </form>

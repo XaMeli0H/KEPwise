@@ -5,6 +5,10 @@
 import type { BriefingCategory, BriefingParticipantStatus, BriefingStatus } from "@/types/database";
 
 export const BRIEFING_CATEGORY_KEY: Record<BriefingCategory, string> = {
+  // Обязательный годовой цикл (см. BRIEFING_PRESETS).
+  gesamtunterweisung: "briefingCatGesamtunterweisung",
+  gleichbehandlung: "briefingCatGleichbehandlung",
+  ausweispflicht: "briefingCatAusweispflicht",
   arbeitsschutz: "briefingCatArbeitsschutz",
   datenschutz: "briefingCatDatenschutz",
   fahrer_uvv: "briefingCatFahrerUvv",

@@ -7,8 +7,9 @@ import Link from "next/link";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
-import { LOCALES, resolveLocale, t, type Locale } from "@/lib/i18n/messages";
-import { getBriefing, getRoundList } from "@/lib/briefings/query";
+import { LOCALES, resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { todayIn } from "@/lib/i18n/datetime";
+import { getBriefing, getEmployeeBriefings, getRoundList } from "@/lib/briefings/query";
 import { RoundView, type RoundLabels, type RoundRow } from "@/components/briefings/round-view";
 import type { ConfirmSheetTexts } from "@/components/briefings/confirm-sheet";
 
@@ -44,6 +45,22 @@ export default async function BriefingRoundPage({ params }: { params: Promise<{ 
   // откажут, поэтому кнопок не показываем вовсе (интерфейс не обещает того,
   // чего не даст).
   const editable = briefing.status === "draft" && canEditModule(session, "compliance");
+
+  // Приёмный инструктаж — это четыре ведомости по одному человеку, а обход
+  // умеет вести только по людям ВНУТРИ одной. Без этой ссылки человек
+  // подписывал первую тему, возвращался в карточку и уходил, а три оставались
+  // черновиками — то есть непроведёнными.
+  const hireOpen =
+    briefing.hire_employee_id && briefing.status !== "draft"
+      ? (
+          await getEmployeeBriefings(
+            supabase,
+            orgId,
+            briefing.hire_employee_id,
+            todayIn(session.organization.timezone),
+          )
+        ).filter((r) => r.openBriefingId)
+      : [];
 
   const rows: RoundRow[] = roster.map((r) => ({
     id: r.id,
@@ -97,8 +114,26 @@ export default async function BriefingRoundPage({ params }: { params: Promise<{ 
         labels={labels}
       />
 
+      {hireOpen.length > 0 && (
+        <Link
+          href={`/compliance-management/briefings/${hireOpen[0].openBriefingId}/round`}
+          className="flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground"
+        >
+          {tFormat(locale, "briefingHireNext", { n: hireOpen.length })}
+        </Link>
+      )}
+
+      {/* Приёмный инструктаж ведут из карточки сотрудника — туда и возвращаем:
+          человек пришёл не из списка ведомостей, и «назад» в карточку ведомости
+          увело бы его из своего дела. Адрес берём из самой записи, а не из
+          параметра адресной строки: путь из пользовательского значения у нас
+          разрешён только через safeNextPath, и заводить его здесь незачем. */}
       <Link
-        href={`/compliance-management/briefings/${briefing.id}`}
+        href={
+          briefing.hire_employee_id
+            ? `/employees/${briefing.hire_employee_id}`
+            : `/compliance-management/briefings/${briefing.id}`
+        }
         className="block text-sm text-muted-foreground underline"
       >
         {t(locale, "back")}

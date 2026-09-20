@@ -52,11 +52,18 @@ export const JOB_ROLES: JobRole[] = [
   "other",
 ];
 
+/**
+ * Тема инструктажа. Первые четыре — обязательный годовой цикл фирмы
+ * (см. BRIEFING_PRESETS), остальные остаются для «своего» инструктажа и для
+ * ведомостей, созданных до миграции 154.
+ */
 export type BriefingCategory =
-  | "arbeitsschutz" | "datenschutz" | "fahrer_uvv"
+  | "gesamtunterweisung" | "datenschutz" | "gleichbehandlung" | "ausweispflicht"
+  | "arbeitsschutz" | "fahrer_uvv"
   | "ladungssicherung" | "brandschutz" | "gefahrstoffe";
 export const BRIEFING_CATEGORIES: BriefingCategory[] = [
-  "arbeitsschutz", "datenschutz", "fahrer_uvv", "ladungssicherung", "brandschutz", "gefahrstoffe",
+  "gesamtunterweisung", "datenschutz", "gleichbehandlung", "ausweispflicht",
+  "arbeitsschutz", "fahrer_uvv", "ladungssicherung", "brandschutz", "gefahrstoffe",
 ];
 export type BriefingStatus = "draft" | "closed" | "annulled";
 export type BriefingDeliveryMode = "praesenz" | "video_live" | "material_plus_gespraech";
@@ -74,10 +81,23 @@ export interface StaffBriefing {
   title: string;
   content_summary: string;
   briefing_date: string;
-  duration_minutes: number;
+  /**
+   * Продолжительность в минутах или `null`, если не указана (миграция 156).
+   * Поля в форме нет: остаётся дата — «когда провели». Подставлять число за
+   * человека нельзя, оно печатается в Nachweis как доказательство.
+   */
+  duration_minutes: number | null;
   instructor_name: string;
   instructor_role: string;
   job_roles: JobRole[];
+  /**
+   * Приёмный инструктаж: ведомость заведена на ОДНОГО сотрудника (миграция 155).
+   * `null` — обычная ведомость, состав которой считается по должностям. Признак
+   * неизменен после создания, и по нему такая запись не идёт в счёт охвата
+   * должностей: иначе один инструктаж одному новичку закрывал бы должность для
+   * всей фирмы и навязывал свою тему её сотрудникам.
+   */
+  hire_employee_id: string | null;
   material_path: string | null;
   material_name: string | null;
   delivery_mode: BriefingDeliveryMode | null;
