@@ -1,0 +1,362 @@
+"use client";
+
+// Обход со сбором подписей (§ 7.4 спека). Экран, который менеджер держит в
+// руке и передаёт из рук в руки: одна колонка, прогресс сверху, тык по
+// фамилии — лист подписи, «Готово» — сразу следующий неподписавший.
+//
+// По умолчанию показываются только те, кто ещё не отмечен: иначе на 47
+// человек менеджер листает уже подписанных и теряет место.
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import {
+  markParticipantAbsent,
+  markParticipantPaper,
+  reopenParticipant,
+  signParticipant,
+  voidParticipantSignature,
+} from "@/lib/actions/briefings";
+import { shrinkImageToDataUrl } from "@/lib/briefings/image-shrink";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { useI18n } from "@/lib/i18n/context";
+import type { Locale } from "@/lib/i18n/messages";
+import type { BriefingParticipantStatus } from "@/types/database";
+import { ConfirmSheet, type ConfirmSheetTexts } from "./confirm-sheet";
+
+export interface RoundRow {
+  id: string;
+  employee_name: string;
+  status: BriefingParticipantStatus;
+  absent_reason: string | null;
+}
+
+export interface RoundLabels {
+  onlyPending: string;
+  search: string;
+  /** «{done} из {total} подписали» — уже подставлено сервером как шаблон. */
+  progressTemplate: string;
+  markPaper: string;
+  markAbsent: string;
+  /** «Вернуть в список» — обратный путь у отметки отсутствия. */
+  reopen: string;
+  voidSignature: string;
+  reasonPlaceholder: string;
+  statusSigned: string;
+  statusPaper: string;
+  statusAbsent: string;
+  statusPending: string;
+  closed: string;
+  /** «Файл слишком большой» — показываем до отправки, см. PAPER_MAX_BYTES. */
+  scanTooLarge: string;
+}
+
+const PAPER_ACCEPT = "image/png,image/jpeg,application/pdf";
+
+/**
+ * Тот же потолок, что у разбора скана на сервере, но проверяем ДО отправки:
+ * тело server action ограничено 2 МБ, и фото с телефона на 10 МБ Next отвергает
+ * раньше, чем код доходит до понятного «файл слишком большой» — человек видел
+ * бы безликую «Ошибку» ровно в том случае, для которого текст и написан.
+ */
+const PAPER_MAX_BYTES = 2 * 1024 * 1024;
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+export function RoundView({
+  briefingId,
+  briefingTitle,
+  briefingDate,
+  instructorName,
+  rows,
+  editable,
+  locales,
+  sheetTexts,
+  labels,
+}: {
+  briefingId: string;
+  briefingTitle: string;
+  briefingDate: string;
+  instructorName: string;
+  rows: RoundRow[];
+  /** Закрытую ведомость не правят: кнопки не показываем вовсе. */
+  editable: boolean;
+  locales: Locale[];
+  sheetTexts: Record<Locale, ConfirmSheetTexts>;
+  labels: RoundLabels;
+}) {
+  const { tError } = useI18n();
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [onlyPending, setOnlyPending] = useState(true);
+  const [search, setSearch] = useState("");
+  const [signing, setSigning] = useState<RoundRow | null>(null);
+  const [reasonFor, setReasonFor] = useState<string | null>(null);
+  // Причина хранится ПО СТРОКЕ, а не одна на экран: с общим полем начатая
+  // отметка отсутствия теряется, стоит тронуть другую фамилию — на планшете в
+  // депо это происходит постоянно (проверено живьём 17.09).
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const reasonOf = (key: string) => reasons[key] ?? "";
+  const setReason = (key: string, value: string) =>
+    setReasons((prev) => ({ ...prev, [key]: value }));
+
+  const alive = useMemo(() => rows.filter((r) => r.status !== "voided"), [rows]);
+  const done = alive.filter((r) => r.status === "signed" || r.status === "paper").length;
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return alive.filter((r) => {
+      if (onlyPending && r.status !== "pending") return false;
+      if (q && !r.employee_name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [alive, onlyPending, search]);
+
+  /** Следующий неподписавший после только что отмеченного — обход не листают руками. */
+  function nextPending(afterId: string): RoundRow | null {
+    const pendingRows = alive.filter((r) => r.status === "pending" && r.id !== afterId);
+    return pendingRows[0] ?? null;
+  }
+
+  function run(fn: () => Promise<void>, afterId?: string) {
+    setError(null);
+    startTransition(async () => {
+      try {
+        await fn();
+        router.refresh();
+        if (afterId) setSigning(nextPending(afterId));
+      } catch (e) {
+        setError(tError(errorCode(e)));
+        setSigning(null);
+      }
+    });
+  }
+
+  function statusLabel(status: BriefingParticipantStatus): string {
+    if (status === "signed") return labels.statusSigned;
+    if (status === "paper") return labels.statusPaper;
+    if (status === "absent") return labels.statusAbsent;
+    return labels.statusPending;
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium tabular-nums">
+          {labels.progressTemplate.replace("{done}", String(done)).replace("{total}", String(alive.length))}
+        </p>
+        {!editable && <span className="text-xs text-muted-foreground">{labels.closed}</span>}
+      </div>
+
+      <div className="flex items-center gap-2">
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={labels.search}
+          className="min-h-10 flex-1 rounded-xl border border-border bg-background px-3 text-sm"
+        />
+        <button
+          type="button"
+          aria-pressed={onlyPending}
+          onClick={() => setOnlyPending((v) => !v)}
+          className={`min-h-10 shrink-0 rounded-xl border px-3 text-xs ${
+            onlyPending
+              ? "border-transparent bg-accent font-medium text-accent-foreground"
+              : "border-border text-muted-foreground"
+          }`}
+        >
+          {labels.onlyPending}
+        </button>
+      </div>
+
+      {error && <p className="text-sm text-danger">{error}</p>}
+
+      <div className="space-y-2">
+        {visible.map((row) => (
+          <div key={row.id} className="rounded-2xl bg-card p-3 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={!editable || pending || row.status !== "pending"}
+                onClick={() => setSigning(row)}
+                className="min-w-0 flex-1 text-left disabled:opacity-100"
+              >
+                <p className="truncate font-medium">{row.employee_name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {statusLabel(row.status)}
+                  {/* Причина — только у отсутствовавшего: у подписавшего позже
+                      она читалась бы как «Подписал · krank». */}
+                  {row.status === "absent" && row.absent_reason ? ` · ${row.absent_reason}` : ""}
+                </p>
+              </button>
+
+              {editable && row.status === "pending" && (
+                <div className="flex shrink-0 items-center gap-1">
+                  <label className="min-h-9 cursor-pointer rounded-lg border border-border px-2 py-1.5 text-xs text-muted-foreground">
+                    {labels.markPaper}
+                    <input
+                      type="file"
+                      accept={PAPER_ACCEPT}
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        // Фото с телефона — 5–30 МБ, в лимит server action оно не
+                        // влезет никогда. Поэтому снимок ужимаем прямо здесь, а не
+                        // просим человека посреди обхода переснимать лист мельче.
+                        // PDF сжать нельзя — его проверяем по размеру, как раньше.
+                        let dataUrl: string;
+                        if (file.type.startsWith("image/")) {
+                          try {
+                            dataUrl = await shrinkImageToDataUrl(file, PAPER_MAX_BYTES);
+                          } catch {
+                            setError(labels.scanTooLarge);
+                            return;
+                          }
+                        } else {
+                          if (file.size > PAPER_MAX_BYTES) {
+                            setError(labels.scanTooLarge);
+                            return;
+                          }
+                          dataUrl = await readAsDataUrl(file);
+                        }
+                        // Проверяем ещё и готовую строку: base64 больше файла
+                        // примерно на треть, поэтому фото на 1,6 МБ проходит
+                        // проверку по размеру файла, а тело запроса уже не
+                        // влезает в лимит server action — и человек снова видел
+                        // бы безликую «Ошибку» вместо понятного текста.
+                        if (dataUrl.length > PAPER_MAX_BYTES) {
+                          setError(labels.scanTooLarge);
+                          return;
+                        }
+                        // Без afterId: лист подписи открывается только после
+                        // подписи. Иначе после «бумаги» или «отсутствовал» на
+                        // планшете сам собой всплывает чужой лист, и подписать
+                        // его может кто угодно, кто держит устройство.
+                        run(() => markParticipantPaper({ briefingId, participantId: row.id, dataUrl }));
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setReasonFor(row.id)}
+                    className="min-h-9 rounded-lg border border-border px-2 text-xs text-muted-foreground"
+                  >
+                    {labels.markAbsent}
+                  </button>
+                </div>
+              )}
+
+              {/* Обратный путь у отметки отсутствия: человек пришёл позже, и его
+                  надо подписать. Без этой кнопки единственным выходом было
+                  аннулировать всю ведомость и собирать подписи заново. Причину
+                  действие стирает — иначе она оставалась в строке и печаталась
+                  в документе как «Подписал · krank». */}
+              {editable && row.status === "absent" && (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => run(() => reopenParticipant({ briefingId, participantId: row.id }))}
+                  className="min-h-9 shrink-0 rounded-lg border border-border px-2 text-xs text-muted-foreground"
+                >
+                  {labels.reopen}
+                </button>
+              )}
+
+              {editable && (row.status === "signed" || row.status === "paper") && (
+                <button
+                  type="button"
+                  onClick={() => setReasonFor(`void:${row.id}`)}
+                  className="min-h-9 shrink-0 rounded-lg border border-border px-2 text-xs text-muted-foreground"
+                >
+                  {labels.voidSignature}
+                </button>
+              )}
+            </div>
+
+            {reasonFor === row.id && (
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  value={reasonOf(row.id)}
+                  onChange={(e) => setReason(row.id, e.target.value)}
+                  placeholder={labels.reasonPlaceholder}
+                  className="min-h-9 flex-1 rounded-lg border border-border bg-background px-2 text-sm"
+                />
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() =>
+                    // Без afterId: после отметки отсутствия лист подписи не
+                    // открываем — подписывать некому, а всплывший лист на
+                    // планшете подпишет тот, кто держит устройство.
+                    run(() =>
+                      markParticipantAbsent({
+                        briefingId,
+                        participantId: row.id,
+                        reason: reasonOf(row.id).trim() || undefined,
+                      }).then(() => setReasonFor(null)),
+                    )
+                  }
+                  className="min-h-9 rounded-lg bg-accent px-3 text-xs font-medium text-accent-foreground"
+                >
+                  {labels.markAbsent}
+                </button>
+              </div>
+            )}
+
+            {reasonFor === `void:${row.id}` && (
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  value={reasonOf(`void:${row.id}`)}
+                  onChange={(e) => setReason(`void:${row.id}`, e.target.value)}
+                  placeholder={labels.reasonPlaceholder}
+                  className="min-h-9 flex-1 rounded-lg border border-border bg-background px-2 text-sm"
+                />
+                <button
+                  type="button"
+                  disabled={pending || !reasonOf(`void:${row.id}`).trim()}
+                  onClick={() =>
+                    run(() =>
+                      voidParticipantSignature({
+                        briefingId,
+                        participantId: row.id,
+                        reason: reasonOf(`void:${row.id}`).trim(),
+                      }).then(() => setReasonFor(null)),
+                    )
+                  }
+                  className="min-h-9 rounded-lg bg-danger px-3 text-xs font-medium text-white disabled:opacity-50"
+                >
+                  {labels.voidSignature}
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {signing && (
+        <ConfirmSheet
+          employeeName={signing.employee_name}
+          briefingTitle={briefingTitle}
+          briefingDate={briefingDate}
+          instructorName={instructorName}
+          locales={locales}
+          texts={sheetTexts}
+          onClose={() => setSigning(null)}
+          onSign={(dataUrl, locale) => {
+            const id = signing.id;
+            setSigning(null);
+            run(() => signParticipant({ briefingId, participantId: id, dataUrl, locale }), id);
+          }}
+        />
+      )}
+    </div>
+  );
+}

@@ -3,9 +3,11 @@
 import { createClient } from "@/lib/supabase/server";
 import { getReminders, visibleReminders, type Reminder, type RoutingMember } from "./query";
 import { getResponsibilities } from "@/lib/responsibilities/query";
+import { applyDismissals } from "./dismiss";
+import { todayIn } from "@/lib/i18n/datetime";
 
 type SessionLike = {
-  organization: { id: string } | null;
+  organization: { id: string; timezone?: string | null } | null;
   membership?: { id: string } | null;
   isPlatformAdmin: boolean;
 };
@@ -24,7 +26,8 @@ export async function routedReminders(
   // Участники нужны маршрутизации целиком: у ответственного без права на модуль
   // напоминание надо вернуть владельцу (visibleReminders). Одним запросом вместо
   // двух — владелец находится в этом же списке.
-  const [allReminders, responsibilities, { data: memberRows }, { data: factors }] =
+  const today = todayIn(session.organization.timezone);
+  const [allReminders, responsibilities, { data: memberRows }, { data: factors }, { data: hidden }] =
     await Promise.all([
       getReminders(orgId),
       getResponsibilities(orgId),
@@ -33,6 +36,11 @@ export async function routedReminders(
         .select("id, is_owner, is_active, module_access")
         .eq("organization_id", orgId),
       supabase.auth.mfa.listFactors(),
+      // Свои отметки «скрыто»: RLS отдаёт только их, живые отбираем по дате.
+      supabase
+        .from("reminder_dismissals")
+        .select("reminder_key, expires_on")
+        .gte("expires_on", today),
     ]);
   const members: RoutingMember[] = (memberRows ?? []).map((m) => ({
     id: m.id as string,
@@ -42,7 +50,7 @@ export async function routedReminders(
   }));
   const ownerRow = members.find((m) => m.is_owner) ?? null;
 
-  const reminders = session.isPlatformAdmin
+  const routed = session.isPlatformAdmin
     ? allReminders
     : visibleReminders(allReminders, {
         responsibilities,
@@ -50,6 +58,7 @@ export async function routedReminders(
         ownerMemberId: ownerRow?.id ?? null,
         members,
       });
+  const reminders = applyDismissals(routed, hidden ?? [], today);
   const has2fa = (factors?.totp ?? []).some((f) => f.status === "verified");
   // Депо без ответственных: всё уходит владельцу, и админ депо видит пустую
   // страницу без объяснения — страница показывает подсказку.

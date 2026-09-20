@@ -76,4 +76,48 @@ describe("explainDbError — почему так нельзя", () => {
   it("простой «forbidden» функции — это нет прав на раздел", () => {
     expect(explainDbError({ code: "42501", message: "forbidden" })).toBe("errNoRightsHere");
   });
+
+  it("гонка на стражах инструктажа (153) объясняется своим кодом, а не общим 23514/42501", () => {
+    expect(explainDbError({ code: "23514", message: "briefing_participants_pending" })).toBe(
+      "briefingParticipantsPending",
+    );
+    expect(explainDbError({ code: "23514", message: "briefing_proof_incomplete" })).toBe(
+      "briefingProofIncomplete",
+    );
+    expect(explainDbError({ code: "23514", message: "briefing_oral_required" })).toBe(
+      "briefingOralRequired",
+    );
+    expect(explainDbError({ code: "23514", message: "briefing_no_participants" })).toBe(
+      "briefingNoParticipants",
+    );
+    expect(explainDbError({ code: "42501", message: "briefing_signature_immutable" })).toBe(
+      "briefingSignatureImmutable",
+    );
+    // «Закрытую не правят» — своя причина, а не «нет прав здесь» (правка после
+    // ревью 17.09). Маскировка врала человеку, у которого право ЕСТЬ: он шёл к
+    // администратору за доступом вместо того, чтобы аннулировать запись и
+    // создать новую. Текст кода как раз это и предлагает.
+    expect(explainDbError({ code: "42501", message: "briefing_closed_immutable" })).toBe(
+      "briefingClosedImmutable",
+    );
+    expect(explainDbError({ code: "23514", message: "briefing_org_mismatch" })).toBe(
+      "errNoRightsHere",
+    );
+  });
+
+  it("сбой Storage без pg-кода различает «уже есть» и настоящий сбой сервиса", () => {
+    // StorageApiError (upload с upsert:false на занятый путь) — нет `code`,
+    // только `status`/`statusCode` HTTP-ответа.
+    expect(explainDbError({ message: "The resource already exists", statusCode: "409" })).toBe(
+      "errAlreadyExists",
+    );
+    expect(explainDbError({ message: "Duplicate", statusCode: "Duplicate", status: 400 })).toBe(
+      "errAlreadyExists",
+    );
+    expect(explainDbError({ message: "resource already exists" })).toBe("errAlreadyExists");
+    // Настоящий сбой (500, сеть) — не должен притвориться дублем.
+    expect(explainDbError({ message: "internal server error", statusCode: "500", status: 500 })).toBe(
+      "errSaveFailed",
+    );
+  });
 });

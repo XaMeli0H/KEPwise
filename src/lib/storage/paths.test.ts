@@ -33,6 +33,7 @@ describe("STORAGE_BUCKETS", () => {
       "documents",
       "invoices",
       "imports",
+      "signatures",
     ]);
   });
 });

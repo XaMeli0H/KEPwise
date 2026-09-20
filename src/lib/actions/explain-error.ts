@@ -27,12 +27,34 @@ const RAISED: [string, string][] = [
   ["forbidden_org_settings", "errNoRightsHere"],
   ["forbidden_depot_settings", "errNoRightsHere"],
   ["forbidden_consent", "errConsentMemberOnly"],
+  // Стражи инструктажа (153). Приложение проверяет то же самое ДО отправки
+  // (canClose/явные гарды в briefings.ts) — сюда попадает только гонка
+  // (два человека закрывают/подписывают одновременно), и текст обязан
+  // совпасть с тем, что уже объяснил интерфейс, а не откатиться к общему
+  // "не сошлись даты" через код 23514.
+  ["briefing_signature_immutable", "briefingSignatureImmutable"],
+  ["briefing_participants_pending", "briefingParticipantsPending"],
+  ["briefing_proof_incomplete", "briefingProofIncomplete"],
+  ["briefing_oral_required", "briefingOralRequired"],
+  ["briefing_no_participants", "briefingNoParticipants"],
+  ["briefing_org_mismatch", "errNoRightsHere"],
+  // «Закрытую не правят» — своя причина, а не «нет прав здесь»: человек с
+  // правом решит, что у него отобрали доступ, и пойдёт к администратору вместо
+  // того, чтобы аннулировать запись и создать новую.
+  ["briefing_closed_immutable", "briefingClosedImmutable"],
 ];
 
 /** Ответ базы в том виде, в каком его отдаёт supabase-js. */
 export interface DbFailure {
   code?: string | null;
   message?: string | null;
+  // Ошибки Storage (StorageApiError из @supabase/storage-js) не несут pg
+  // `code` вообще — только `statusCode`/`status` HTTP-ответа. Без этого поля
+  // ЛЮБОЙ сбой Storage (дубль пути, реальный сбой сервиса, сеть) молча
+  // схлопывался в общее "не сохранилось": человек не мог понять, стоит ли
+  // пробовать снова.
+  statusCode?: string | number | null;
+  status?: number | null;
 }
 
 /**
@@ -51,6 +73,20 @@ export function explainDbError(error: DbFailure, fallback = "errSaveFailed"): st
   // политики, поэтому узнаём их по тексту и раньше.
   for (const [raised, key] of RAISED) {
     if (text === raised || text.startsWith(`${raised} `) || text.includes(`"${raised}"`)) return key;
+  }
+
+  // Storage (upload с upsert:false на путь, где файл уже есть) — HTTP 409 /
+  // statusCode "Duplicate", без pg-кода. Отличаем от настоящего сбоя сервиса
+  // (500, сеть): "уже есть" — понятная причина, а не "что-то сломалось".
+  const statusCode = String(error.statusCode ?? "");
+  if (
+    error.status === 409 ||
+    statusCode === "409" ||
+    statusCode.toLowerCase() === "duplicate" ||
+    text.includes("already exists") ||
+    text.includes("resource already exists")
+  ) {
+    return "errAlreadyExists";
   }
 
   // Проверка условия: даты, отрицательные числа, недопустимые сочетания. Самая

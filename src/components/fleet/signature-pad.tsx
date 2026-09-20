@@ -25,10 +25,19 @@ interface SignaturePadProps {
   /** Уже сохранённая подпись (data URL) — рисуется при монтировании. */
   value: string | null
   onChange: (dataUrl: string | null) => void
+  /**
+   * Подписи кнопок на языке ТОГО, КТО ПОДПИСЫВАЕТ, а не смотрящего.
+   * По умолчанию берутся из локали сессии — так работают акты передачи, где
+   * подписывают в языке компании. У годового инструктажа иначе: обход идёт в
+   * локали менеджера, а подписывает румын или турок, и § 12 ArbSchG требует
+   * понятности — поэтому лист подтверждения передаёт свои тексты.
+   */
+  labels?: { clear: string; save: string }
 }
 
-export function SignaturePad({ value, onChange }: SignaturePadProps) {
+export function SignaturePad({ value, onChange, labels }: SignaturePadProps) {
   const { t } = useI18n()
+  const clearLabel = labels?.clear ?? t('dmgClearSignature')
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drawingRef = useRef(false)
   const inkedRef = useRef(false)
@@ -155,11 +164,12 @@ export function SignaturePad({ value, onChange }: SignaturePadProps) {
           className="rounded-lg px-2 py-1 text-xs"
           style={{ backgroundColor: '#f0f1f4', color: '#5b6472' }}
         >
-          {t('dmgClearSignature')}
+          {clearLabel}
         </button>
       </div>
       {expanded && (
         <FullscreenSignature
+          labels={labels}
           onDone={(dataUrl) => {
             setExpanded(false)
             if (dataUrl) {
@@ -182,9 +192,12 @@ export function SignaturePad({ value, onChange }: SignaturePadProps) {
 const CONTROLS_H = 52
 
 function FullscreenSignature({
+  labels,
   onDone,
   onCancel,
 }: {
+  /** Подписи на языке подписывающего; без них — локаль сессии (акты передачи). */
+  labels?: { clear: string; save: string }
   onDone: (dataUrl: string | null) => void
   onCancel: () => void
 }) {
@@ -291,7 +304,7 @@ function FullscreenSignature({
               className="rounded-lg px-3 py-1.5 text-sm"
               style={{ backgroundColor: '#f0f1f4', color: '#5b6472' }}
             >
-              {t('dmgClearSignature')}
+              {labels?.clear ?? t('dmgClearSignature')}
             </button>
             <button
               type="button"
@@ -299,7 +312,7 @@ function FullscreenSignature({
               className="rounded-lg px-4 py-1.5 text-sm font-semibold text-white"
               style={{ backgroundColor: '#2563eb' }}
             >
-              {t('save')} ✓
+              {labels?.save ?? t('save')} ✓
             </button>
           </div>
         </div>

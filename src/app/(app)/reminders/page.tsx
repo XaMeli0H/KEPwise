@@ -4,6 +4,8 @@ import { getSessionContext, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { type Reminder, type ReminderCategory } from "@/lib/reminders/query";
 import { routedReminders } from "@/lib/reminders/personal";
+import { isDismissible } from "@/lib/reminders/dismiss";
+import { DismissButton } from "@/components/reminders/dismiss-button";
 import { getDoneVehicleTasks } from "@/lib/vehicle-tasks/query";
 import type { Locale } from "@/lib/i18n/messages";
 
@@ -41,9 +43,14 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "remCatInsurance");
     case "onboarding":
       return t(l, "remCatOnboarding");
+    case "briefing":
+      return t(l, "remCatBriefing");
   }
 }
 
+// Строка напоминания. Крестик — только у информационных строк (дни рождения):
+// они приходят всем, и человеку нужно убрать их у себя, не трогая у остальных.
+// То, что требует действия, крестиком не прячется — см. isDismissible.
 function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
   // Для обхода — локализованный отсчёт «через N дней» / «Просрочен» вместо даты.
   const sub =
@@ -55,32 +62,32 @@ function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
         ? t(locale, "dmgIncompleteBadge")
         : r.detail;
   return (
-    <Link
-      href={r.href}
-      className="flex items-center justify-between rounded-2xl bg-card p-4 shadow-sm"
-    >
-      <div className="flex items-center gap-3">
-        <span
-          className={`size-2 shrink-0 rounded-full ${
-            r.severity === "red" ? "bg-danger" : "bg-warning"
-          }`}
-        />
-        <div>
-          <p className="font-medium">{r.title}</p>
-          <p className="text-xs text-muted-foreground">
-            {categoryLabel(r.category, locale)}
-            {sub ? ` · ${sub}` : ""}
-          </p>
+    <div className="flex items-center gap-1 rounded-2xl bg-card p-4 shadow-sm">
+      <Link href={r.href} className="flex min-w-0 flex-1 items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className={`size-2 shrink-0 rounded-full ${
+              r.severity === "red" ? "bg-danger" : "bg-warning"
+            }`}
+          />
+          <div className="min-w-0">
+            <p className="font-medium">{r.title}</p>
+            <p className="text-xs text-muted-foreground">
+              {categoryLabel(r.category, locale)}
+              {sub ? ` · ${sub}` : ""}
+            </p>
+          </div>
         </div>
-      </div>
-      {r.category === "security" ? (
-        <span className="shrink-0 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground">
-          {t(locale, "twoFaSetup")}
-        </span>
-      ) : (
-        <span className="text-muted-foreground">›</span>
-      )}
-    </Link>
+        {r.category === "security" ? (
+          <span className="shrink-0 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground">
+            {t(locale, "twoFaSetup")}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">›</span>
+        )}
+      </Link>
+      {isDismissible(r) && <DismissButton reminderKey={r.key} label={t(locale, "remHide")} />}
+    </div>
   );
 }
 

@@ -1,0 +1,108 @@
+// Обход со сбором подписей (§ 7.4 спека). Страница только читает ведомость и
+// собирает тексты листа подтверждения на всех шести языках: подписывает
+// человек, чей язык не обязан совпадать с языком менеджера, а выбор языка
+// делается уже в браузере, на самом листе.
+import { notFound, redirect } from "next/navigation";
+import Link from "next/link";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { homePath } from "@/lib/auth/home";
+import { createClient } from "@/lib/supabase/server";
+import { LOCALES, resolveLocale, t, type Locale } from "@/lib/i18n/messages";
+import { getBriefing, getRoundList } from "@/lib/briefings/query";
+import { RoundView, type RoundLabels, type RoundRow } from "@/components/briefings/round-view";
+import type { ConfirmSheetTexts } from "@/components/briefings/confirm-sheet";
+
+function sheetTextsFor(locale: Locale): ConfirmSheetTexts {
+  return {
+    sentence: t(locale, "briefingConfirmSentence"),
+    byLabel: t(locale, "briefingConfirmBy"),
+    langLabel: t(locale, "briefingConfirmLang"),
+    done: t(locale, "briefingConfirmDone"),
+    clear: t(locale, "clear"),
+    cancel: t(locale, "cancel"),
+  };
+}
+
+export default async function BriefingRoundPage({ params }: { params: Promise<{ id: string }> }) {
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+  if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) {
+    redirect(homePath(session));
+  }
+  const { id } = await params;
+  const locale = resolveLocale(session.profile?.locale);
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+
+  const [briefing, roster] = await Promise.all([
+    getBriefing(supabase, orgId, id),
+    getRoundList(supabase, orgId, id),
+  ]);
+  if (!briefing) notFound();
+
+  // Закрытую и аннулированную ведомость не правят — стражи базы всё равно
+  // откажут, поэтому кнопок не показываем вовсе (интерфейс не обещает того,
+  // чего не даст).
+  const editable = briefing.status === "draft" && canEditModule(session, "compliance");
+
+  const rows: RoundRow[] = roster.map((r) => ({
+    id: r.id,
+    employee_name: r.employee_name,
+    status: r.status,
+    absent_reason: r.absent_reason,
+  }));
+
+  const labels: RoundLabels = {
+    onlyPending: t(locale, "briefingRoundOnlyPending"),
+    search: t(locale, "briefingRoundSearch"),
+    progressTemplate: t(locale, "briefingSignedOf"),
+    markPaper: t(locale, "briefingMarkPaper"),
+    markAbsent: t(locale, "briefingMarkAbsent"),
+    reopen: t(locale, "briefingRoundReopen"),
+    voidSignature: t(locale, "briefingSignAgain"),
+    reasonPlaceholder: t(locale, "briefingReasonPlaceholder"),
+    statusSigned: t(locale, "briefingStatusSigned"),
+    statusPaper: t(locale, "briefingStatusPaper"),
+    statusAbsent: t(locale, "briefingStatusAbsent"),
+    statusPending: t(locale, "briefingStatusPending"),
+    closed: t(locale, "briefingStatusClosed"),
+    scanTooLarge: t(locale, "briefingScanTooLarge"),
+  };
+
+  // Язык менеджера первым: чаще всего подписывают на нём, остальные — рядом.
+  const locales: Locale[] = [locale, ...LOCALES.filter((l) => l !== locale)];
+  const sheetTexts = Object.fromEntries(LOCALES.map((l) => [l, sheetTextsFor(l)])) as Record<
+    Locale,
+    ConfirmSheetTexts
+  >;
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-xl font-semibold">{t(locale, "briefingRoundTitle")}</h1>
+        <p className="text-sm text-muted-foreground">
+          {briefing.title} · <span className="tabular-nums">{briefing.briefing_date}</span>
+        </p>
+      </div>
+
+      <RoundView
+        briefingId={briefing.id}
+        briefingTitle={briefing.title}
+        briefingDate={briefing.briefing_date}
+        instructorName={briefing.instructor_name}
+        rows={rows}
+        editable={editable}
+        locales={locales}
+        sheetTexts={sheetTexts}
+        labels={labels}
+      />
+
+      <Link
+        href={`/compliance-management/briefings/${briefing.id}`}
+        className="block text-sm text-muted-foreground underline"
+      >
+        {t(locale, "back")}
+      </Link>
+    </div>
+  );
+}

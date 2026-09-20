@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "@/lib/i18n/context";
 
 // Мини-диалог «Причина доступа»: обязательный текст → onConfirm(reason).
@@ -33,7 +34,9 @@ function DialogBody({
 }) {
   const { t } = useI18n();
   const [reason, setReason] = useState(defaultReason);
-  return (
+  // Портал в body: карточка организации (org-row) в теме «стекло» — containing
+  // block для fixed, диалог иначе сжимался в неё же.
+  return createPortal(
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4"
       onClick={onClose}
@@ -82,6 +85,7 @@ function DialogBody({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
