@@ -448,24 +448,37 @@ export async function archiveEmployee(input: {
   if (readError) throw new ActionError(explainDbError(readError));
 
   const terminationType = isTerminationType(input.termination_type) ? input.termination_type : null;
+  // В поясе фирмы: UTC до двух ночи по Берлину показывает вчера, и в кадровой
+  // карточке появлялась дата увольнения задним числом.
+  const today = todayIn(session.organization!.timezone);
   // Дата увольнения питает расчёт среднегодовой численности PQ-KEP — фиксируем
   // при архивации, но не затираем уже заполненную вручную дату.
-  const employedUntil: string =
-    input.employed_until ??
-    current?.employed_until ??
-    // В поясе фирмы: UTC до двух ночи по Берлину показывает вчера, и в
-    // кадровой карточке появлялась дата увольнения задним числом.
-    todayIn(session.organization!.timezone);
+  const employedUntil: string = input.employed_until ?? current?.employed_until ?? today;
+
+  // УВОЛЬНЕНИЕ С БУДУЩЕЙ ДАТОЙ НЕ АРХИВИРУЕТ СЕЙЧАС (решение владельца 20.09).
+  // Человек работает до своего последнего дня: он ездит, возит тур и заправляется,
+  // поэтому ни `archived_at`, ни освобождение машины, тура и карты здесь не
+  // происходят — иначе у работающего отбирают инструмент, а тур остаётся без
+  // ответственного. Записываем только решение: основание, дату и скан. В архив
+  // человек уйдёт сам, ночью после даты, — `sweepDueDismissals`.
+  const scheduled = terminationType !== null && employedUntil > today;
+
+  // Назначенное увольнение меняет ТОЛЬКО решение — основание и дату. Архивные
+  // колонки остаются пустыми, поэтому человек по-прежнему в штате: он попадает в
+  // списки, его можно ставить на туры до даты ухода, и отпуск ему считается.
+  const patch = scheduled
+    ? { termination_type: terminationType, employed_until: employedUntil }
+    : {
+        archived_at: new Date().toISOString(),
+        archived_by: session.userId,
+        archive_reason: input.reason ?? null,
+        termination_type: terminationType,
+        employed_until: employedUntil,
+      };
 
   const { data: archivedRows, error } = await supabase
     .from("employees")
-    .update({
-      archived_at: new Date().toISOString(),
-      archived_by: session.userId,
-      archive_reason: input.reason ?? null,
-      termination_type: terminationType,
-      employed_until: employedUntil,
-    })
+    .update(patch)
     .eq("id", input.id)
     .eq("organization_id", orgId)
     .select("id");
@@ -480,15 +493,20 @@ export async function archiveEmployee(input: {
   // Сервисным клиентом: право на архив этого человека проверено выше, а машины,
   // туры и карты закрыты политиками fleet/fuel, которых у кадровика может не быть
   // (прогон 14.09b, C). Адресность держит сама функция — см. её шапку.
-  const released = await releaseEmployeeHoldings(
-    createAdminClient(),
-    orgId,
-    input.id,
-    session.userId,
-    todayIn(session.organization!.timezone),
-    t(resolveLocale(session.profile?.locale), "cardReturnedOnArchive"),
-    session.organization!.timezone,
-  );
+  // При назначенном увольнении не освобождаем НИЧЕГО: человек работает до своей
+  // даты, и снять с него машину сегодня — значит оставить тур без ответственного
+  // на две недели вперёд. Технику заберёт ночная задача в день архива.
+  const released = scheduled
+    ? null
+    : await releaseEmployeeHoldings(
+        createAdminClient(),
+        orgId,
+        input.id,
+        session.userId,
+        today,
+        t(resolveLocale(session.profile?.locale), "cardReturnedOnArchive"),
+        session.organization!.timezone,
+      );
 
   // Скан — после архива: увольнение уже проведено, поэтому ошибку вставки не
   // бросаем, а возвращаем флагом — карточка попросит добавить скан вручную.
@@ -510,12 +528,21 @@ export async function archiveEmployee(input: {
     actorId: session.userId,
     entityType: "employee",
     entityId: input.id,
-    action: "archived",
+    // Разные события: «уволен» и «увольнение назначено» — это разные решения, и в
+    // журнале они не должны выглядеть одинаково. По дате ухода видно, когда
+    // назначенное станет архивом, а ночная задача допишет своё событие.
+    action: scheduled ? "dismissal_scheduled" : "archived",
     // Счётчики — только реально изменённые строки; `failed` — что осталось за
     // человеком, чтобы журнал не рапортовал возврат, которого не было.
     payload: {
       reason: input.reason ?? null,
-      released,
+      employed_until: employedUntil,
+      // Дата ДО увольнения: у срочника в этом поле стоит конец договора, и отмена
+      // назначенного увольнения обязана вернуть его, а не обнулить — иначе
+      // среднегодовая численность начнёт считать человека работающим бессрочно.
+      employed_until_before: current?.employed_until ?? null,
+      termination_type: terminationType,
+      ...(released ? { released } : {}),
       ...(input.document_path
         ? { dismissal_document: { path: input.document_path, saved: documentSaved, document_id: documentId } }
         : {}),
@@ -526,7 +553,72 @@ export async function archiveEmployee(input: {
   revalidatePath(`/employees/${input.id}`);
   // Архив уже стоит — не бросаем, а возвращаем, что не освободилось: экран
   // должен сказать человеку, что машину или карту надо снять вручную.
-  return { notReleased: released.failed, documentSaved };
+  // `scheduled` карточке важнее всего: она НЕ стала архивной, и форма не должна
+  // делать вид, что дело закрыто.
+  return { scheduled, notReleased: released?.failed ?? [], documentSaved };
+}
+
+/**
+ * Отмена НАЗНАЧЕННОГО увольнения: человек просто остаётся в штате.
+ *
+ * Отдельное действие, а не «восстановление»: восстанавливать нечего — архива нет,
+ * машина, тур и карта и так за человеком. Стирается ровно решение: основание и
+ * дата ухода. Без этого кнопки кадровик оказывался в тупике — «Уволить» карточка
+ * показывает, пока нет архива, «Восстановить» — только когда архив есть, и
+ * назначенное увольнение проваливалось между ними.
+ *
+ * Скан увольнения остаётся в документах сотрудника: файл загрузил человек, и
+ * молча уносить его мы не вправе — он удалит его сам, если тот больше не нужен.
+ *
+ * Работает только ДО наступления даты. После неё ночная задача уже перевела
+ * человека в архив, и обратный путь там другой — `restoreEmployee`.
+ */
+export async function cancelScheduledDismissal(input: { id: string }) {
+  const session = await requirePersonnelAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+
+  // Дата, которая стояла в поле ДО увольнения: у срочника это конец договора, и
+  // обнулять его нельзя — расчёт среднегодовой численности сочтёт человека
+  // работающим бессрочно, а восстановить будет нечем, кроме памяти кадровика.
+  // Событие назначения хранит прежнее значение, поэтому спрашиваем журнал.
+  const { data: scheduled } = await supabase
+    .from("audit_log")
+    .select("payload")
+    .eq("organization_id", orgId)
+    .eq("entity_type", "employee")
+    .eq("entity_id", input.id)
+    .eq("action", "dismissal_scheduled")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const restoredUntil =
+    ((scheduled as { payload?: { employed_until_before?: string | null } } | null)?.payload
+      ?.employed_until_before) ?? null;
+
+  const { data, error } = await supabase
+    .from("employees")
+    .update({ termination_type: null, employed_until: restoredUntil })
+    .eq("id", input.id)
+    .eq("organization_id", orgId)
+    // Архивного не трогаем: там отмена называется восстановлением и делает другое.
+    .is("archived_at", null)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  // Ноль строк без ошибки — либо политика отказала, либо человек ушёл в архив
+  // этой ночью, пока карточка была открыта. Оба случая человеку объясняет экран.
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "employee",
+    entityId: input.id,
+    action: "dismissal_cancelled",
+  });
+  await trackAction(session, "cancelScheduledDismissal", "ok");
+  revalidatePath("/employees");
+  revalidatePath(`/employees/${input.id}`);
 }
 
 export async function restoreEmployee(input: { id: string }) {

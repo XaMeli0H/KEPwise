@@ -10,6 +10,8 @@ import { getOpenVehicleDamageMarks, getOpenVehicleDamageMarksForReport } from "@
 import { isValidMark } from "@/lib/fleet/damage-marks";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
+import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
+import { todayIn } from "@/lib/i18n/datetime";
 import { explainDbError } from "@/lib/actions/explain-error";
 import { ActionError } from "@/lib/actions/action-error";
 import { photoDataUrls } from "@/lib/report/photo-data-urls";
@@ -335,27 +337,27 @@ async function createHandoverLeg(
     return { error: e instanceof ActionError ? e.digest : "error" };
   }
 
-  const { error: odoError } = await supabase.from("vehicle_odometer_entries").insert({
-    organization_id: p.orgId,
-    vehicle_id: p.vehicleId,
-    odometer: Math.round(p.leg.odometerKm),
-    recorded_by: p.createdBy,
-    source: "handover",
-    comment: "",
-  });
-  if (odoError) {
-    await rollback();
-    return { error: odoError.message };
-  }
-  const { data: odoRows, error: odoUpdateError } = await supabase
-    .from("vehicles")
-    .update({ current_odometer: Math.round(p.leg.odometerKm) })
-    .eq("id", p.vehicleId)
-    .eq("organization_id", p.orgId)
+  // Показание из акта — точка журнала. `update vehicles.current_odometer` отсюда
+  // убран: счётчик держит триггер 157 по живым точкам и только вверх. Ручная
+  // правка спорила с ним — передача машины с показанием ниже уже записанного
+  // (обход одометра прошёл позже) роняла пробег назад, и `km_until_service`
+  // вместе с напоминанием о ТО прыгали без видимой причины.
+  // `.select("id")`: отказ RLS на insert — ноль строк без ошибки, и без проверки
+  // акт подписывался бы с показанием, которого в журнале нет.
+  const { data: odoRows, error: odoError } = await supabase
+    .from("vehicle_odometer_entries")
+    .insert({
+      organization_id: p.orgId,
+      vehicle_id: p.vehicleId,
+      odometer: Math.round(p.leg.odometerKm),
+      recorded_by: p.createdBy,
+      source: "handover",
+      comment: "",
+    })
     .select("id");
-  if (odoUpdateError || !odoRows?.length) {
+  if (odoError || !odoRows?.length) {
     await rollback();
-    return { error: odoUpdateError?.message ?? "odometer_update_failed" };
+    return { error: odoError?.message ?? "odometer_entry_failed" };
   }
 
   const newMarks = p.leg.newMarks ?? [];
@@ -590,6 +592,11 @@ export async function replaceDriverVehicle(
       vehicleIds: [targetVehicle.id, currentVehicle?.id, archivedVehicleId],
     },
   });
+  // Закрепления сменились СЕЙЧАС (`vehicleAt` матчит по интервалу assigned_at/released_at) —
+  // резолюция меняется только для заправок с сегодняшней датой, прошлые не тронуты.
+  await recomputeFindingsQuietly(orgId, session.organization.timezone, "handover", {
+    halves: halvesForDates([todayIn(session.organization.timezone)]),
+  });
 
   {
     const locale = resolveLocale(session.profile?.locale);
@@ -751,6 +758,11 @@ export async function handOverVehicle(
   // провал только в лог.
   await recomputeQuietly(orgId, session.organization.timezone, "handover", {
     scope: { employeeIds: [employeeId], vehicleIds: [vehicle.id] },
+  });
+  // Та же граница интервала, что у замены выше: выдача/возврат меняет резолюцию только
+  // для заправок с сегодняшней датой и позже.
+  await recomputeFindingsQuietly(orgId, session.organization.timezone, "handover", {
+    halves: halvesForDates([todayIn(session.organization.timezone)]),
   });
 
   {

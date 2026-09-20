@@ -215,6 +215,14 @@ export default async function VehicleDetailPage({
     ...(v.vin ? [{ label: "VIN", value: v.vin }] : []),
     ...(v.vehicle_class ? [{ label: t(locale, "vehicleClass"), value: v.vehicle_class }] : []),
     ...(v.tank_liters ? [{ label: t(locale, "tankLiters"), value: `${v.tank_liters} l` }] : []),
+    // Свой бак у электро и AdBlue-бак у дизеля (157) — рядом с топливным, тем же
+    // правилом видимости, что и в форме редактирования.
+    ...(v.fuel_type === "electric" && v.battery_kwh
+      ? [{ label: t(locale, "batteryKwh"), value: `${v.battery_kwh} kWh` }]
+      : []),
+    ...(v.fuel_type === "diesel" && v.adblue_tank_liters
+      ? [{ label: t(locale, "adblueTankLiters"), value: `${v.adblue_tank_liters} l` }]
+      : []),
     ...(firstRegistration ? [{ label: t(locale, "firstRegistration"), value: firstRegistration }] : []),
     ...(v.service_interval_km
       ? [{ label: t(locale, "serviceInterval"), value: `${v.service_interval_km.toLocaleString(locale)} km` }]

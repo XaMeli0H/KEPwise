@@ -42,7 +42,7 @@ export async function exportRows(
         await supabase
           .from("employees")
           .select(
-            "id, full_name, first_name, last_name, employee_code, phone, address, birth_date, employed_since, internship_started_on, employment_type, job_role, is_flex, licence_categories, licence_country, vacation_days_per_year, vacation_prorated, tax_id, social_security_number, health_insurance, iban, children_count, notes",
+            "id, full_name, first_name, last_name, employee_code, phone, address, birth_date, employed_since, internship_started_on, employment_type, job_role, is_flex, route_type, extra_km, licence_categories, licence_country, vacation_days_per_year, vacation_prorated, tax_id, social_security_number, health_insurance, iban, children_count, notes",
           )
           .eq("organization_id", orgId)
           .is("archived_at", null)
@@ -57,7 +57,7 @@ export async function exportRows(
         await supabase
           .from("vehicles")
           .select(
-            "id, plate_number, make, model, trim, year, vin, tank_liters, vehicle_class, fuel_type, current_odometer, last_service_odometer, service_interval_km, avg_fuel_consumption, status, assigned_employee_id, postal_code, has_fire_extinguisher, has_cargo_net, has_blaue_mappe, has_warning_triangle, has_first_aid_kit, has_hand_truck, has_safety_shoes, has_safety_vest",
+            "id, plate_number, make, model, trim, year, vin, tank_liters, adblue_tank_liters, battery_kwh, vehicle_class, fuel_type, current_odometer, last_service_odometer, service_interval_km, avg_fuel_consumption, avg_kwh_consumption, avg_adblue_consumption, status, assigned_employee_id, postal_code, has_fire_extinguisher, has_cargo_net, has_blaue_mappe, has_warning_triangle, has_first_aid_kit, has_hand_truck, has_safety_shoes, has_safety_vest",
           )
           .eq("organization_id", orgId)
           .eq("is_archived", false)
@@ -106,6 +106,10 @@ export async function exportRows(
         job_role: e.job_role,
         tour_number: tourByEmployee.get(e.id),
         is_flex: e.is_flex ? "true" : null,
+        // Маршрут и километры вне тура (159). Ноль asRow не выбрасывает — это
+        // значение, а не пустота, и в файл он обязан попасть нулём.
+        route_type: e.route_type,
+        extra_km: e.extra_km,
         licence_categories: formatLicenceCategories(e.licence_categories ?? []),
         licence_country: e.licence_country,
         vehicle_ref: plateByEmployee.get(e.id),
@@ -188,12 +192,16 @@ export async function exportRows(
         year: v.year,
         vin: v.vin,
         tank_liters: v.tank_liters,
+        adblue_tank_liters: v.adblue_tank_liters,
+        battery_kwh: v.battery_kwh,
         vehicle_class: v.vehicle_class,
         fuel_type: v.fuel_type,
         current_odometer: v.current_odometer,
         last_service_odometer: v.last_service_odometer,
         service_interval_km: v.service_interval_km,
         avg_fuel_consumption: v.avg_fuel_consumption,
+        avg_kwh_consumption: v.avg_kwh_consumption,
+        avg_adblue_consumption: v.avg_adblue_consumption,
         status: v.status,
         driver_ref: v.assigned_employee_id ? nameById.get(v.assigned_employee_id) : null,
         tour_number: v.assigned_employee_id ? tourByEmployee.get(v.assigned_employee_id) : null,

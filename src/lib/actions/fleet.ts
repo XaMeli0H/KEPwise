@@ -8,6 +8,7 @@ import { getSessionContext, canEditModule, isAdmin } from "@/lib/auth/session";
 import { resolvePostalZone } from "@/lib/fleet/geozone";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
+import { insertOdometerPoint, needsOdometerPoint } from "@/lib/fleet/odometer-point";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
 import { explainDbError } from "./explain-error";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
@@ -48,6 +49,11 @@ export type VehicleFormInput = {
   status: VehicleStatus;
   fuel_type: VehicleFuelType;
   avg_fuel_consumption?: number | null;
+  /** Ёмкости и нормы по продуктам (157) — электро и AdBlue меряются не дизелем. */
+  adblue_tank_liters?: number | null;
+  battery_kwh?: number | null;
+  avg_kwh_consumption?: number | null;
+  avg_adblue_consumption?: number | null;
   assigned_employee_id?: string | null;
   /** Выбранный существующий тур; null — снять тур. */
   tour_id?: string | null;
@@ -237,6 +243,24 @@ export async function createVehicle(
       { tz: session.organization!.timezone },
     );
   }
+  // Пробег из формы заводим точкой журнала. Колонку в insert оставляем: строка
+  // новая, живых точек у неё ещё нет, и число совпадёт с тем, что поставит
+  // триггер 157. Зато если точка не запишется, километраж не потеряется — а
+  // человек об отказе всё равно узнает (ok: false ниже), как о любой другой
+  // неудачной записи этого действия.
+  if (needsOdometerPoint(input.current_odometer)) {
+    const pointError = await insertOdometerPoint(supabase, {
+      orgId: session.organization!.id,
+      vehicleId: data.id,
+      odometer: input.current_odometer,
+      recordedBy: session.userId,
+      source: "manual",
+    });
+    if (pointError) {
+      await trackAction(session, "createVehicle", errorResult("odometer_point"));
+      return { ok: false, id: data.id, error: pointError };
+    }
+  }
   await trackAction(session, "createVehicle", "ok");
   revalidatePath("/fleet");
   return { ok: true, id: data.id };
@@ -277,7 +301,31 @@ export async function updateVehicle(
   delete cols.tour_id;
   delete cols.gls_tour_number;
   delete cols.assigned_employee_id;
+  // Пробег колонкой отсюда больше не пишется: `current_odometer` — производная
+  // от журнала (триггер 157). Голая правка колонки была невидима истории машины,
+  // обходу одометра и расчёту расхода, а первое же аннулирование чужой точки
+  // этой машины стирало её пересчётом по живым точкам.
+  delete cols.current_odometer;
   const tourCols = await resolveTourColumns(supabase, session.organization!.id, input);
+
+  // Точку пишем ДО остальных колонок: отказ на ней не оставит машину наполовину
+  // сохранённой — человек повторит отправку формы целиком.
+  const { data: before } = await supabase
+    .from("vehicles")
+    .select("current_odometer")
+    .eq("id", id)
+    .eq("organization_id", session.organization!.id)
+    .maybeSingle();
+  if (needsOdometerPoint(input.current_odometer, (before?.current_odometer as number | undefined) ?? null)) {
+    const pointError = await insertOdometerPoint(supabase, {
+      orgId: session.organization!.id,
+      vehicleId: id,
+      odometer: input.current_odometer,
+      recordedBy: session.userId,
+      source: "manual",
+    });
+    if (pointError) return { ok: false, error: pointError };
+  }
 
   const { error } = await supabase
     .from("vehicles")
@@ -300,25 +348,19 @@ export async function recordOdometer(
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  const { error: entryError } = await supabase
-    .from("vehicle_odometer_entries")
-    .insert({
-      organization_id: orgId,
-      vehicle_id: vehicleId,
-      odometer,
-      recorded_by: session.userId,
-      comment,
-    });
-
-  if (entryError) throw new Error(entryError.message);
-
-  const { error: vehicleError } = await supabase
-    .from("vehicles")
-    .update({ current_odometer: odometer })
-    .eq("id", vehicleId)
-    .eq("organization_id", orgId);
-
-  if (vehicleError) throw new Error(vehicleError.message);
+  // `update vehicles.current_odometer` отсюда убран: счётчик поднимает триггер
+  // 157 по живым точкам, и только вверх. Ручная правка спорила с ним — вводом
+  // за прошлый месяц она тянула пробег назад, и `km_until_service` вместе с
+  // напоминанием о ТО прыгали без видимой причины.
+  const pointError = await insertOdometerPoint(supabase, {
+    orgId,
+    vehicleId,
+    odometer,
+    recordedBy: session.userId,
+    source: "manual",
+    comment,
+  });
+  if (pointError) throw new Error(pointError);
 
   await trackAction(session, "recordOdometer", "ok");
   revalidatePath("/fleet");

@@ -109,6 +109,8 @@ export default async function SchedulingPage({
   const empList = rows.map((e) => ({
     id: e.id,
     full_name: e.full_name,
+    // Дата ухода — для предупреждения «отпуск выходит за увольнение».
+    employedUntil: e.employed_until,
     remaining: remainingVacation(
       e.vacation_days_per_year,
       leavesByEmployee.get(e.id) ?? [],

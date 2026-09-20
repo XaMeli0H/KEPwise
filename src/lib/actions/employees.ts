@@ -12,9 +12,29 @@ import { parseNumber } from "@/lib/import/values";
 import { todayIn } from "@/lib/i18n/datetime";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { trackAction } from "@/lib/activity/track-server";
+import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 
 /** Отпуск считается целыми днями — колонка integer. */
 const roundOrNull = (n: number | null) => (n == null ? null : Math.round(n));
+
+/**
+ * Маршрут водителя (159): круг через депо или дорога сразу домой. Список
+ * закрытый — в базе стоит check, поэтому чужое значение здесь превращаем в
+ * «не задано», а не отдаём в запрос: иначе вся карточка не сохранится с сырым
+ * текстом ограничения.
+ */
+const ROUTE_TYPES = ["via_depot", "direct_home"] as const;
+export type RouteType = (typeof ROUTE_TYPES)[number];
+const routeTypeOrNull = (v: unknown): RouteType | null =>
+  ROUTE_TYPES.includes(v as RouteType) ? (v as RouteType) : null;
+
+/**
+ * Километры вне тура: 0..500 (ограничение той же миграции). Ноль — законное
+ * значение («сверх тура не езжу»), пусто — «ещё не заполнили»: разные вещи, и
+ * по первому считается ожидаемый пробег.
+ */
+const extraKmOrNull = (n: number | null | undefined): number | null =>
+  n == null || !Number.isFinite(n) ? null : Math.min(500, Math.max(0, Math.round(n)));
 
 async function requireEmployeeAccess() {
   const session = await getSessionContext();
@@ -102,6 +122,10 @@ export async function addEmployeeFormAction(
       )
     : 0;
   const jobRole = String(formData.get("job_role") ?? "driver") as JobRole;
+  // Маршрут заводят сразу или позже — оба поля необязательные. Пустое поле
+  // километров это «не заполнили», а «0» — ноль километров вне тура.
+  const routeType = routeTypeOrNull(String(formData.get("route_type") ?? "").trim());
+  const extraKmRaw = String(formData.get("extra_km") ?? "").trim();
   if (!fullName) return { error: "addFailed" };
   // Кадровые номера проверяем и на сервере: браузерная проверка снимается
   // отключённым JS или подделанным запросом.
@@ -121,6 +145,8 @@ export async function addEmployeeFormAction(
     internship_started_on: internshipStartedOn || null,
     notes: String(formData.get("notes") ?? "").trim(),
     vacation_days_per_year: vacationRaw ? roundOrNull(parseNumber(vacationRaw)) : null,
+    route_type: routeType,
+    extra_km: extraKmRaw ? extraKmOrNull(parseNumber(extraKmRaw)) : null,
     vacation_prorated: prorated,
     vacation_days_adjustment: newAdjustment,
     // Поправка — только на этот год (129): в январе она не переезжает.
@@ -157,6 +183,10 @@ export async function setEmployeeDetails(input: {
   personal_ids?: PersonalIds;
   /** FLEX-водитель («универсальный»): ездит по разным турам со своей машиной. */
   is_flex?: boolean;
+  /** Маршрут водителя (159): через депо или сразу домой; null — не задан. */
+  route_type?: RouteType | null;
+  /** Километры вне тура (дом↔депо). Ноль — значение, null — «не заполнено». */
+  extra_km?: number | null;
   job_role?: JobRole;
   /** Категории прав. Приходят как есть — чистим здесь, см. ниже. */
   licence_categories?: string[];
@@ -195,6 +225,11 @@ export async function setEmployeeDetails(input: {
   // который в «Команде и правах» закрыт админским гардом с 2FA.
   if (input.personal_ids !== undefined) Object.assign(patch, pickPersonalIds(input.personal_ids));
   if (input.is_flex !== undefined) patch.is_flex = input.is_flex;
+  // Действие зовут и мимо формы: значение вне списка — «не задано», а не отказ
+  // всей карточке; километры приводим к разрешённому диапазону тем же образом,
+  // что и число детей.
+  if (input.route_type !== undefined) patch.route_type = routeTypeOrNull(input.route_type);
+  if (input.extra_km !== undefined) patch.extra_km = extraKmOrNull(input.extra_km);
   if (input.job_role !== undefined && JOB_ROLES.includes(input.job_role)) {
     patch.job_role = input.job_role;
   }
@@ -223,12 +258,41 @@ export async function setEmployeeDetails(input: {
     patch.vacation_days_adjustment = input.vacation_days_adjustment;
   if (input.vacation_adjustment_year !== undefined)
     patch.vacation_adjustment_year = input.vacation_adjustment_year;
+  // Маршрут и километры вне тура — числа ожидаемого пробега аудита топлива (§ 5.7,
+  // решение 44). Прежние значения читаем ДО записи: карточку сохраняют по десять раз на
+  // дню, а пересчёт находок перебирает выписку половины — гонять его из-за правки
+  // телефона нельзя. Сравнение идёт по патчу, а не по входу: в базу уезжает уже
+  // приведённое значение (чужой `route_type` становится «не задан»).
+  const touchesRoute = input.route_type !== undefined || input.extra_km !== undefined;
+  let before: { route_type: string | null; extra_km: number | null } | null = null;
+  if (touchesRoute) {
+    const { data } = await supabase
+      .from("employees")
+      .select("route_type, extra_km")
+      .eq("id", input.employee_id)
+      .eq("organization_id", session.organization!.id)
+      .maybeSingle();
+    before = data ?? null;
+  }
   const { error } = await supabase
     .from("employees")
     .update(patch)
     .eq("id", input.employee_id)
     .eq("organization_id", session.organization!.id);
   if (error) throw new Error(error.message);
+  if (
+    before &&
+    ((patch.route_type !== undefined && patch.route_type !== before.route_type) ||
+      (patch.extra_km !== undefined && patch.extra_km !== before.extra_km))
+  ) {
+    // Служебным ключом и ПОСЛЕ гарда: карточка открыта правам `fleet` и `hr`, а `fuel` у
+    // кадровика может не быть вовсе — его сессией пересчёт обновил бы ноль строк без
+    // единой ошибки. Половины — текущая и предыдущая: дальше K не считается (решение 45).
+    const tz = session.organization!.timezone;
+    await recomputeFindingsQuietly(session.organization!.id, tz, "employees: route", {
+      halves: currentAndPreviousHalves(todayIn(tz)),
+    });
+  }
   revalidatePath(`/employees/${input.employee_id}`);
   revalidatePath("/employees");
 }

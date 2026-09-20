@@ -82,6 +82,18 @@ describe("template sheets", () => {
     }
   });
 
+  it("offers exactly the two routes the database allows", () => {
+    // Список закрытый (миграция 159, решение 49): всё, что не эти два значения
+    // и не их подписи, обязано отбиваться замечанием к ячейке, а не уезжать в
+    // базу — там стоит check, и строка упала бы сырым текстом ограничения.
+    const route = templateSheet("employees")!.columns.find((c) => c.key === "route_type")!;
+    expect(route.options).toEqual([
+      { value: "via_depot", labelKey: "empRouteViaDepot" },
+      { value: "direct_home", labelKey: "empRouteDirectHome" },
+    ]);
+    expect(route.accepts).toBeUndefined();
+  });
+
   it("offers yes and no for the checkbox columns", () => {
     expect(BOOL_OPTIONS.map((o) => o.value)).toEqual(["true", "false"]);
   });

@@ -3,10 +3,19 @@ import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { driverOfVehicleOnDay, type AssignmentSpan } from "@/lib/fleet/driver-at";
+import { todayIn } from "@/lib/i18n/datetime";
+import { localToUtcIso } from "@/lib/fuel-audit/normalize";
+import { addDays } from "@/lib/fuel-audit/period";
 import type { VehicleInspection } from "@/types/database";
 import { isInspectionDue, nextInspectionDue, INSPECTION_INTERVAL_MONTHS } from "./calc";
 
-export type VehicleInspectionRow = VehicleInspection & { authorName: string };
+/**
+ * Запись истории обходов. Два человека, и это разные роли: `authorName` внёс
+ * запись, `driverName` отвечал за машину в тот день (`null` — журнал закреплений
+ * на эту дату молчит, и выдумывать имя не станем).
+ */
+export type VehicleInspectionRow = VehicleInspection & { authorName: string; driverName: string | null };
 
 export type InspectionRow = {
   vehicleId: string;
@@ -29,9 +38,12 @@ function daysBetween(from: string, to: string): number {
 }
 
 /** По одному ряду на активное авто: последний осмотр + признак «нужен обход». */
-export async function getInspectionOverview(orgId: string): Promise<InspectionRow[]> {
+export async function getInspectionOverview(orgId: string, tz?: string | null): Promise<InspectionRow[]> {
   const supabase = await createClient();
-  const today = new Date().toISOString().slice(0, 10);
+  // Пояс фирмы, а не UTC: до двух ночи по Берлину UTC показывает вчера, и чип
+  // «Нужен обход» со счётчиком на плитке считались бы по вчерашнему дню. Раньше
+  // это была строка в списке, теперь — отдельный фильтр и число наверху.
+  const today = todayIn(tz);
 
   const [{ data: vehicles }, { data: inspections }, { data: employees }, { data: org }] =
     await Promise.all([
@@ -91,20 +103,116 @@ export async function getInspectionOverview(orgId: string): Promise<InspectionRo
   });
 }
 
-/** История осмотров одного авто (новые сверху). */
+/**
+ * История осмотров одного авто (новые сверху).
+ *
+ * У записи ДВА человека, и путать их нельзя. `authorName` — кто внёс обход в
+ * программу (бывает механик или координатор за водителя). `driverName` — кто
+ * отвечал за машину В ДЕНЬ ОБХОДА: именно его спрашивают, почему в машине не было
+ * аптечки. Текущее закрепление тут не годится — у обхода полугодовой давности оно
+ * назвало бы человека, который тогда на этой машине не ездил.
+ *
+ * Правило совпадения — общее с аудитом топлива (`driverOfVehicleOnDay`), чтобы два
+ * экрана не назвали за одну дату разных людей. Сутки режутся в поясе ФИРМЫ: обход,
+ * записанный вечером, в UTC уехал бы в соседние сутки и попал на чужую смену.
+ */
 export async function getVehicleInspections(
   orgId: string,
   vehicleId: string,
+  /** Пояс организации — им режутся сутки обхода. */
+  tz: string,
 ): Promise<VehicleInspectionRow[]> {
   const supabase = await createClient();
-  const { data } = await readAll((from, to) =>
+  // Одной волной, не ступенями: текущее закрепление нужно лишь как запасной ответ
+  // для машины, заведённой раньше журнала, и ради него нельзя задерживать экран.
+  const [{ data }, { data: assignments }, { data: vehicle }] = await Promise.all([
+    readAll((from, to) =>
       supabase.from("vehicle_inspections")
-    .select("*")
-    .eq("organization_id", orgId)
-    .eq("vehicle_id", vehicleId)
-    .order("inspected_on", { ascending: false }).range(from, to),
-    );
+        .select("*")
+        .eq("organization_id", orgId)
+        .eq("vehicle_id", vehicleId)
+        .order("inspected_on", { ascending: false }).range(from, to),
+    ),
+    readAll((from, to) =>
+      supabase
+        .from("vehicle_assignments")
+        .select("employee_id, assigned_at, released_at, start_known")
+        .eq("organization_id", orgId)
+        .eq("vehicle_id", vehicleId)
+        .order("id")
+        .range(from, to),
+    ),
+    supabase
+      .from("vehicles")
+      .select("assigned_employee_id")
+      .eq("id", vehicleId)
+      .eq("organization_id", orgId)
+      .maybeSingle(),
+  ]);
+  const currentDriverId = (vehicle as { assigned_employee_id: string | null } | null)?.assigned_employee_id ?? null;
   const rows = (data as VehicleInspection[]) ?? [];
+  const spans: AssignmentSpan[] = (
+    (assignments as
+      | { employee_id: string; assigned_at: string; released_at: string | null; start_known: boolean }[]
+      | null) ?? []
+  ).map((a) => ({
+    employeeId: a.employee_id,
+    assignedAt: a.assigned_at,
+    releasedAt: a.released_at,
+    startKnown: a.start_known,
+  }));
+
+  /**
+   * Последнее закрепление, начавшееся ДО конца этого дня.
+   *
+   * Запасной ответ для обходов (решение владельца 19.09): журнал за ту дату
+   * молчит — называем того, кто числился за машиной до неё, а не пустоту.
+   * История обходов печатается в досье машины, и «никто» там читается хуже, чем
+   * последний известный человек.
+   *
+   * Только для обходов. В аудите топлива то же самое было бы враньём: там от
+   * имени водителя зависит, кому предъявляют перерасход, и подставлять соседа
+   * по журналу нельзя — поэтому общее правило `driverOfVehicleOnDay` остаётся
+   * строгим, а мягкость живёт здесь.
+   */
+  const lastKnownBefore = (inspectedOn: string): string | null => {
+    const dayEnd = Date.parse(localToUtcIso(`${addDays(inspectedOn, 1)}T00:00`, tz));
+    let best: { at: number; employeeId: string } | null = null;
+    for (const s of spans) {
+      const at = Date.parse(s.assignedAt);
+      if (!(at < dayEnd)) continue;
+      // При равных датах — меньший идентификатор: два прогона на одних данных
+      // обязаны назвать одного человека.
+      if (!best || at > best.at || (at === best.at && s.employeeId < best.employeeId)) {
+        best = { at, employeeId: s.employeeId };
+      }
+    }
+    return best?.employeeId ?? null;
+  };
+
+  const driverIdOf = (inspectedOn: string): string | null =>
+    driverOfVehicleOnDay(
+      spans,
+      localToUtcIso(`${inspectedOn}T00:00`, tz),
+      localToUtcIso(`${addDays(inspectedOn, 1)}T00:00`, tz),
+      currentDriverId,
+    ) ?? lastKnownBefore(inspectedOn);
+
+  // Имена берём одним запросом на всю историю: у машины за годы сменится
+  // несколько водителей, и запрос на запись превратил бы экран в лестницу.
+  const driverIds = [...new Set(rows.map((r) => driverIdOf(r.inspected_on)).filter((id): id is string => !!id))];
+  const { data: employees } = driverIds.length
+    ? await supabase.from("employees").select("id, full_name").eq("organization_id", orgId).in("id", driverIds)
+    : { data: [] as { id: string; full_name: string }[] };
+  const nameById = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
+
   const authors = await authorNames(supabase, rows.map((r) => r.inspected_by));
-  return rows.map((r) => ({ ...r, authorName: authors.get(r.inspected_by ?? "") ?? "" }));
+  return rows.map((r) => {
+    const driverId = driverIdOf(r.inspected_on);
+    return {
+      ...r,
+      authorName: authors.get(r.inspected_by ?? "") ?? "",
+      driverName: driverId ? nameById.get(driverId) ?? null : null,
+    };
+  });
 }

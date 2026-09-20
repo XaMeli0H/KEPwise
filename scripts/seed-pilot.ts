@@ -928,6 +928,13 @@ async function main() {
             organization_id: orgId,
             tour_number: n,
             zone: i % 2 === 0 ? "Berlin" : "Brandenburg",
+            // Норма круга депо→район→депо (159). Без неё правило K не считает день
+            // вовсе, и аудит после сброса базы пишет «отклонений нет» там, где
+            // правда — «считать нечем»: на экране эти два состояния выглядят
+            // одинаково. Последние два тура ОСТАЮТСЯ без нормы намеренно — «норму
+            // ещё не завели» обязано быть видно на живых данных, иначе блок
+            // «почему перепробега не видно» никто ни разу не откроет с данными.
+            km_norm: i < tourNumbers.length - 2 ? 120 + (i % 4) * 20 : null,
           })),
         )
         .select("id, tour_number");
@@ -1068,6 +1075,60 @@ async function main() {
       const { error: planErr } = await supabase.from("tour_plan_entries").insert(rows);
       if (planErr) throw planErr;
       console.log("Tourenplanung: Stammfahrer für", stammCount, "Touren, 3 FLEX, 1 Krankmeldung, 4 Planzeilen");
+    }
+  }
+
+  // ── Маршрут водителя и километры вне тура (159) ───────────────────────────
+  //
+  // Вторая половина чисел правила K: норма тура знает круг депо→район→депо, а чем
+  // человек до района добирается — нет. `via_depot` — утром в депо за машиной,
+  // `direct_home` — машина ночует у водителя, и километров вне тура у него заметно
+  // больше. Без этих полей ожидание не считается ни по одному дню, а вкладка «Тип
+  // маршрута» в аналитике показывает один столбик «Не задано».
+  //
+  // Заполняем БОЛЬШИНСТВУ, но не всем: трое последних остаются пустыми («ещё не
+  // заполнили» — законное состояние, день в расчёт не идёт), а одному ставим
+  // ЧЕСТНЫЙ НОЛЬ — «сверх тура не езжу». Ноль и пусто в этой колонке значат разное
+  // (решение 49), и увидеть разницу можно только на данных.
+  {
+    const { count: routed } = await supabase
+      .from("employees")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .not("route_type", "is", null);
+
+    if (!routed) {
+      const { data: routeDrivers } = await supabase
+        .from("employees")
+        .select("id, employee_code")
+        .eq("organization_id", orgId)
+        .eq("job_role", "driver")
+        .is("archived_at", null)
+        // IMP01 — голый сотрудник, его не трогаем НИКОГДА: пустые состояния живут
+        // на нём (docs/testing-policy.md).
+        .neq("employee_code", "IMP01")
+        .order("employee_code");
+      const drivers = routeDrivers ?? [];
+      const filled = drivers.slice(0, Math.max(0, drivers.length - 3));
+      for (const [i, e] of filled.entries()) {
+        // Каждый третий возит машину домой: у него поправка больше (дорога до
+        // района из дома), у остальных — скромная (заезд в депо и на заправку).
+        const directHome = i % 3 === 2;
+        const { error: routeErr } = await supabase
+          .from("employees")
+          .update({
+            route_type: directHome ? "direct_home" : "via_depot",
+            extra_km: i === 1 ? 0 : directHome ? 34 + (i % 3) * 8 : 8 + (i % 4) * 4,
+          })
+          .eq("id", e.id);
+        if (routeErr) throw routeErr;
+      }
+      if (filled.length) {
+        console.log(
+          "Route types for", filled.length, "drivers;",
+          drivers.length - filled.length, "left empty on purpose (+ IMP01)",
+        );
+      }
     }
   }
 
@@ -1708,6 +1769,457 @@ async function main() {
     }
   }
 
+  // ── Обход одометра, ёмкости и нормы по продуктам (157) ───────────────────
+  //
+  // Зачем в сиде: расход машины считается по ИНТЕРВАЛАМ между точками одометра, а
+  // точек после сброса базы не было вовсе — ни одного интервала, ни одного расхода,
+  // и аудиту нечего находить. Без этого блока фазы 2 и 3 после `npm run db:reset`
+  // выглядят пустыми, будто не работают.
+  //
+  // Две точки за прошедшие месяцы плюс точка текущего месяца «сейчас» (обход законно
+  // пишется и до конца месяца, решение 30): так последний интервал накрывает заправки
+  // из выписки выше — они лежат в последних двух неделях, и без третьей точки остались
+  // бы «после последнего показания», то есть без расхода.
+  //
+  // И ГЛАВНОЕ — часть машин остаётся ГОЛОЙ намеренно: без второй точки, без нормы и
+  // без бака. Богатый сид прячет пустые состояния: ровно так пустой список «Договор…»
+  // доехал до прода (docs/testing-policy.md). Экран обязан показывать «расход ещё не
+  // считается, потому что…» на живых данных, а не только в теории.
+  {
+    const { count: odoCount } = await supabase
+      .from("vehicle_odometer_entries")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+
+    const { data: odoOwner } = await supabase
+      .from("organization_members")
+      .select("user_id")
+      .eq("organization_id", orgId)
+      .eq("is_owner", true)
+      .maybeSingle();
+    const odoBy = odoOwner?.user_id as string | undefined;
+
+    const { data: roundVehicles } = await supabase
+      .from("vehicles")
+      .select("id, plate_number, fuel_type, current_odometer")
+      .eq("organization_id", orgId)
+      .eq("is_archived", false)
+      .order("fleet_number")
+      .limit(200);
+
+    // Голые: две последние машины списка и машина из импорта (B-IMP 0001). Первой
+    // дадим ОДНУ точку (есть показание, но интервала нет), второй и импортной — ни
+    // одной: это два разных пустых состояния, и на экране они пишутся по-разному.
+    // Выбор стоит ВЫШЕ проверки на пустоту журнала: голыми они обязаны остаться и
+    // тогда, когда точки уже засеяны, иначе базовый сид машин (он ставит норму всем
+    // подряд) молча вернул бы им норму и спрятал «норма не задана».
+    const tail = (roundVehicles ?? []).slice(-2);
+    const singlePoint = tail[0];
+    const noPoints = new Set<string>([
+      tail[1]?.id as string,
+      ...(roundVehicles ?? []).filter((v) => v.plate_number === "B-IMP 0001").map((v) => v.id as string),
+    ].filter(Boolean));
+    const bare = new Set<string>([...noPoints, singlePoint?.id as string].filter(Boolean));
+
+    if (!odoCount && odoBy && roundVehicles && roundVehicles.length >= 6) {
+      // Машина, по которой уже есть заправки из выписки: ей дадим тесную норму, чтобы
+      // расход по интервалу лёг ВЫШЕ нормы с допуском и у аудита была живая находка,
+      // а не пустой экран «отклонений нет».
+      const { data: txVehicles } = await supabase
+        .from("fuel_transactions")
+        .select("vehicle_id")
+        .eq("organization_id", orgId)
+        .not("vehicle_id", "is", null)
+        .limit(50);
+      const overspender = (txVehicles ?? []).map((r) => r.vehicle_id as string)[0] ?? null;
+
+      // Последний день месяца, 23:59 по Берлину. Пояс демонстрационный (как у заправок
+      // выше): важно, чтобы точка стояла концом своего месяца, а не серединой суток UTC.
+      const monthEnd = (back: number) => {
+        const now = new Date();
+        const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back + 1, 0));
+        const mm = String(last.getUTCMonth() + 1).padStart(2, "0");
+        const dd = String(last.getUTCDate()).padStart(2, "0");
+        return new Date(`${last.getUTCFullYear()}-${mm}-${dd}T23:59:00+02:00`).toISOString();
+      };
+      const nowIso = new Date().toISOString();
+
+      const points: Record<string, unknown>[] = [];
+      const normUpdates: { id: string; patch: Record<string, unknown> }[] = [];
+
+      roundVehicles.forEach((v, i) => {
+        const id = v.id as string;
+        if (noPoints.has(id)) return; // ни одной точки — и ни нормы, ни бака
+        const odo = Math.max((v.current_odometer as number) ?? 0, 60000);
+        const electric = v.fuel_type === "electric";
+
+        if (singlePoint && id === (singlePoint.id as string)) {
+          // Одна точка: показание есть, интервала нет — «нужна вторая точка».
+          points.push({
+            organization_id: orgId, vehicle_id: id, odometer: odo,
+            recorded_at: monthEnd(1), recorded_by: odoBy, comment: "", source: "monthly_round",
+          });
+          return;
+        }
+
+        // Пробег за месяц — разный у машин, чтобы расход не был одинаковым у всего
+        // парка: от 1500 до 2600 км, детерминированно по позиции в списке.
+        const kmPrev = 1500 + (i % 6) * 220;
+        const kmThis = 1400 + ((i + 3) % 6) * 200;
+        points.push(
+          {
+            organization_id: orgId, vehicle_id: id, odometer: Math.max(0, odo - kmThis - kmPrev),
+            recorded_at: monthEnd(2), recorded_by: odoBy, comment: "", source: "monthly_round",
+          },
+          {
+            organization_id: orgId, vehicle_id: id, odometer: Math.max(0, odo - kmThis),
+            recorded_at: monthEnd(1), recorded_by: odoBy, comment: "", source: "monthly_round",
+          },
+          {
+            organization_id: orgId, vehicle_id: id, odometer: odo,
+            recorded_at: nowIso, recorded_by: odoBy, comment: "", source: "monthly_round",
+          },
+        );
+
+        // Ёмкости и нормы по продуктам (решения 1 и 28). Голым машинам НЕ ставим —
+        // именно на них видно «бак не задан» и «норма не задана».
+        const patch: Record<string, unknown> = electric
+          ? { battery_kwh: 60 + (i % 3) * 15, avg_kwh_consumption: 22 + (i % 4) }
+          : { tank_liters: 70 + (i % 3) * 10 };
+        // AdBlue есть не у каждого дизеля — у трети парка, чтобы «нет данных по AdBlue»
+        // тоже было видно на живых машинах.
+        if (!electric && i % 3 === 0) {
+          patch.adblue_tank_liters = 20;
+          patch.avg_adblue_consumption = 1.2;
+        }
+        // Тесная норма у машины с заправками — ради одной честной находки перерасхода.
+        if (!electric && id === overspender) patch.avg_fuel_consumption = 6.5;
+        normUpdates.push({ id, patch });
+      });
+
+      if (points.length) {
+        const { error: odoErr } = await supabase.from("vehicle_odometer_entries").insert(points);
+        if (odoErr) throw odoErr;
+      }
+      // По одной машине за раз: PostgREST в пакете строит один запрос по объединению
+      // ключей и подставил бы NULL там, где ключа в строке нет (электро и дизель здесь
+      // заполняют РАЗНЫЕ колонки).
+      for (const u of normUpdates) {
+        const { error: upErr } = await supabase.from("vehicles").update(u.patch).eq("id", u.id);
+        if (upErr) throw upErr;
+      }
+      console.log(
+        "Inserted", points.length, "odometer rounds;", normUpdates.length,
+        "vehicles got tanks and norms;", bare.size, "left bare on purpose",
+      );
+    }
+
+    // Голым машинам норму СНИМАЕМ. Базовый сид машин выдаёт `avg_fuel_consumption`
+    // всем подряд, и без этого шага «норма не задана» не увидеть ни на одной машине
+    // пилота, кроме импортной: экран «почему расхода ещё нет» (решение 34) считался
+    // бы проверенным, ни разу не отрисовавшись с данными. Шаг идемпотентный и живёт
+    // отдельно от проверки журнала: точки могли быть засеяны раньше, чем появился
+    // этот блок.
+    const staleNorm = (roundVehicles ?? []).filter(
+      (v) => bare.has(v.id as string) && (v.fuel_type as string) !== "electric",
+    );
+    for (const v of staleNorm) {
+      const { error: clrErr } = await supabase
+        .from("vehicles")
+        .update({ avg_fuel_consumption: null, avg_adblue_consumption: null, adblue_tank_liters: null })
+        .eq("id", v.id)
+        .not("avg_fuel_consumption", "is", null);
+      if (clrErr) throw clrErr;
+    }
+    if (staleNorm.length) console.log("Cleared norms on", staleNorm.length, "bare vehicles");
+  }
+
+  // ── Живой перепробег: чтобы правило K было чем проверить (159) ────────────
+  //
+  // Правилу K нужны СРАЗУ четыре вещи, и любой недостающей хватает, чтобы оно молчало —
+  // молча, потому что «отклонений нет» и «считать нечем» на экране неразличимы:
+  //   • норма тура и `extra_km` водителя — их ставят блоки выше;
+  //   • дни, в которые ЭТОТ водитель вёл СВОЙ тур, а машина была закреплена за ним;
+  //   • две точки одометра РОВНО на границах половины счёта: пропорцию правило не
+  //     принимает (решение 52 — «оценочный» километраж это обвинение из воздуха), а
+  //     месячный обход стоит концами месяцев и в границы половины не попадает никогда;
+  //   • заправка своего продукта ВНУТРИ этого интервала — иначе километры по нему не
+  //     считаются вовсе (`consumptionForPeriod` вернёт null).
+  // Берём ПРЕДЫДУЩУЮ половину счёта: у текущей верхняя граница ещё в будущем, точки на
+  // ней быть не может, и K на текущей половине не срабатывает никогда.
+  {
+    // Границы половины — в поясе фирмы, через Intl, а не прибитым «+02:00»: сид,
+    // запущенный зимой, промахнулся бы мимо границы на час, интервал стал бы
+    // «оценочным», и K замолчало бы — ровно тот тихий отказ, ради которого блок и
+    // написан. Двухпроходный расчёт — как в src/lib/fuel-audit/normalize.ts.
+    const TZ = "Europe/Berlin";
+    const offsetMinutes = (at: Date) => {
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: TZ, hour12: false,
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit",
+      }).formatToParts(at);
+      const p = Object.fromEntries(parts.map((x) => [x.type, x.value])) as Record<string, string>;
+      const asUtc = Date.UTC(
+        Number(p.year), Number(p.month) - 1, Number(p.day),
+        Number(p.hour) % 24, Number(p.minute), Number(p.second),
+      );
+      return (asUtc - Math.floor(at.getTime() / 1000) * 1000) / 60000;
+    };
+    const toUtcIso = (local: string) => {
+      const [date, time] = local.split("T");
+      const [y, m, d] = date.split("-").map(Number);
+      const [h, mi] = time.split(":").map(Number);
+      const guess = Date.UTC(y, m - 1, d, h, mi);
+      let off = offsetMinutes(new Date(guess));
+      off = offsetMinutes(new Date(guess - off * 60000));
+      return new Date(guess - off * 60000).toISOString();
+    };
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const isoDay = (at: Date) =>
+      `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`;
+    const plusDaysIso = (day: string, n: number) => {
+      const [y, m, d] = day.split("-").map(Number);
+      return isoDay(new Date(Date.UTC(y, m - 1, d + n)));
+    };
+
+    const berlinToday = new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(new Date());
+    const [ty, tm, td] = berlinToday.split("-").map(Number);
+    // Предыдущая половина счёта: у 16–31 это 1–15 того же месяца, у 1–15 — вторая
+    // половина предыдущего. Верхняя граница ИСКЛЮЧАЮЩАЯ, как у периода в аудите.
+    const prevMonthFirst = new Date(Date.UTC(ty, tm - 2, 1));
+    const prev = td > 15
+      ? { from: `${ty}-${pad(tm)}-01`, toExcl: `${ty}-${pad(tm)}-16` }
+      : {
+          from: `${prevMonthFirst.getUTCFullYear()}-${pad(prevMonthFirst.getUTCMonth() + 1)}-16`,
+          toExcl: `${ty}-${pad(tm)}-01`,
+        };
+    const fromAt = toUtcIso(`${prev.from}T00:00`);
+    const toAt = toUtcIso(`${prev.toExcl}T00:00`);
+
+    // Идемпотентность: точка ровно на нижней границе половины — след этого блока.
+    const { data: kMark } = await supabase
+      .from("vehicle_odometer_entries")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("recorded_at", fromAt)
+      .limit(1);
+
+    if (!kMark?.length) {
+      const { data: kOwner } = await supabase
+        .from("organization_members")
+        .select("user_id")
+        .eq("organization_id", orgId)
+        .eq("is_owner", true)
+        .maybeSingle();
+      const kBy = kOwner?.user_id as string | undefined;
+
+      const { data: normTours } = await supabase
+        .from("tours")
+        .select("assigned_employee_id, km_norm")
+        .eq("organization_id", orgId)
+        .eq("is_active", true)
+        .not("km_norm", "is", null)
+        .not("assigned_employee_id", "is", null);
+      // У водителя бывает несколько туров, и нормы за день СКЛАДЫВАЮТСЯ («водитель —
+      // якорь»): ожидание считается по сумме, иначе оно занижено и находка — ложная.
+      const normByDriver = new Map<string, number>();
+      for (const t of normTours ?? []) {
+        const id = t.assigned_employee_id as string;
+        normByDriver.set(id, (normByDriver.get(id) ?? 0) + Number(t.km_norm));
+      }
+      const { data: extraEmp } = await supabase
+        .from("employees")
+        .select("id, extra_km")
+        .eq("organization_id", orgId)
+        .not("extra_km", "is", null);
+      const extraById = new Map((extraEmp ?? []).map((e) => [e.id as string, Number(e.extra_km)]));
+
+      // Дизель: `actualKm` берёт основной продукт машины, а заправку в интервал мы
+      // положим дизельную.
+      const { data: kVehicles } = await supabase
+        .from("vehicles")
+        .select("id, plate_number, assigned_employee_id, current_odometer")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .eq("fuel_type", "diesel")
+        .not("assigned_employee_id", "is", null)
+        .order("fleet_number");
+      const pick = (kVehicles ?? []).find((v) => {
+        const drv = v.assigned_employee_id as string;
+        return normByDriver.has(drv) && extraById.has(drv) && Number(v.current_odometer) > 0;
+      });
+
+      const { data: kStatement } = await supabase
+        .from("fuel_statements")
+        .select("id")
+        .eq("organization_id", orgId)
+        .order("id")
+        .limit(1)
+        .maybeSingle();
+
+      if (pick && kBy) {
+        const driver = pick.assigned_employee_id as string;
+        const dayKm = (normByDriver.get(driver) as number) + (extraById.get(driver) as number);
+        // Рабочие дни половины (пн–пт, как `planDays` при неделе mon_fri). Праздники
+        // земли НЕ вычитаем: `expectedKm` вычтет их сам, ожидание станет меньше —
+        // ошибка в безопасную сторону, находка от неё только увереннее.
+        let workDays = 0;
+        for (let d = prev.from; d < prev.toExcl; d = plusDaysIso(d, 1)) {
+          const [yy, mm, dd] = d.split("-").map(Number);
+          const dow = new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay();
+          if (dow >= 1 && dow <= 5) workDays++;
+        }
+        // Факт на 40 % выше ожидания: допуск по умолчанию 15 %, и находка должна
+        // пережить и праздник внутри половины, и правку допуска руками.
+        const overrunKm = Math.round(workDays * dayKm * 1.4);
+        const nowOdo = Number(pick.current_odometer);
+        const daysAfter = Math.max(1, Math.round((Date.now() - Date.parse(toAt)) / 86400000));
+        const tailKm = Math.max(120, daysAfter * 85);
+        const chain = [
+          { at: new Date(Date.parse(fromAt) - 45 * 86400000).toISOString(), odo: nowOdo - tailKm - overrunKm - 2700 },
+          { at: new Date(Date.parse(fromAt) - 15 * 86400000).toISOString(), odo: nowOdo - tailKm - overrunKm - 1200 },
+          { at: fromAt, odo: nowOdo - tailKm - overrunKm },
+          { at: toAt, odo: nowOdo - tailKm },
+          { at: new Date().toISOString(), odo: nowOdo },
+        ];
+
+        if (workDays > 0 && chain[0].odo > 1000) {
+          // Цепочку ЭТОЙ машины переписываем целиком. Точки месячного обхода стоят
+          // концами месяцев; «подвинуть» их к границам половины значило бы выдумать
+          // показания между ними, а лишняя точка внутри половины сделала бы
+          // километраж оценочным. Машина одна и она — образец находки.
+          // `.select("id")` обязателен: отказ прав на delete — это ноль строк БЕЗ
+          // ошибки, и без проверки блок «сработал бы» на неудалённых точках.
+          const { data: dropped, error: dropErr } = await supabase
+            .from("vehicle_odometer_entries")
+            .delete()
+            .eq("organization_id", orgId)
+            .eq("vehicle_id", pick.id)
+            .select("id");
+          if (dropErr) throw dropErr;
+
+          const { error: kOdoErr } = await supabase.from("vehicle_odometer_entries").insert(
+            chain.map((p) => ({
+              organization_id: orgId,
+              vehicle_id: pick.id,
+              odometer: p.odo,
+              recorded_at: p.at,
+              recorded_by: kBy,
+              comment: "",
+              source: "monthly_round",
+            })),
+          );
+          if (kOdoErr) throw kOdoErr;
+
+          // Заправки внутри интервала. У них две работы, и обе обязательны:
+          //   • без заправки своего продукта километры интервала не считаются ВООБЩЕ
+          //     (`consumptionForPeriod` вернёт null) — правилу нечего сравнивать;
+          //   • литров должно быть ПРАВДОПОДОБНОЕ количество. Одна заправка на три
+          //     тысячи километров — это 2 л/100 км, а это коридор правила P (5…35):
+          //     машина с находкой P выпадает из K целиком («мусор в показаниях
+          //     объясняет любой перепробег, сначала чинят одометр»). Первая версия
+          //     блока молчала ровно поэтому — и молчала ТИХО, как и всё здесь.
+          // Считаем по 9,2 л/100 км — середина коридора и обычный расход фургона.
+          const { data: inWindow } = await supabase
+            .from("fuel_transactions")
+            .select("liters")
+            .eq("organization_id", orgId)
+            .eq("vehicle_id", pick.id)
+            .eq("product", "diesel")
+            .is("voided_at", null)
+            .gt("occurred_at", fromAt)
+            .lte("occurred_at", toAt);
+          const haveLiters = (inWindow ?? []).reduce((s, r) => s + Number(r.liters), 0);
+          const needLiters = Math.round((overrunKm * 0.092 - haveLiters) * 100) / 100;
+
+          if (needLiters > 0 && kStatement) {
+            const { data: holderCard } = await supabase
+              .from("fuel_cards")
+              .select("id, card_number")
+              .eq("organization_id", orgId)
+              .eq("status", "active")
+              .eq("current_holder_id", driver)
+              .order("card_number")
+              .limit(1)
+              .maybeSingle();
+            const { data: anyCard } = holderCard
+              ? { data: holderCard }
+              : await supabase
+                  .from("fuel_cards")
+                  .select("id, card_number")
+                  .eq("organization_id", orgId)
+                  .eq("status", "active")
+                  .order("card_number")
+                  .limit(1)
+                  .maybeSingle();
+            const { data: anyStation } = await supabase
+              .from("fuel_stations")
+              .select("id")
+              .eq("organization_id", orgId)
+              .order("id")
+              .limit(1)
+              .maybeSingle();
+
+            if (anyCard) {
+              // Бак фургона — около семидесяти литров: разносим по нескольким дням
+              // половины, как это и выглядит в выписке живой фирмы.
+              const windowDays = Math.max(2, Math.round((Date.parse(toAt) - Date.parse(fromAt)) / 86400000));
+              const fills = Math.max(1, Math.min(5, Math.ceil(needLiters / 70)));
+              const days = Array.from({ length: fills }, (_, n) =>
+                plusDaysIso(prev.from, Math.max(1, Math.floor(((windowDays - 1) * (n + 1)) / (fills + 1)))),
+              ).filter((d, i, all) => d < prev.toExcl && all.indexOf(d) === i);
+              const per = days.length ? Math.round((needLiters / days.length) * 100) / 100 : 0;
+
+              if (days.length && per > 0) {
+                const kTxRows = days.map((day, n) => {
+                  const local = `${day}T07:2${n}`;
+                  return {
+                    organization_id: orgId,
+                    statement_id: kStatement.id as string,
+                    provider: "hoyer",
+                    card_number_raw: anyCard.card_number as string,
+                    card_label_raw: "KURIER K",
+                    occurred_local: local,
+                    occurred_at: toUtcIso(local),
+                    liters: per,
+                    product: "diesel",
+                    product_raw: "Diesel",
+                    pump_amount_gross: Math.round(per * 1.9 * 100) / 100,
+                    station_id: (anyStation?.id as string) ?? null,
+                    card_id: anyCard.id as string,
+                    employee_id: driver,
+                    vehicle_id: pick.id as string,
+                    resolution: "resolved",
+                    resolved_at: new Date().toISOString(),
+                    vehicle_override_id: null,
+                    override_note: "",
+                    override_by: null,
+                    override_at: null,
+                    price_id: null,
+                    net_price: null,
+                    net_amount: null,
+                    voided_at: null,
+                    voided_by: null,
+                    void_reason: "",
+                  };
+                });
+                const { error: kTxErr } = await supabase.from("fuel_transactions").insert(kTxRows);
+                if (kTxErr) throw kTxErr;
+              }
+            }
+          }
+
+          console.log(
+            "Overrun demo:", pick.plate_number, `${prev.from}…${prev.toExcl}`,
+            `expected ≈ ${workDays * dayKm} km, odometer ${overrunKm} km`,
+            `(replaced ${dropped?.length ?? 0} points)`,
+          );
+        }
+      }
+    }
+  }
+
   // ── Передачи авто: выдача, возврат, замена ───────────────────────────────
   // Без них раздел «История передач» в карточках машины и сотрудника пуст, и
   // увидеть, какие машины человек брал и отдавал, после сида негде.
@@ -1936,6 +2448,111 @@ async function main() {
       ]);
       if (prErr) console.log("presence skipped:", prErr.message);
       else console.log("Inserted presence for 2 accounts");
+    }
+  }
+
+  // ——— Увольнение с будущей датой (20.09): человек работает до последнего дня.
+  //
+  // Без этих двух записей на стенде нет НИ ОДНОГО состояния новой функции: ни
+  // красной метки «Увольняется с …» в списке сотрудников, ни красной плашки с
+  // «Отменить увольнение» в карточке, ни предупреждения об отпуске, который
+  // заходит за дату ухода, ни кандидата для ночной задачи. Обходчик маршрутов,
+  // ревьюеры /qa и проверка браузером видят ровно то, что лежит в базе, —
+  // а `termination_type` после сида не стоял ни у кого.
+  //
+  // Первый — увольнение назначено через десять дней. Он выбран из тех, у кого
+  // есть и машина, и тур, и топливная карта: суть решения владельца в том, что
+  // техника остаётся за человеком до последнего дня, а не уходит в свободные в
+  // момент оформления. Увидеть это можно только на том, кому есть что терять.
+  //
+  // Второй — дата ухода уже во вчера, а `archived_at` пуст: это кандидат для
+  // `sweepDueDismissals`. Иначе ночную задачу на стенде не на ком попробовать,
+  // и её первое срабатывание было бы сразу боевым, у клиента.
+  //
+  // `archived_by` и `archive_reason` оставляем пустыми намеренно: назначенное
+  // увольнение их не заполняет (ветка `scheduled` в archiveEmployee) — их
+  // проставит ночная задача. Основание обязательно: одна дата без него — это
+  // конец срочного договора, и архивировать по ней нельзя (leaving.ts).
+  {
+    const { count: leavingCount } = await supabase
+      .from("employees")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .not("termination_type", "is", null);
+
+    if (!leavingCount) {
+      // Дата в поясе фирмы, а не в UTC: ночью по Берлину toISOString() даёт
+      // вчерашнее число (правило проекта — todayIn(tz)), и «сегодня + 10» стало
+      // бы «сегодня + 9». «sv-SE» печатает ровно «ГГГГ-ММ-ДД».
+      const dayStr = (n: number) =>
+        new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(
+          new Date(Date.now() + n * 86400000),
+        );
+
+      // Кого увольняем — спрашиваем у базы, а не считаем по номеру в списке:
+      // машины, туры и карты раздают разные блоки сида и по разным сортировкам,
+      // и «пятый водитель» у них не один и тот же человек.
+      const { data: vehHolders } = await supabase
+        .from("vehicles")
+        .select("assigned_employee_id")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .not("assigned_employee_id", "is", null);
+      const { data: tourHolders } = await supabase
+        .from("tours")
+        .select("assigned_employee_id")
+        .eq("organization_id", orgId)
+        .eq("is_active", true)
+        .not("assigned_employee_id", "is", null);
+      const { data: cardHolders } = await supabase
+        .from("fuel_cards")
+        .select("current_holder_id")
+        .eq("organization_id", orgId)
+        .not("current_holder_id", "is", null);
+
+      const hasTour = new Set((tourHolders ?? []).map((t) => t.assigned_employee_id as string));
+      const hasCard = new Set((cardHolders ?? []).map((c) => c.current_holder_id as string));
+      const equippedIds = [
+        ...new Set((vehHolders ?? []).map((v) => v.assigned_employee_id as string)),
+      ].filter((id) => hasTour.has(id) && hasCard.has(id));
+
+      // Голый IMP01 сюда не попадёт по построению: у него нет ни машины, ни тура,
+      // ни карты — и остаться пустым он обязан (docs/testing-policy.md).
+      const { data: candidates } = equippedIds.length
+        ? await supabase
+            .from("employees")
+            .select("id, full_name")
+            .eq("organization_id", orgId)
+            .is("archived_at", null)
+            .in("id", equippedIds)
+            .order("employee_code")
+        : { data: [] as { id: string; full_name: string }[] };
+      const pool = candidates ?? [];
+
+      if (pool.length >= 2) {
+        const leavesOn = dayStr(10);
+        const { error: schedErr } = await supabase
+          .from("employees")
+          .update({ termination_type: "employer", employed_until: leavesOn })
+          .eq("id", pool[0].id);
+        if (schedErr) throw schedErr;
+
+        const leftYesterday = dayStr(-1);
+        const { error: dueErr } = await supabase
+          .from("employees")
+          .update({ termination_type: "employee", employed_until: leftYesterday })
+          .eq("id", pool[1].id);
+        if (dueErr) throw dueErr;
+
+        console.log(
+          `Scheduled dismissals: ${pool[0].full_name} — увольняется с ${leavesOn} (машина, тур и карта при нём); ` +
+            `${pool[1].full_name} — дата ушла ${leftYesterday}, ждёт ночной задачи`,
+        );
+      } else {
+        // Не молчим: если технику раздали иначе и пары не нашлось, состояния
+        // новой функции на стенде снова нет — а это ровно то, ради чего блок.
+        console.log("Scheduled dismissals skipped: нет двух сотрудников с машиной, туром и картой");
+      }
     }
   }
 

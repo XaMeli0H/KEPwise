@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
-import { restoreEmployee } from "@/lib/actions/personnel";
+import { cancelScheduledDismissal, restoreEmployee } from "@/lib/actions/personnel";
+import { isLeaving } from "@/lib/personnel/leaving";
 import { setEmployeeDetails } from "@/lib/actions/employees";
 import { EmployeePhotoForm } from "@/components/personnel/employee-photo-form";
 import { getSignedUrl, getSignedUrls } from "@/lib/storage/client";
@@ -67,6 +68,12 @@ const EMPLOYMENT_KEY: Record<EmploymentType, string> = {
   borrowed: "borrowedType",
   managing_director: "managingDirectorType",
   unknown: "unknownType",
+};
+
+/** Маршрут водителя (159): подписи те же, что в шаблоне импорта. */
+const ROUTE_KEY: Record<"via_depot" | "direct_home", string> = {
+  via_depot: "empRouteViaDepot",
+  direct_home: "empRouteDirectHome",
 };
 
 export default async function EmployeeDetailPage({
@@ -240,6 +247,12 @@ export default async function EmployeeDetailPage({
   // ночью даёт вчера.
   const today = todayIn(session.organization.timezone);
   const year = Number(today.slice(0, 4));
+  // Увольнение оформлено, но дата не наступила: человек работает, машина, тур и
+  // карта за ним, в архив он уйдёт ночью после своего последнего дня.
+  const leaving = isLeaving(e, today);
+  // Основание ухода — только тому, кто вправе увольнять: письмо человеку могут
+  // вручить вечером, и до этого причина не должна идти по фирме (решение 20.09).
+  const canSeeDismissal = canEditModule(session, "hr");
   const leavesThisYear = (vacationLeaves as VacationLeaveLite[] | null) ?? [];
   // Отпуска и больничные одной лентой: вопрос у руководителя один — сколько
   // человека не было и почему.
@@ -286,6 +299,9 @@ export default async function EmployeeDetailPage({
     // превращался в отрицательную поправку, и человек с 10 днями видел ноль.
     const shownRaw = String(formData.get("vacation_balance_shown") ?? "").trim();
     const childrenRaw = String(formData.get("children_count") ?? "").trim();
+    // Пустое поле километров — «не заполнили», «0» — ноль километров вне тура:
+    // разные вещи (решение 49), поэтому пустоту не превращаем в ноль.
+    const extraKmRaw = String(formData.get("extra_km") ?? "").trim();
     const prorated = formData.get("vacation_prorated") !== null;
     // Через parseNumber, а не Number(): «12,5» и «двадцать» иначе дают NaN,
     // а колонка integer not null — запись падает пятисоткой.
@@ -326,6 +342,12 @@ export default async function EmployeeDetailPage({
       employed_until: String(formData.get("employed_until") ?? "").trim() || null,
       notes: String(formData.get("notes") ?? "").trim(),
       is_flex: formData.get("is_flex") === "on",
+      route_type:
+        (String(formData.get("route_type") ?? "").trim() || null) as
+          | "via_depot"
+          | "direct_home"
+          | null,
+      extra_km: extraKmRaw ? (parseNumber(extraKmRaw) ?? null) : null,
       personal_ids: personalIds.values,
       job_role: String(formData.get("job_role") ?? e.job_role) as JobRole,
       // Пустое поле — «не указано», а не ноль детей: разница существенная.
@@ -363,17 +385,43 @@ export default async function EmployeeDetailPage({
             : formatLicenceCategories(e.licence_categories),
         }]
       : []),
+    // Маршрут (159). У водителя показываем и незаполненным: «нет километров» и
+    // «ещё не спросили» выглядят одинаково только для того, кто заполнял, а по
+    // этим двум полям считается ожидаемый пробег в аудите топлива.
+    ...(e.is_driver || e.route_type || e.extra_km != null
+      ? [
+          {
+            label: t(locale, "empRouteType"),
+            value: e.route_type ? t(locale, ROUTE_KEY[e.route_type]) : t(locale, "empRouteNotSet"),
+          },
+          {
+            label: t(locale, "empExtraKm"),
+            value:
+              e.extra_km != null
+                ? `${e.extra_km.toLocaleString(locale)} km`
+                : t(locale, "empRouteNotSet"),
+          },
+        ]
+      : []),
     ...(e.phone ? [{ label: t(locale, "phone"), value: e.phone, copy: e.phone }] : []),
     // Ушедший: дата и основание (146) одним фактом — «14.09.2026 · Kündigung durch AG».
     // У работающего дата ухода живёт в форме, на карточке её нет.
-    ...(e.archived_at && (e.employed_until || e.termination_type)
+    ...((e.archived_at || leaving) && (e.employed_until || e.termination_type)
       ? [{
           label: t(locale, "employedUntil"),
           value: [
             formatDate(e.employed_until, session.organization.timezone, locale),
-            e.termination_type ? t(locale, TERMINATION_KEY[e.termination_type]) : "",
+            // Дату видят все, кому открыта карточка: без неё нельзя планировать.
+            // Основание — только тот, кто вправе увольнять.
+            canSeeDismissal && e.termination_type ? t(locale, TERMINATION_KEY[e.termination_type]) : "",
           ].filter(Boolean).join(" · "),
         }]
+      : []),
+    // Причина архива словами. Нужна прежде всего там, где человека убрала
+    // ПРОГРАММА по наступившей дате: автора у такой записи нет, и без причины
+    // карточка выглядела бы так же, как после ручного увольнения.
+    ...(e.archived_at && e.archive_reason
+      ? [{ label: t(locale, "archiveReasonLabel"), value: e.archive_reason }]
       : []),
     // Возраст и стаж — в скобках, как просили («как в телеграме»): сокращения
     // по локали, без склонений. Стаж только от рабочего контракта.
@@ -563,6 +611,31 @@ export default async function EmployeeDetailPage({
             </div>
           </div>
           <Checkbox name="is_flex" label={t(locale, "flexDriver")} defaultChecked={e.is_flex} />
+          {/* Маршрут (159): тип и километры вне тура. Поле километров пустое, а
+              не предзаполненное нулём — ноль здесь осмысленный ответ. */}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label htmlFor="route_type">{t(locale, "empRouteType")}</Label>
+              <Select id="route_type" name="route_type" defaultValue={e.route_type ?? ""}>
+                <option value="">{t(locale, "empRouteNotSet")}</option>
+                <option value="via_depot">{t(locale, "empRouteViaDepot")}</option>
+                <option value="direct_home">{t(locale, "empRouteDirectHome")}</option>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="extra_km">{t(locale, "empExtraKm")}</Label>
+              <Input
+                id="extra_km"
+                name="extra_km"
+                type="number"
+                min={0}
+                max={500}
+                inputMode="numeric"
+                defaultValue={e.extra_km ?? ""}
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "empExtraKmHint")}</p>
+            </div>
+          </div>
           <div>
             <Label htmlFor="phone">{t(locale, "phone")}</Label>
             <Input id="phone" name="phone" type="tel" inputMode="tel" defaultValue={e.phone} />
@@ -849,6 +922,45 @@ export default async function EmployeeDetailPage({
                 {t(locale, "restoreEmployee")}
               </SubmitButton>
             </form>
+          ) : leaving ? (
+            // Увольнение назначено: формы здесь больше нет. Повторное нажатие
+            // перезаписало бы дату, добавив второй скан и второе событие в журнал,
+            // поэтому путь ровно один — отменить и при необходимости оформить заново.
+            <div className="space-y-3">
+              <div className="rounded-xl border border-danger/40 bg-danger/10 p-3">
+                <p className="text-sm font-semibold text-danger">
+                  {/* То же правило, что в списке: слово «увольняется» видит только
+                      тот, кто вправе увольнять, остальным — нейтральное «работает
+                      до». Иначе один и тот же человек читается на двух экранах
+                      по-разному, и решение о приватности обходится вторым экраном. */}
+                  {tFormat(locale, canSeeDismissal ? "empLeavingBadge" : "empWorksUntilBadge", {
+                    date: formatDate(e.employed_until, session.organization.timezone, locale),
+                  })}
+                  {canSeeDismissal && e.termination_type ? ` · ${t(locale, TERMINATION_KEY[e.termination_type])}` : ""}
+                </p>
+                <p className="mt-1 text-xs leading-snug text-muted-foreground">
+                  {t(locale, "empLeavingBannerHint")}
+                </p>
+              </div>
+              {/* Отмена — по тому же праву, что и само увольнение (`canEdit`), а не
+                  по праву видеть основание. Увольнять вправе и автопарк: гард
+                  действия у обоих одинаков. Прятать кнопку от того, кто только что
+                  нажал «Уволить», значит запереть его в тупике — исправить дату
+                  негде, а «Восстановить» появится лишь после ночного архива и
+                  технику обратно не закрепит. */}
+              {canEdit && (
+                <form
+                  action={async () => {
+                    "use server";
+                    await cancelScheduledDismissal({ id });
+                  }}
+                >
+                  <SubmitButton variant="secondary" className="w-full">
+                    {t(locale, "cancelDismissal")}
+                  </SubmitButton>
+                </form>
+              )}
+            </div>
           ) : (
             // Двухшаговое увольнение: кнопка → компактная форма с основанием, датой и сканом.
             <EmployeeDismissal orgId={orgId} employeeId={id} defaultDate={e.employed_until ?? today} />

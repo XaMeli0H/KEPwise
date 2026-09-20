@@ -41,6 +41,7 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { releasedAtFor } from "@/lib/fleet/assignment-server";
 import { recomputeQuietly, type RecomputeClient } from "@/lib/fuel-audit/recompute-server";
+import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -71,7 +72,9 @@ export async function releaseEmployeeHoldings(
   db: AdminClient,
   orgId: string,
   employeeId: string,
-  actorId: string,
+  /** Кто освобождает. `null` — ночная задача по наступившей дате увольнения (161):
+   *  у неё пользователя нет, и строка журнала передач помечается системной. */
+  actorId: string | null,
   /** Сегодня в поясе компании — дата записи в журнале передач. */
   today: string,
   /** Причина в журнале передач, на языке того, кто архивирует. */
@@ -199,7 +202,12 @@ export async function releaseEmployeeHoldings(
         employee_id: employeeId,
         occurred_on: today,
         note,
+        // Автора нет — значит освобождает ночная задача по наступившей дате
+        // увольнения, и строка помечается системной (161). Ограничение в схеме
+        // требует согласия этих двух полей, поэтому источник считается здесь, а не
+        // угадывается на экране.
         recorded_by: actorId,
+        source: actorId ? "human" : "system",
       })
       .select("id");
     if (!journalError && entry?.length) {
@@ -237,6 +245,11 @@ export async function releaseEmployeeHoldings(
         scope: { employeeIds: [employeeId], cardIds: returnedCardIds, vehicleIds: releasedVehicleIds },
         client: db as unknown as RecomputeClient,
       });
+      // Возврат карты датирован `today` — держатель на прошлые числа не меняется
+      // (`holderAt` берёт последнюю запись журнала с occurred_on <= дата заправки), поэтому
+      // A9 и находки по снятым машинам хватает пересчитать за половину этой даты: полный
+      // проход на каждое увольнение читал бы всю историю организации без нужды.
+      await recomputeFindingsQuietly(orgId, tz, "release", { halves: halvesForDates([today]) });
     } catch (e) {
       // `recomputeQuietly` гасит свои ошибки сам; ловим второй раз намеренно — обещание
       // «увольнение не отменяется из-за пересчёта» не должно зависеть от чужих внутренностей.

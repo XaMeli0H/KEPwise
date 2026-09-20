@@ -292,6 +292,13 @@ describe("пробег", () => {
     expect(sp(rowsOf("pdf")[0].map(cellText))).toEqual(["2026-08-15", "1 400 km", "rptSourceTelematics"]);
     expect(rowsOf("xlsx").length).toBe(4);
   });
+  it("месячный обход подписан источником, а не словом «undefined»", () => {
+    // 21:59 UTC = 23:59 по Берлину того же дня — момент точки месячного обхода (157).
+    const odometer = [{ odometer: 3000, recorded_at: "2026-08-31T21:59:00Z", source: "monthly_round" as const }];
+    const table = buildOdometer(dossierFixture({ odometer }), { ...base, format: "pdf", sections: ["odometer"] }, ctxFixture()).blocks.find((b) => b.kind === "table");
+    const rows = table && table.kind === "table" ? table.rows : [];
+    expect(sp(rows.map((r) => r.map(cellText)))).toEqual(sp([["2026-08-31", "3 000 km", "odoSourceRound"]]));
+  });
   it("нет показаний — «в KEPwise не внесено»", () => {
     expect(buildOdometer(dossierFixture(), { ...base, sections: ["odometer"] }, ctxFixture()).blocks).toEqual([{ kind: "empty", reason: "not_recorded", text: "rptEmptyNotRecorded" }]);
   });

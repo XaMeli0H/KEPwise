@@ -184,6 +184,11 @@ export function looksWrong(key: string, value: string | number | boolean): boole
       // Ограничение в схеме (0..20) уронило бы всю строку с сырым текстом
       // «violates check constraint» вместо подсветки ячейки.
       return !/^\d{1,2}$/.test(text) || Number(text) > 20;
+    case "extra_km":
+      // Ограничение схемы (0..500, миграция 159) уронило бы всю строку сырым
+      // «violates check constraint» — как когда-то у числа детей. Лучше
+      // подсветить ячейку и дать человеку решить.
+      return typeof value === "number" && (value < 0 || value > 500);
     case "tax_id":
       return !isValidTaxId(normalizeTaxId(text));
     case "social_security_number":

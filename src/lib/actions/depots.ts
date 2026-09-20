@@ -20,6 +20,7 @@ import { resolveLocale, t } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import { MOVED_NOTE_KEY, movedCardReturns, type MovedCard } from "@/lib/cards/holder-change";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
+import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { explainDbError } from "./explain-error";
 import type { SessionContext } from "@/types/database";
 
@@ -159,6 +160,13 @@ async function journalMovedCards(
     await recomputeQuietly(orgId, tzOf.get(orgId) ?? fallbackTz, "depots", {
       scope: { cardIds, employeeIds: [employeeId] },
       client: db,
+    });
+    // Возврат в журнале датирован СЕГОДНЯ (occurred_on выше) — держатель карты на более
+    // ранние числа не меняется (`holderAt` в resolve.ts берёт последнюю запись журнала с
+    // occurred_on <= дата заправки), поэтому A9 и остальные правила по машине пересчитываем
+    // только за половину этой даты: полный проход читал бы всю историю карты без нужды.
+    await recomputeFindingsQuietly(orgId, tzOf.get(orgId) ?? fallbackTz, "depots", {
+      halves: halvesForDates([todayIn(tzOf.get(orgId) ?? fallbackTz)]),
     });
   }
   return { written: returns.length - missing, missing };

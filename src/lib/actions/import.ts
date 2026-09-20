@@ -21,6 +21,7 @@ import { aggregateFuelMonths } from "@/lib/import/aggregate";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
+import { insertOdometerPoint, needsOdometerPoint } from "@/lib/fleet/odometer-point";
 import {
   cardValues,
   employeeValues,
@@ -32,6 +33,7 @@ import { clearPatch } from "@/lib/import/clearing";
 import { cardUniqueError } from "@/lib/cards/unique-error";
 import { CARD_CREATED_NOTE_KEY, IMPORT_HOLDER_NOTE_KEY, changedCardNumbers, holderChangeHandovers, statusReturnNoteKey, type HolderHandoverRow } from "@/lib/cards/holder-change";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
+import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { explainDbError } from "./explain-error";
 import { isJobRole } from "@/lib/personnel/job-roles";
 import {
@@ -195,6 +197,11 @@ async function importEmployees(
         employment_type: r.employment_type,
         job_role: isJobRole(r.job_role) ? r.job_role : undefined,
         is_flex: r.is_flex,
+        // Маршрут и километры вне тура (159). updateRow выбрасывает из патча
+        // undefined/null/"" — ноль километров проходит и записывается нулём, а
+        // опустевшую ячейку закроет clearPatch ниже.
+        route_type: r.route_type,
+        extra_km: r.extra_km,
         vacation_days_per_year: r.vacation_days_per_year,
         vacation_prorated: r.vacation_prorated,
         notes: r.notes,
@@ -478,6 +485,56 @@ type FuelTouch = {
   cardNumbers: Set<string>;
 };
 
+/**
+ * Пробег машины из файла — точка журнала пробега, а не только колонка.
+ *
+ * Без неё в первый же день у пилота выходило вот что: карточка каждой машины
+ * показывает километраж, а аудит топлива по всему парку пишет «нужна вторая
+ * точка» — расход считается по точкам журнала, и импортированное число для него
+ * не существует. Первое же аннулирование любой точки такой машины стирало и
+ * саму колонку: триггер 157 пересчитывает её по живым точкам.
+ *
+ * Источник — `manual`: число написал человек в таблице, а не прибор. Своего
+ * значения `import` в check-констрейнте таблицы нет, и выдумать его здесь
+ * нельзя — это была бы правка применённой миграции.
+ *
+ * `comparePrevious` — для строк, которые импорт ОБНОВЛЯЕТ: повторная загрузка
+ * того же файла иначе плодила бы точки с одним числом, а две точки с одним
+ * показанием в разные дни дают интервал «ноль километров за неделю» — готовую
+ * находку аудита на пустом месте.
+ */
+async function writeVehicleOdometer(
+  supabase: Db,
+  orgId: string,
+  actorId: string,
+  vehicleId: string,
+  odometer: number | null | undefined,
+  label: string,
+  errors: string[],
+  comparePrevious = false,
+): Promise<void> {
+  if (!needsOdometerPoint(odometer)) return;
+  if (comparePrevious) {
+    const { data: before } = await supabase
+      .from("vehicles")
+      .select("current_odometer")
+      .eq("id", vehicleId)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    if (!needsOdometerPoint(odometer, (before?.current_odometer as number | undefined) ?? null)) return;
+  }
+  const err = await insertOdometerPoint(supabase, {
+    orgId,
+    vehicleId,
+    odometer,
+    recordedBy: actorId,
+    source: "manual",
+  });
+  // Как и у остальных записей раздела: строка файла не роняет импорт целиком,
+  // но человек видит в списке ошибок, что пробег этой машины не записан.
+  if (err) errors.push(`${label}: ${err}`);
+}
+
 async function importVehiclesSection(
   supabase: Db,
   session: SessionContext,
@@ -530,12 +587,18 @@ async function importVehiclesSection(
         year: r.year,
         vin: r.vin,
         tank_liters: r.tank_liters,
+        adblue_tank_liters: r.adblue_tank_liters,
+        battery_kwh: r.battery_kwh,
         vehicle_class: r.vehicle_class,
         fuel_type: r.fuel_type,
-        current_odometer: r.current_odometer,
+        // Пробег колонкой отсюда не пишем: `current_odometer` — производная от
+        // журнала (триггер 157). Он уходит точкой ниже, иначе число из файла
+        // невидимо расчёту расхода и стирается первым же аннулированием.
         last_service_odometer: r.last_service_odometer,
         service_interval_km: r.service_interval_km,
         avg_fuel_consumption: r.avg_fuel_consumption,
+        avg_kwh_consumption: r.avg_kwh_consumption,
+        avg_adblue_consumption: r.avg_adblue_consumption,
         status: r.status,
         postal_code: r.postal_code,
         trim: r.trim,
@@ -555,6 +618,9 @@ async function importVehiclesSection(
         out.updated = (out.updated ?? 0) + 1;
         out.created?.push({ id: r.record_id, label: fleet });
         added.push({ make, model });
+        await writeVehicleOdometer(
+          supabase, orgId, session.userId, r.record_id, r.current_odometer, fleet, out.errors, true,
+        );
         await saveInsurance(supabase, session, orgId, r.record_id, r, out.errors, fleet, archive);
         await saveWarranty(supabase, session, orgId, r.record_id, r, out.errors, fleet, archive);
       }
@@ -584,13 +650,22 @@ async function importVehiclesSection(
       // валить всю строку — пробуем без закрепления.
       if (driverId && error?.message.includes("vehicles_unique_active_driver")) {
         out.errors.push(`${fleet}: driver already assigned elsewhere`);
-        const { error: retryErr } = await supabase.from("vehicles").insert(values);
-        if (retryErr) {
+        // `.select("id")` не ради данных, а ради точки одометра: без id машины
+        // пробег из файла остался бы только в колонке — невидимым расчёту расхода.
+        const { data: retried, error: retryErr } = await supabase
+          .from("vehicles")
+          .insert(values)
+          .select("id")
+          .single();
+        if (retryErr || !retried) {
           out.errors.push(`${fleet}: ${why(session, retryErr)}`);
           out.skipped++;
           continue;
         }
         out.inserted++;
+        await writeVehicleOdometer(
+          supabase, orgId, session.userId, retried.id as string, r.current_odometer, fleet, out.errors,
+        );
         continue;
       }
       out.errors.push(`${fleet}: ${why(session, error)}`);
@@ -619,6 +694,9 @@ async function importVehiclesSection(
       if (snapErr) out.errors.push(`${fleet}: ${snapErr}`);
     }
     added.push({ make, model });
+    await writeVehicleOdometer(
+      supabase, orgId, session.userId, inserted.id as string, r.current_odometer, fleet, out.errors,
+    );
     await saveWarranty(supabase, session, orgId, inserted.id, r, out.errors, fleet, archive);
     if (r.tuv_until) {
       // TÜV/HU — срок в документах ТС; ошибка не валит импорт.
@@ -1305,6 +1383,19 @@ export async function importAll(
         cardIds: [...fuelTouch.cardIds],
         cardNumbers: [...fuelTouch.cardNumbers],
       },
+    });
+    // Файл может нести исправленный номер карты (cardNumbers) — резолвер ищет «безкартные»
+    // строки по card_number_raw за ЛЮБУЮ дату (тот же довод, что у правки номера в
+    // cards.ts), поэтому границами половин здесь не обойтись — находки без ограничения.
+    // Полный проход накрывает и текущую половину, поэтому ожидаемый пробег догоняет тут же.
+    await recomputeFindingsQuietly(orgId, session.organization.timezone, "import");
+  } else if (employeesTouched) {
+    // Лист сотрудников несёт маршрут и километры вне тура, а заодно заводит туры и
+    // ставит на них ответственных (решение 44) — ожидаемый пробег после загрузки другой.
+    // Полного прохода здесь не нужно: норму и маршрут правило K читает как текущие, и
+    // считается оно только за текущую и предыдущую половины (решение 45).
+    await recomputeFindingsQuietly(orgId, session.organization.timezone, "import: employees", {
+      halves: currentAndPreviousHalves(todayIn(session.organization.timezone)),
     });
   }
 

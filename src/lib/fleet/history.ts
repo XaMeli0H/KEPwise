@@ -124,11 +124,14 @@ export async function getVehicleHistory(
       .select("occurred_on, severity, description, status, recorded_by")
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId),
+    // Аннулированное показание (157) в ленте не показываем: человек аннулировал именно
+    // опечатку, и оставить её рядом с верной значит снова заставить гадать, какая из двух.
     supabase
       .from("vehicle_odometer_entries")
       .select("odometer, comment, recorded_at, recorded_by")
       .eq("vehicle_id", vehicleId)
-      .eq("organization_id", orgId),
+      .eq("organization_id", orgId)
+      .is("voided_at", null),
     supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
     supabase
       .from("vehicle_handovers")

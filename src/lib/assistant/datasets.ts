@@ -78,18 +78,30 @@ export const DATASETS: Dataset[] = [
   {
     name: "ai.odometer",
     module: "fleet",
-    purpose: "История показаний пробега по машинам.",
+    purpose:
+      "История показаний пробега по машинам — единственный источник пробега. " +
+      "Аннулированных показаний здесь нет: они невидимы для расчётов и отчётов.",
     columns:
-      "plate_number text, odometer int, recorded_on date, source text (manual|telematics|handover)",
+      "plate_number text, odometer int, recorded_on date, " +
+      "source text (manual|telematics|handover|monthly_round — месячный обход одометра)",
   },
   // ── Топливо ───────────────────────────────────────────────────────────
   {
     name: "ai.fuel",
     module: "fuel",
-    purpose: "Топливо по месяцам: литры, пробег и УЖЕ посчитанный расход — сам не дели.",
+    purpose:
+      "Топливо по месяцам: литры и УЖЕ посчитанный расход — сам не дели. " +
+      "Пробег и километры здесь из журнала пробега — те же числа, что на экране «Учёт по " +
+      "машинам» и в аудите; аннулированные показания в счёт не идут. Архивные машины сюда " +
+      "не попадают — как и на экране.",
     columns:
-      "plate_number text, make text, model text, month date, liters numeric, odometer int, " +
-      "km int (с прошлой записи, null у первой), l_per_100km numeric, norm_l_per_100km numeric (норма машины)",
+      "plate_number text, make text, model text, month date, liters numeric (сколько заправили), " +
+      "odometer int (последнее показание журнала за месяц; null — показания за месяц нет), " +
+      "km int (до последнего показания прошлого месяца; null — показания нет или пробег не вырос), " +
+      "l_per_100km numeric (НЕ округлён — округляй сам при ответе), " +
+      "norm_l_per_100km numeric (норма машины). " +
+      "У ЭЛЕКТРОМАШИНЫ единицы другие, чем говорят имена колонок: liters — это кВт·ч, " +
+      "l_per_100km — кВт·ч/100 км, norm_l_per_100km — норма в кВт·ч. Литрами их не называй",
   },
   {
     name: "ai.fuel_cards",

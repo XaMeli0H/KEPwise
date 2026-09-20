@@ -2,8 +2,8 @@ import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
 import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
-import { resolveLocale, t } from "@/lib/i18n/messages";
-import { formatNumber } from "@/lib/i18n/datetime";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { getVehicleFuelHistory } from "@/lib/fuel/query";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import { FuelEntryForm } from "@/components/fuel/fuel-entry-form";
@@ -42,7 +42,9 @@ export default async function VehicleFuelPage({
   const period = isPeriod(sp.period) ? sp.period : DEFAULT_PERIOD;
 
   // Статистика за период. «Всё» — браузер по годам (12 столбцов/год + стрелки ◂▸).
-  const today = new Date().toISOString().slice(0, 10);
+  // День компании, не UTC: ночью по Берлину UTC-дата это ещё вчера, и период
+  // статистики («месяц», «квартал») сдвигался бы на сутки.
+  const today = todayIn(session.organization.timezone);
   const dataYears = [...new Set(data.rows.map((r) => Number(r.periodMonth.slice(0, 4))))].sort(
     (a, b) => a - b,
   );
@@ -115,14 +117,51 @@ export default async function VehicleFuelPage({
           )}
 
           <section className="rounded-2xl bg-card p-4 shadow-sm">
-            <p className="mb-2 text-sm font-medium">{t(locale, "fuelHistory")}</p>
+            <p className="text-sm font-medium">{t(locale, "fuelHistory")}</p>
+            {/* Порог перерасхода — один на весь раздел «Топливо» (решение 32), и человек
+                должен видеть, от какого числа его посчитали: «перерасход» без границы
+                нечем проверить. Машине без нормы подпись не нужна — перерасход ей не
+                считается вовсе, и объяснять было бы нечего. */}
+            {data.norm != null && (
+              <p className="mb-2 mt-0.5 text-xs text-muted-foreground">
+                {tFormat(locale, "fuelOverLimitHint", { n: formatNumber(data.thresholdPct, locale, 0) })}
+              </p>
+            )}
             {data.rows.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t(locale, "fuelNoData")}</p>
+              <p className="mt-2 text-sm text-muted-foreground">{t(locale, "fuelNoData")}</p>
             ) : (
-              <div className="space-y-2">
-                {data.rows.map((r) => (
-                  <FuelHistoryRow key={r.id} row={r} fuelType={fuelType} />
-                ))}
+              <div className="mt-2 space-y-2">
+                {data.rows.map((r) => {
+                  // Сумма по выпискам за ТОТ ЖЕ месяц (решение 29): показываем рядом,
+                  // ничего не переписывая. Нет выписок за месяц — нет и строки: ноль
+                  // читался бы как «не заправлялись», хотя мы этого не знаем.
+                  const fromStatements = data.statementByMonth.get(r.periodMonth.slice(0, 7)) ?? null;
+                  // Копейки расхождения — это округление в файле провайдера, а не повод
+                  // звать человека разбираться. Порог в пол-литра отделяет шум от смысла.
+                  const diff = fromStatements == null ? 0 : fromStatements - r.liters;
+                  const differs = Math.abs(diff) > 0.5;
+                  return (
+                    <div
+                      key={r.id}
+                      className="space-y-1 border-b border-border pb-2 last:border-0 last:pb-0"
+                    >
+                      <FuelHistoryRow row={r} fuelType={fuelType} />
+                      {fromStatements != null && (
+                        <p className={`text-xs ${differs ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+                          {t(locale, "fuelFromStatements")}:{" "}
+                          {formatNumber(fromStatements, locale, 1)} {t(locale, fuelUnitKeys(fuelType).unit)}
+                          {differs && (
+                            <span className="text-muted-foreground">
+                              {" "}
+                              ({diff > 0 ? "+" : "−"}
+                              {formatNumber(Math.abs(diff), locale, 1)})
+                            </span>
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </section>

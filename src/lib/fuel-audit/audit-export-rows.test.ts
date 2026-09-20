@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { findingSheet, ruleTotalsSheet, type FindingExportLabels } from "./audit-export-rows";
+import type { FindingRow } from "./findings-query";
+
+const l: FindingExportLabels = {
+  t: (k) => k,
+  tf: (k) => k,
+  fmt: {
+    num: (v: number) => String(v),
+    date: (iso: string) => (iso ? `D(${iso})` : ""),
+    dateTime: (iso: string) => (iso ? `T(${iso})` : ""),
+    label: (k: string) => k,
+  },
+};
+
+const finding = (o: Partial<FindingRow> = {}): FindingRow =>
+  ({
+    id: "f1",
+    rule: "A1",
+    severity: "hard",
+    subject_kind: "transaction",
+    transaction_id: "t1",
+    vehicle_id: "v1",
+    card_id: "c1",
+    period_from: "2026-09-01",
+    period_to: "2026-09-15",
+    details: { hoursSince: 2, thresholdHours: 6, liters: 63.1, previousAt: "2026-09-02T17:16", previousLiters: 40 },
+    status: "open",
+    note: "",
+    status_by: null,
+    status_at: null,
+    first_seen_at: "2026-09-16T08:00:00Z",
+    last_seen_at: "2026-09-16T08:00:00Z",
+    resolved_gone: false,
+    ...o,
+  }) as unknown as FindingRow;
+
+const row = (o: Partial<FindingRow> = {}, driver = "rptWordDriver 1") => ({
+  finding: finding(o),
+  vehicle: { fleet_number: "2002", plate_number: "B-DT 2002" },
+  card: { card_number: "482682", label: "KURIER 2" },
+  driver,
+});
+
+describe("findingSheet", () => {
+  it("строка на находку; код правила в файл не попадает (решения 24, 35)", () => {
+    const s = findingSheet([row()], l);
+    expect(s.headers).toHaveLength(s.rows[0].length);
+    // Название правила — ключ словаря, а не «A1».
+    expect(s.rows[0][2]).toBe("auditRuleTwoInRow");
+    expect(s.rows[0]).not.toContain("A1");
+  });
+
+  it("имя водителя берётся как есть: обезличивание сделано до листа (решение 47)", () => {
+    expect(findingSheet([row({}, "Mihai Ionescu")], l).rows[0][8]).toBe("Mihai Ionescu");
+    expect(findingSheet([row({}, "rptWordDriver 1")], l).rows[0][8]).toBe("rptWordDriver 1");
+  });
+
+  it("у неразобранной находки колонка «когда разобрали» пустая, а не дата появления", () => {
+    const s = findingSheet([row()], l);
+    expect(s.rows[0][11]).toBe("T(2026-09-16T08:00:00Z)");
+    expect(s.rows[0][12]).toBe("");
+  });
+
+  it("разобранная и ушедшая находки подписаны своими словами", () => {
+    const checked = findingSheet([row({ status: "checked", status_at: "2026-09-18T10:00:00Z" })], l).rows[0];
+    expect(checked[9]).toBe("auditStatusChecked");
+    expect(checked[12]).toBe("T(2026-09-18T10:00:00Z)");
+    // «Больше не срабатывает» сильнее статуса разбора — как и на экране.
+    expect(findingSheet([row({ status: "checked", resolved_gone: true })], l).rows[0][9]).toBe("auditGoneBadge");
+  });
+
+  it("находка одного дня показывает дату, а не «01.09 – 01.09»", () => {
+    const s = findingSheet([row({ period_from: "2026-09-04", period_to: "2026-09-04" })], l);
+    expect(s.rows[0][0]).toBe("D(2026-09-04)");
+  });
+});
+
+describe("ruleTotalsSheet", () => {
+  it("считает находки по правилам: всего, открытых, разобранных, ушедших", () => {
+    const s = ruleTotalsSheet(
+      [
+        finding(),
+        finding({ id: "f2", status: "checked" }),
+        finding({ id: "f3", resolved_gone: true }),
+        finding({ id: "f4", rule: "A10", severity: "info" }),
+      ],
+      l,
+    );
+    expect(s.headers).toHaveLength(s.rows[0].length);
+    expect(s.rows[0]).toEqual(["auditRuleTwoInRow", "auditSeverityHard", 3, 1, 1, 1]);
+    expect(s.rows[1]).toEqual(["auditRuleNoPrice", "auditSeverityInfo", 1, 1, 0, 0]);
+  });
+
+  it("находок нет — лист без строк (пустое состояние подставляет маршрут)", () => {
+    expect(ruleTotalsSheet([], l).rows).toEqual([]);
+  });
+});

@@ -3,7 +3,7 @@
 // базой 15.09. Метки времени (timestamptz) — как пришли из базы: перевод в
 // календарный день компании делают построители разделов, не сборщик.
 import type { PersonRow } from "@/lib/reports/people";
-import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
+import type { ServicePlanItem, VehicleOdometerEntry, VehicleServicePoint } from "@/types/database";
 
 export type VehicleRow = {
   id: string; organization_id: string; fleet_number: string; plate_number: string;
@@ -29,7 +29,13 @@ export type CompletionRow = {
   other_party_name: string; other_party_plate: string; other_party_insurer: string; repair_cost_estimate: number | null;
 };
 export type DamageRepairRow = { id: string; repaired_at: string; actual_cost: number | null; note: string | null; mark_ids: string[] };
-export type OdometerRow = { odometer: number; recorded_at: string; source: "manual" | "telematics" | "handover" };
+/**
+ * Точка журнала пробега. Источник берём типом самой таблицы, а не переписываем список
+ * здесь: 157 добавила `monthly_round`, и копия списка в досье о ней не знала — подпись
+ * источника выходила `undefined`, и это слово печаталось в документ, который лежит
+ * десять лет и уходит страховой.
+ */
+export type OdometerRow = { odometer: number; recorded_at: string; source: VehicleOdometerEntry["source"] };
 export type RepairRow = {
   id: string; occurred_on: string; description: string; status: string; labor_cost: number; odometer: number | null;
   invoice_number: string; is_external: boolean; service_name: string;

@@ -1,53 +1,95 @@
-// «Заправки за период» в Excel: лист заправок и лист итогов по продуктам (спек § 4.5).
+// «Заправки за период» в Excel или CSV: лист заправок, лист итогов по продуктам и
+// отдельный лист аннулированного (спек § 4.5, решение 55).
 //
 // Доступ — право fuel или «Отчёты»; читателя (сессия или сервисный ключ) и журнал
 // выгрузки выбирает beginReportExport. Нет журнала — нет файла.
 //
-// Без параметров — текущий период счёта: строка в хабе «Отчёты» ведёт сюда без адреса, и
-// человек получает то, что сейчас на экране «Заправки», а не пустой файл за год.
+// Без параметров — текущий период счёта: ссылка со страницы «Заправки» отдаёт то, что
+// сейчас на экране. Общий экран выгрузок (/reports/fuel) передаёт период, язык документа,
+// формат и галочку имён (решения 54, 47): по умолчанию в файле «Водитель 1…N».
 import { getSessionContext } from "@/lib/auth/session";
-import { beginReportExport } from "@/lib/reports/export-db-server";
-import { buildWorkbook, xlsxResponse } from "@/lib/export/workbook";
-import { companyFileName } from "@/lib/export/file-name";
+import { beginReportExport, type ReportDb } from "@/lib/reports/export-db-server";
+import { createPeople } from "@/lib/reports/people";
+import { sendSheets, withEmptyNote } from "@/lib/export/send";
+import { readAll } from "@/lib/supabase/paged";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDateTime, todayIn } from "@/lib/i18n/datetime";
-import { periodFromSearch } from "@/lib/fuel-audit/period";
+import { parseFuelExportRequest } from "@/lib/fuel-audit/export-request";
 import { getTransactionsWith } from "@/lib/fuel-audit/query";
 import { summarize } from "@/lib/fuel-audit/totals";
-import { productTotalsSheet, transactionSheet } from "@/lib/fuel-audit/export-rows";
+import { productTotalsSheet, transactionSheet, voidedTotalsSheet } from "@/lib/fuel-audit/export-rows";
+import type { PersonRow } from "@/lib/reports/people";
 
 export async function GET(request: Request) {
   const session = await getSessionContext();
   if (!session) return new Response("Unauthorized", { status: 401 });
   if (!session.organization) return new Response("Forbidden", { status: 403 });
 
-  const url = new URL(request.url);
   const tz = session.organization.timezone;
   // «Сегодня» — в поясе фирмы: под утро по Берлину UTC-дата уехала бы на прошлый период счёта.
-  const period = periodFromSearch(Object.fromEntries(url.searchParams), todayIn(tz));
+  const { period, locale, format, showNames } = parseFuelExportRequest(
+    new URL(request.url).searchParams,
+    resolveLocale(session.profile?.locale),
+    todayIn(tz),
+  );
 
   const start = await beginReportExport(session, {
     module: "fuel",
     report: "fuel_transactions_export",
-    details: { format: "xlsx", from: period.from, to: period.to },
+    details: { format, from: period.from, to: period.to, documentLocale: locale, names: showNames },
   });
   if (!start.ok) return start.response;
 
-  const locale = resolveLocale(session.profile?.locale);
   const rows = await getTransactionsWith(start.db, start.orgId, period);
+
+  // Сотрудники нужны только ради обезличивания: удалённый по ст. 17 DSGVO обезличен
+  // всегда, остальные — «Водитель N», пока галочка снята.
+  const employeeIds = [...new Set(rows.map((r) => r.employee_id).filter((id): id is string => Boolean(id)))];
+  const people = createPeople(
+    employeeIds.length ? await loadPeople(start.db, start.orgId, employeeIds) : [],
+    {
+      showNames,
+      driverWord: t(locale, "rptWordDriver"),
+      deletedWord: t(locale, "rptWordDeleted"),
+      unknownWord: "",
+    },
+  );
+
   const labels = {
     t: (key: string) => t(locale, key),
     formatDateTime: (iso: string) => formatDateTime(iso, tz, locale),
+    person: (employeeId: string | null) => people.name(employeeId),
   };
 
-  const buffer = await buildWorkbook({
+  return sendSheets({
     sheets: [
-      { sheetName: t(locale, "fuelExportSheetTransactions"), ...transactionSheet(rows, labels) },
+      {
+        sheetName: t(locale, "fuelExportSheetTransactions"),
+        ...withEmptyNote(transactionSheet(rows, labels), t(locale, "fuelExportEmpty")),
+      },
       { sheetName: t(locale, "fuelExportSheetTotals"), ...productTotalsSheet(summarize(rows), labels) },
+      // Аннулированные стоят вне всех сумм, а в счёте провайдера они есть — без этого
+      // листа разницу «по строкам − по счёту» из файла нечем объяснить (решение 55).
+      { sheetName: t(locale, "fuelExportSheetVoided"), ...voidedTotalsSheet(rows, labels) },
     ],
+    format,
+    orgName: session.organization.name,
+    base: `fuel-transactions-${period.from}_${period.to}`,
+    locale,
   });
-  return xlsxResponse(
-    buffer,
-    companyFileName(session.organization.name, `fuel-transactions-${period.from}_${period.to}`),
+}
+
+/** Имена и признак удаления по ст. 17 DSGVO — по идентификаторам строк периода. */
+async function loadPeople(db: ReportDb, orgId: string, ids: string[]): Promise<PersonRow[]> {
+  const { data, error } = await readAll<PersonRow>((from, to) =>
+    db
+      .from("employees")
+      .select("id, full_name, archive_reason")
+      .eq("organization_id", orgId)
+      .in("id", ids)
+      .order("id")
+      .range(from, to),
   );
+  if (error) throw new Error(`fuel-transactions export people: ${error.message}`);
+  return data;
 }

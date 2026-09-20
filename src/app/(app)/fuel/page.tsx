@@ -5,7 +5,7 @@ import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session"
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { getFuelOverview, type FuelMonthRow } from "@/lib/fuel/query";
-import { summarizeFleetFuel } from "@/lib/fuel/calc";
+import { summarizeFleetFuel, MILEAGE_GAP_KEY } from "@/lib/fuel/calc";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -23,8 +23,15 @@ function Metric({
   locale: Locale;
 }) {
   if (!row) return <p className="text-xs text-muted-foreground">{t(locale, "fuelNoData")}</p>;
+  // Расхода нет — говорим, ПОЧЕМУ его нет: пробег месяца берётся из журнала одометра, и
+  // «нет показания за месяц» — это работа, которую человек может сделать (обход), а не
+  // молчаливый прочерк. Подставить число из другого места было бы враньём (решение 32).
   if (row.lPer100 == null)
-    return <p className="text-xs text-muted-foreground">{t(locale, "fuelBaseline")}</p>;
+    return (
+      <p className="text-xs text-muted-foreground">
+        {t(locale, row.mileageGap ? MILEAGE_GAP_KEY[row.mileageGap] : "fuelBaseline")}
+      </p>
+    );
   const units = fuelUnitKeys(fuelType);
   const dir = row.trend?.direction;
   const trendClass =

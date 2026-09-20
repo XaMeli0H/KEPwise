@@ -8,6 +8,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { updateFuelEntry, deleteFuelEntry } from "@/lib/actions/fuel";
 import { fuelUnitKeys } from "@/lib/fuel/units";
+import { MILEAGE_GAP_KEY } from "@/lib/fuel/calc";
 import { Spinner } from "@/components/ui/spinner";
 import type { FuelMonthRow } from "@/lib/fuel/query";
 import type { VehicleFuelType } from "@/types/database";
@@ -28,7 +29,10 @@ export function FuelHistoryRow({
   const router = useRouter();
   const [pending, start] = useTransition();
   const [editing, setEditing] = useState(false);
-  const [odometer, setOdometer] = useState(String(row.odometer ?? ""));
+  // В форму правки кладём число, которое в этой строке и лежит, а НЕ показание журнала:
+  // иначе сохранение молча переписало бы введённое человеком значение числом из другого
+  // хранилища — ровно то смешение, из-за которого экраны расходились.
+  const [odometer, setOdometer] = useState(String(row.enteredOdometer ?? ""));
   const [liters, setLiters] = useState(String(row.liters));
 
   const dir = row.trend?.direction;
@@ -124,7 +128,10 @@ export function FuelHistoryRow({
             {row.anomaly && <p className="text-xs text-danger"><AppIcon name="warn" className="inline size-3.5 -translate-y-px" /> {t("fuelAnomaly")}</p>}
           </>
         ) : (
-          <p className="text-xs text-muted-foreground">{t("fuelBaseline")}</p>
+          // Почему расхода нет — словами: пробег месяца берут из журнала одометра.
+          <p className="text-xs text-muted-foreground">
+            {t(row.mileageGap ? MILEAGE_GAP_KEY[row.mileageGap] : "fuelBaseline")}
+          </p>
         )}
       </div>
     </button>

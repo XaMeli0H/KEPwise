@@ -226,6 +226,13 @@ describe("хронология", () => {
     const tl = sec.blocks.find((b) => b.kind === "timeline") as { items: { date: string }[] };
     expect(tl.items.map((i) => i.date)).toEqual(["2026-02-01", "2026-05-01", "2026-09-01"]);
   });
+  it("точка месячного обхода подписана источником, а не словом «undefined»", () => {
+    const data = dossierFixture({ odometer: [{ odometer: 8000, recorded_at: "2026-08-31T21:59:00Z", source: "monthly_round" }] });
+    const tl = buildTimeline(data, { ...base, sections: ["timeline"] }, ctxFixture()).blocks[0] as { items: { kindLabel: string; text: string }[] };
+    expect(tl.items).toHaveLength(1);
+    expect(tl.items[0].text).toContain("odoSourceRound");
+    expect(tl.items[0].text).not.toContain("undefined");
+  });
   it("без дублей: показание от передачи не повторяет саму передачу; телематика — последняя за месяц", () => {
     const data = dossierFixture({
       handovers: [{ id: "h1", from_employee_id: "a", to_employee_id: "b", odometer_km: 5000, reason: "scheduled", reason_note: null, fuel_percent: null, submitted_at: "2026-05-01T08:00:00Z" }],

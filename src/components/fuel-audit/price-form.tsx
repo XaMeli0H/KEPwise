@@ -23,6 +23,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { deletePrice, savePrice } from "@/lib/actions/fuel-prices";
 import { parseNetPrice } from "@/lib/fuel-audit/validate";
+import type { invoicePeriodChoices } from "@/lib/fuel-audit/period";
 import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -46,10 +47,12 @@ export type EditablePrice = {
 };
 
 export type StationOption = { id: string; provider: string; short_name: string; name_raw: string };
-export type InvoicePeriods = {
-  current: { from: string; to: string };
-  next: { from: string; to: string };
-};
+/**
+ * Выводим из самого расчёта, а не описываем руками: объявленный отдельно тип
+ * уже однажды отстал — в расчёте появилась предыдущая половина, а форма о ней
+ * не знала.
+ */
+export type InvoicePeriods = ReturnType<typeof invoicePeriodChoices>;
 
 /** Значение в поле: у немецкой локали дробь запятой, у английской точкой. */
 function decimalText(n: number | null | undefined, locale: string): string {
@@ -213,7 +216,10 @@ export function PriceForm({
       </div>
 
       <div>
+        {/* Предыдущая половина — первой: счёт за 1–15 приходит уже после 16-го,
+            и до этой кнопки цену по нему вводили обеими датами вручную. */}
         <div className="mb-1.5 flex gap-2">
+          {halfButton("fuelPricePrevHalf", periods.previous)}
           {halfButton("fuelPriceThisHalf", periods.current)}
           {halfButton("fuelPriceNextHalf", periods.next)}
         </div>

@@ -16,6 +16,9 @@ export default async function DailyPage() {
   const canClaims = isAdmin(session) || hasModuleAccess(session, "claims");
   // Tourenplanung (135): читает тот, кто видит календарь отпусков.
   const canPlan = isAdmin(session) || hasModuleAccess(session, "scheduling");
+  // Туры (решение 50): те же права, что были в «Сотрудниках» — «Отпуска» или «Кадры».
+  const canTours =
+    isAdmin(session) || hasModuleAccess(session, "scheduling") || hasModuleAccess(session, "hr");
   // Auto Check-up переехал сюда из «Инструментов» (13.09): это ежедневная операция.
   const canInspection =
     isAdmin(session) || hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet");
@@ -29,6 +32,9 @@ export default async function DailyPage() {
       </div>
 
       {canPlan && <HubLink href="/tourenplanung" icon="calendar" title={t(locale, "tpTitle")} desc={t(locale, "tpDesc")} />}
+      {/* Туры переехали сюда из «Сотрудников» (решение 50): создание, нормы
+          километров и архив. Назначение тура на человека осталось в карточке. */}
+      {canTours && <HubLink href="/daily/tours" icon="list" title={t(locale, "toursTitle")} desc={t(locale, "toursHubDesc")} />}
       {canInspection && <HubLink href="/inspection" icon="inspection" title={t(locale, "walkaround")} />}
       {canClaims && <HubLink href="/complaints" icon="package" title={t(locale, "claims")} />}
       <ComingSoonItem icon="file" title={t(locale, "toolsUhb")} desc={t(locale, "toolsUhbDesc")} {...soon} />

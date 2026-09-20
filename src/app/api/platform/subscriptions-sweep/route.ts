@@ -11,6 +11,7 @@ import { sweepActivity } from "@/lib/activity/sweep";
 import { sweepVehicleDays } from "@/lib/billing/vehicle-days-server";
 import { recordCronRun } from "@/lib/activity/track-server";
 import { sweepReportExports } from "@/lib/reports/export-storage-server";
+import { sweepDueDismissals } from "@/lib/personnel/dismissal-sweep-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 300;
@@ -69,11 +70,28 @@ export async function GET(req: Request) {
     console.error("[platform/subscriptions-sweep] report exports failed:", e);
     reportExports = { error: "failed" };
   }
+  // Назначенные увольнения: у кого последний рабочий день позади — в архив, и только
+  // тогда освобождаются машина, тур и карта (161). Свой catch: кадровый прицеп не
+  // должен ронять биллинг, но его провал обязан покраснеть в «Здоровье» ниже —
+  // иначе люди неделями числятся работающими, а техника остаётся за ушедшими.
+  let dismissals: Awaited<ReturnType<typeof sweepDueDismissals>> | { error: string };
+  try {
+    dismissals = await sweepDueDismissals();
+  } catch (e) {
+    console.error("[platform/subscriptions-sweep] dismissals failed:", e);
+    dismissals = { error: "failed" };
+  }
   // «Здоровье» на экране «Нагрузка» должно краснеть и когда упал прицеп: иначе
   // учёт стоит месяцами при зелёном прогоне (случай 065 из AGENTS.md).
-  const trailersOk = ![telematics, imports, fuelStatements, activity, vehicleDays, reportExports].some(
-    (r) => r != null && "error" in r,
-  );
+  const trailersOk =
+    ![telematics, imports, fuelStatements, activity, vehicleDays, reportExports, dismissals].some(
+      (r) => r != null && "error" in r,
+    ) &&
+    // Кадровый прицеп сообщает о сбое СЧЁТЧИКОМ, а не ключом `error`: чтение
+    // упало — `failed`, техника не снялась — `notReleased`. Без этой проверки
+    // прогон зелёный, а люди месяцами не уходят в архив с машиной на руках —
+    // ровно случай 065 из AGENTS.md.
+    !("failed" in dismissals && (dismissals.failed > 0 || dismissals.notReleased > 0));
   try {
     const result = await sweepSubscriptions();
     // Экран «Нагрузка → Здоровье» показывает последний прогон (131).
@@ -85,8 +103,9 @@ export async function GET(req: Request) {
       activity,
       vehicleDays,
       reportExports,
+      dismissals,
     });
-    return Response.json({ ok: trailersOk, ...result, telematics, imports, fuelStatements, activity, vehicleDays, reportExports });
+    return Response.json({ ok: trailersOk, ...result, telematics, imports, fuelStatements, activity, vehicleDays, reportExports, dismissals });
   } catch (e) {
     console.error("[platform/subscriptions-sweep] failed:", e);
     await recordCronRun(false, Date.now() - startedAt, {
@@ -96,10 +115,11 @@ export async function GET(req: Request) {
       activity,
       vehicleDays,
       reportExports,
+      dismissals,
       error: "failed",
     });
     return Response.json(
-      { error: "failed", telematics, imports, fuelStatements, activity, vehicleDays, reportExports },
+      { error: "failed", telematics, imports, fuelStatements, activity, vehicleDays, reportExports, dismissals },
       { status: 500 },
     );
   }

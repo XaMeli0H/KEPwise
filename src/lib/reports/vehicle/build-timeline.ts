@@ -5,6 +5,7 @@
 import { eventInPeriod } from "@/lib/reports/period";
 import type { ImageRef, ReportSection, TimelineItem } from "@/lib/reports/document";
 import { FAULT_KEY, HANDOVER_REASON_KEY, insuranceKindKey } from "@/lib/reports/labels";
+import { sourceLabelKey } from "@/lib/fuel-audit/odometer-round";
 import { emptyBlock, emptyReason, kmText, sectionShell, type BuildContext } from "./context";
 import { conditionText } from "./build-checks";
 import { inspectionMoment } from "./build-damage";
@@ -21,12 +22,6 @@ import type { DossierParams } from "./params";
 // «Водителя 4», а пропуски в номерах выдавали бы скрытых водителей.
 type Built = Omit<TimelineItem, "date" | "tone"> & { tone?: TimelineItem["tone"] };
 type Event = { day: string | null; at: string; build: () => Built };
-
-const SOURCE_KEY: Record<OdometerRow["source"], string> = {
-  manual: "rptSourceManual",
-  telematics: "rptSourceTelematics",
-  handover: "rptSourceHandover",
-};
 
 export function buildTimeline(data: VehicleDossierData, params: DossierParams, ctx: BuildContext): ReportSection {
   const section = sectionShell("timeline", ctx);
@@ -113,7 +108,8 @@ export function buildTimeline(data: VehicleDossierData, params: DossierParams, c
   const keepTelematics = new Set(lastTelematics.values());
   for (const r of data.odometer) {
     if (r.source === "handover" || (r.source === "telematics" && !keepTelematics.has(r))) continue;
-    add(r.recorded_at, () => ({ kindLabel: ctx.tr("odometer"), text: join(kmText(ctx, r.odometer), ctx.tr(SOURCE_KEY[r.source])) }));
+    // Источник — через общую `sourceLabelKey`, а не через свою карту: см. build-odometer.
+    add(r.recorded_at, () => ({ kindLabel: ctx.tr("odometer"), text: join(kmText(ctx, r.odometer), ctx.tr(sourceLabelKey(r.source))) }));
   }
 
   if (params.sections.includes("fuel")) {

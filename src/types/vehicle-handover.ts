@@ -81,8 +81,9 @@ export interface VehicleHandoverRow {
   fuel_liters: number | null
   /** Откуда взяты пробег и топливо. */
   reading_source: 'telematics' | 'manual' | 'mixed' | null
-  /** Что сказал трекер — хранится отдельно, правка человека его не стирает. */
-  telematics_odometer_km: number | null
+  /** Что сказал трекер — хранится отдельно, правка человека его не стирает.
+   *  Показание одометра сюда НЕ дублируется: пробег живёт в журнале
+   *  `vehicle_odometer_entries`, а в акте — собственное `odometer_km` (160). */
   telematics_fuel_percent: number | null
   telematics_fuel_liters: number | null
   /** Счётчик расхода с шины на момент передачи — точная основа аудита. */

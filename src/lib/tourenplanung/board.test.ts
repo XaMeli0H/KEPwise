@@ -250,6 +250,62 @@ describe("buildBoard — через время", () => {
   });
 });
 
+describe("candidatesFor — уход и выход посреди периода", () => {
+  // Увольнение ставят будущей датой, поэтому человек работает до своего последнего
+  // дня. Диспетчер открывает понедельник с диапазоном «до конца недели» — водитель,
+  // уходящий в среду, обязан быть в списке: понедельник и вторник он ещё ездит.
+  const tours = [tour("t1", "6431", null)];
+
+  it("уход в среду: остаётся кандидатом, дни после ухода помечены и в запись не идут", () => {
+    const employees = [emp("leaving", { employed_until: "2026-09-16" }), emp("free")];
+    const b = buildBoard(input({ tours, employees }));
+    const c = candidatesFor(b, DAYS6, "t1").find((x) => x.employee_id === "leaving")!;
+    expect(c.days.filter((d) => !d.absent).map((d) => d.date)).toEqual(["2026-09-14", "2026-09-15", "2026-09-16"]);
+    // Панель записывает только дни без пометки, поэтому день после ухода закрыт тем же
+    // флагом, что и отпуск; причина при этом названа отдельно — это не отпуск.
+    expect(c.days[3]).toMatchObject({ absent: true, outside: true, free: false });
+    expect(c.days[0]).toMatchObject({ absent: false, outside: false, free: true });
+    // Свободного всю неделю предлагаем раньше уходящего: выбор по умолчанию не должен
+    // упираться в человека, который доступен только половину дней.
+    expect(candidatesFor(b, DAYS6, "t1").map((x) => x.employee_id)).toEqual(["free", "leaving"]);
+  });
+
+  it("ушёл до начала периода — не кандидат: ставить его некуда", () => {
+    const employees = [emp("left", { employed_until: "2026-09-10" })];
+    const b = buildBoard(input({ tours, employees }));
+    expect(candidatesFor(b, DAYS6, "t1")).toEqual([]);
+  });
+
+  it("контракт с четверга: до выхода дни закрыты, с четверга человек доступен", () => {
+    // Зеркальный случай: принятого со следующей недели нельзя ставить на понедельник,
+    // но и прятать его от четверга незачем.
+    const employees = [emp("newcomer", { employed_since: "2026-09-17" })];
+    const b = buildBoard(input({ tours, employees }));
+    const c = candidatesFor(b, DAYS6, "t1").find((x) => x.employee_id === "newcomer")!;
+    expect(c.days.filter((d) => !d.absent).map((d) => d.date)).toEqual(["2026-09-17", "2026-09-18", "2026-09-19"]);
+    expect(c.days[0]).toMatchObject({ absent: true, outside: true });
+    // Диапазон целиком до выхода — предлагать нечего.
+    expect(candidatesFor(b, DAYS6.slice(0, 3), "t1")).toEqual([]);
+  });
+
+  it("без даты ухода ничего не изменилось: все дни открыты", () => {
+    const employees = [emp("steady")];
+    const b = buildBoard(input({ tours, employees }));
+    const c = candidatesFor(b, DAYS6, "t1").find((x) => x.employee_id === "steady")!;
+    expect(c.days.every((d) => !d.absent && !d.outside && d.free)).toBe(true);
+  });
+
+  it("отпуск по-прежнему помечает день как отсутствие, а не как уход", () => {
+    // Пометка одна на оба случая, поэтому важно, чтобы причина не смешалась:
+    // «в отпуске» и «уже уволен» — разные подписи в панели.
+    const employees = [emp("vacationer")];
+    const absences = [{ employee_id: "vacationer", starts_on: "2026-09-17", ends_on: "2026-09-25", reason: "vacation" as const }];
+    const b = buildBoard(input({ tours, employees, absences }));
+    const c = candidatesFor(b, DAYS6, "t1").find((x) => x.employee_id === "vacationer")!;
+    expect(c.days[3]).toMatchObject({ absent: true, outside: false });
+  });
+});
+
 describe("buildSheet — лист на стену", () => {
   it("Stammfahrer красный с днями, Ersatz с днями, Start ab — первый день замены, пулы", () => {
     const employees = [emp("krauter"), emp("diaconu", { is_flex: true }), emp("krol", { is_flex: true }), emp("rusu", { employed_since: null, internship_started_on: "2026-09-01" })];
@@ -271,5 +327,26 @@ describe("buildSheet — лист на стену", () => {
     expect(sheet.pools.absent).toEqual([{ name: "krauter", reason: "vacation", days: [3, 4, 5] }]);
     expect(sheet.pools.flex.find((p) => p.name === "krol")!.free_days).toEqual([1, 2, 3, 4, 5]);
     expect(sheet.pools.interns).toEqual([{ name: "rusu", with: "krol" }]);
+  });
+});
+
+describe("счётчик туров без ответственного", () => {
+  it("уход в СЕРЕДИНЕ недели уже делает тур бесхозным", () => {
+    // Человек уходит в среду 16.09: в понедельник он ещё работает, и счётчик,
+    // смотревший на первый день недели, отвечал «ответственный есть», пока
+    // половина клеток уже была пустой.
+    const leaving = emp("leaving", { employed_until: "2026-09-16" });
+    const board = buildBoard(input({ tours: [tour("t1", "T-1", "leaving")], employees: [leaving] }));
+    expect(board.no_owner_tours).toBe(1);
+    const kinds = board.tours[0].cells.map((c) => c.kind);
+    // Понедельник–среда ещё за ним, с четверга — некому.
+    expect(kinds[0]).not.toBe("no_owner");
+    expect(kinds[3]).toBe("no_owner");
+  });
+
+  it("уход ПОСЛЕ недели бесхозным тур не делает", () => {
+    const later = emp("later", { employed_until: "2026-10-31" });
+    const board = buildBoard(input({ tours: [tour("t2", "T-2", "later")], employees: [later] }));
+    expect(board.no_owner_tours).toBe(0);
   });
 });

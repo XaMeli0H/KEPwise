@@ -63,6 +63,8 @@ export interface Tour {
   tour_number: string;
   zone: string | null;
   is_active: boolean;
+  /** Норма километров круга депо→район→депо за день (159); null — не задана, K не считается. */
+  km_norm: number | null;
   /** Ответственный сотрудник (один на тур; у сотрудника туров может быть несколько). */
   assigned_employee_id: string | null;
   created_at: string;
@@ -581,6 +583,76 @@ export interface FuelInvoice {
   updated_at: string;
 }
 
+/** Важность находки аудита (158): hard — разбирать обязательно, info — «ещё не настроено». */
+export type FuelAuditSeverity = "hard" | "soft" | "info";
+
+/** К чему привязана находка аудита (158): к строке выписки, к машине за период, к карте за период. */
+export type FuelAuditSubjectKind = "transaction" | "vehicle_period" | "card_period";
+
+/** Разбор находки (158): статус снимается обратно в open по праву fuel: edit (решение 36). */
+export type FuelAuditFindingStatus = "open" | "checked" | "explained";
+
+/**
+ * Находка аудита топлива (158). Живёт по натуральному ключу dedupe_key, а не по id:
+ * перезагруженная выписка даёт строкам новые id, а отметка «уже смотрели» переживает
+ * пересчёт. Находки не удаляются — переставшая срабатывать получает resolved_gone.
+ * Пересчёт (служебный ключ) пишет details, severity, last_seen_at, resolved_gone;
+ * сессия человека — только status, note, status_by, status_at (страж БД).
+ */
+export interface FuelAuditFinding {
+  id: string;
+  organization_id: string;
+  /** Код правила (A1…, P, N) — только в данных; человеку показывается название из словаря. */
+  rule: string;
+  severity: FuelAuditSeverity;
+  subject_kind: FuelAuditSubjectKind;
+  transaction_id: string | null;
+  vehicle_id: string | null;
+  card_id: string | null;
+  period_from: string | null;
+  period_to: string | null;
+  /** Числа для текста на экране: литры, бак, часы, расход, границы интервала. */
+  details: Record<string, string | number>;
+  /** Правило + натуральный ключ объекта, например «A1:tx:<tx_key>» или «N:veh:<id>:2026-09-H2». */
+  dedupe_key: string;
+  status: FuelAuditFindingStatus;
+  note: string;
+  status_by: string | null;
+  status_at: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  /** Правило больше не срабатывает: находка остаётся с пометкой, а не стирается. */
+  resolved_gone: boolean;
+}
+
+/**
+ * Пороги правил аудита на организацию (158, решения 20 и 38). Строки может не быть
+ * вовсе — она появляется при первом сохранении, и тогда действуют умолчания кода,
+ * совпадающие с умолчаниями схемы.
+ */
+export interface FuelAuditSettings {
+  id: string;
+  organization_id: string;
+  a1_hours: number;
+  a2_tank_percent: number;
+  a3_min_liters: number;
+  /** «05:00» — начало рабочего окна суток. */
+  a6_from: string;
+  a6_to: string;
+  /** Рабочие дни по ISO (1 — понедельник); умолчание — пн–сб. */
+  work_days: number[];
+  plausible_min: number;
+  plausible_max: number;
+  norm_tolerance_percent: number;
+  p_min_days: number;
+  p_min_km: number;
+  km_tolerance_percent: number;
+  group_min_size: number;
+  rule_weights: { hard: number; soft: number; info: number };
+  created_at: string;
+  updated_at: string;
+}
+
 export interface FuelCardHandover {
   id: string;
   organization_id: string;
@@ -590,7 +662,10 @@ export interface FuelCardHandover {
   occurred_on: string;
   signature_path: string | null;
   note: string;
-  recorded_by: string;
+  /** Кто записал. Пусто ТОЛЬКО у строк `source = "system"` (161). */
+  recorded_by: string | null;
+  /** Человек оформил или программа — ночное освобождение по дате увольнения (161). */
+  source: "human" | "system";
   created_at: string;
   /** Замена карты: две строки одной операции (124). */
   operation_id: string | null;
@@ -794,6 +869,10 @@ export interface Employee {
   job_role: JobRole;
   /** FLEX-водитель («универсальный»): перемещается по разным турам со своей машиной. */
   is_flex: boolean;
+  /** Как водитель попадает в район (159): через депо за машиной или сразу из дома. */
+  route_type: "via_depot" | "direct_home" | null;
+  /** Километры вне тура за день (159). 0 — законный ноль, null — не заполнено: день не считается. */
+  extra_km: number | null;
   is_active: boolean;
   employment_type: EmploymentType;
   first_name: string;
@@ -886,12 +965,23 @@ export interface Vehicle {
   vin: string | null;
   /** Объём бака в литрах: нужен, чтобы перевести проценты с датчика в литры. */
   tank_liters: number | null;
+  /** Бак AdBlue в литрах (157): без него правило «залито больше бака» молчит. */
+  adblue_tank_liters: number | null;
+  /** Ёмкость батареи, кВт·ч (157) — тот же бак для электро. */
+  battery_kwh: number | null;
   current_odometer: number;
   last_service_odometer: number;
   service_interval_km: number;
   status: VehicleStatus;
   fuel_type: VehicleFuelType;
   avg_fuel_consumption: number | null;
+  /**
+   * Нормы по продуктам (157, решение 28): правило «перерасход» берёт норму по продукту
+   * строки выписки. Одна колонка на все продукты означала бы, что для электро и AdBlue
+   * правило молчит по построению.
+   */
+  avg_kwh_consumption: number | null;
+  avg_adblue_consumption: number | null;
   assigned_employee_id: string | null;
   gls_tour_number: string | null;
   tour_id: string | null;
@@ -915,6 +1005,26 @@ export interface Vehicle {
   replacement_suggested_vehicle_id: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * Точка одометра (append-only). Строку не правят: ошибочную аннулируют, и только ту,
+ * что ввёл человек — точки handover и telematics страж БД аннулировать не даст
+ * (157, решение 31), потому что это подпись в акте и показание прибора.
+ */
+export interface VehicleOdometerEntry {
+  id: string;
+  organization_id: string;
+  vehicle_id: string;
+  odometer: number;
+  recorded_at: string;
+  recorded_by: string | null;
+  comment: string;
+  /** monthly_round — месячный обход одометра (157). */
+  source: "manual" | "telematics" | "handover" | "monthly_round";
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string;
 }
 
 export interface VehicleHealth {

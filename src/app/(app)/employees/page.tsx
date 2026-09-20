@@ -1,6 +1,6 @@
 // src/app/(app)/employees/page.tsx — "Team" operational overview:
 // today's availability + attention items, then a rich roster of cards.
-import { todayIn } from "@/lib/i18n/datetime";
+import { todayIn, formatDate } from "@/lib/i18n/datetime";
 import { homePath } from "@/lib/auth/home";
 import { readAll } from "@/lib/supabase/paged";
 import Link from "next/link";
@@ -12,14 +12,14 @@ import { Button } from "@/components/ui/button";
 import { applicableItems, progressFor } from "@/lib/personnel/onboarding-config";
 import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { isIntern } from "@/lib/personnel/internship";
+import { dueForArchive, isLeaving } from "@/lib/personnel/leaving";
 import { anniversaryPeople, birthdayPeople, todayIso, yearsLabel } from "@/lib/personnel/celebrations";
 import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
-import { TourManager } from "@/components/personnel/tour-manager";
 import { documentStatus } from "@/lib/personnel/documents";
 import { absentEmployeesInRange, type AbsencePeriod } from "@/lib/scheduling/absence";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import { t, resolveLocale } from "@/lib/i18n/messages";
+import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import type { Employee, EmployeeDocument } from "@/types/database";
 import { EmployeeSearchList } from "@/components/personnel/employee-search-list";
@@ -46,7 +46,8 @@ export default async function EmployeesPage({
 
   const supabase = await createClient();
   const orgId = session.organization.id;
-  const today = todayIn(session.organization.timezone);
+  const tz = session.organization.timezone;
+  const today = todayIn(tz);
 
   const sp = await searchParams;
   const statusFilter: Status | null =
@@ -54,7 +55,8 @@ export default async function EmployeesPage({
       ? sp.status
       : null;
 
-  // Туры живут в «Сотрудниках» (водитель — якорь): менеджер для scheduling/hr.
+  // Туры переехали в «Операции» (решение 50): здесь остаётся только указатель
+  // для тех, кто вправе ими управлять, — права те же, что были у менеджера.
   const canManageTours = canEditModule(session, "scheduling") || canEditModule(session, "hr");
 
   const [
@@ -63,7 +65,6 @@ export default async function EmployeesPage({
     { data: leaves },
     { data: sick },
     { data: vehicles },
-    { data: tours },
     onboardingItems,
   ] = await Promise.all([
     supabase.from("employees").select("*").eq("organization_id", orgId).order("full_name"),
@@ -92,14 +93,6 @@ export default async function EmployeesPage({
         .range(from, to),
     ),
     supabase.from("vehicles").select("fleet_number, assigned_employee_id").eq("organization_id", orgId),
-    canManageTours
-      ? supabase
-          .from("tours")
-          .select("id, tour_number, zone, assigned_employee_id")
-          .eq("organization_id", orgId)
-          .eq("is_active", true)
-          .order("tour_number")
-      : Promise.resolve({ data: null }),
     // Пункты приёма не зависят от списка — в ту же волну (правило «волнами, не ступенями»).
     getOnboardingItems(orgId),
   ]);
@@ -137,13 +130,20 @@ export default async function EmployeesPage({
   // две даты в карточке вместо периодов).
   const interns = new Set(active.filter((e) => isIntern(e, today)).map((e) => e.id));
 
-  const empName = new Map(all.map((e) => [e.id, e.full_name]));
-  const managedTours = ((tours as { id: string; tour_number: string; zone: string | null; assigned_employee_id: string | null }[] | null) ?? []).map((tr) => ({
-    id: tr.id,
-    tour_number: tr.tour_number,
-    zone: tr.zone,
-    holder: tr.assigned_employee_id ? (empName.get(tr.assigned_employee_id) ?? null) : null,
-  }));
+  // Уволенные с будущей датой остаются в списке — они работают до своего дня.
+  // Дату видят все (диспетчеру она нужна, чтобы не ставить человека на туры после
+  // ухода), а слово «увольняется» — только тот, кто вправе увольнять: письмо
+  // человеку могут вручить вечером, и до этого факт не должен идти по фирме
+  // (решение владельца 20.09).
+  const canSeeDismissal = canEditModule(session, "hr");
+  const leavingUntil = new Map(
+    active.filter((e) => isLeaving(e, today)).map((e) => [e.id, e.employed_until as string]),
+  );
+  // Дата ухода прошла, а человек всё ещё в штате: ночная задача не отработала.
+  // Без этой метки он выглядит обычным сотрудником — метка «увольняется» гаснет
+  // на следующий день после даты, — а машина, тур и карта числятся за ним
+  // бессрочно, и узнать об этом можно было бы только из ответа крона.
+  const pendingArchive = new Set(active.filter((e) => dueForArchive(e, today)).map((e) => e.id));
 
   let availN = 0, vacN = 0, sickN = 0;
   for (const e of active) {
@@ -261,6 +261,18 @@ export default async function EmployeesPage({
                 {t(locale, "employmentIntern")}
               </span>
             )}
+            {pendingArchive.has(e.id) && (
+              <span className="ml-1.5 rounded-md bg-danger/15 px-1.5 py-0.5 align-middle text-[10px] font-medium text-danger">
+                {t(locale, "empArchivePendingBadge")}
+              </span>
+            )}
+            {leavingUntil.has(e.id) && (
+              <span className="ml-1.5 rounded-md bg-danger/15 px-1.5 py-0.5 align-middle text-[10px] font-medium text-danger">
+                {tFormat(locale, canSeeDismissal ? "empLeavingBadge" : "empWorksUntilBadge", {
+                  date: formatDate(leavingUntil.get(e.id)!, tz, locale),
+                })}
+              </span>
+            )}
           </p>
           {sub && <p className="truncate text-xs text-muted-foreground">{sub}</p>}
         </div>
@@ -326,7 +338,15 @@ export default async function EmployeesPage({
         })}
       </div>
 
-      {canManageTours && <TourManager tours={managedTours} />}
+      {/* Туры переехали в «Операции» (решение 50): здесь только указатель, чтобы
+          человек, искавший их на привычном месте, не упёрся в пустоту. */}
+      {canManageTours && (
+        <p className="text-center">
+          <Link href="/daily/tours" className="min-h-11 text-xs text-muted-foreground underline">
+            {t(locale, "toursMovedHint")}
+          </Link>
+        </p>
+      )}
 
       {/* Attention */}
       {(docList.length > 0 || obList.length > 0) && (

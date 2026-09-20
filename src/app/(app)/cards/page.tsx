@@ -2,14 +2,14 @@ import { redirect } from "next/navigation";
 import { getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { HubLink } from "@/components/ui/hub-link";
-import { ComingSoonItem } from "@/components/ui/coming-soon-item";
 
 // Хаб «Tankkarten» (колонка 3 схемы Миши). Порядок пунктов — из спека аудита
-// топлива (§ 7): реестр карт, «Заправки» (каждая заправка из выписки провайдера),
-// «Договорные цены», внизу — старый месячный «Учёт по машинам».
+// топлива (§ 7): реестр карт, «Заправки», «Аудит», «Обход одометра», «Договорные
+// цены», «Настройки аудита», внизу — старый месячный «Учёт по машинам».
 // «Выписки» отдельным пунктом не дублируем: на них ведёт экран «Заправки», как и
-// передача карты с PIN живут ВНУТРИ карточки карты. Аудит находок и нормативы
-// остаются заглушками до своих фаз.
+// передача карты с PIN живут ВНУТРИ карточки карты. Заглушек «Скоро» здесь больше
+// нет: фазы 2 и 3 выпущены, а «Аналитика» (фаза 5) встала своим пунктом сразу за
+// «Аудитом» — туда уже есть что открыть.
 export default async function CardsPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -19,7 +19,6 @@ export default async function CardsPage() {
   // редиректа страница всё равно открывалась бы прямым URL и показывала одни
   // заглушки, хотя доступа к разделу нет.
   if (!canFuel) redirect("/tools");
-  const soon = { badge: t(locale, "comingSoon"), note: t(locale, "comingSoonNote") };
 
   return (
     <div className="space-y-3">
@@ -42,6 +41,26 @@ export default async function CardsPage() {
             desc={t(locale, "fuelTransactionsDesc")}
           />
           <HubLink
+            href="/fuel/audit"
+            icon="chart"
+            title={t(locale, "cardsAudit")}
+            desc={t(locale, "cardsAuditDesc")}
+          />
+          {/* «Аналитика» — рядом с «Аудитом»: аудит отвечает «что разбирать», аналитика —
+              «кто вне своей группы», и смотрят их одно за другим. */}
+          <HubLink
+            href="/fuel/analytics"
+            icon="target"
+            title={t(locale, "fuelAnalyticsTitle")}
+            desc={t(locale, "fuelAnalyticsDesc")}
+          />
+          <HubLink
+            href="/fuel/odometer"
+            icon="gauge"
+            title={t(locale, "cardsOdometer")}
+            desc={t(locale, "cardsOdometerDesc")}
+          />
+          <HubLink
             href="/fuel/prices"
             icon="list"
             title={t(locale, "fuelPricesTitle")}
@@ -53,20 +72,17 @@ export default async function CardsPage() {
             title={t(locale, "cardsFuelLog")}
             desc={t(locale, "cardsFuelDesc")}
           />
+          {/* Пороги правил — САМЫМ последним пунктом (решение владельца 20.09): их
+              трогают раз в полгода, а заправки, аудит и учёт смотрят каждую неделю.
+              Настройка, стоящая среди рабочих экранов, отнимает у них первый взгляд. */}
+          <HubLink
+            href="/fuel/settings"
+            icon="settings"
+            title={t(locale, "cardsAuditSettings")}
+            desc={t(locale, "cardsAuditSettingsDesc")}
+          />
         </>
       )}
-      <ComingSoonItem
-        icon="chart"
-        title={t(locale, "cardsAudit")}
-        desc={t(locale, "cardsAuditDesc")}
-        {...soon}
-      />
-      <ComingSoonItem
-        icon="gauge"
-        title={t(locale, "cardsNorm")}
-        desc={t(locale, "cardsNormDesc")}
-        {...soon}
-      />
     </div>
   );
 }

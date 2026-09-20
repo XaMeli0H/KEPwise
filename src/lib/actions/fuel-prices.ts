@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
+import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { isIsoDate, isUuid, parseInvoiceTotal, parseNetPrice } from "@/lib/fuel-audit/validate";
 import { recordAuditEvent } from "@/lib/audit/log";
 import type { FuelProduct, SessionContext } from "@/types/database";
@@ -65,9 +66,13 @@ async function auditMoney(
   }
 }
 
-async function recompute(session: SessionContext): Promise<boolean> {
+/** `halves` — половины счёта, которых коснулась цена: у правки это и новый период, и прежний. */
+async function recompute(session: SessionContext, halves: string[]): Promise<boolean> {
   try {
     const { failed } = await recomputeTransactions(session.organization!.id, session.organization!.timezone);
+    // Цена снимает и ставит находку «цена не задана» у строк своего периода — считаем их
+    // после привязки, по затронутым половинам счёта.
+    await recomputeFindingsQuietly(session.organization!.id, session.organization!.timezone, "fuel-prices", { halves });
     return failed === 0;
   } catch (e) {
     console.error("[fuel-prices] recompute:", e);
@@ -141,7 +146,12 @@ export async function savePrice(id: string | null, input: PriceInput): Promise<R
 
   await auditMoney(session, "fuel_price", data[0].id as string, id ? "price_updated" : "price_created",
     { before, after: row });
-  const recomputed = await recompute(session);
+  // Прежний период тоже: строки, выпавшие из-под передвинутой цены, иначе остались бы с
+  // находкой, которой больше нет.
+  const recomputed = await recompute(session, [
+    ...halvesBetween(input.validFrom, input.validTo),
+    ...(before ? halvesBetween(String(before.valid_from ?? ""), String(before.valid_to ?? "")) : []),
+  ]);
   await trackAction(session, "saveFuelPrice", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true, recomputed };
@@ -163,7 +173,8 @@ export async function deletePrice(id: string): Promise<Result> {
   if (!data?.length) return { ok: false, error: "notFound" };
 
   await auditMoney(session, "fuel_price", id, "price_deleted", { deleted: data[0] });
-  const recomputed = await recompute(session);
+  const deleted = data[0] as Record<string, unknown>;
+  const recomputed = await recompute(session, halvesBetween(String(deleted.valid_from ?? ""), String(deleted.valid_to ?? "")));
   await trackAction(session, "deleteFuelPrice", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true, recomputed };

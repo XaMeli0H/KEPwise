@@ -1,6 +1,13 @@
 export interface AuditEventInput {
   organizationId: string;
-  actorId: string;
+  /**
+   * Кто совершил действие. `null` — действие программы (ночное довершение
+   * назначенного увольнения): у задачи пользователя нет. Такое событие пишется
+   * ТОЛЬКО служебным ключом, который RLS обходит; политика вставки для живых
+   * людей по-прежнему требует `actor_id = auth.uid()`, то есть подделать
+   * «системное» событие из браузера нельзя.
+   */
+  actorId: string | null;
   entityType: string;
   entityId?: string | null;
   action: string;
@@ -13,7 +20,8 @@ export interface AuditEventInput {
 // since the column is "on delete set null" once that user is removed.
 export interface AuditEventRow {
   organization_id: string;
-  actor_id: string;
+  /** `null` — событие программы; пишется только служебным ключом (см. выше). */
+  actor_id: string | null;
   entity_type: string;
   entity_id: string | null;
   action: string;

@@ -8,7 +8,8 @@ import { readAll } from "@/lib/supabase/paged";
 import { getSecret } from "@/lib/platform/secrets";
 import { getFeatureModel } from "@/lib/ai/feature-models";
 import { logAiUsage } from "@/lib/ai/usage-log";
-import { computeRows } from "@/lib/fuel/query";
+import { computeRows, monthEndPoints, EMPTY_MONTH_END, type OdometerPointRow } from "@/lib/fuel/query";
+import { DEFAULT_TIMEZONE } from "@/lib/i18n/datetime";
 import { complaintsBreakdown, fuelTrend } from "@/lib/assistant/aggregates";
 import { monthMeasure, type VehicleDay } from "@/lib/billing/vehicle-days";
 
@@ -113,6 +114,10 @@ async function collectOrgWeek(
   const fuelSince = new Date(`${start}T00:00:00Z`);
   fuelSince.setUTCDate(1);
   fuelSince.setUTCMonth(fuelSince.getUTCMonth() - 5);
+  // Точки журнала — на месяц раньше: километры первого месяца считаются от последней
+  // точки месяца перед ним.
+  const pointsSince = new Date(fuelSince);
+  pointsSince.setUTCMonth(pointsSince.getUTCMonth() - 1);
   const [
     { data: vehicles },
     { data: complaints },
@@ -120,10 +125,11 @@ async function collectOrgWeek(
     { data: leaves },
     { data: repairs },
     { data: fuel },
+    points,
   ] = await Promise.all([
     admin
       .from("vehicles")
-      .select("id, fleet_number, status, avg_fuel_consumption, organization_id")
+      .select("id, fleet_number, status, fuel_type, avg_fuel_consumption, avg_kwh_consumption, organization_id")
       .in("organization_id", org.orgIds)
       .eq("is_archived", false),
     admin
@@ -154,6 +160,21 @@ async function collectOrgWeek(
       .in("organization_id", org.orgIds)
       .gte("period_month", fuelSince.toISOString().slice(0, 10))
       .order("period_month", { ascending: true }),
+    // Километры месяца — из журнала одометра, как и на самом экране «Учёт по машинам»
+    // (решение 32). Окно на месяц шире топливного: первому месяцу нужна база.
+    // Аннулированные точки не читаем вовсе; таблица растущая — только страницами.
+    readAll<OdometerPointRow>((from, to) =>
+      admin
+        .from("vehicle_odometer_entries")
+        .select("vehicle_id, odometer, recorded_at")
+        .in("organization_id", org.orgIds)
+        .is("voided_at", null)
+        .gte("recorded_at", pointsSince.toISOString())
+        .order("vehicle_id")
+        .order("recorded_at")
+        .order("id")
+        .range(from, to),
+    ),
   ]);
 
   const tourOfDriver = new Map(
@@ -169,6 +190,12 @@ async function collectOrgWeek(
     return { key, month: "w" }; // динамика внутри недели не нужна
   });
 
+  // Неполный журнал занизил бы километры и раздул расход — молчать нельзя.
+  if (points.error) console.error("[weekly-report] odometer points:", points.error.message);
+  // Пояс: платформенный отчёт идёт по немецким фирмам, и месяц журнала режется по
+  // Берлину — тот же календарь, что у самих экранов.
+  const monthEnd = monthEndPoints(points.data, DEFAULT_TIMEZONE);
+
   const byVehicle = new Map<string, NonNullable<typeof fuel>>();
   for (const e of fuel ?? []) {
     const list = byVehicle.get(e.vehicle_id) ?? [];
@@ -178,7 +205,15 @@ async function collectOrgWeek(
   const fuelRisers = [...byVehicle.entries()]
     .map(([vid, list]) => {
       const v = (vehicles ?? []).find((x) => x.id === vid);
-      const rows = computeRows({ avg_fuel_consumption: v?.avg_fuel_consumption ?? null }, list);
+      const rows = computeRows(
+        {
+          avg_fuel_consumption: v?.avg_fuel_consumption ?? null,
+          avg_kwh_consumption: v?.avg_kwh_consumption ?? null,
+          fuel_type: v?.fuel_type ?? null,
+        },
+        list,
+        monthEnd.get(vid) ?? EMPTY_MONTH_END,
+      );
       const t = fuelTrend(
         v?.fleet_number ?? "?",
         rows

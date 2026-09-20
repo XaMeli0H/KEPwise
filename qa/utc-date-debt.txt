@@ -1,10 +1,8 @@
 src/app/(app)/complaints/page.tsx
-src/app/(app)/fuel/[vehicleId]/page.tsx
 src/app/(app)/workshop/equipment/page.tsx
 src/app/(app)/workshop/warranty/page.tsx
 src/app/api/assistant/suggestions/route.ts
 src/components/assistant/assistant-widget.tsx
 src/lib/assistant/execute.ts
-src/lib/inspection/query.ts
 src/lib/insurance/coverage.ts
 src/lib/reminders/query.ts

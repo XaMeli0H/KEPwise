@@ -166,7 +166,12 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
                 {formatDate(h.occurred_on, null, locale)}
                 {h.employeeName && ` · ${h.employeeName}`}
                 {h.signature_path && " · ✓"}
-                {h.authorName && ` · ${h.authorName}`}
+                {/* У системной записи автора нет по устройству (161): показываем,
+                    ЧТО её оформило, иначе на месте подписи было бы пустое место —
+                    «неизвестно кто» в документе, который живёт 10 лет. */}
+                {h.source === "system"
+                  ? ` · ${t(locale, "cardHandoverBySystem")}`
+                  : h.authorName && ` · ${h.authorName}`}
                 {h.note && ` · ${h.note}`}
               </span>
             </li>

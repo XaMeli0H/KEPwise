@@ -12,11 +12,14 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { periodFromSearch } from "@/lib/fuel-audit/period";
 import { getInvoice, getTransactions } from "@/lib/fuel-audit/query";
 import { reconcile, summarize } from "@/lib/fuel-audit/totals";
+// Карта «версия причины → ключ словаря» лежит рядом с самими кодами
+// (`explain-diff.ts`): там её сверяет тест со словарём.
+import { DIFF_CAUSE_KEY, explainDiff, type DiffCause } from "@/lib/fuel-audit/explain-diff";
 import {
   matchesFilter,
   matchesQuery,
@@ -31,11 +34,23 @@ import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { PeriodPicker } from "@/components/fuel-audit/period-picker";
 import { TransactionList } from "@/components/fuel-audit/transaction-list";
+import { TransactionCardGroups } from "@/components/fuel-audit/transaction-card-groups";
 import { InvoiceForm } from "@/components/fuel-audit/invoice-form";
 import { RecomputeButton } from "@/components/fuel-audit/transaction-actions";
 
 /** Пока провайдер выписок один; экран заведомо готов к добавлению второго (фаза 2). */
 const PROVIDER = "hoyer";
+
+/**
+ * Деньги в версиях причины приходят числом: разбор локали не знает. Здесь они
+ * получают ту же запятую и те же два знака, что и все суммы на экране, —
+ * иначе рядом с «192,40 €» стояло бы «-10.60 €».
+ */
+function diffValues(values: DiffCause["values"], locale: Locale): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(values).map(([k, v]) => [k, typeof v === "number" ? formatNumber(v, locale, 2) : v]),
+  );
+}
 
 export default async function FuelTransactionsPage({
   searchParams,
@@ -63,6 +78,10 @@ export default async function FuelTransactionsPage({
   ]);
   const totals = summarize(rows);
   const rec = reconcile(totals, invoice);
+  // Версии о причине расхождения. Разбор опирается на те же итоги и на брутто
+  // счёта: без него отличить «не те цены» от «не тот набор строк» нечем, и он
+  // честно молчит, а не выдумывает.
+  const causes = explainDiff({ totals, rec, invoiceGross: invoice?.gross_total ?? null });
   // Итоги считаются по ВСЕМУ периоду (totals выше), а список сужается чипом и поиском.
   // Поэтому под поиском рядом со списком стоит «N из M»: иначе короткий список читается
   // как весь период, и человек решает по неполным числам.
@@ -227,14 +246,33 @@ export default async function FuelTransactionsPage({
           ) : (
             <>
               <p className="mt-1 text-xs text-muted-foreground">{t(locale, "fuelReconcileDiff")}</p>
+              {/* Красным — только настоящее расхождение. Каждая строка округляется
+                  до цента, и на сотне заправок полцента набегают законно: красить
+                  их как ошибку значит пугать там, где всё сошлось. Порог считает
+                  `explainDiff` — он же объясняет причину ниже. */}
               <p
                 className={`text-2xl font-semibold tabular-nums ${
-                  Math.abs(rec.netDiff) >= 0.01 ? "text-danger" : "text-success"
+                  causes[0]?.code === "rounding" || Math.abs(rec.netDiff) < 0.01
+                    ? "text-success"
+                    : "text-danger"
                 }`}
               >
                 {rec.netDiff > 0 ? "+" : ""}
                 {formatNumber(rec.netDiff, locale, 2)} €
               </p>
+
+              {/* Версии о причине: человек видел одно число и не знал, куда
+                  смотреть. Говорим только то, что следует из данных — ложная
+                  версия отправит искать не там и подорвёт доверие к сверке. */}
+              {causes.length > 0 && (
+                <ul className="mt-2 space-y-1">
+                  {causes.map((c) => (
+                    <li key={c.code} className="text-xs text-muted-foreground">
+                      {tFormat(locale, DIFF_CAUSE_KEY[c.code], diffValues(c.values, locale))}
+                    </li>
+                  ))}
+                </ul>
+              )}
               {rec.grossDiff !== null && (
                 <p className="text-xs tabular-nums text-muted-foreground">
                   {t(locale, "fuelTotalGrossPump")}: {rec.grossDiff > 0 ? "+" : ""}
@@ -339,7 +377,20 @@ export default async function FuelTransactionsPage({
               ))}
             </nav>
           )}
-          <TransactionList rows={visible} locale={locale} tz={tz} empty={t(locale, "nothingFound")} />
+          {/* По картам — как в счёте провайдера: заголовок карты, её заправки,
+              подытог. Когда в выборке одна карта (поиск по номеру, фильтр),
+              группировать нечего — заголовок над единственной группой был бы
+              шумом, и список остаётся плоским. */}
+          {new Set(visible.map((r) => r.card_number_raw.replace(/\s+/g, ""))).size > 1 ? (
+            <TransactionCardGroups
+              rows={visible}
+              locale={locale}
+              tz={tz}
+              empty={t(locale, "nothingFound")}
+            />
+          ) : (
+            <TransactionList rows={visible} locale={locale} tz={tz} empty={t(locale, "nothingFound")} />
+          )}
         </>
       )}
     </div>

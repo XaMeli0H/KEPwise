@@ -81,7 +81,9 @@ export async function collectVehicleDossier(db: AdminDb, scope: DossierScope, pa
     page((f, t) => db.from("vehicle_assignments").select("id, employee_id, assigned_at, released_at, start_known, end_known").eq("organization_id", org).eq("vehicle_id", vid).order("assigned_at").order("id").range(f, t)),
     page((f, t) => db.from("vehicle_handovers").select("id, from_employee_id, to_employee_id, odometer_km, reason, reason_note, fuel_percent, submitted_at").eq("organization_id", org).eq("vehicle_id", vid).eq("status", "submitted").order("submitted_at").order("id").range(f, t)),
     page((f, t) => db.from("vehicle_damage_inspections").select("id, status, created_at, submitted_at").eq("organization_id", org).eq("vehicle_id", vid).neq("status", "draft").order("created_at").order("id").range(f, t)),
-    page((f, t) => db.from("vehicle_odometer_entries").select("odometer, recorded_at, source").eq("organization_id", org).eq("vehicle_id", vid).order("recorded_at").order("id").range(f, t)),
+    // Аннулированные показания (157) — вне досье: это документ на 10 лет, он уходит
+    // страховой и покупателю, и стёртая опечатка «999 999 км» в нём хуже отсутствия строки.
+    page((f, t) => db.from("vehicle_odometer_entries").select("odometer, recorded_at, source").eq("organization_id", org).eq("vehicle_id", vid).is("voided_at", null).order("recorded_at").order("id").range(f, t)),
     page((f, t) => db.from("repairs").select("id, occurred_on, description, status, labor_cost, odometer, invoice_number, is_external, service_name").eq("organization_id", org).eq("vehicle_id", vid).order("occurred_on").order("id").range(f, t)),
     page((f, t) => db.from("fuel_entries").select("period_month, odometer, liters").eq("organization_id", org).eq("vehicle_id", vid).order("period_month").order("id").range(f, t)),
     page((f, t) => db.from("vehicle_documents").select("doc_type, number, issued_on, expires_on, file_path").eq("organization_id", org).eq("vehicle_id", vid).order("issued_on").order("id").range(f, t)),

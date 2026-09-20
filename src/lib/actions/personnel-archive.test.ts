@@ -96,17 +96,38 @@ describe("archiveEmployee со сканом", () => {
     const r = await archiveEmployee({
       id: EMP, termination_type: "employee", employed_until: "2026-09-30", document_path: OWN_PATH,
     });
-    expect(r).toEqual({ notReleased: [], documentSaved: false });
+    // Дата 30.09 — будущая, поэтому увольнение назначено, а не проведено.
+    expect(r).toEqual({ scheduled: true, notReleased: [], documentSaved: false });
     expect(calls.map((c) => `${c.table}:${c.op}`)).toEqual(["employees:update", "employee_documents:insert"]);
     const payload = recordAuditEvent.mock.calls[0][0].payload;
     expect(payload.dismissal_document).toEqual({ path: OWN_PATH, saved: false, document_id: null });
+  });
+
+  it("(e) дата в будущем — увольнение НАЗНАЧЕНО: архива нет и технику не снимаем", async () => {
+    // Человек работает до своего последнего дня: отобрать у него машину сегодня
+    // значит оставить тур без ответственного на две недели вперёд.
+    const r = await archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2026-12-31" });
+    expect(r.scheduled).toBe(true);
+    const update = calls.find((c) => c.op === "update")!.payload as Record<string, unknown>;
+    expect(update).toEqual({ termination_type: "employer", employed_until: "2026-12-31" });
+    expect(releaseEmployeeHoldings).not.toHaveBeenCalled();
+    expect(recordAuditEvent.mock.calls[0][0].action).toBe("dismissal_scheduled");
+  });
+
+  it("(f) дата прошла — архив сразу, техника освобождается", async () => {
+    const r = await archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2025-01-31" });
+    expect(r.scheduled).toBe(false);
+    const update = calls.find((c) => c.op === "update")!.payload as Record<string, unknown>;
+    expect(update.archived_at).toBeTruthy();
+    expect(releaseEmployeeHoldings).toHaveBeenCalledTimes(1);
+    expect(recordAuditEvent.mock.calls[0][0].action).toBe("archived");
   });
 
   it("(d) успех — строка «Прочее» с немецким термином, датой увольнения и путём", async () => {
     const r = await archiveEmployee({
       id: EMP, termination_type: "mutual_agreement", employed_until: "2026-09-30", document_path: OWN_PATH,
     });
-    expect(r).toEqual({ notReleased: [], documentSaved: true });
+    expect(r).toEqual({ scheduled: true, notReleased: [], documentSaved: true });
     const update = calls.find((c) => c.op === "update")!.payload as Record<string, unknown>;
     const insert = calls.find((c) => c.op === "insert")!.payload as Record<string, unknown>;
     expect(insert).toMatchObject({

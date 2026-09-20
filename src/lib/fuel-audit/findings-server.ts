@@ -1,0 +1,938 @@
+// src/lib/fuel-audit/findings-server.ts — пересчёт находок аудита топлива (§ 5.4 спека, 158).
+//
+// Собирает контекст правил из базы, зовёт чистый движок (`runRules`) и кладёт результат в
+// `fuel_audit_findings` по натуральному ключу `dedupe_key`. Сам ничего не решает про
+// отклонения: вся логика правил — в `rules.ts`, здесь только сборка данных и запись.
+//
+// ПОЧЕМУ ВСЕГДА СЛУЖЕБНЫЙ КЛИЕНТ И ПОЧЕМУ НЕТ ОПЦИИ «КЛИЕНТ СЕССИИ». Страж update в 158
+// запрещает сессии человека менять `details`, `severity`, `last_seen_at`, `resolved_gone`:
+// результат счёта — не мнение человека. Пересчёт сессией отработал бы ровно один раз, на
+// пустой таблице; со второго раза первый же upsert по существующему ключу свалил бы всю
+// пачку с `fuel_audit_finding_recompute_only`. Это не недосмотр стража — так задумано
+// (шапка 158), поэтому параметра `client` у этой функции нет вовсе.
+//
+// РАЗ КЛЮЧ СЛУЖЕБНЫЙ — ТА ЖЕ УЗОСТЬ, ЧТО У `recomputeQuietly` (recompute-server.ts):
+//   • звать только ПОСЛЕ гарда вызывающего действия и подтверждённой записи;
+//   • каждый запрос адресован ОДНОЙ организации (`organization_id` во всех запросах);
+//   • пишутся только производные колонки находки, произвольного патча нет;
+//   • `status`, `note`, `status_by`, `status_at`, `first_seen_at` не пишутся НИКОГДА —
+//     память «мы это уже смотрели» и есть вся ценность таблицы (решение 36).
+import { createAdminClient } from "@/lib/supabase/admin";
+import { readAll } from "@/lib/supabase/paged";
+import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
+import { loadTourDays, type TourDay } from "@/lib/tourenplanung/period";
+import { todayIn } from "@/lib/i18n/datetime";
+import { buildIntervals, consumptionForPeriod, type FuelRow, type Interval, type OdoPoint } from "./consumption";
+import { parseAuditSettings } from "./audit-settings";
+import { effectiveDriverId } from "./groups";
+import type { DriverDay } from "./expected-km";
+import { halfKeyFor, runRules, type Finding, type RuleHandoverAct, type RulePeriod, type RuleTransaction, type RuleVehicle } from "./rules";
+import { addDays, daysInMonth, invoicePeriodFor, sameLastYear } from "./period";
+import { localToUtcIso } from "./normalize";
+import { chunk, toNum, toNumOrNull } from "./recompute-diff";
+import type { StatusEvent } from "@/lib/fleet/status-at";
+import { driverOfVehicleOnDay, type AssignmentSpan } from "@/lib/fleet/driver-at";
+import type { FuelProduct, FuelTransactionResolution, VacationWeek, VehicleFuelType } from "@/types/database";
+
+/** Служебный клиент: RLS обойдён, границей остаётся `organization_id` в каждом запросе. */
+type AdminDb = ReturnType<typeof createAdminClient>;
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const HALF_RE = /^(\d{4})-(\d{2})-H([12])$/;
+
+/**
+ * Запас окна чтения вокруг пересчитываемых половин, в сутках. Интервал одометра,
+ * накрывающий границу периода, нужен ЦЕЛИКОМ: обрезанный интервал теряет и километры, и
+ * литры сразу (они лежат в одной записи), поэтому потеря даёт «расхода нет», а не
+ * завышенный расход — молчание, а не ложный упрёк. Два месяца, потому что обход одометра
+ * месячный: соседняя точка с любой стороны в это окно попадает всегда.
+ */
+const WINDOW_MARGIN_DAYS = 62;
+/** Строк в одной записи находок — как в пакетной вставке выписки. */
+const WRITE_CHUNK = 200;
+/** Значений в одном `in(...)`: длинный список ключей не влезает в адрес запроса. */
+const KEYS_PER_QUERY = 100;
+/**
+ * Предохранитель от бесконечного цикла на испорченных датах. Двадцать пять лет половин —
+ * заведомо больше любого осмысленного периода цены или выписки.
+ */
+const MAX_HALVES = 600;
+/**
+ * Календарных суток в одном чтении доски планирования. `planDays` обрывается на
+ * четырёхстах днях, и триста календарных дают не больше двухсот шестидесяти плановых
+ * даже при рабочей субботе — с запасом под порогом.
+ */
+const PLAN_CHUNK_DAYS = 300;
+/** Кусков доски за один пересчёт: больше двадцати пяти лет плана не бывает. */
+const MAX_PLAN_CHUNKS = 30;
+
+// ── Чистая часть: то, что решается без базы и проверяется тестом ──────────────
+
+/**
+ * Границы половины счёта: датами (как в находке и в подписи на экране) и моментами.
+ *
+ * МОМЕНТЫ СЧИТАЕМ В ПОЯСЕ ОРГАНИЗАЦИИ, и это не мелочь: движок сравнивает `fromAt`/`toAt`
+ * с моментами заправок и точек одометра, а `Date.parse("2026-09-16T00:00")` на сервере
+ * (в облаке он живёт по UTC) означает 00:00 UTC — на два часа позже берлинской полуночи.
+ * Заправка в 00:30 ночи 16 сентября уехала бы в первую половину месяца, а интервалы
+ * расхода сдвинулись бы все разом. Испорченный ключ — `null`, а не выдуманный период.
+ */
+export function periodForHalf(half: string, tz: string): RulePeriod | null {
+  const m = HALF_RE.exec(half);
+  if (!m) return null;
+  const [, y, mm, which] = m;
+  const year = Number(y);
+  const month = Number(mm);
+  if (month < 1 || month > 12) return null;
+  const second = which === "2";
+  const from = second ? `${y}-${mm}-16` : `${y}-${mm}-01`;
+  const to = second ? `${y}-${mm}-${String(daysInMonth(year, month)).padStart(2, "0")}` : `${y}-${mm}-15`;
+  return {
+    from,
+    to,
+    half,
+    fromAt: localToUtcIso(`${from}T00:00`, tz),
+    // Граница исключающая: начало следующих суток, а не «23:59» — последняя минута
+    // периода не должна выпадать из-за точности колонки.
+    toAt: localToUtcIso(`${addDays(to, 1)}T00:00`, tz),
+  };
+}
+
+/** Половины счёта, которых касаются эти даты (принимает и момент «ГГГГ-ММ-ДДTЧЧ:ММ»). */
+export function halvesForDates(dates: readonly (string | null | undefined)[]): string[] {
+  const out = new Set<string>();
+  for (const value of dates) {
+    if (typeof value !== "string") continue;
+    const day = value.slice(0, 10);
+    if (!ISO_DATE_RE.test(day)) continue;
+    out.add(halfKeyFor(day));
+  }
+  return [...out].sort();
+}
+
+/**
+ * Половины счёта, попадающие в отрезок дат включительно. Перевёрнутый отрезок считается
+ * как прямой: пересчёт «выстрелил и забыл», и пустой ответ на перепутанные даты означал бы
+ * молчаливый пропуск, а не заметную ошибку.
+ */
+export function halvesBetween(from: string, to: string): string[] {
+  if (!ISO_DATE_RE.test(from) || !ISO_DATE_RE.test(to)) return [];
+  const [start, end] = from <= to ? [from, to] : [to, from];
+  const out: string[] = [];
+  let cursor = start;
+  for (let i = 0; i < MAX_HALVES && cursor <= end; i++) {
+    out.push(halfKeyFor(cursor));
+    cursor = addDays(invoicePeriodFor(cursor).to, 1);
+  }
+  return out;
+}
+
+/** Окно чтения точек одометра и заправок под интервалы расхода — шире периода (см. запас). */
+export function contextWindow(
+  halves: readonly string[],
+  tz: string,
+): { from: string; to: string; fromAt: string; toAt: string } | null {
+  const periods = halves.map((h) => periodForHalf(h, tz)).filter((p): p is RulePeriod => p !== null);
+  if (periods.length === 0) return null;
+  const from = addDays(periods.reduce((a, p) => (p.from < a ? p.from : a), periods[0].from), -WINDOW_MARGIN_DAYS);
+  const to = addDays(periods.reduce((a, p) => (p.to > a ? p.to : a), periods[0].to), WINDOW_MARGIN_DAYS);
+  return { from, to, fromAt: localToUtcIso(`${from}T00:00`, tz), toAt: localToUtcIso(`${addDays(to, 1)}T00:00`, tz) };
+}
+
+/**
+ * Сколько дней до начала половины движок отдаёт правилу A1 разбегом. День — потому что
+ * порог A1 по умолчанию шесть часов, а пара прячется в первые часы после полуночи.
+ * Сверху порог ничем не ограничен (человек задаёт его сам, см. `threshold`), поэтому
+ * разбег считается от него: при 30 часах день назад снова разрезал бы пару границей.
+ */
+export function a1LookbackDays(a1Hours: number): number {
+  const hours = Number.isFinite(a1Hours) && a1Hours > 0 ? a1Hours : 0;
+  return Math.max(1, Math.ceil(hours / 24));
+}
+
+/**
+ * Заправки половины счёта и отдельно — строки разбега перед ней.
+ *
+ * Два списка, а не один расширенный период: разбег нужен ОДНОМУ правилу A1 (пара
+ * попёрек границы, 23:40 и 02:10). Расширь период — и A3, A4, A5, A6, A10 начнут
+ * выдавать находки на строки чужой половины, которых на экране этой половины нет.
+ *
+ * Календарь местный, как в файле выписки: сравниваем `occurred_local`, а не момент
+ * (та же граница, что у экранов в query.ts).
+ */
+export function splitHalfTransactions<T extends { occurred_local: string }>(
+  rows: readonly T[],
+  period: RulePeriod,
+  lookbackDays: number,
+): { transactions: T[]; lookback: T[] } {
+  const from = `${period.from}T00:00`;
+  const upper = `${addDays(period.to, 1)}T00:00`;
+  const back = `${addDays(period.from, -Math.max(1, Math.trunc(lookbackDays)))}T00:00`;
+  const transactions: T[] = [];
+  const lookback: T[] = [];
+  for (const r of rows) {
+    if (r.occurred_local >= from && r.occurred_local < upper) transactions.push(r);
+    else if (r.occurred_local >= back && r.occurred_local < from) lookback.push(r);
+  }
+  return { transactions, lookback };
+}
+
+/**
+ * Текущая и предыдущая половины счёта — окно, в котором пересчитывается K
+ * (решение 45). Норма тура хранится БЕЗ истории: пересчёт старых периодов
+ * переписал бы числа под уже закрытым разбором («объяснено: был объезд по
+ * стройке» объясняло бы процент, которого больше нет), а снижение нормы рождало
+ * бы новые находки там, где срок возражения Hoyer давно вышел. Окно совпадает с
+ * этим сроком. Испорченная дата — пустой список, а не выдуманные половины.
+ */
+export function currentAndPreviousHalves(today: string): string[] {
+  if (!ISO_DATE_RE.test(today)) return [];
+  const current = halfKeyFor(today);
+  // Предыдущая половина — день перед началом текущей: у 16–31 это 1–15 того же
+  // месяца, у 1–15 — вторая половина предыдущего, и февраль считается сам.
+  const previous = halfKeyFor(addDays(invoicePeriodFor(today).from, -1));
+  return [...new Set([previous, current])].sort();
+}
+
+/**
+ * Из половин прогона — те, где K считается. Вызывающий волен просить любые
+ * (загрузили выписку за май), но правило по перепробегу трогает только окно
+ * решения 45. Остальные правила ограничения не знают.
+ */
+export function kHalvesOf(halves: readonly string[], today: string): string[] {
+  const allowed = new Set(currentAndPreviousHalves(today));
+  return halves.filter((h) => allowed.has(h));
+}
+
+/**
+ * Окно чтения доски планирования — по половинам, где K ВООБЩЕ считается, а не по всем
+ * половинам прогона.
+ *
+ * Дни плана нужны одному правилу K, и подаются они только для половин окна решения 45
+ * (`driverDays: kHalves.has(half) ? … : undefined`). Считать окно по всем периодам значит
+ * читать доску, отпуска и больничные за годы истории ради чисел, которые никто не
+ * спросит: полный проход по фирме с двухлетней выпиской — это десятки кусков по триста
+ * дней, каждый со своей волной запросов, и всё в мусор.
+ *
+ * `null` — «доску не читаем вовсе»: ни одна половина прогона в окно K не попала
+ * (загрузили майскую выписку). Поведение половин, которым план НУЖЕН, при этом ровно
+ * прежнее — границы те же, просто старые половины их больше не растягивают.
+ */
+export function planWindowFor(
+  periods: readonly RulePeriod[],
+  kHalves: ReadonlySet<string>,
+): { from: string; to: string } | null {
+  const kept = periods.filter((p) => kHalves.has(p.half));
+  if (kept.length === 0) return null;
+  return {
+    from: kept.reduce((a, p) => (p.from < a ? p.from : a), kept[0].from),
+    to: kept.reduce((a, p) => (p.to > a ? p.to : a), kept[0].to),
+  };
+}
+
+/**
+ * Тот же период ПРОШЛОГО года — запасная граница A11 (решение 53). Половины
+ * счёта год назад той же формы (1–15 / 16–конец), поэтому длину февраля и
+ * високосный год считает `sameLastYear`, а не арифметика на месте.
+ */
+export function lastYearPeriodForHalf(half: string, tz: string): RulePeriod | null {
+  const p = periodForHalf(half, tz);
+  if (!p) return null;
+  const back = sameLastYear({ from: p.from, to: p.to, preset: p.from.endsWith("-01") ? "invoice_1_15" : "invoice_16_end" });
+  return periodForHalf(halfKeyFor(back.from), tz);
+}
+
+// Правило «кто вёл машину в этот день» живёт в `@/lib/fleet/driver-at`: тот же
+// вопрос задаёт экран обходов («кто был на машине во время осмотра»), а два ответа
+// на один вопрос — худший вид расхождения. Здесь оставлен реэкспорт: ожидание по
+// турам (§ 5.7) считается ровно этим правилом, и читающему этот файл незачем
+// угадывать, откуда оно взялось.
+export { driverOfVehicleOnDay, type AssignmentSpan };
+
+/** `«день|водитель»` → туры, которые он вёл в этот день (у одного бывает несколько). */
+export function tourDayIndex(days: readonly TourDay[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const d of days) {
+    if (!d.employeeId) continue;
+    const key = `${d.day}|${d.employeeId}`;
+    out.set(key, [...(out.get(key) ?? []), d.tourId]);
+  }
+  return out;
+}
+
+/** День машины: кто вёл её в этот день (по закреплению). */
+export type VehicleDay = { day: string; employeeId: string | null };
+
+/**
+ * Дни машины → дни правила K. День без водителя и день, в который водитель не
+ * вёл ни одного тура, в список не попадают вовсе: «развозки не было» — это не
+ * «ноль километров», а нечего складывать (см. шапку expected-km.ts).
+ *
+ * Числа берутся ЗДЕСЬ и не выдумываются: нормы нет у тура — `null`, и день
+ * пропустит `expectedKm`; километров вне тура нет у человека — тоже `null`.
+ * Ноль у `extra_km` законен и означает «сверх тура не езжу» (решение 49).
+ */
+export function driverDaysForVehicle(
+  vehicleDays: readonly VehicleDay[],
+  index: ReadonlyMap<string, string[]>,
+  tourNorms: ReadonlyMap<string, number | null>,
+  extraKm: ReadonlyMap<string, number | null>,
+): DriverDay[] {
+  const out: DriverDay[] = [];
+  for (const d of vehicleDays) {
+    if (!d.employeeId) continue;
+    for (const tourId of index.get(`${d.day}|${d.employeeId}`) ?? []) {
+      out.push({
+        day: d.day,
+        employeeId: d.employeeId,
+        tourKmNorm: tourNorms.get(tourId) ?? null,
+        extraKm: extraKm.get(d.employeeId) ?? null,
+      });
+    }
+  }
+  return out;
+}
+
+/** Строка таблицы находок — ТОЛЬКО производные колонки. */
+export type FindingRow = {
+  organization_id: string;
+  rule: string;
+  severity: Finding["severity"];
+  subject_kind: Finding["subjectKind"];
+  transaction_id: string | null;
+  vehicle_id: string | null;
+  card_id: string | null;
+  period_from: string | null;
+  period_to: string | null;
+  details: Finding["details"];
+  dedupe_key: string;
+  last_seen_at: string;
+  resolved_gone: boolean;
+};
+
+/**
+ * Находка движка → строка для upsert. Колонок памяти (`status`, `note`, `status_by`,
+ * `status_at`, `first_seen_at`) здесь нет намеренно: при конфликте PostgREST обновляет
+ * ровно те колонки, что пришли в строке, поэтому отсутствующие переживают пересчёт, а при
+ * первой вставке берут умолчание схемы («open», пусто, `now()`). Необязательные колонки,
+ * наоборот, перечислены всегда явным `null`: пакетная вставка строится по ОБЪЕДИНЕНИЮ
+ * ключей строк, и пусть NULL будет нашим решением, а не побочным эффектом состава пачки.
+ */
+export function findingRow(orgId: string, f: Finding, seenAt: string): FindingRow {
+  return {
+    organization_id: orgId,
+    rule: f.rule,
+    severity: f.severity,
+    subject_kind: f.subjectKind,
+    transaction_id: f.transactionId ?? null,
+    vehicle_id: f.vehicleId ?? null,
+    card_id: f.cardId ?? null,
+    period_from: f.periodFrom ?? null,
+    period_to: f.periodTo ?? null,
+    details: f.details,
+    dedupe_key: f.dedupeKey,
+    last_seen_at: seenAt,
+    // Находка снова жива: если её когда-то пометили ушедшей, пометку снимаем.
+    resolved_gone: false,
+  };
+}
+
+/**
+ * Один ключ — одна строка в пачке. Ключ `A2:veh:<id>:no_tank` намеренно без половины
+ * («бак не задан» — свойство карточки машины, а не месяца), поэтому пересчёт двух половин
+ * сразу выдаёт его дважды. Postgres на такую пачку отвечает «ON CONFLICT DO UPDATE cannot
+ * affect row a second time» и отвергает её ЦЕЛИКОМ — вместе со всеми остальными находками.
+ * Побеждает последняя: половины идут по возрастанию, значит самая свежая.
+ */
+export function dedupeFindings(findings: readonly Finding[]): Finding[] {
+  const byKey = new Map<string, Finding>();
+  for (const f of findings) byKey.set(f.dedupeKey, f);
+  return [...byKey.values()];
+}
+
+/** Сохранённая находка глазами пересчёта: ключ, к какой половине относится, жива ли. */
+export type StoredFinding = { dedupe_key: string; period_from: string | null; resolved_gone: boolean };
+
+/**
+ * Ключи находок, которые пересчёт обязан пометить ушедшими: они лежат в ПЕРЕСЧИТАННОЙ
+ * половине, а движок их больше не выдал. Находки других половин не трогаем — про них этот
+ * прогон ничего не знает, и пометка означала бы закрытый разбор, которого не было. Находку
+ * без периода отнести не к чему, поэтому она тоже остаётся как есть.
+ *
+ * ОТДЕЛЬНО — K. Оно считается только в окне решения 45 (`kHalves`), поэтому в старой
+ * половине движок его не выдаёт НИКОГДА. Без этой оговорки загрузка майской выписки молча
+ * гасила бы весь майский перепробег: «мы это смотрели и это ушло» про находку, которую
+ * прогон даже не пытался посчитать.
+ */
+export function keysToMarkGone(
+  stored: readonly StoredFinding[],
+  produced: ReadonlySet<string>,
+  halves: ReadonlySet<string>,
+  kHalves: ReadonlySet<string> = halves,
+): string[] {
+  const out: string[] = [];
+  for (const row of stored) {
+    if (row.resolved_gone) continue; // уже помечена — второй раз не пишем
+    if (!row.period_from || !ISO_DATE_RE.test(row.period_from)) continue;
+    const half = halfKeyFor(row.period_from);
+    if (!halves.has(half)) continue;
+    if (row.dedupe_key.startsWith("K:") && !kHalves.has(half)) continue;
+    if (produced.has(row.dedupe_key)) continue;
+    out.push(row.dedupe_key);
+  }
+  return out;
+}
+
+// ── Серверная часть: сборка контекста и запись ───────────────────────────────
+
+const TX_COLUMNS =
+  "id, tx_key, card_number_raw, card_id, employee_id, vehicle_id, resolution, occurred_at, occurred_local, liters, product, price_id";
+
+type TxRow = {
+  id: string;
+  tx_key: string;
+  card_number_raw: string;
+  card_id: string | null;
+  employee_id: string | null;
+  vehicle_id: string | null;
+  resolution: FuelTransactionResolution;
+  occurred_at: string;
+  occurred_local: string;
+  liters: number | string;
+  product: FuelProduct;
+  price_id: string | null;
+};
+
+type VehicleRow = {
+  id: string;
+  status: string;
+  make: string | null;
+  model: string | null;
+  vehicle_type: string | null;
+  /** Текущее закрепление — запасной ответ, когда истории у машины нет вовсе. */
+  assigned_employee_id: string | null;
+  fuel_type: VehicleFuelType;
+  tank_liters: number | string | null;
+  adblue_tank_liters: number | string | null;
+  battery_kwh: number | string | null;
+  avg_fuel_consumption: number | string | null;
+  avg_kwh_consumption: number | string | null;
+  avg_adblue_consumption: number | string | null;
+};
+
+type OdoRow = { vehicle_id: string; odometer: number | string; recorded_at: string; source: string };
+type StatusRow = { vehicle_id: string; previous_status: string | null; new_status: string; created_at: string };
+type HandoverRow = { vehicle_id: string; submitted_at: string };
+type TourRow = { id: string; km_norm: number | string | null };
+type EmpRow = { id: string; route_type: string | null; extra_km: number | string | null };
+type AssignmentRow = { vehicle_id: string; employee_id: string; assigned_at: string; released_at: string | null; start_known: boolean };
+/** Заправка глазами интервалов расхода — и своя, и прошлогодняя. */
+type FuelTxRow = { vehicle_id: string | null; occurred_at: string; liters: number | string; product: FuelProduct };
+
+function failed(what: string, error: { message: string } | null): void {
+  // Неполный контекст — это находки, посчитанные по половине данных: правило «залито
+  // больше бака» промолчало бы просто потому, что машина не доехала до выборки.
+  if (error) throw new Error(`fuel-audit findings ${what}: ${error.message}`);
+}
+
+function groupBy<T, K extends string>(rows: readonly T[], key: (row: T) => K | null): Record<K, T[]> {
+  const out = {} as Record<K, T[]>;
+  for (const row of rows) {
+    const k = key(row);
+    if (k === null) continue;
+    (out[k] ??= []).push(row);
+  }
+  return out;
+}
+
+/**
+ * Интервалы расхода по машинам: точки одометра режут время, заправки раскладываются по
+ * кускам. Одна точка расхода не даёт — такая машина в карту не попадает вовсе. Тем же
+ * порядком считается и прошлый год (запасная граница A11), поэтому это функция, а не
+ * кусок тела пересчёта: два расклада обязаны быть одним и тем же расчётом.
+ */
+function intervalsByVehicle(
+  vehicleIds: readonly string[],
+  points: readonly OdoRow[],
+  rows: readonly FuelTxRow[],
+): Record<string, Interval[]> {
+  const fuelByVehicle = groupBy<FuelTxRow, string>(rows, (r) => r.vehicle_id);
+  const pointsByVehicle = groupBy<OdoRow, string>(points, (r) => r.vehicle_id);
+  const out: Record<string, Interval[]> = {};
+  for (const id of vehicleIds) {
+    const pts: OdoPoint[] = (pointsByVehicle[id] ?? []).map((p) => ({
+      recordedAt: p.recorded_at,
+      odometer: toNum(p.odometer),
+      source: p.source,
+    }));
+    if (pts.length < 2) continue;
+    const fuel: FuelRow[] = (fuelByVehicle[id] ?? []).map((r) => ({
+      occurredAt: r.occurred_at,
+      liters: toNum(r.liters),
+      product: r.product,
+    }));
+    out[id] = buildIntervals(pts, fuel);
+  }
+  return out;
+}
+
+/**
+ * Настройки организации, от которых зависят правила: земля (праздники, A5) и рабочая
+ * неделя (какие дни вообще бывают плановыми, K).
+ *
+ * Земля не задана ни у локации, ни у компании — праздников НЕТ (решение 37): выдуманные
+ * дали бы находку на каждого, кто заправился в обычный рабочий день. Неделя пишется в
+ * компанию (`setOrgVacationWeek`) — оттуда же и читается, иначе в депо рабочая суббота
+ * выглядела бы неприменённой и Stammfahrer «не ездил» бы по субботам.
+ */
+async function loadOrgSettings(
+  db: AdminDb,
+  orgId: string,
+): Promise<{ state: ReturnType<typeof resolveFederalState>; week: VacationWeek }> {
+  const { data: org, error } = await db
+    .from("organizations")
+    .select("federal_state, parent_id, vacation_week")
+    .eq("id", orgId)
+    .maybeSingle();
+  failed("organization", error);
+  if (!org) return { state: null, week: "mon_fri" };
+  let company: { federal_state?: string | null; vacation_week?: VacationWeek | null } | null = null;
+  if (org.parent_id) {
+    const { data: parent, error: parentError } = await db
+      .from("organizations")
+      .select("federal_state, vacation_week")
+      .eq("id", org.parent_id)
+      .maybeSingle();
+    failed("company", parentError);
+    company = parent;
+  }
+  return {
+    state: resolveFederalState(org, company),
+    week: company?.vacation_week ?? org.vacation_week ?? "mon_fri",
+  };
+}
+
+/**
+ * Дни плана окна с эффективным водителем каждого тура. Окно режем на куски:
+ * `planDays` внутри `loadTourDays` обрывается на четырёхстах днях, и полный проход по
+ * трёхлетней истории потерял бы старые дни МОЛЧА — ожидание там просто исчезло бы.
+ *
+ * Провал чтения доски не роняет весь пересчёт: без плана правило K молчит (это его
+ * обычное состояние — «плана не знаем» не равно «перепробега не было»), а остальные
+ * правила от него не зависят.
+ */
+async function loadPlanDays(
+  db: AdminDb,
+  orgId: string,
+  from: string,
+  to: string,
+  today: string,
+  week: VacationWeek,
+): Promise<TourDay[]> {
+  const out: TourDay[] = [];
+  try {
+    for (let start = from, guard = 0; start <= to && guard < MAX_PLAN_CHUNKS; guard++) {
+      const end = addDays(start, PLAN_CHUNK_DAYS - 1);
+      const stop = end < to ? end : to;
+      // Доска читается клиентом сессии по типу, но сессии здесь нет и быть не может:
+      // план смотрит отпуска и больничные, а они роли «топливо» закрыты (решение 57).
+      out.push(...(await loadTourDays(db as unknown as Parameters<typeof loadTourDays>[0], orgId, start, stop, today, week)));
+      start = addDays(stop, 1);
+    }
+  } catch (e) {
+    console.error("[fuel-audit] findings plan days", e);
+    return [];
+  }
+  return out;
+}
+
+/**
+ * Первая и последняя живая точка одометра организации — границы для половин полного
+ * прохода. Два запроса по одной строке вместо чтения всего журнала: даты между ними
+ * восстанавливает `halvesBetween`, а перечислять каждую точку незачем.
+ * Ошибку не роняем наружу: без одометра полный проход всё равно посчитает половины
+ * заправок — это сужение, а не ложь.
+ */
+async function odometerSpan(db: AdminDb, orgId: string): Promise<{ from: string; to: string } | null> {
+  const pick = async (ascending: boolean) => {
+    const { data, error } = await db
+      .from("vehicle_odometer_entries")
+      .select("recorded_at")
+      .eq("organization_id", orgId)
+      .is("voided_at", null)
+      .order("recorded_at", { ascending })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      console.error("[fuel-audit] findings odometer span", error.message);
+      return null;
+    }
+    return data?.recorded_at ?? null;
+  };
+  const [first, last] = await Promise.all([pick(true), pick(false)]);
+  if (!first || !last) return null;
+  return { from: first.slice(0, 10), to: last.slice(0, 10) };
+}
+
+export type RecomputeFindingsResult = { written: number; gone: number; failed: number };
+
+/**
+ * Пересчёт находок организации. `halves` — половины счёта («2026-09-H2»), которых коснулось
+ * действие; без них пересчитывается всё, что есть (кнопка «Пересчитать аудит», передача
+ * карты — она меняет привязку по всей истории).
+ *
+ * ПУСТОЙ СПИСОК `halves` ЗНАЧИТ «НЕЧЕГО СЧИТАТЬ», а не «посчитать всё»: даты приходят из
+ * формы, и `halvesBetween` на испорченной дате отдаёт пустой список. Иначе опечатка в
+ * периоде цены запускала бы полный проход по всей истории организации.
+ */
+export async function recomputeFindings(
+  orgId: string,
+  tz: string,
+  opts: { halves?: string[] } = {},
+): Promise<RecomputeFindingsResult> {
+  const empty: RecomputeFindingsResult = { written: 0, gone: 0, failed: 0 };
+  const scoped = opts.halves === undefined ? null : [...new Set(opts.halves)].filter((h) => HALF_RE.test(h)).sort();
+  if (scoped !== null && scoped.length === 0) return empty;
+  const db = createAdminClient();
+  const scopedWindow = scoped ? contextWindow(scoped, tz) : null;
+
+  // Первая волна: всё, что не зависит от состава половин.
+  const [txs, stored, settingsRow, vehicles, statusEvents, tours, employees, assignments, orgSettings] = await Promise.all([
+    readAll<TxRow>((from, to) =>
+      scopedWindow
+        ? db.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId).is("voided_at", null)
+            // Аннулированные строки движок не видит: «этой строки не было» (решение 15).
+            .gte("occurred_local", `${scopedWindow.from}T00:00`).lt("occurred_local", `${addDays(scopedWindow.to, 1)}T00:00`)
+            .order("occurred_at").order("id").range(from, to)
+        : db.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId).is("voided_at", null)
+            .order("occurred_at").order("id").range(from, to),
+    ),
+    readAll<StoredFinding>((from, to) =>
+      scopedWindow
+        ? db.from("fuel_audit_findings").select("dedupe_key, period_from, resolved_gone").eq("organization_id", orgId)
+            .gte("period_from", scopedWindow.from).lte("period_from", scopedWindow.to).order("id").range(from, to)
+        : db.from("fuel_audit_findings").select("dedupe_key, period_from, resolved_gone").eq("organization_id", orgId)
+            .order("id").range(from, to),
+    ),
+    // Строки настроек может не быть вовсе — она появляется при первом сохранении
+    // (решение 20). Тогда действуют умолчания кода, и создавать её здесь нельзя.
+    db.from("fuel_audit_settings").select("*").eq("organization_id", orgId).maybeSingle(),
+    // Марка, модель и тип машины — признаки группы сравнения (A11, § 5.5); закрепление —
+    // запасной ответ на «кто вёл её в этот день», когда журнала закреплений нет.
+    readAll<VehicleRow>((from, to) =>
+      db.from("vehicles").select("id, status, make, model, vehicle_type, assigned_employee_id, fuel_type, tank_liters, adblue_tank_liters, battery_kwh, avg_fuel_consumption, avg_kwh_consumption, avg_adblue_consumption")
+        .eq("organization_id", orgId).order("id").range(from, to),
+    ),
+    // Вся история статусов, а не окно: правилу A7 нужен ПОСЛЕДНИЙ статус до момента
+    // заправки, и он может быть выставлен задолго до периода.
+    readAll<StatusRow>((from, to) =>
+      db.from("vehicle_status_events").select("vehicle_id, previous_status, new_status, created_at")
+        .eq("organization_id", orgId).order("vehicle_id").order("created_at").order("id").range(from, to),
+    ),
+    // Нормы туров и километры вне тура — числа ожидаемого пробега (§ 5.7). Архивные туры
+    // берём тоже: закрытый заказчиком тур не должен стирать историю находок (решение 51).
+    readAll<TourRow>((from, to) =>
+      db.from("tours").select("id, km_norm").eq("organization_id", orgId).order("id").range(from, to),
+    ),
+    readAll<EmpRow>((from, to) =>
+      db.from("employees").select("id, route_type, extra_km").eq("organization_id", orgId).order("id").range(from, to),
+    ),
+    // Кто вёл машину в конкретный день: за полмесяца водитель у машины меняется, и туры
+    // прежнего нельзя приписывать новому.
+    readAll<AssignmentRow>((from, to) =>
+      db.from("vehicle_assignments").select("vehicle_id, employee_id, assigned_at, released_at, start_known")
+        .eq("organization_id", orgId).order("vehicle_id").order("assigned_at").order("id").range(from, to),
+    ),
+    loadOrgSettings(db, orgId),
+  ]);
+  failed("transactions", txs.error);
+  failed("stored", stored.error);
+  failed("settings", settingsRow.error);
+  failed("vehicles", vehicles.error);
+  failed("status events", statusEvents.error);
+  failed("tours", tours.error);
+  failed("employees", employees.error);
+  failed("assignments", assignments.error);
+
+  // Половины: заданные вызывающим либо все, где есть данные. Находки сохранённых половин
+  // добавляем к полному проходу: половина, из которой выписку откатили, иначе осталась бы
+  // навсегда со своими находками — заправок в ней уже нет, а строки есть.
+  //
+  // Точки одометра — третий источник половин, и без него полный проход слеп там, где
+  // заправок ещё нет вовсе: правила P и N считаются по одометру и заправок не требуют.
+  // Фирма начала с обхода, выписку не грузила — кнопка «Пересчитать аудит» отвечала бы
+  // «ноль записано» при живой опечатке в показании. Берём отрезок от первой живой точки
+  // до последней: перечислять каждую дату незачем, половины между ними всё равно нужны.
+  const odoSpan = scoped ? null : await odometerSpan(db, orgId);
+  const halves = scoped ?? [...new Set([
+    ...halvesForDates([
+      ...txs.data.map((r) => r.occurred_local),
+      ...stored.data.map((r) => r.period_from),
+    ]),
+    ...(odoSpan ? halvesBetween(odoSpan.from, odoSpan.to) : []),
+  ])].sort();
+  if (halves.length === 0) return empty;
+  const window = scopedWindow ?? contextWindow(halves, tz);
+  if (!window) return empty;
+  const periods = halves.map((h) => periodForHalf(h, tz)).filter((p): p is RulePeriod => p !== null);
+  if (periods.length === 0) return empty;
+
+  // «Сегодня» — в поясе организации: в ночь на шестнадцатое по UTC ещё пятнадцатое, и
+  // окно решения 45 съехало бы на половину назад вместе со всем правилом K.
+  const today = todayIn(tz);
+  const kHalves = new Set(kHalvesOf(halves, today));
+
+  // Дни плана берём ровно по половинам ОКНА K, без запаса окна: норма тура — это день,
+  // а не интервал одометра, и соседний месяц в ожидание попадать не должен. Половины вне
+  // окна решения 45 дней плана не получают вовсе (`driverDays` ниже), поэтому читать
+  // доску ради них — чистый расход: `null` значит «не читаем».
+  const planWindow = planWindowFor(periods, kHalves);
+  // Прошлый год — своё окно: запасная граница A11 (решение 53) отстоит от основного на
+  // год, и точки одометра того периода в основное чтение не попадают никогда.
+  const lastYearHalves = [...new Set(
+    halves.map((h) => lastYearPeriodForHalf(h, tz)?.half).filter((h): h is string => Boolean(h)),
+  )].sort();
+  const lastYearWindow = contextWindow(lastYearHalves, tz);
+  const noRows = <T,>() => Promise.resolve({ data: [] as T[], error: null });
+
+  // Вторая волна: то, что читается по окну половин.
+  const [odometer, handovers, lastYearOdo, lastYearTx, planDays] = await Promise.all([
+    readAll<OdoRow>((from, to) =>
+      db.from("vehicle_odometer_entries").select("vehicle_id, odometer, recorded_at, source")
+        // Аннулированную точку одометра правила не видят так же, как аннулированную
+        // заправку: фильтр здесь, у движка вход уже чистый (решения 12 и 15).
+        .eq("organization_id", orgId).is("voided_at", null)
+        .gte("recorded_at", window.fromAt).lt("recorded_at", window.toAt)
+        .order("vehicle_id").order("recorded_at").order("id").range(from, to),
+    ),
+    readAll<HandoverRow>((from, to) =>
+      db.from("vehicle_handovers").select("vehicle_id, submitted_at").eq("organization_id", orgId)
+        .eq("status", "submitted").not("submitted_at", "is", null)
+        .gte("submitted_at", window.fromAt).lt("submitted_at", window.toAt)
+        .order("submitted_at").order("id").range(from, to),
+    ),
+    lastYearWindow
+      ? readAll<OdoRow>((from, to) =>
+          db.from("vehicle_odometer_entries").select("vehicle_id, odometer, recorded_at, source")
+            .eq("organization_id", orgId).is("voided_at", null)
+            .gte("recorded_at", lastYearWindow.fromAt).lt("recorded_at", lastYearWindow.toAt)
+            .order("vehicle_id").order("recorded_at").order("id").range(from, to),
+        )
+      : noRows<OdoRow>(),
+    lastYearWindow
+      ? readAll<FuelTxRow>((from, to) =>
+          db.from("fuel_transactions").select("vehicle_id, occurred_at, liters, product")
+            .eq("organization_id", orgId).is("voided_at", null)
+            .gte("occurred_local", `${lastYearWindow.from}T00:00`).lt("occurred_local", `${addDays(lastYearWindow.to, 1)}T00:00`)
+            .order("occurred_at").order("id").range(from, to),
+        )
+      : noRows<FuelTxRow>(),
+    planWindow
+      ? loadPlanDays(db, orgId, planWindow.from, planWindow.to, today, orgSettings.week)
+      : Promise.resolve([] as TourDay[]),
+  ]);
+  failed("odometer", odometer.error);
+  failed("handovers", handovers.error);
+  failed("last year odometer", lastYearOdo.error);
+  failed("last year transactions", lastYearTx.error);
+
+  // Праздники — чистый расчёт по земле организации; пустая карта законна (решение 37).
+  const years = halves.map((h) => Number(h.slice(0, 4))).filter(Number.isFinite);
+  const holidays: ReadonlyMap<string, string> =
+    orgSettings.state && years.length > 0
+      ? holidaysBetween(Math.min(...years), Math.max(...years), orgSettings.state)
+      : new Map<string, string>();
+
+  const settings = parseAuditSettings(settingsRow.data);
+  const vehicleIds = vehicles.data.map((v) => v.id);
+
+  // Заправки окна как топливные строки интервалов: интервал может начинаться до периода,
+  // и заправка внутри него тоже.
+  const intervals = intervalsByVehicle(vehicleIds, odometer.data, txs.data);
+  // Тот же расклад за прошлый год — только ради одного числа: «расход того же периода
+  // год назад» (запасная граница A11, решение 53).
+  const lastYearIntervals = intervalsByVehicle(vehicleIds, lastYearOdo.data, lastYearTx.data);
+
+  const ruleVehicles: RuleVehicle[] = vehicles.data.map((v) => ({
+    id: v.id,
+    status: v.status,
+    fuelType: v.fuel_type,
+    tankLiters: toNumOrNull(v.tank_liters),
+    adblueTankLiters: toNumOrNull(v.adblue_tank_liters),
+    batteryKwh: toNumOrNull(v.battery_kwh),
+    avgFuelConsumption: toNumOrNull(v.avg_fuel_consumption),
+    avgKwhConsumption: toNumOrNull(v.avg_kwh_consumption),
+    avgAdblueConsumption: toNumOrNull(v.avg_adblue_consumption),
+    // Признаки группы сравнения (A11, § 5.5). Локация — организация машины, а пересчёт
+    // адресован ОДНОЙ организации (решение 46), поэтому она у всех одна и та же.
+    make: v.make,
+    model: v.model,
+    vehicleType: v.vehicle_type,
+    locationId: orgId,
+  }));
+
+  // Дни машины: кто вёл её по закреплению и какие туры этот человек вёл в этот день.
+  const tourIndex = tourDayIndex(planDays);
+  const tourNorms = new Map(tours.data.map((t) => [t.id, toNumOrNull(t.km_norm)]));
+  const extraKm = new Map(employees.data.map((e) => [e.id, toNumOrNull(e.extra_km)]));
+  const routeOf = new Map(employees.data.map((e) => [e.id, e.route_type]));
+  const spansByVehicle = groupBy<AssignmentRow, string>(assignments.data, (r) => r.vehicle_id);
+  // Границы суток считаем ОДИН раз на день, а не на каждую машину: `localToUtcIso`
+  // разбирает пояс через Intl, и полмесяца × парк — это тысячи разборов на ровном месте.
+  const dayBounds = new Map<string, { from: string; to: string }>();
+  for (const day of [...new Set(planDays.map((d) => d.day))].sort()) {
+    dayBounds.set(day, { from: localToUtcIso(`${day}T00:00`, tz), to: localToUtcIso(`${addDays(day, 1)}T00:00`, tz) });
+  }
+  const vehicleDays: Record<string, VehicleDay[]> = {};
+  const driverDays: Record<string, DriverDay[]> = {};
+  for (const v of vehicles.data) {
+    const spans: AssignmentSpan[] = (spansByVehicle[v.id] ?? []).map((a) => ({
+      employeeId: a.employee_id,
+      assignedAt: a.assigned_at,
+      releasedAt: a.released_at,
+      startKnown: a.start_known,
+    }));
+    const days: VehicleDay[] = [];
+    for (const [day, bounds] of dayBounds) {
+      days.push({ day, employeeId: driverOfVehicleOnDay(spans, bounds.from, bounds.to, v.assigned_employee_id) });
+    }
+    vehicleDays[v.id] = days;
+    driverDays[v.id] = driverDaysForVehicle(days, tourIndex, tourNorms, extraKm);
+  }
+
+  /** Расход того же периода прошлого года по продуктам — запасная граница A11. */
+  const lastYearFor = (half: string): Record<string, Partial<Record<FuelProduct, number>>> => {
+    const back = lastYearPeriodForHalf(half, tz);
+    if (!back) return {};
+    const out: Record<string, Partial<Record<FuelProduct, number>>> = {};
+    for (const id of vehicleIds) {
+      const ivs = lastYearIntervals[id] ?? [];
+      for (const product of new Set<FuelProduct>(ivs.flatMap((iv) => iv.byProduct.map((p) => p.product)))) {
+        if (product === "other") continue;
+        const per = consumptionForPeriod(ivs, product, back.fromAt, back.toAt);
+        if (!per || per.consumption === null || per.consumption <= 0) continue;
+        (out[id] ??= {})[product] = per.consumption;
+      }
+    }
+    return out;
+  };
+  const events: Record<string, StatusEvent[]> = {};
+  for (const [vehicleId, rows] of Object.entries(groupBy<StatusRow, string>(statusEvents.data, (r) => r.vehicle_id))) {
+    events[vehicleId] = rows.map((r) => ({ createdAt: r.created_at, previousStatus: r.previous_status, newStatus: r.new_status }));
+  }
+  const acts: RuleHandoverAct[] = handovers.data.map((h) => ({ vehicleId: h.vehicle_id, submittedAt: h.submitted_at }));
+
+  // Прогон по половинам. Машины, статусы, акты и интервалы у всех половин одни и те же —
+  // меняются период и его заправки.
+  const produced: Finding[] = [];
+  for (const half of halves) {
+    const period = periodForHalf(half, tz);
+    if (!period) continue;
+    const toRuleTransaction = (r: TxRow): RuleTransaction => ({
+      txKey: r.tx_key,
+      id: r.id,
+      cardNumber: r.card_number_raw,
+      cardId: r.card_id,
+      employeeId: r.employee_id,
+      vehicleId: r.vehicle_id,
+      resolution: r.resolution,
+      occurredAt: r.occurred_at,
+      occurredLocal: r.occurred_local,
+      liters: toNum(r.liters),
+      product: r.product,
+      priceId: r.price_id,
+    });
+    // Строки половины и отдельно день разбега для A1. Окно чтения заправок шире
+    // периода на `WINDOW_MARGIN_DAYS`, поэтому разбег уже прочитан — лишнего
+    // запроса он не стоит.
+    const split = splitHalfTransactions(txs.data, period, a1LookbackDays(settings.a1Hours));
+    const transactions: RuleTransaction[] = split.transactions.map(toRuleTransaction);
+    const lookbackTransactions: RuleTransaction[] = split.lookback.map(toRuleTransaction);
+    // Тип маршрута — у водителя, который вёл машину БОЛЬШЕ ДНЕЙ этого периода (§ 5.5):
+    // «через депо» и «сразу домой» дают разный пробег на тех же турах, поэтому группа у
+    // машины своя в каждом периоде, а не одна на всю историю.
+    const vehiclesOfHalf = ruleVehicles.map((v) => {
+      const driver = effectiveDriverId(
+        (vehicleDays[v.id] ?? []).filter((d) => d.day >= period.from && d.day <= period.to),
+      );
+      return { ...v, routeType: driver ? routeOf.get(driver) ?? null : null };
+    });
+    produced.push(...runRules(
+      {
+        period,
+        transactions,
+        // Видит эти строки ТОЛЬКО A1 (см. `RuleContext.lookbackTransactions`).
+        lookbackTransactions,
+        vehicles: vehiclesOfHalf,
+        statusEvents: events,
+        handovers: acts,
+        holidays,
+        intervals,
+        // K — только текущая и предыдущая половины (решение 45). Вне окна дни НЕ
+        // подаются вовсе, и правило молчит: у нормы тура нет истории, а пересчёт старого
+        // периода переписал бы числа под уже закрытым разбором.
+        driverDays: kHalves.has(half) ? driverDays : undefined,
+        lastYearConsumption: lastYearFor(half),
+        tz,
+      },
+      settings,
+    ));
+  }
+
+  const rows = dedupeFindings(produced).map((f) => findingRow(orgId, f, new Date().toISOString()));
+  let written = 0;
+  let failedRows = 0;
+  for (const part of chunk(rows, WRITE_CHUNK)) {
+    try {
+      const { data, error } = await db.from("fuel_audit_findings")
+        .upsert(part, { onConflict: "organization_id,dedupe_key" })
+        .select("id");
+      if (error) throw error;
+      written += data?.length ?? 0;
+      // Пачка прошла не целиком — остальные строки молча не записаны.
+      if ((data?.length ?? 0) < part.length) failedRows += part.length - (data?.length ?? 0);
+    } catch (e) {
+      console.error("[fuel-audit] findings upsert", e);
+      failedRows += part.length;
+    }
+  }
+
+  // Правило больше не срабатывает — находка НЕ удаляется (права delete нет вовсе):
+  // «мы это смотрели и это ушло» тоже результат проверки.
+  const goneKeys = keysToMarkGone(stored.data, new Set(rows.map((r) => r.dedupe_key)), new Set(halves), kHalves);
+  let gone = 0;
+  for (const part of chunk(goneKeys, KEYS_PER_QUERY)) {
+    try {
+      const { data, error } = await db.from("fuel_audit_findings").update({ resolved_gone: true })
+        .eq("organization_id", orgId).in("dedupe_key", part).eq("resolved_gone", false).select("id");
+      if (error) throw error;
+      gone += data?.length ?? 0;
+    } catch (e) {
+      console.error("[fuel-audit] findings resolved_gone", e);
+      failedRows += part.length;
+    }
+  }
+
+  return { written, gone, failed: failedRows };
+}
+
+/**
+ * Пересчёт после действия, которое человек уже совершил. «Выстрелил и забыл»: находки
+ * производные, их отставание не повод отменять загруженную выписку или сохранённую цену —
+ * провал уходит в лог, а кнопка «Пересчитать аудит» догонит. Звать ПОСЛЕ пересчёта
+ * привязки (`recomputeTransactions`): правила читают уже пересчитанные колонки строки.
+ */
+export async function recomputeFindingsQuietly(
+  orgId: string,
+  tz: string,
+  /** Откуда позвали — попадает в лог: «[fuel-prices] fuel findings…». */
+  where: string,
+  opts: { halves?: string[] } = {},
+): Promise<void> {
+  try {
+    const { failed: failedRows } = await recomputeFindings(orgId, tz, opts);
+    if (failedRows > 0) console.error(`[${where}] fuel findings: failed rows`, failedRows);
+  } catch (e) {
+    console.error(`[${where}] fuel findings:`, e);
+  }
+}

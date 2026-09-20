@@ -10,6 +10,8 @@ import { findOrCreateTour } from "@/lib/tours/resolve";
 import { assertOwned } from "./ownership";
 import type { LeaveStatus, LeaveType } from "@/types/database";
 import { trackAction } from "@/lib/activity/track-server";
+import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
+import { todayIn } from "@/lib/i18n/datetime";
 
 async function requireSchedulingAccess() {
   const session = await getSessionContext();
@@ -21,6 +23,28 @@ async function requireSchedulingAccess() {
     canEditModule(session, "hr");
   if (!canAccess) throw new ActionError("Forbidden");
   return session;
+}
+
+/**
+ * Ожидаемый пробег аудита топлива считается от нормы тура и от того, кто этот тур вёл
+ * (§ 5.7, решение 44), поэтому правка туров обязана догнать находки.
+ *
+ * СЛУЖЕБНЫМ КЛЮЧОМ И ПОСЛЕ ГАРДА. Этот файл открыт правам `scheduling` и `hr`, а права
+ * `fuel` у диспетчера может не быть вовсе: его сессией пересчёт обновил бы ноль строк без
+ * единой ошибки (прецедент — `release-server`). «Выстрелил и забыл»: находки производные,
+ * их отставание не повод отменять уже сохранённый тур.
+ *
+ * Половины — текущая и предыдущая: дальше K не считается (решение 45), и полный проход по
+ * всей истории организации здесь был бы чтением всей выписки ради одной нормы.
+ */
+async function recomputeExpectedKm(
+  session: Awaited<ReturnType<typeof requireSchedulingAccess>>,
+  why: string,
+): Promise<void> {
+  const tz = session.organization!.timezone;
+  await recomputeFindingsQuietly(session.organization!.id, tz, `scheduling: ${why}`, {
+    halves: currentAndPreviousHalves(todayIn(tz)),
+  });
 }
 
 export async function createTour(input: {
@@ -35,7 +59,165 @@ export async function createTour(input: {
     zone: input.zone ?? null,
   });
   if (error) throw new Error(error.message);
+  await recomputeExpectedKm(session, "tour created");
   revalidatePath("/scheduling");
+  revalidatePath("/daily/tours");
+}
+
+/** Строка таблицы норм: пусто — пропуск, `clear` — снять уже заданную норму. */
+export type TourNormRow = { tourId: string; kmNorm?: number | string | null; clear?: boolean };
+export type TourNormResult = { ok: boolean; error?: string; saved?: number; skipped?: number };
+
+/** Туров в одной таблице: у фирмы их десятки, тысяча означает подделанную форму. */
+const MAX_NORM_ROWS = 1000;
+/** Потолок нормы — тот же, что в CHECK миграции 159: круг развозного дня. */
+const MAX_KM_NORM = 2000;
+/** Запросов на обновление разом: значения у строк разные, одним UPDATE не выйдет. */
+const NORM_PARALLEL = 10;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Норма из таблицы. Пусто (null, пустая строка, одни пробелы) — пропуск, а не
+ * ноль: ноль километров у живого тура невозможен, и схема его не принимает.
+ * Пробелы и точки разрядов («1 240», «1.240») убираем — так число вводят.
+ */
+function parseNorm(value: unknown): number | null | "skip" {
+  if (value === null || value === undefined) return "skip";
+  if (typeof value === "number") {
+    return Number.isInteger(value) && value > 0 && value <= MAX_KM_NORM ? value : null;
+  }
+  if (typeof value !== "string") return null;
+  const s = value.replace(/[\s.  ']/g, "");
+  if (s === "") return "skip";
+  if (!/^\d{1,4}$/.test(s)) return null;
+  const n = Number(s);
+  return n > 0 && n <= MAX_KM_NORM ? n : null;
+}
+
+/**
+ * Массовый ввод норм километров: вся таблица «тур — норма» уходит одним
+ * действием (решение 48). После импорта сотрудников туров бывает несколько
+ * десятков, и по одной форме на тур их никто не заполнит.
+ *
+ * Пустая строка пропускается молча — «до этого тура ещё не дошли» не ошибка.
+ * Снятие нормы приходит отдельным флагом `clear`, а не пустым полем: иначе
+ * «не трогал» и «убери» были бы неразличимы, и один неаккуратный проход по
+ * таблице стёр бы нормы всей фирме.
+ */
+export async function saveTourNorms(rows: TourNormRow[]): Promise<TourNormResult> {
+  const session = await requireSchedulingAccess();
+  const orgId = session.organization!.id;
+
+  if (!Array.isArray(rows) || rows.length === 0) return { ok: false, error: "tourNormNothing" };
+  if (rows.length > MAX_NORM_ROWS) return { ok: false, error: "error" };
+
+  // Один тур — одно значение: повтор в пачке значит подделанную форму, и
+  // побеждало бы последнее вписанное молча.
+  const wanted = new Map<string, number | null>();
+  let skipped = 0;
+  for (const row of rows) {
+    if (!row || typeof row !== "object" || typeof row.tourId !== "string" || !UUID_RE.test(row.tourId)) {
+      return { ok: false, error: "notFound" };
+    }
+    if (row.clear === true) {
+      wanted.set(row.tourId, null);
+      continue;
+    }
+    const value = parseNorm(row.kmNorm);
+    if (value === "skip") {
+      skipped++;
+      continue;
+    }
+    if (value === null) return { ok: false, error: "tourNormBad" };
+    wanted.set(row.tourId, value);
+  }
+  if (wanted.size === 0) return { ok: false, error: "tourNormNothing" };
+
+  const supabase = await createClient();
+  const ids = [...wanted.keys()];
+  const { data: known, error: readError } = await supabase
+    .from("tours")
+    .select("id, tour_number, km_norm")
+    .eq("organization_id", orgId)
+    .in("id", ids);
+  if (readError) {
+    console.error("[scheduling] tour norms read:", readError.message);
+    return { ok: false, error: "error" };
+  }
+  // Чужой или исчезнувший тур — отказ всей таблице: список туров экран взял из
+  // этой же организации, и расхождение значит устаревшую форму.
+  if ((known?.length ?? 0) !== ids.length) return { ok: false, error: "notFound" };
+
+  type KnownTour = { id: string; tour_number: string; km_norm: number | null };
+  const changed = ((known as KnownTour[] | null) ?? []).filter(
+    (tr) => (tr.km_norm ?? null) !== wanted.get(tr.id),
+  );
+  // Ничего не изменилось — это успех, а не ошибка: человек нажал «Сохранить»
+  // после того, как вернул прежние числа.
+  if (changed.length === 0) return { ok: true, saved: 0, skipped };
+
+  let saved = 0;
+  let refused = false;
+  for (let i = 0; i < changed.length; i += NORM_PARALLEL) {
+    const part = changed.slice(i, i + NORM_PARALLEL);
+    const results = await Promise.all(
+      part.map((tr) =>
+        supabase
+          .from("tours")
+          .update({ km_norm: wanted.get(tr.id) ?? null })
+          .eq("id", tr.id)
+          .eq("organization_id", orgId)
+          .select("id"),
+      ),
+    );
+    for (const res of results) {
+      if (res.error) {
+        console.error("[scheduling] tour norm update:", res.error.message);
+        // Часть таблицы уже записана — общий отказ заставил бы человека вбить
+        // те же числа второй раз, не зная, что половина сохранена.
+        return { ok: false, error: saved > 0 ? "tourNormPartial" : "error", saved, skipped };
+      }
+      // Ноль строк без ошибки на update — отказ RLS: право отозвали между
+      // открытием экрана и сохранением.
+      if ((res.data?.length ?? 0) === 0) refused = true;
+      else saved += 1;
+    }
+  }
+
+  if (saved > 0) {
+    try {
+      // Одно событие на всю таблицу, а не по строке на тур: правка норм — один
+      // проход человека, и журнал должен читаться так же.
+      await recordAuditEvent({
+        organizationId: orgId,
+        actorId: session.userId,
+        entityType: "tour",
+        entityId: null,
+        action: "norms_saved",
+        payload: {
+          tours: changed.slice(0, 200).map((tr) => ({
+            id: tr.id,
+            tour_number: tr.tour_number,
+            from: tr.km_norm,
+            to: wanted.get(tr.id) ?? null,
+          })),
+        },
+      });
+    } catch (e) {
+      // Нормы уже записаны — отменять их из-за журнала нельзя (как у
+      // аннулирования заправки): провал уходит в лог сервера.
+      console.error("[scheduling] tour norms audit failed (norms kept):", e);
+    }
+    revalidatePath("/daily/tours");
+    // Ожидаемый пробег аудита топлива считается от нормы: сначала пересчитываем
+    // находки, потом сбрасываем кеш — иначе экраны «Топлива» показывали бы
+    // вчерашние числа как сегодняшние.
+    await recomputeExpectedKm(session, "tour norms");
+    revalidatePath("/fuel", "layout");
+  }
+
+  if (refused) return { ok: false, error: saved > 0 ? "tourNormPartial" : "Forbidden", saved, skipped };
+  return { ok: true, saved, skipped };
 }
 
 // Новый тур прямо из карточки сотрудника: find-or-create по номеру + сразу
@@ -74,7 +256,9 @@ export async function createTourForEmployee(input: {
     payload: { employee_id: input.employee_id, created_inline: true },
   });
   await trackAction(session, "createTourForEmployee", "ok");
+  await recomputeExpectedKm(session, "tour assigned");
   revalidatePath("/scheduling");
+  revalidatePath("/daily/tours");
   revalidatePath(`/employees/${input.employee_id}`);
   revalidatePath("/employees");
   return { ok: true, tour };
@@ -112,7 +296,11 @@ export async function setTourActive(input: {
     action: input.is_active ? "restored" : "archived",
     payload: {},
   });
+  // Архив тура снимает закрепление, а значит и ожидание по этой машине; возврат в
+  // работу — наоборот. Прошедшие дни архивный тур из ожидания НЕ убирает (решение 51).
+  await recomputeExpectedKm(session, input.is_active ? "tour restored" : "tour archived");
   revalidatePath("/scheduling");
+  revalidatePath("/daily/tours");
   revalidatePath("/employees");
   return { ok: true };
 }
@@ -147,7 +335,9 @@ export async function assignTourToEmployee(input: {
     action: input.employee_id ? "assigned" : "unassigned",
     payload: { employee_id: input.employee_id },
   });
+  await recomputeExpectedKm(session, input.employee_id ? "tour assigned" : "tour unassigned");
   revalidatePath("/scheduling");
+  revalidatePath("/daily/tours");
   if (input.employee_id) revalidatePath(`/employees/${input.employee_id}`);
   revalidatePath("/employees");
   return { ok: true };

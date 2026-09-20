@@ -115,6 +115,14 @@ const FUEL_OPTIONS: TemplateOption[] = [
   { value: "electric", labelKey: "fuelElectric" },
 ];
 
+// Маршрут водителя (159): круг через депо или дорога сразу домой. Список
+// закрытый — на него опирается группировка аудита топлива, поэтому чужое
+// значение лучше отбить ячейкой-замечанием, чем записать.
+const ROUTE_TYPE_OPTIONS: TemplateOption[] = [
+  { value: "via_depot", labelKey: "empRouteViaDepot" },
+  { value: "direct_home", labelKey: "empRouteDirectHome" },
+];
+
 const CARD_FUEL_OPTIONS: TemplateOption[] = [
   ...FUEL_OPTIONS,
   { value: "adblue", labelKey: "fuelAdblue" },
@@ -223,6 +231,17 @@ const EMPLOYEE_COLUMNS: TemplateColumn[] = [
   },
   { key: "tour_number", labelKey: "tour", type: "text", width: 12 },
   { key: "is_flex", labelKey: "tplFlex", type: "bool", width: 10 },
+  // Маршрут и свои километры (159) ходят через файл, как всё остальное в
+  // карточке: поле, выпавшее из круга «выгрузка → Excel → загрузка», теряется
+  // молча (решение 49).
+  {
+    key: "route_type",
+    labelKey: "empRouteType",
+    type: "enum",
+    width: 20,
+    options: ROUTE_TYPE_OPTIONS,
+  },
+  { key: "extra_km", labelKey: "empExtraKm", type: "number", width: 18 },
   { key: "licence_categories", labelKey: "licenceCategories", type: "text", width: 18 },
   { key: "licence_country", labelKey: "licenceCountry", type: "text", width: 12 },
   { key: "vehicle_ref", labelKey: "tplVehicleRef", type: "text", width: 18, suggest: "plates" },
@@ -257,7 +276,13 @@ const VEHICLE_COLUMNS: TemplateColumn[] = [
   { key: "last_service_odometer", labelKey: "lastServiceKm", type: "number", width: 16 },
   { key: "service_interval_km", labelKey: "serviceInterval", type: "number", width: 16 },
   { key: "avg_fuel_consumption", labelKey: "avgConsumption", type: "number", width: 16 },
+  // Нормы и ёмкости по продуктам (157): у электро и AdBlue свой бак и своя
+  // норма — одна колонка на дизель молчала бы для них по построению.
+  { key: "avg_kwh_consumption", labelKey: "avgKwhConsumption", type: "number", width: 18 },
+  { key: "avg_adblue_consumption", labelKey: "avgAdblueConsumption", type: "number", width: 20 },
   { key: "tank_liters", labelKey: "tankLiters", type: "number", width: 12 },
+  { key: "adblue_tank_liters", labelKey: "adblueTankLiters", type: "number", width: 14 },
+  { key: "battery_kwh", labelKey: "batteryKwh", type: "number", width: 16 },
   { key: "status", labelKey: "status", type: "enum", width: 16, options: VEHICLE_STATUS_OPTIONS },
   { key: "driver_ref", labelKey: "driver", type: "text", width: 20, suggest: "drivers" },
   { key: "tour_number", labelKey: "tour", type: "text", width: 12 },

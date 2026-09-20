@@ -317,7 +317,9 @@ export async function getCard(
     handovers: hs.map((h) => ({
       ...h,
       employeeName: h.employee_id ? (names.get(h.employee_id) ?? null) : null,
-      authorName: authors.get(h.recorded_by) ?? "",
+      // Автора нет только у системной записи (161) — что писать вместо него,
+      // решает экран: перевод не место в слое данных.
+      authorName: h.recorded_by ? (authors.get(h.recorded_by) ?? "") : "",
     })),
     pinAccess: acc.map((a) => ({ ...a, userName: authors.get(a.user_id) ?? "" })),
     hasPin,

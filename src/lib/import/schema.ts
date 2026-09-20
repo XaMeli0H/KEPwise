@@ -60,6 +60,10 @@ export type VehicleCandidate = Dup & {
   vin?: string;
   /** Объём бака в литрах — нужен для перевода процентов топлива в литры. */
   tank_liters?: number;
+  // Ёмкости и нормы по продуктам (157): электро и AdBlue меряются не литрами
+  // дизеля — своя ёмкость и своя норма, иначе правило перерасхода молчит.
+  adblue_tank_liters?: number;
+  battery_kwh?: number;
   make?: string;
   model?: string;
   vehicle_class?: VehicleClass;
@@ -67,6 +71,8 @@ export type VehicleCandidate = Dup & {
   year?: number;
   current_odometer?: number;
   avg_fuel_consumption?: number;
+  avg_kwh_consumption?: number;
+  avg_adblue_consumption?: number;
   warranty_until?: string; // YYYY-MM-DD → vehicle_documents (warranty)
   trim?: string; // исполнение
   tuv_until?: string; // YYYY-MM-DD → vehicle_documents (tuv_hu)
@@ -116,6 +122,10 @@ export type EmployeeCandidate = Dup & {
   birth_date?: string; // YYYY-MM-DD
   is_flex?: boolean;
   tour_number?: string; // тур — свойство водителя, а не машины
+  // Маршрут водителя и его километры вне тура (159). Ноль в extra_km —
+  // законное значение («ничего сверх тура не еду»), а не пустота.
+  route_type?: "via_depot" | "direct_home";
+  extra_km?: number;
   vacation_days_per_year?: number;
   vacation_prorated?: boolean;
   tax_id?: string;

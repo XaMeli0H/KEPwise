@@ -23,7 +23,8 @@ export function FuelEntryForm({
   fuelType,
 }: {
   vehicleId: string;
-  previousOdometer: number;
+  /** Последнее живое показание ПО ЖУРНАЛУ; null — журнал по этой машине пуст. */
+  previousOdometer: number | null;
   fuelType: VehicleFuelType;
 }) {
   const { t, locale } = useI18n();
@@ -72,7 +73,14 @@ export function FuelEntryForm({
             inputMode="numeric"
             value={odometer}
             onChange={(e) => setOdometer(e.target.value)}
-            placeholder={`${t("fuelPrevOdometer")}: ${previousOdometer.toLocaleString(locale)}`}
+            // Подсказки нет, когда в журнале по машине ничего нет: пустая подсказка
+            // честнее подставленного числа из другого места (раньше сюда попадал
+            // vehicles.current_odometer под подписью «прошлый пробег»).
+            placeholder={
+              previousOdometer != null
+                ? `${t("fuelPrevOdometer")}: ${previousOdometer.toLocaleString(locale)}`
+                : undefined
+            }
             className={field}
             required
           />

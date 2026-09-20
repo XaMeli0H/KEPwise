@@ -17,6 +17,7 @@ import { cardUniqueError } from "@/lib/cards/unique-error";
 import { CARD_CREATED_NOTE_KEY, holderChangeHandovers, statusReturnNoteKey } from "@/lib/cards/holder-change";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
+import { recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 
 /**
  * Журнал передач изменился — привязка заправок к водителю тоже (спек § 5.1). Передача уже записана:
@@ -32,6 +33,9 @@ async function recomputeAfterHandover(session: SessionContext, why = "handover")
   try {
     const { failed } = await recomputeTransactions(session.organization!.id, session.organization!.timezone);
     if (failed > 0) console.error(`[cards] fuel recompute after ${why}: failed rows`, failed);
+    // Передача карты перепривязывает заправки по ВСЕЙ истории (тот же довод, что у полного
+    // прохода выше), поэтому находки считаются без ограничения половинами.
+    await recomputeFindingsQuietly(session.organization!.id, session.organization!.timezone, `cards: ${why}`);
   } catch (e) {
     console.error(`[cards] fuel recompute after ${why}:`, e);
   }

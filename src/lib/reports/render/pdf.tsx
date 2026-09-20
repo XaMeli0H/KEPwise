@@ -393,7 +393,10 @@ function Table({ block }: { block: TableBlock }) {
           <View key={ri} style={s.tr} wrap={false}>
             {r.map((cell, i) => {
               const v = cellText(cell);
-              return <Text key={i} style={[s.td, { width: widths[i] }, align(i)]}>{v === null || v === "" ? "—" : sym(String(v), 8)}</Text>;
+              // `undefined` — тоже пусто, а не слово «undefined» в документе: построитель,
+              // достающий подпись из карты по ключу, при незнакомом ключе даёт именно его
+              // (так `monthly_round` печатался словом в досье, которое хранят 10 лет).
+              return <Text key={i} style={[s.td, { width: widths[i] }, align(i)]}>{v == null || v === "" ? "—" : sym(String(v), 8)}</Text>;
             })}
           </View>
         ))}

@@ -1,6 +1,7 @@
 // Сводка досье (спек § 6.2): плитки за период и факты на конец периода (иначе — на
 // сегодня). Пустое и ноль — «не внесён», а не «0 км»; суммы ремонтов и расход —
 // только при отмеченных внутренних разделах.
+import { vehicleStatusAt, type StatusEvent } from "@/lib/fleet/status-at";
 import type { KeyValue, ReportDocument, Tile } from "@/lib/reports/document";
 import { VEHICLE_STATUS_KEY } from "@/lib/reports/labels";
 import { asOfDate, eventInPeriod } from "@/lib/reports/period";
@@ -100,10 +101,15 @@ function statusAt(data: VehicleDossierData, ctx: BuildContext, asOf: string): st
   const v = data.vehicle;
   const archivedDay = v.is_archived ? ctx.day(v.archived_at) : null;
   if (archivedDay && archivedDay <= asOf) return ctx.tr("rptArchivedOn", { date: ctx.date(v.archived_at) });
-  const events = [...data.statusEvents].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
-  const before = events.filter((e) => (ctx.day(e.created_at) ?? "") <= asOf).at(-1);
-  const after = events.find((e) => (ctx.day(e.created_at) ?? "") > asOf);
-  const status = before ? before.new_status : after?.previous_status ?? v.status;
+  // Общая vehicleStatusAt (задача 4) сравнивает произвольные моменты, а отчёту нужна
+  // точность до дня компании, не до минуты. День-нормализуем оба конца сравнения через
+  // ctx.day (пояс уже учтён там) ДО вызова — так поведение отчёта не меняется ни на день:
+  // сортируем по настоящему времени (сохраняя порядок событий внутри одного дня), затем
+  // подменяем момент на его календарный день; asOf уже день сам по себе.
+  const events: StatusEvent[] = [...data.statusEvents]
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+    .map((e) => ({ createdAt: ctx.day(e.created_at) ?? e.created_at, previousStatus: e.previous_status, newStatus: e.new_status }));
+  const status = vehicleStatusAt(events, asOf, v.status);
   const key = VEHICLE_STATUS_KEY[status];
   return key ? ctx.tr(key) : status;
 }

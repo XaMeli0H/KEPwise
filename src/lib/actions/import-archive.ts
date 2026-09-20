@@ -28,6 +28,7 @@ import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
 import { IMPORT_ROLLBACK_NOTE_KEY, changedCardNumbers, holderChangeHandovers } from "@/lib/cards/holder-change";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
+import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 
 /** Таблицы, которые правит импорт, и модуль, дающий право их вернуть. */
 const MODULE_BY_TABLE = {
@@ -62,6 +63,11 @@ type TrackedTable = keyof typeof MODULE_BY_TABLE;
  * `id`/`organization_id` — ключ, по нему и ищем. `created_at` неизменен по
  * смыслу. `updated_at` ставит триггер: записав старое значение, мы бы скрыли
  * сам факт отката. `is_driver` — производное от должности, его считает триггер.
+ * `current_odometer` — тоже производное: его считает триггер 157 по живым точкам
+ * журнала. Возвращая пробег из снимка, откат вписал бы в счётчик число, которого
+ * в журнале нет, — и оно стёрлось бы при первом же аннулировании точки этой
+ * машины, а до тех пор врало бы напоминанию о ТО и расчёту расхода. Пробег
+ * возвращают аннулированием точки, а не откатом загрузки.
  */
 const SKIP_COLUMNS = new Set([
   "id",
@@ -69,6 +75,7 @@ const SKIP_COLUMNS = new Set([
   "created_at",
   "updated_at",
   "is_driver",
+  "current_odometer",
 ]);
 
 export interface RollbackPreview {
@@ -236,6 +243,13 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   if (!claimed) throw new ActionError("already_rolled_back");
 
   const plan = planRollback(snapshots, updatedAt, run.finished_at ?? run.created_at);
+  // Откат возвращает сотрудникам прежние маршрут и километры вне тура и гасит туры,
+  // заведённые импортом, — оба числа ожидаемого пробега (§ 5.7, решение 44). Считаем по
+  // плану, а не по факту записи: пересчёт «выстрелил и забыл», и лишний прогон дешевле
+  // пропущенного.
+  const routeTouched = [...plan.restore, ...plan.archive].some(
+    (r) => r.table === "employees" || r.table === "tours",
+  );
   const errors: string[] = [];
   let restored = 0;
   let archived = 0;
@@ -470,6 +484,16 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         cardIds: [...fuelTouch.cardIds],
         cardNumbers: [...fuelTouch.cardNumbers],
       },
+    });
+    // Откат тоже может вернуть прежний номер карты (cardNumbers) — та же причина, что у
+    // самого импорта: без ограничения половинами. Полный проход накрывает и текущую
+    // половину, поэтому ожидаемый пробег догоняет тут же.
+    await recomputeFindingsQuietly(orgId, session.organization!.timezone, "import-archive");
+  } else if (routeTouched) {
+    // Маршрут, километры вне тура и туры вернулись к прежним — ожидаемый пробег другой.
+    // Только текущая и предыдущая половины: дальше K не считается (решение 45).
+    await recomputeFindingsQuietly(orgId, session.organization!.timezone, "import-archive: employees", {
+      halves: currentAndPreviousHalves(rollbackToday),
     });
   }
 

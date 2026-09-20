@@ -111,6 +111,18 @@ export function VehicleForm({
       avg_fuel_consumption: formData.get("avg_fuel_consumption")
         ? Number(formData.get("avg_fuel_consumption"))
         : null,
+      // Поля видны только своему топливу (см. разметку ниже), поэтому у чужого
+      // типа они просто отсутствуют в formData — и корректно уходят в null.
+      battery_kwh: formData.get("battery_kwh") ? Number(formData.get("battery_kwh")) : null,
+      avg_kwh_consumption: formData.get("avg_kwh_consumption")
+        ? Number(formData.get("avg_kwh_consumption"))
+        : null,
+      adblue_tank_liters: formData.get("adblue_tank_liters")
+        ? Number(formData.get("adblue_tank_liters"))
+        : null,
+      avg_adblue_consumption: formData.get("avg_adblue_consumption")
+        ? Number(formData.get("avg_adblue_consumption"))
+        : null,
       assigned_employee_id: String(formData.get("assigned_employee_id") || "") || null,
       has_fire_extinguisher: formData.get("has_fire_extinguisher") === "on",
       has_cargo_net: formData.get("has_cargo_net") === "on",
@@ -314,6 +326,33 @@ export function VehicleForm({
           <Label htmlFor="avg_fuel_consumption">{t("avgConsumption")}</Label>
           <Input id="avg_fuel_consumption" name="avg_fuel_consumption" type="number" min={0} step="0.1" defaultValue={vehicle?.avg_fuel_consumption ?? ""} />
         </div>
+        {/* Ёмкость и норма по продукту (157): у электро свой бак — батарея, у
+            дизеля рядом с топливным есть ещё бак AdBlue. Петролю ни то, ни
+            другое не положено. */}
+        {fuel === "electric" && (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="battery_kwh">{t("batteryKwh")}</Label>
+              <Input id="battery_kwh" name="battery_kwh" type="number" min={0} step="0.1" defaultValue={vehicle?.battery_kwh ?? ""} />
+            </div>
+            <div>
+              <Label htmlFor="avg_kwh_consumption">{t("avgKwhConsumption")}</Label>
+              <Input id="avg_kwh_consumption" name="avg_kwh_consumption" type="number" min={0} step="0.1" defaultValue={vehicle?.avg_kwh_consumption ?? ""} />
+            </div>
+          </div>
+        )}
+        {fuel === "diesel" && (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="adblue_tank_liters">{t("adblueTankLiters")}</Label>
+              <Input id="adblue_tank_liters" name="adblue_tank_liters" type="number" min={0} defaultValue={vehicle?.adblue_tank_liters ?? ""} />
+            </div>
+            <div>
+              <Label htmlFor="avg_adblue_consumption">{t("avgAdblueConsumption")}</Label>
+              <Input id="avg_adblue_consumption" name="avg_adblue_consumption" type="number" min={0} step="0.1" defaultValue={vehicle?.avg_adblue_consumption ?? ""} />
+            </div>
+          </div>
+        )}
         <div>
           <Label htmlFor="assigned_employee_id">{t("driver")}</Label>
           {vehicle ? (

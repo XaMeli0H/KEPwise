@@ -10,15 +10,24 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { tFormat } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
 import { splitPaidUnpaid, workdaysInclusive, type VacationWeek } from "@/lib/scheduling/vacation";
 
 export function LeaveSplitHint({
   remainingById,
+  leavingById,
   week,
   holidays,
 }: {
   /** Остаток отпуска по сотрудникам; null — лимит не задан, делить нечего. */
   remainingById: Record<string, number | null>;
+  /**
+   * Дата ухода по сотрудникам (`employed_until`); null — человек не уходит.
+   * Нужна для второго предупреждения: «догулять остаток» перед увольнением —
+   * обычное дело, но дни за датой ухода попадут в годовой расчёт, и бухгалтер
+   * узнает об этом через месяц, если не сказать здесь.
+   */
+  leavingById?: Record<string, string | null>;
   /** Какие дни списываются (134): пн–пт или пн–сб. */
   week?: VacationWeek;
   /** Праздники земли (148), ISO-даты — не списываются. */
@@ -29,6 +38,8 @@ export function LeaveSplitHint({
   const holidayKey = (holidays ?? []).join(",");
   const box = useRef<HTMLDivElement>(null);
   const [split, setSplit] = useState<{ paid: number; unpaid: number } | null>(null);
+  /** Дата ухода, за которую вылезает отпуск; null — не вылезает. */
+  const [pastLeaving, setPastLeaving] = useState<string | null>(null);
 
   useEffect(() => {
     const form = box.current?.closest("form");
@@ -38,6 +49,11 @@ export function LeaveSplitHint({
     const read = () => {
       const data = new FormData(form);
       const value = (name: string) => String(data.get(name) ?? "");
+      // Выход за дату ухода считаем ДО проверки вида отпуска: за свой счёт и
+      // «прочее» тоже не бывают после последнего рабочего дня.
+      const until = leavingById?.[value("employee_id")] ?? null;
+      const ends = value("ends_on");
+      setPastLeaving(until && ends && ends > until ? until : null);
       // Неоплачиваемый отпуск и «прочее» делить не на что.
       if (value("leave_type") !== "vacation") return setSplit(null);
       // Рабочие дни компании, как и остаток: две недели — 10 или 12 дней, а не 14.
@@ -50,15 +66,21 @@ export function LeaveSplitHint({
       form.removeEventListener("input", read);
       form.removeEventListener("change", read);
     };
-  }, [remainingById, week, holidayKey]);
+  }, [remainingById, leavingById, week, holidayKey]);
 
   // Обёртка рендерится всегда: по ней эффект и находит форму. Если прятать её
   // целиком, ссылки не будет и подсказка не появится никогда.
   return (
-    <div ref={box}>
+    <div ref={box} className="space-y-2">
       {split && split.unpaid > 0 && (
         <p className="rounded-xl border border-warning/40 bg-warning/10 p-2 text-xs text-warning">
           {tFormat(locale, "leaveSplitWarning", { paid: split.paid, unpaid: split.unpaid })}
+        </p>
+      )}
+      {/* Не запрет: § 5 BUrlG допускает разные случаи, и решение за кадровиком. */}
+      {pastLeaving && (
+        <p className="rounded-xl border border-warning/40 bg-warning/10 p-2 text-xs text-warning">
+          {tFormat(locale, "leaveAfterLeavingWarning", { date: formatDate(pastLeaving, null, locale) })}
         </p>
       )}
     </div>

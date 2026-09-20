@@ -30,7 +30,7 @@ export function LeaveManager({
   holidays,
 }: {
   /** `remaining` — остаток отпуска на сегодня; null, если лимит не задан. */
-  employees: { id: string; full_name: string; remaining?: number | null }[];
+  employees: { id: string; full_name: string; remaining?: number | null; employedUntil?: string | null }[];
   leaves: Leave[];
   locale: Locale;
   /** Куда уйти после записи — когда форма открыта отдельным экраном. */
@@ -161,6 +161,7 @@ export function LeaveManager({
         </div>
         <LeaveSplitHint
           remainingById={Object.fromEntries(employees.map((e) => [e.id, e.remaining ?? null]))}
+          leavingById={Object.fromEntries(employees.map((e) => [e.id, e.employedUntil ?? null]))}
           week={vacationWeek}
           holidays={holidays}
         />

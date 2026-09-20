@@ -2,15 +2,10 @@
 // месяца (иначе ~1500 строк за пять лет), ручные и передачи — все; в Excel — все.
 import type { ReportSection } from "@/lib/reports/document";
 import { eventInPeriod } from "@/lib/reports/period";
+import { sourceLabelKey } from "@/lib/fuel-audit/odometer-round";
 import { emptyBlock, emptyReason, kmCell, sectionShell, type BuildContext } from "./context";
 import type { OdometerRow, VehicleDossierData } from "./data";
 import type { DossierParams } from "./params";
-
-const SOURCE_KEY: Record<OdometerRow["source"], string> = {
-  manual: "rptSourceManual",
-  telematics: "rptSourceTelematics",
-  handover: "rptSourceHandover",
-};
 
 export function buildOdometer(data: VehicleDossierData, params: DossierParams, ctx: BuildContext): ReportSection {
   const section = sectionShell("odometer", ctx);
@@ -32,7 +27,10 @@ export function buildOdometer(data: VehicleDossierData, params: DossierParams, c
   section.blocks = [{
     kind: "table",
     columns: ["rptColDate", "rptColOdometer", "rptColSource"].map((k) => ctx.tr(k)),
-    rows: rows.map((r) => [ctx.date(r.recorded_at), kmCell(ctx, r.odometer), ctx.tr(SOURCE_KEY[r.source])]),
+    // Подпись источника — одной функцией на всё приложение (`sourceLabelKey`): своя
+    // карта в каждом построителе уже стоила слова «undefined» в досье, когда журнал
+    // научился писать `monthly_round`, а карта осталась на трёх источниках.
+    rows: rows.map((r) => [ctx.date(r.recorded_at), kmCell(ctx, r.odometer), ctx.tr(sourceLabelKey(r.source))]),
     numeric: [false, true, false],
   }];
   return section;

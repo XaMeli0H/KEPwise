@@ -40,6 +40,10 @@ export function employeeValues(orgId: string, r: EmployeeCandidate, fullName: st
   // Должность вне списка — не наша, лучше дефолт схемы, чем чужое значение.
   if (isJobRole(r.job_role)) out.job_role = r.job_role;
   put(out, "is_flex", r.is_flex);
+  // Маршрут и километры вне тура (159). `put` пропускает только undefined и
+  // null, поэтому ноль километров доезжает до базы как ноль.
+  put(out, "route_type", r.route_type);
+  put(out, "extra_km", r.extra_km);
   put(out, "vacation_days_per_year", r.vacation_days_per_year);
   put(out, "vacation_prorated", r.vacation_prorated);
   put(out, "notes", r.notes);
@@ -71,6 +75,8 @@ export function vehicleValues(orgId: string, r: VehicleCandidate, fleet: string)
   put(out, "year", r.year);
   put(out, "vin", r.vin);
   put(out, "tank_liters", r.tank_liters);
+  put(out, "adblue_tank_liters", r.adblue_tank_liters);
+  put(out, "battery_kwh", r.battery_kwh);
   put(out, "vehicle_type", r.vehicle_type);
   put(out, "vehicle_class", r.vehicle_class);
   put(out, "fuel_type", r.fuel_type);
@@ -81,6 +87,8 @@ export function vehicleValues(orgId: string, r: VehicleCandidate, fleet: string)
   // здесь неверно: машины заводят файлом, чтобы они сразу поехали.
   out.status = r.status ?? "active";
   put(out, "avg_fuel_consumption", r.avg_fuel_consumption);
+  put(out, "avg_kwh_consumption", r.avg_kwh_consumption);
+  put(out, "avg_adblue_consumption", r.avg_adblue_consumption);
   put(out, "postal_code", r.postal_code);
   put(out, "trim", r.trim);
   put(out, "has_fire_extinguisher", r.has_fire_extinguisher);

@@ -61,6 +61,11 @@ const CLEARS: Record<TemplateSheetKey, Record<string, ClearValue>> = {
     children_count: null,
     licence_categories: [],
     licence_country: null,
+    // Маршрут и километры вне тура (159): пустая ячейка стирает значение, а
+    // «0» — законный ноль километров. Без этой пары возврат файла не мог бы
+    // снять однажды проставленный маршрут (решение 49).
+    route_type: null,
+    extra_km: null,
   },
   vehicles: {
     make: "",
@@ -68,6 +73,11 @@ const CLEARS: Record<TemplateSheetKey, Record<string, ClearValue>> = {
     year: null,
     vin: null,
     avg_fuel_consumption: null,
+    // Нормы по продуктам (157) — та же клеточка семантики, что у avg_fuel_consumption.
+    // Ёмкости (adblue_tank_liters, battery_kwh) сюда не идут — как и сам tank_liters,
+    // которого в этом списке тоже нет.
+    avg_kwh_consumption: null,
+    avg_adblue_consumption: null,
     postal_code: null,
   },
   cards: {

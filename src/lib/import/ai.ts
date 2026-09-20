@@ -76,6 +76,11 @@ const TOOL: Anthropic.Tool = {
             tuv_until: { type: "string", description: "TÜV/HU valid until, YYYY-MM-DD" },
             driver_ref: { type: "string", description: "Assigned driver name or code" },
             tour_number: { type: "string", description: "Tour/route number" },
+            // Ёмкости и нормы по продуктам (157: adblue_tank_liters, battery_kwh,
+            // avg_kwh_consumption, avg_adblue_consumption) сюда намеренно не идут —
+            // как и tank_liters выше, это паспортные данные машины, для которых у
+            // произвольного файла нет надёжного источника; их заполняет только
+            // шаблонный импорт (template-schema.ts) или карточка.
           },
         },
       },

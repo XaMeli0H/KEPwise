@@ -4,7 +4,14 @@
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { getInspectionOverview } from "@/lib/inspection/query";
-import { computeRows, getFuelOverview } from "@/lib/fuel/query";
+import {
+  computeRows,
+  getFuelOverview,
+  monthEndPoints,
+  EMPTY_MONTH_END,
+  type OdometerPointRow,
+} from "@/lib/fuel/query";
+import { DEFAULT_TIMEZONE } from "@/lib/i18n/datetime";
 import { complaintsBreakdown, fuelTrend } from "./aggregates";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
@@ -334,10 +341,13 @@ export async function executeReadTool(
           if (!v) return { ok: false, error: `vehicle not found: ${input.vehicle}` };
           vehicleFilter = v.id;
         }
-        const [{ data: vehicles }, { data: entries }] = await Promise.all([
+        // Точки журнала — на месяц раньше окна: километрам первого месяца нужна база.
+        const pointsSince = new Date(since);
+        pointsSince.setUTCMonth(pointsSince.getUTCMonth() - 1);
+        const [{ data: vehicles }, { data: entries }, orgRow, points] = await Promise.all([
           supabase
             .from("vehicles")
-            .select("id, fleet_number, avg_fuel_consumption")
+            .select("id, fleet_number, fuel_type, avg_fuel_consumption, avg_kwh_consumption")
             .eq("organization_id", orgId)
             .eq("is_archived", false),
           supabase
@@ -346,7 +356,25 @@ export async function executeReadTool(
             .eq("organization_id", orgId)
             .gte("period_month", sinceIso)
             .order("period_month", { ascending: true }),
+          // Пояс фирмы: месяц журнала режется по нему, иначе ночная точка 1-го числа
+          // уедет в предыдущий месяц и километры двух месяцев разъедутся.
+          supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle(),
+          // Километры — из журнала одометра, как и на самом экране (решение 32).
+          // Аннулированные точки не читаем; таблица растущая — только страницами.
+          readAll<OdometerPointRow>((from, to) =>
+            supabase
+              .from("vehicle_odometer_entries")
+              .select("vehicle_id, odometer, recorded_at")
+              .eq("organization_id", orgId)
+              .is("voided_at", null)
+              .gte("recorded_at", pointsSince.toISOString())
+              .order("vehicle_id")
+              .order("recorded_at")
+              .order("id")
+              .range(from, to),
+          ),
         ]);
+        const monthEnd = monthEndPoints(points.data, orgRow.data?.timezone || DEFAULT_TIMEZONE);
         const byVehicle = new Map<string, NonNullable<typeof entries>>();
         for (const e of entries ?? []) {
           if (vehicleFilter && e.vehicle_id !== vehicleFilter) continue;
@@ -358,8 +386,13 @@ export async function executeReadTool(
           .map(([vid, list]) => {
             const v = (vehicles ?? []).find((x) => x.id === vid);
             const rows = computeRows(
-              { avg_fuel_consumption: v?.avg_fuel_consumption ?? null },
+              {
+                avg_fuel_consumption: v?.avg_fuel_consumption ?? null,
+                avg_kwh_consumption: v?.avg_kwh_consumption ?? null,
+                fuel_type: v?.fuel_type ?? null,
+              },
               list,
+              monthEnd.get(vid) ?? EMPTY_MONTH_END,
             );
             return fuelTrend(
               v?.fleet_number ?? "?",
@@ -514,12 +547,16 @@ export async function executeReadTool(
             .eq("is_archived", false),
           supabase.from("repairs").select("id, vehicle_id, labor_cost").eq("organization_id", orgId),
           supabase.from("repair_parts").select("repair_id, cost").eq("organization_id", orgId),
-          supabase.from("fuel_entries").select("vehicle_id, liters, odometer").eq("organization_id", orgId),
+          // Только литры: пробег этой витрине больше не нужен — его даёт журнал.
+          supabase.from("fuel_entries").select("vehicle_id, liters").eq("organization_id", orgId),
           readAll((from, to) =>
             supabase
               .from("vehicle_odometer_entries")
               .select("vehicle_id, odometer")
               .eq("organization_id", orgId)
+              // Аннулированные показания (157) в ответ ассистента не идут: иначе на вопрос
+              // «какой пробег у KEP-12» он уверенно назовёт стёртую опечатку.
+              .is("voided_at", null)
               .order("id")
               .range(from, to),
           ),
@@ -539,13 +576,15 @@ export async function executeReadTool(
               );
               const vFuel = (fuel ?? []).filter((f) => f.vehicle_id === v.id);
               const fuelLiters = vFuel.reduce((s, f) => s + (f.liters ?? 0), 0);
-              // Пробег: разброс всех известных показаний (журнал одометра,
-              // заправки, текущее значение). Одна точка → пробег неизвестен.
-              const readings = [
-                ...(odo ?? []).filter((o) => o.vehicle_id === v.id).map((o) => o.odometer),
-                ...vFuel.map((f) => f.odometer),
-                v.current_odometer,
-              ].filter((n): n is number => typeof n === "number" && n > 0);
+              // Пробег — ТОЛЬКО по журналу одометра. Раньше сюда подмешивались числа из
+              // месячных строк топлива и `vehicles.current_odometer`: три хранилища в
+              // одной разности, и расхождение любого из них молча искажало цену
+              // километра — то есть ответ на вопрос «какая машина убыточна».
+              // Одна точка → пробег неизвестен; выдумывать разность не из чего.
+              const readings = (odo ?? [])
+                .filter((o) => o.vehicle_id === v.id)
+                .map((o) => Number(o.odometer))
+                .filter((n) => Number.isFinite(n) && n > 0);
               const kmTracked =
                 readings.length >= 2 ? Math.max(...readings) - Math.min(...readings) : null;
               return {

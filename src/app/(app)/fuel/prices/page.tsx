@@ -17,7 +17,7 @@ import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/li
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
-import { invoicePeriodChoices } from "@/lib/fuel-audit/period";
+import { invoiceHalfKey, invoicePeriodChoices } from "@/lib/fuel-audit/period";
 import { groupPricesByPeriod } from "@/lib/fuel-audit/prices";
 import { getPrices, getStations } from "@/lib/fuel-audit/query";
 import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
@@ -49,8 +49,15 @@ export default async function FuelPricesPage({
 
   // Половинки счёта считаем в поясе фирмы: в браузере человека может быть другой день,
   // и кнопка «этот период счёта» тогда предложила бы чужую половину месяца.
-  const periods = invoicePeriodChoices(todayIn(tz));
-  const groups = groupPricesByPeriod(prices);
+  // Сегодня в поясе фирмы: по нему и половинки для формы, и пометка «действует
+  // сейчас» у периода в списке. UTC-полночь показала бы вчерашний день до двух
+  // ночи по Берлину и пометила бы не тот период.
+  const today = todayIn(tz);
+  const periods = invoicePeriodChoices(today);
+  // Подпись половины счёта считаем здесь, рядом с группировкой: цену можно завести
+  // любым диапазоном, и у такого периода имени половины просто нет — разметка тогда
+  // молчит, а не подписывает его наугад.
+  const groups = groupPricesByPeriod(prices).map((g) => ({ ...g, half: invoiceHalfKey(g.from, g.to) }));
   // Правим только свою строку и только с правом записи: чужой id из адреса — просто
   // форма добавления, а не ошибка на весь экран.
   const editing = canEdit && sp.edit ? (prices.find((p) => p.id === sp.edit) ?? null) : null;
@@ -92,8 +99,23 @@ export default async function FuelPricesPage({
         <ul className="space-y-2">
           {groups.map((g) => (
             <li key={`${g.from}|${g.to}`} className="rounded-2xl bg-card p-4 shadow-sm">
-              <h2 className="text-sm font-semibold tabular-nums">
-                {day(g.from)} – {day(g.to)}
+              {/* Половина месяца названа словами: до этого заголовком стоял
+                  голый диапазон дат, и экран никак не сообщал, что цена
+                  меняется дважды в месяц — по счёту за 1–15 и по счёту за
+                  вторую половину. Пометка «действует сейчас» отвечает на первый
+                  вопрос экрана: какая цена работает сегодня. */}
+              <h2 className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold tabular-nums">
+                <span>
+                  {day(g.from)} – {day(g.to)}
+                </span>
+                {g.half && (
+                  <span className="text-xs font-normal text-muted-foreground">{t(locale, g.half)}</span>
+                )}
+                {g.from <= today && today <= g.to && (
+                  <span className="rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success">
+                    {t(locale, "activeNow")}
+                  </span>
+                )}
               </h2>
               <ul className="mt-2 divide-y divide-border">
                 {g.rows.map((p) => (

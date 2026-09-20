@@ -1,0 +1,107 @@
+// src/lib/fuel-audit/audit-export-rows.ts — листы выгрузки «Аудит за период». Чистые, без БД.
+//
+// Кода правила («A1», «P», «N») в файле НЕТ нигде (решения 24 и 35): в колонке стоит
+// название правила из словаря на языке документа, а рядом — то же предложение с числами,
+// которое человек читает на экране. Собирает его `findingText`, а не эта выгрузка: файл и
+// экран не имеют права разойтись в формулировке, иначе разговор с бухгалтером и разбор на
+// экране окажутся про разные вещи.
+//
+// Имя водителя приходит сюда УЖЕ обезличенным (решение 47): находки и рейтинг — это
+// оценка поведения, а файл уходит наружу и не отзывается.
+import { findingText, ruleNameKey, type FindingFormat, type FindingRow } from "./findings-query";
+
+export type FindingExportRow = {
+  finding: FindingRow;
+  vehicle: { fleet_number: string; plate_number: string } | null;
+  card: { card_number: string; label: string } | null;
+  /** Имя или «Водитель N» — решает вызывающий по галочке. */
+  driver: string;
+};
+
+export type FindingExportLabels = {
+  t: (key: string) => string;
+  tf: (key: string, values: Record<string, string>) => string;
+  /** Числа и даты в языке ДОКУМЕНТА: их же подставляет `findingText`. */
+  fmt: FindingFormat;
+};
+
+type Sheet = { headers: string[]; rows: (string | number | null)[][] };
+
+const SEVERITY_KEY: Record<string, string> = {
+  hard: "auditSeverityHard",
+  soft: "auditSeveritySoft",
+  info: "auditSeverityInfo",
+};
+
+const STATUS_KEY: Record<string, string> = {
+  open: "auditTabOpen",
+  checked: "auditStatusChecked",
+  explained: "auditStatusExplained",
+};
+
+/** «Больше не срабатывает» сильнее статуса разбора — как и на экране. */
+function statusKey(f: FindingRow): string {
+  return f.resolved_gone ? "auditGoneBadge" : (STATUS_KEY[f.status] ?? "auditTabOpen");
+}
+
+function severityKey(severity: string): string {
+  return SEVERITY_KEY[severity] ?? "auditSeverityInfo";
+}
+
+export function findingSheet(rows: readonly FindingExportRow[], l: FindingExportLabels): Sheet {
+  return {
+    headers: [
+      l.t("rptPeriod"), l.t("fuelExportColSeverity"), l.t("fuelExportColRule"), l.t("fuelExportColFinding"),
+      l.t("fuelExportColDetail"), l.t("vehicle"), l.t("fcNumber"), l.t("fcLabel"), l.t("driver"),
+      l.t("fuelExportColStatus"), l.t("note"), l.t("fuelExportColFirstSeen"), l.t("fuelExportColReviewedAt"),
+    ],
+    rows: rows.map(({ finding: f, vehicle, card, driver }) => {
+      const text = findingText({ rule: f.rule, severity: f.severity, details: f.details ?? {} }, l.fmt);
+      const from = f.period_from ?? f.first_seen_at.slice(0, 10);
+      const to = f.period_to ?? from;
+      return [
+        from === to ? l.fmt.date(from) : `${l.fmt.date(from)} – ${l.fmt.date(to)}`,
+        l.t(severityKey(f.severity)),
+        l.t(ruleNameKey(f)),
+        l.tf(text.key, text.values),
+        text.extra ? l.tf(text.extra.key, text.extra.values) : "",
+        vehicle ? `${vehicle.fleet_number} · ${vehicle.plate_number}` : "",
+        card?.card_number ?? "",
+        card?.label ?? "",
+        driver,
+        l.t(statusKey(f)),
+        f.note ?? "",
+        l.fmt.dateTime(f.first_seen_at),
+        // Пустая ячейка, а не дата первого показа: «когда разобрали» у неразобранной
+        // находки не существует, и дата тут выглядела бы разбором, которого не было.
+        f.status_at && f.status !== "open" ? l.fmt.dateTime(f.status_at) : "",
+      ];
+    }),
+  };
+}
+
+/**
+ * Итоги по правилам: с чего начинать разбор. Название правила — из словаря (решение 35),
+ * порядок — по числу находок, чтобы самое частое стояло сверху.
+ */
+export function ruleTotalsSheet(rows: readonly FindingRow[], l: FindingExportLabels): Sheet {
+  const acc = new Map<string, { severity: string; total: number; open: number; reviewed: number; gone: number }>();
+  for (const f of rows) {
+    const key = ruleNameKey(f);
+    const cur = acc.get(key) ?? { severity: f.severity, total: 0, open: 0, reviewed: 0, gone: 0 };
+    cur.total += 1;
+    if (f.resolved_gone) cur.gone += 1;
+    else if (f.status === "open") cur.open += 1;
+    else cur.reviewed += 1;
+    acc.set(key, cur);
+  }
+  return {
+    headers: [
+      l.t("fuelExportColRule"), l.t("fuelExportColSeverity"), l.t("fuelExportColTotal"),
+      l.t("auditTabOpen"), l.t("auditKpiReviewed"), l.t("auditGoneBadge"),
+    ],
+    rows: [...acc.entries()]
+      .sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0]))
+      .map(([key, v]) => [l.t(key), l.t(severityKey(v.severity)), v.total, v.open, v.reviewed, v.gone]),
+  };
+}

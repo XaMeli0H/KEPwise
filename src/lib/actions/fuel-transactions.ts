@@ -17,6 +17,7 @@ import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/sess
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
+import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { isUuid } from "@/lib/fuel-audit/validate";
 
 const SHORT_NAME_MAX = 40;
@@ -75,7 +76,7 @@ export async function overrideVehicle(
   }
 
   const { data: before, error: readErr } = await supabase.from("fuel_transactions")
-    .select("id, vehicle_id, vehicle_override_id, override_note, override_by, override_at, voided_at")
+    .select("id, vehicle_id, vehicle_override_id, override_note, override_by, override_at, voided_at, occurred_local")
     .eq("id", txId).eq("organization_id", orgId).maybeSingle();
   if (readErr) {
     console.error("[fuel-transactions] override read:", readErr.message);
@@ -136,6 +137,11 @@ export async function overrideVehicle(
   } catch (e) {
     console.error("[fuel-transactions] recompute after override:", e);
   }
+  // Машина у строки сменилась: правила по машине (бак, статус, расход) считаются заново —
+  // только в половине счёта этой заправки.
+  await recomputeFindingsQuietly(orgId, session.organization.timezone, "fuel-transactions: override", {
+    halves: halvesForDates([before.occurred_local as string]),
+  });
   await trackAction(session, "overrideFuelVehicle", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true, recomputed };
@@ -151,7 +157,7 @@ export async function voidTransaction(txId: string, reason: string): Promise<{ o
 
   const { data, error } = await supabase.from("fuel_transactions")
     .update({ voided_at: new Date().toISOString(), voided_by: session.userId, void_reason: cleanReason })
-    .eq("id", txId).eq("organization_id", orgId).is("voided_at", null).select("id");
+    .eq("id", txId).eq("organization_id", orgId).is("voided_at", null).select("id, occurred_local");
   if (error) {
     console.error("[fuel-transactions] void:", error.message);
     await trackAction(session, "voidFuelTransaction", errorResult(error.code));
@@ -173,6 +179,11 @@ export async function voidTransaction(txId: string, reason: string): Promise<{ o
     // Аннулирование уже записано на строке неснимаемо (кто, когда, почему) — не отменяем.
     console.error("[fuel-transactions] void audit failed (void kept, recorded on row):", txId, e);
   }
+  // Для правил этой строки больше нет (решение 15): её находки уходят в resolved_gone, а
+  // соседние по карте и по машине считаются уже без неё.
+  await recomputeFindingsQuietly(orgId, session.organization.timezone, "fuel-transactions: void", {
+    halves: halvesForDates([data[0].occurred_local as string]),
+  });
   await trackAction(session, "voidFuelTransaction", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true };

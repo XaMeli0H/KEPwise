@@ -1,0 +1,306 @@
+// Экран «Аудит» (спек § 7, экран 2): период → что разбирать → чем это объясняется.
+//
+// Первый вопрос экрана — «что разбирать» (§ 8), поэтому крупным числом стоят новые
+// находки, а рядом — сколько из них жёстких. Код правила («A1», «P», «N») на экране не
+// печатается нигде: ни в карточке, ни в чипе фильтра, ни в адресе (решения 24 и 35).
+//
+// ЭКРАН НИЧЕГО НЕ ПИШЕТ (решение 26). Находки считает сервер по событиям и кнопка
+// «Пересчитать аудит»; открытие страницы — только чтение. Поэтому у права «просмотр» и у
+// организации в режиме чтения этот экран работает целиком, без молчаливых отказов.
+//
+// Отдельная вкладка «Настройка» (решение 34) держит находки «бак не задан» и «нет цены»:
+// это не отклонения, а незаполненные данные, и в общем списке они числом хоронят
+// настоящее. Там же — блок «Почему расхода ещё нет» (решение 37): первый месяц без этих
+// чисел читается как «отклонений нет», хотя считать ещё нечем.
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { homePath } from "@/lib/auth/home";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import { formatDate, todayIn } from "@/lib/i18n/datetime";
+import {
+  nextPeriod,
+  periodFromSearch,
+  previousPeriod,
+  resolvePeriod,
+  type PeriodPreset,
+} from "@/lib/fuel-audit/period";
+import {
+  auditHref,
+  auditKpi,
+  buildRating,
+  getAuditSettings,
+  getConsumptionGaps,
+  getFindings,
+  getRepeatKeys,
+  getSubjectLabels,
+  matchesTab,
+  parseKind,
+  parseTab,
+  ruleNameKey,
+  sortFindings,
+  AUDIT_TABS,
+  type AuditTab,
+} from "@/lib/fuel-audit/findings-query";
+import { FindingList } from "@/components/fuel-audit/finding-list";
+import { AuditRecomputeButton } from "@/components/fuel-audit/audit-recompute";
+
+const PRESETS: { preset: PeriodPreset; key: string }[] = [
+  { preset: "invoice_1_15", key: "fuelPeriodInvoice1" },
+  { preset: "invoice_16_end", key: "fuelPeriodInvoice2" },
+  { preset: "month", key: "fuelPeriodMonth" },
+  { preset: "quarter", key: "fuelPeriodQuarter" },
+  { preset: "year", key: "fuelPeriodYear" },
+];
+
+const TAB_KEY: Record<AuditTab, string> = {
+  open: "auditTabOpen",
+  checked: "auditTabChecked",
+  explained: "auditTabExplained",
+  setup: "auditTabSetup",
+  gone: "auditTabGone",
+};
+
+export default async function FuelAuditPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ preset?: string; anchor?: string; from?: string; to?: string; tab?: string; kind?: string }>;
+}) {
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+  if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect(homePath(session));
+
+  const locale = resolveLocale(session.profile?.locale);
+  const tz = session.organization.timezone;
+  const orgId = session.organization.id;
+  const canEdit = canEditModule(session, "fuel");
+  const sp = await searchParams;
+  // «Сегодня» — в поясе организации: в UTC до двух ночи по Берлину это вчера, и период
+  // по умолчанию оказался бы прошлой половиной месяца.
+  const period = periodFromSearch(sp, todayIn(tz));
+  const tab = parseTab(sp.tab);
+  const kind = parseKind(sp.kind);
+
+  // Одна волна: запросы друг от друга не зависят, а ступенями экран ждал бы вчетверо дольше.
+  const [findings, { settings }, gaps, repeats] = await Promise.all([
+    getFindings(orgId, period),
+    getAuditSettings(orgId),
+    getConsumptionGaps(orgId, tz, period),
+    // Бонус повторяемости рейтинга: то же правило по тому же объекту в прошлом периоде.
+    getRepeatKeys(orgId, previousPeriod(period)),
+  ]);
+  const labels = await getSubjectLabels(
+    orgId,
+    findings.map((f) => f.vehicle_id).filter((id): id is string => Boolean(id)),
+    findings.map((f) => f.card_id).filter((id): id is string => Boolean(id)),
+  );
+
+  const kpi = auditKpi(findings);
+  const inTab = findings.filter((f) => matchesTab(f, tab));
+  const visible = sortFindings(kind ? inTab.filter((f) => ruleNameKey(f) === kind) : inTab);
+  const rating = buildRating(findings, settings.ruleWeights, repeats);
+
+  // Чипы видов отклонения: только те, за которыми на этой вкладке есть строки. Пустой чип
+  // обещает то, чего нет, а название берётся из словаря — код правила в фильтр не попадает.
+  const kinds = new Map<string, number>();
+  for (const f of inTab) kinds.set(ruleNameKey(f), (kinds.get(ruleNameKey(f)) ?? 0) + 1);
+
+  // Земля не задана — правило «заправка в праздник» МОЛЧИТ (решение 37). Об этом на экране
+  // сказано прямо: иначе молчание читается как «в праздники никто не заправлялся».
+  const federalState = session.organization.federal_state ?? session.company?.federal_state ?? null;
+  // Блок «почему расхода ещё нет» нужен там, где молчание можно принять за порядок:
+  // на вкладке «Настройка» и на пустом списке открытых.
+  const showWhy = tab === "setup" || (tab === "open" && visible.length === 0);
+
+  const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, tz, locale);
+  const chipClass = (active: boolean) =>
+    `shrink-0 rounded-full border px-3 py-1 text-xs font-medium ${
+      active ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card text-muted-foreground"
+    }`;
+  const arrow = "flex size-9 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground";
+
+  const emptyText =
+    kind ? t(locale, "nothingFound")
+      : tab === "setup" ? t(locale, "auditEmptySetup")
+      : tab === "open" ? t(locale, "auditEmptyOpen")
+      : t(locale, "auditEmptyTab");
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold">{t(locale, "auditTitle")}</h1>
+          <p className="mt-1 text-sm leading-snug text-muted-foreground">{t(locale, "auditHint")}</p>
+        </div>
+        {/* Пересчёт — только праву записи: кнопка, которая откажет, хуже её отсутствия. */}
+        {canEdit && <AuditRecomputeButton />}
+      </div>
+
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <Link href="/fuel/transactions" className="font-medium text-accent underline">
+          {t(locale, "fuelTransactionsTitle")}
+        </Link>
+        <Link href="/fuel/settings" className="font-medium text-accent underline">
+          {t(locale, "auditSettingsTitle")}
+        </Link>
+      </div>
+
+      {/* Период — обычные ссылки: работает без JS, ссылкой делятся, «назад» возвращает туда же. */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <Link href={auditHref(previousPeriod(period), tab, kind)} aria-label={t(locale, "fuelPeriodPrev")} className={arrow} scroll={false}>
+            ‹
+          </Link>
+          <p className="min-w-0 flex-1 text-center text-sm font-medium tabular-nums">
+            {day(period.from)} – {day(period.to)}
+          </p>
+          <Link href={auditHref(nextPeriod(period), tab, kind)} aria-label={t(locale, "fuelPeriodNext")} className={arrow} scroll={false}>
+            ›
+          </Link>
+        </div>
+        <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "fuelFilters")}>
+          {PRESETS.map(({ preset, key }) => (
+            <Link
+              key={preset}
+              href={auditHref(resolvePeriod(preset, period.from), tab, kind)}
+              scroll={false}
+              aria-current={period.preset === preset ? "page" : undefined}
+              className={chipClass(period.preset === preset)}
+            >
+              {t(locale, key)}
+            </Link>
+          ))}
+        </nav>
+      </div>
+
+      <section className="grid grid-cols-3 gap-2">
+        <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
+          <p className="text-2xl font-semibold tabular-nums">{kpi.fresh}</p>
+          <p className="text-xs leading-snug text-muted-foreground">{t(locale, "auditKpiNew")}</p>
+        </div>
+        <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
+          <p className={`text-2xl font-semibold tabular-nums ${kpi.hard ? "text-danger" : ""}`}>{kpi.hard}</p>
+          <p className="text-xs leading-snug text-muted-foreground">{t(locale, "auditKpiHard")}</p>
+        </div>
+        <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
+          <p className="text-2xl font-semibold tabular-nums">{kpi.reviewed}</p>
+          <p className="text-xs leading-snug text-muted-foreground">{t(locale, "auditKpiReviewed")}</p>
+        </div>
+      </section>
+
+      <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "status")}>
+        {AUDIT_TABS.map((value) => {
+          const count = findings.filter((f) => matchesTab(f, value)).length;
+          return (
+            <Link
+              key={value}
+              href={auditHref(period, value)}
+              scroll={false}
+              aria-current={tab === value ? "page" : undefined}
+              className={chipClass(tab === value)}
+            >
+              {t(locale, TAB_KEY[value])}
+              {count > 0 && <span className="ml-1 tabular-nums">{count}</span>}
+            </Link>
+          );
+        })}
+      </nav>
+
+      {kinds.size > 1 && (
+        <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "auditFilterKind")}>
+          <Link href={auditHref(period, tab)} scroll={false} className={chipClass(kind === null)}>
+            {t(locale, "all")}
+          </Link>
+          {[...kinds.entries()].map(([key, count]) => (
+            <Link key={key} href={auditHref(period, tab, key)} scroll={false} className={chipClass(kind === key)}>
+              {t(locale, key)}
+              <span className="ml-1 tabular-nums">{count}</span>
+            </Link>
+          ))}
+        </nav>
+      )}
+
+      <FindingList rows={visible} locale={locale} tz={tz} canEdit={canEdit} labels={labels} empty={emptyText} />
+
+      {showWhy && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <h2 className="text-sm font-semibold">{t(locale, "auditWhyTitle")}</h2>
+          {gaps.vehicles === 0 ? (
+            <p className="mt-1 text-sm text-muted-foreground">{t(locale, "noVehicles")}</p>
+          ) : (
+            <ul className="mt-2 space-y-1 text-sm leading-snug tabular-nums">
+              <li>{tFormat(locale, "auditWhyNoSecondPoint", { n: String(gaps.noSecondPoint), m: String(gaps.vehicles) })}</li>
+              <li>{tFormat(locale, "auditWhyNoNorm", { n: String(gaps.noNorm), m: String(gaps.vehicles) })}</li>
+              <li>{tFormat(locale, "auditWhyNoTank", { n: String(gaps.noTank), m: String(gaps.vehicles) })}</li>
+            </ul>
+          )}
+          {/* Земля задаётся в локациях компании: без неё календарь праздников пуст, и
+              правило молчит — об этом честнее сказать со ссылкой, чем оставить молчание. */}
+          {!federalState && (
+            <p className="mt-2 text-xs leading-snug text-warning">
+              {t(locale, "auditWhyHolidays")}{" "}
+              <Link href="/settings/depots" className="font-medium text-accent underline">
+                {t(locale, "auditWhyOpenDepots")}
+              </Link>
+            </p>
+          )}
+          <p className="mt-2 text-xs leading-snug text-muted-foreground">
+            {t(locale, "auditWhyFixHint")}{" "}
+            <Link href="/fuel/odometer" className="font-medium text-accent underline">
+              {t(locale, "auditWhyOpenOdometer")}
+            </Link>
+          </p>
+        </section>
+      )}
+
+      {(rating.vehicles.length > 0 || rating.cards.length > 0) && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <h2 className="text-sm font-semibold">{t(locale, "auditRatingTitle")}</h2>
+          <p className="mt-1 text-xs leading-snug text-muted-foreground">{t(locale, "auditRatingHint")}</p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            {rating.vehicles.length > 0 && (
+              <div>
+                <h3 className="text-xs font-medium text-muted-foreground">{t(locale, "auditRatingVehicles")}</h3>
+                <ul className="mt-1 divide-y divide-border">
+                  {rating.vehicles.map((e) => {
+                    const v = labels.vehicles.get(e.id);
+                    return (
+                      <li key={e.id} className="flex items-center justify-between gap-2 py-1.5">
+                        <Link href={`/fleet/${e.id}`} className="min-w-0 truncate text-sm font-medium text-accent underline">
+                          {v ? `${v.plate_number} · № ${v.fleet_number}` : t(locale, "vehicle")}
+                        </Link>
+                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                          {tFormat(locale, "auditRatingScore", { score: String(e.score), hard: String(e.hard) })}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+            {rating.cards.length > 0 && (
+              <div>
+                <h3 className="text-xs font-medium text-muted-foreground">{t(locale, "auditRatingCards")}</h3>
+                <ul className="mt-1 divide-y divide-border">
+                  {rating.cards.map((e) => {
+                    const c = labels.cards.get(e.id);
+                    return (
+                      <li key={e.id} className="flex items-center justify-between gap-2 py-1.5">
+                        <span className="min-w-0 truncate text-sm font-medium">
+                          {c ? `${c.card_number}${c.label ? ` · ${c.label}` : ""}` : t(locale, "remCatCard")}
+                        </span>
+                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                          {tFormat(locale, "auditRatingScore", { score: String(e.score), hard: String(e.hard) })}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

@@ -43,7 +43,7 @@ export default async function InspectionRecordPage({
 
   const [{ data: vehicle }, history, openMarks] = await Promise.all([
     supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).single(),
-    getVehicleInspections(orgId, id),
+    getVehicleInspections(orgId, id, session.organization.timezone),
     // Открытые повреждения машины — та же схема кузова, что в замене авто.
     getOpenVehicleDamageMarks(orgId, id).catch(() => []),
   ]);
@@ -131,6 +131,14 @@ export default async function InspectionRecordPage({
                           );
                         })}
                       </ul>
+                      {/* Ответственный за машину В ДЕНЬ ОБХОДА — не тот, кто внёс
+                          запись (он назван в заголовке), и не сегодняшний водитель:
+                          спрашивать про отсутствующую аптечку будут именно его. */}
+                      {h.driverName && (
+                        <p className="text-xs text-muted-foreground">
+                          <AppIcon name="user" className="inline size-3.5 -translate-y-px" /> {t(locale, "driver")}: {h.driverName}
+                        </p>
+                      )}
                       {h.odometer != null && (
                         <p className="text-xs text-muted-foreground"><AppIcon name="gauge" className="inline size-3.5 -translate-y-px" /> {h.odometer.toLocaleString(locale)} km</p>
                       )}

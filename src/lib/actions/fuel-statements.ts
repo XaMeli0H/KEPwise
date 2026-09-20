@@ -18,6 +18,7 @@ import { addDays } from "@/lib/fuel-audit/period";
 import { fuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
 import { MAX_STATEMENT_BYTES, MAX_UNCOMPRESSED_BYTES, zipUncompressedSize } from "@/lib/fuel-audit/zip-size";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
+import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 
 /** Строк в одной вставке заправок. */
 const INSERT_CHUNK = 200;
@@ -274,18 +275,23 @@ export async function importStatement(
   } catch (e) {
     console.error("[fuel-statements] recompute after import:", e);
   }
+  // Находки — ПОСЛЕ привязки (правила читают пересчитанные колонки строки) и только по
+  // половинам счёта, которых коснулась выписка.
+  await recomputeFindingsQuietly(orgId, tz, "fuel-statements: import", {
+    halves: halvesBetween(plan.periodFrom, plan.periodTo),
+  });
 
   await trackAction(session, "importFuelStatement", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true, statementId, rowsNew: insertedIds.length, rowsKnown: plan.knownKeys.length, archived, recomputed };
 }
 
-export async function deleteStatement(id: string): Promise<{ ok: boolean; deleted?: number; error?: string }> {
+export async function deleteStatement(id: string): Promise<{ ok: boolean; deleted?: number; error?: string; reviewed?: number }> {
   const session = await requireFuelEdit();
   const orgId = session.organization.id;
   if (typeof id !== "string" || !UUID_RE.test(id)) return { ok: false, error: "notFound" };
   const supabase = await createClient();
-  const { data: st, error: readErr } = await supabase.from("fuel_statements").select("id, archive_path")
+  const { data: st, error: readErr } = await supabase.from("fuel_statements").select("id, archive_path, period_from, period_to")
     .eq("id", id).eq("organization_id", orgId).maybeSingle();
   if (readErr) {
     console.error("[fuel-statements] delete read:", readErr.message);
@@ -298,6 +304,11 @@ export async function deleteStatement(id: string): Promise<{ ok: boolean; delete
     await trackAction(session, "deleteFuelStatement", errorResult(error.code));
     if (error.message.includes("statement_too_old")) return { ok: false, error: "fuelStatementTooOld" };
     if (error.message.includes("not_found")) return { ok: false, error: "notFound" };
+    // Разобранные находки держат выписку (158). Число приходит в тексте отказа —
+    // человеку нужно знать, СКОЛЬКО разбора он потеряет, иначе голое «Ошибка»
+    // выглядит как сбой, и кнопку жмут второй раз.
+    const reviewed = /statement_has_reviewed_findings:(\d+)/.exec(error.message);
+    if (reviewed) return { ok: false, error: "fuelStatementHasFindings", reviewed: Number(reviewed[1]) };
     if (error.code === "42501") return { ok: false, error: "forbidden" };
     console.error("[fuel-statements] delete:", error.message);
     return { ok: false, error: "error" };
@@ -318,6 +329,11 @@ export async function deleteStatement(id: string): Promise<{ ok: boolean; delete
     }
   }
 
+  // Строк этой выписки больше нет: их находки обязаны уйти в resolved_gone, а соседние —
+  // пересчитаться без них. Статусы разобранных находок при этом остаются (158).
+  await recomputeFindingsQuietly(orgId, session.organization.timezone, "fuel-statements: rollback", {
+    halves: halvesBetween(String(st.period_from ?? ""), String(st.period_to ?? "")),
+  });
   await trackAction(session, "deleteFuelStatement", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true, deleted: data as number };
@@ -327,6 +343,8 @@ export async function recomputeAll(): Promise<{ ok: boolean; updated?: number; f
   const session = await requireFuelEdit();
   try {
     const { updated, failed } = await recomputeTransactions(session.organization.id, session.organization.timezone);
+    // Кнопка «Пересчитать»: находки без ограничения половинами — по всему, где есть данные.
+    await recomputeFindingsQuietly(session.organization.id, session.organization.timezone, "fuel-statements: recomputeAll");
     await trackAction(session, "recomputeFuelTransactions", "ok");
     revalidatePath("/fuel", "layout");
     return { ok: true, updated, failed };

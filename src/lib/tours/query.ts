@@ -1,14 +1,79 @@
-// Активные туры организации — для селектов (форма авто, жалобы, сотрудник).
+// Туры организации: активные для селектов (форма авто, жалобы, сотрудник) и
+// полный список с ответственным и нормой — для экрана «Операции → Туры».
+//
+// Колонки перечислены явно, а не `select("*")`. Норма километров (159) и всё,
+// что появится в таблице дальше, иначе уезжает в клиентский payload молча —
+// ровно так из карточки сотрудника утекли банковские реквизиты.
 import { createClient } from "@/lib/supabase/server";
 import type { Tour } from "@/types/database";
+
+/** Поля `Tour` целиком: возвращаемый тип обещает их все. */
+const TOUR_COLUMNS =
+  "id, organization_id, tour_number, zone, is_active, km_norm, assigned_employee_id, created_at, updated_at";
 
 export async function getOrgTours(orgId: string): Promise<Tour[]> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("tours")
-    .select("*")
+    .select(TOUR_COLUMNS)
     .eq("organization_id", orgId)
     .eq("is_active", true)
     .order("tour_number");
   return (data as Tour[]) ?? [];
+}
+
+/** Строка экрана «Туры»: номер, зона, норма и кто на туре ответственный. */
+export interface ManagedTour {
+  id: string;
+  tour_number: string;
+  zone: string | null;
+  /** Километры круга депо→район→депо за день; null — норма не задана. */
+  km_norm: number | null;
+  holder: string | null;
+}
+
+/**
+ * Туры для управления: активные и архивные отдельно. Имя ответственного берём
+ * из карточек — на экране нужен человек, а не uuid; сотрудников читаем той же
+ * волной, а не ступенью после туров.
+ */
+export async function getManagedTours(
+  orgId: string,
+): Promise<{ active: ManagedTour[]; archived: ManagedTour[] }> {
+  const supabase = await createClient();
+  const [{ data: tours }, { data: employees }] = await Promise.all([
+    supabase
+      .from("tours")
+      .select("id, tour_number, zone, is_active, km_norm, assigned_employee_id")
+      .eq("organization_id", orgId)
+      .order("tour_number"),
+    supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
+  ]);
+
+  const names = new Map(
+    ((employees as { id: string; full_name: string }[] | null) ?? []).map((e) => [e.id, e.full_name]),
+  );
+  type Row = {
+    id: string;
+    tour_number: string;
+    zone: string | null;
+    is_active: boolean;
+    km_norm: number | null;
+    assigned_employee_id: string | null;
+  };
+  const rows = ((tours as Row[] | null) ?? []).map((tr) => ({
+    row: tr,
+    tour: {
+      id: tr.id,
+      tour_number: tr.tour_number,
+      zone: tr.zone,
+      km_norm: tr.km_norm,
+      holder: tr.assigned_employee_id ? (names.get(tr.assigned_employee_id) ?? null) : null,
+    },
+  }));
+
+  return {
+    active: rows.filter((r) => r.row.is_active).map((r) => r.tour),
+    archived: rows.filter((r) => !r.row.is_active).map((r) => r.tour),
+  };
 }

@@ -3,6 +3,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { actionErrorKey } from "@/lib/i18n/action-errors";
 import { t } from "@/lib/i18n/messages";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
+import { recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { releasedAtFor, syncVehicleAssignment } from "./assignment-server";
 
 // Пересчёт заправок ходит в базу — в тесте подменён: проверяем, что его зовут
@@ -10,8 +11,18 @@ import { releasedAtFor, syncVehicleAssignment } from "./assignment-server";
 vi.mock("@/lib/fuel-audit/recompute-server", () => ({
   recomputeQuietly: vi.fn(async () => {}),
 }));
+// Пересчёт находок — тоже в базу (сервисным ключом), тестам без него не обойтись бы
+// без реального admin-клиента; здесь важно только то, что вызывается ПОСЛЕ привязки.
+vi.mock("@/lib/fuel-audit/findings-server", () => ({
+  recomputeFindingsQuietly: vi.fn(async () => {}),
+  halvesForDates: vi.fn(() => []),
+}));
 const recompute = vi.mocked(recomputeQuietly);
-beforeEach(() => recompute.mockClear());
+const recomputeFindings = vi.mocked(recomputeFindingsQuietly);
+beforeEach(() => {
+  recompute.mockClear();
+  recomputeFindings.mockClear();
+});
 
 // Расхождение часов: строка открывается моментом БД (now() триггера 150), а
 // закрываем её часами сервера. Если сервер отстал, released_at не должен
@@ -100,6 +111,9 @@ describe("syncVehicleAssignment — свой код ошибки (FR4)", () => {
     expect(recompute).toHaveBeenCalledWith("org", "Europe/Berlin", "fleet", {
       scope: { employeeIds: ["e1", "e2"], vehicleIds: ["veh"] },
     });
+    // Находки — ПОСЛЕ привязки: правила читают уже пересчитанные колонки строки.
+    expect(recomputeFindings).toHaveBeenCalledTimes(1);
+    expect(recomputeFindings).toHaveBeenCalledWith("org", "Europe/Berlin", "fleet", expect.any(Object));
   });
 
   it("без изменений и без пояса не пересчитывает", async () => {
@@ -109,6 +123,7 @@ describe("syncVehicleAssignment — свой код ошибки (FR4)", () => {
     // Батч (импорт, откат) пояс не передаёт: он зовёт пересчёт сам, один раз в конце.
     await syncVehicleAssignment(ok.client, "org", "veh", "e2", "u1");
     expect(recompute).not.toHaveBeenCalled();
+    expect(recomputeFindings).not.toHaveBeenCalled();
   });
 
   it("код известен клиенту и переведён во всех языках", () => {

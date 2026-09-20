@@ -89,23 +89,28 @@ export async function syncOrgTelematics(organizationId: string): Promise<OrgSync
     );
 
     if (updates.length > 0) {
-      const { error: insertError } = await admin.from("vehicle_odometer_entries").insert(
-        updates.map((u) => ({
-          organization_id: organizationId,
-          vehicle_id: u.vehicleId,
-          odometer: u.odometer,
-          recorded_by: null,
-          source: "telematics",
-          comment: "GPS",
-        })),
-      );
+      // `update vehicles.current_odometer` отсюда убран: счётчик поднимает
+      // триггер 157 по живым точкам. Ручная правка после вставки спорила с ним —
+      // аннулированная опечатка возвращалась в счётчик следующим же синком, а
+      // `km_until_service` и напоминание о ТО прыгали без видимой причины.
+      // `.select("id")` и сверка числа строк: сервисный ключ RLS не проверяет, но
+      // частичная вставка иначе прошла бы как «обновлено N».
+      const { data: written, error: insertError } = await admin
+        .from("vehicle_odometer_entries")
+        .insert(
+          updates.map((u) => ({
+            organization_id: organizationId,
+            vehicle_id: u.vehicleId,
+            odometer: u.odometer,
+            recorded_by: null,
+            source: "telematics",
+            comment: "GPS",
+          })),
+        )
+        .select("id");
       if (insertError) throw new Error(insertError.message);
-      for (const u of updates) {
-        await admin
-          .from("vehicles")
-          .update({ current_odometer: u.odometer })
-          .eq("id", u.vehicleId)
-          .eq("organization_id", organizationId);
+      if ((written?.length ?? 0) < updates.length) {
+        throw new Error(`odometer points written ${written?.length ?? 0}/${updates.length}`);
       }
     }
     return finish({ ok: true, updated: updates.length, message: "" });

@@ -111,6 +111,10 @@ function DismissalStep({
         if (upload.path && result && !result.documentSaved) params.set("scanNotSaved", "1");
         if (params.size) router.push(`/employees/${employeeId}?${params}`);
         else router.refresh();
+        // Дата в будущем — карточка НЕ станет архивной, и форма сама не исчезнет.
+        // Не закрыть её значит оставить человека перед той же кнопкой: он нажмёт
+        // второй раз и получит второй скан и второе событие в журнале.
+        if (result?.scheduled) onCancel();
       } catch (e) {
         setError(tError(errorCode(e)));
       }

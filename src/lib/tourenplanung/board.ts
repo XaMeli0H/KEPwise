@@ -184,6 +184,28 @@ export function placeable(e: BoardEmployee, date: string): boolean {
   return e.is_driver && !isGone(e, date) && !notStarted(e, date);
 }
 
+/**
+ * Кто из стоящих на туре реально едет в этот день: не отсутствует, не ушёл и не
+ * вытеснен заменой. Правило одно на весь проект — доска и аудит топлива читают
+ * его отсюда, иначе «кто вёл тур» разошлось бы в двух местах.
+ */
+const isDriving = (p: CellPerson): boolean => !p.absent && !p.gone && !p.displaced;
+
+/**
+ * Кто фактически вёл тур в этот день — по уже посчитанной доске, а не заново:
+ * замены, FLEX, отпуска, больничные и уволенные уже учтены в клетке. Стажёр за
+ * руль своего тура не садится, он едет «с кем-то» (в `people` его нет).
+ *
+ * Живых людей на клетке может быть несколько (двух поставили на один тур) —
+ * берём первого: доска кладёт Stammfahrer первым, дальше записи по порядку.
+ * Тура или дня нет на доске — `null`, а не исключение: период аудита шире, чем
+ * жизнь тура.
+ */
+export function driverOfTourOnDay(board: Board, tourId: string, day: string): string | null {
+  const cell = board.tours.find((r) => r.tour.id === tourId)?.cells.find((c) => c.date === day);
+  return cell?.people.find(isDriving)?.employee_id ?? null;
+}
+
 export function buildBoard(input: BoardInput): Board {
   const { days, tours, employees, vehicles, absences, entries } = input;
   const empById = new Map(employees.map((e) => [e.id, e]));
@@ -225,7 +247,11 @@ export function buildBoard(input: BoardInput): Board {
   const sortedTours = [...tours].sort((a, b) => a.tour_number.localeCompare(b.tour_number, undefined, { numeric: true }));
   for (const tour of sortedTours) {
     const stamm = tour.assigned_employee_id ? empById.get(tour.assigned_employee_id) ?? null : null;
-    const ownerGone = stamm ? isGone(stamm, days[0]) : false;
+    // По ПОСЛЕДНЕМУ дню периода, а не по первому: человек, уходящий в среду, в
+    // понедельник ещё работает, и счётчик по первому дню отвечал «ответственный
+    // есть», пока половина клеток недели уже была пустой. Счётчик существует ради
+    // вопроса «что останется без водителя», поэтому смотрит на конец периода.
+    const ownerGone = stamm ? isGone(stamm, days[days.length - 1]) : false;
     if (!stamm || ownerGone) noOwnerTours++;
     const cells: TourCell[] = days.map((date) => {
       const planned = entriesByTourDate.get(`${tour.id}|${date}`) ?? [];
@@ -259,7 +285,7 @@ export function buildBoard(input: BoardInput): Board {
         }
       }
       // Замена или flex-человек — кто-то живой на туре; иначе дыра/flex как было.
-      const driversToday = people.filter((p) => !p.absent && !p.gone && !p.displaced).map((p) => p.employee_id);
+      const driversToday = people.filter(isDriving).map((p) => p.employee_id);
       driverOfTourDay.set(`${tour.id}|${date}`, driversToday);
       for (const p of people) {
         if (p.displaced) continue; // вытесненный в этот день свободен, тур ему не считается
@@ -342,8 +368,15 @@ export interface Candidate {
   name: string;
   is_flex: boolean;
   intern: boolean;
-  /** По дням: свободен / на турах (номера) / отсутствует. */
-  days: { date: string; free: boolean; tours: string[]; absent: boolean }[];
+  /**
+   * По дням: свободен / на турах (номера) / ставить нельзя (`absent`).
+   *
+   * `absent` отвечает на вопрос «можно ли поставить его в этот день», а не
+   * «в отпуске ли он»: панель предлагает к записи только дни без этой пометки,
+   * поэтому день вне работы в фирме помечен так же, как отпуск. Чем именно день
+   * закрыт — говорит `outside`.
+   */
+  days: { date: string; free: boolean; tours: string[]; absent: boolean; outside: boolean }[];
 }
 
 export function candidatesFor(board: Board, dates: string[], excludeTourId: string | null): Candidate[] {
@@ -351,14 +384,23 @@ export function candidatesFor(board: Board, dates: string[], excludeTourId: stri
   for (const row of board.people) {
     const cells = row.cells.filter((c) => dates.includes(c.date));
     if (!cells.length) continue;
-    if (cells.some((c) => c.kind === "gone" || c.kind === "not_started")) continue;
     const intern = row.group === "intern";
-    const days = cells.map((c) => ({
-      date: c.date,
-      free: c.kind === "free",
-      tours: c.tours.filter((t) => t.tour_id !== excludeTourId).map((t) => t.tour_number),
-      absent: c.kind === "absent",
-    }));
+    const days = cells.map((c) => {
+      // Уход с середины периода перестал быть редкостью: увольнение теперь ставят
+      // будущей датой, и человек работает до своего последнего дня. Раньше любой
+      // такой день выкидывал его из списка целиком — диспетчер открывал понедельник
+      // с диапазоном «до конца недели» и не находил водителя, который в понедельник
+      // на работе. Закрываем день, а не человека; то же для ещё не начатого контракта.
+      const outside = c.kind === "gone" || c.kind === "not_started";
+      return {
+        date: c.date,
+        free: c.kind === "free",
+        tours: c.tours.filter((t) => t.tour_id !== excludeTourId).map((t) => t.tour_number),
+        absent: c.kind === "absent" || outside,
+        outside,
+      };
+    });
+    // Нет ни одного дня, куда его можно поставить — в списке ему делать нечего.
     if (days.every((d) => d.absent)) continue;
     out.push({ employee_id: row.employee.id, name: row.employee.full_name, is_flex: row.employee.is_flex, intern, days });
   }

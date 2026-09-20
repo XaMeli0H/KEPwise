@@ -38,8 +38,14 @@ export function TransactionList({
       {rows.map((r) => {
         const voided = !!r.voided_at;
         const resolutionKey = resolutionLabelKey(r.resolution);
+        // Номер карты ведёт, метка идёт пояснением рядом. Раньше метка
+        // ВЫТЕСНЯЛА номер: при заполненной метке номера на экране не было
+        // вовсе, и экран нельзя было сверить со счётом провайдера, где карта
+        // названа именно номером («Karte: 482682»). Метка («KURIER 2») — это
+        // подпись из файла, она может дублироваться и расходиться с реестром.
         const who = [
-          r.card_label_raw || r.card_number_raw,
+          r.card_number_raw,
+          r.card_label_raw || null,
           r.employee?.full_name,
           r.vehicle?.plate_number,
         ].filter(Boolean) as string[];

@@ -1,6 +1,7 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
+import { recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 
 // Пересчёт заправок — отдельный модуль со своим I/O; здесь проверяем, что его зовут и
 // ЧТО именно просят пересчитать: полный проход под сервисным ключом запрещён (ревью
@@ -8,8 +9,18 @@ import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 vi.mock("@/lib/fuel-audit/recompute-server", () => ({
   recomputeQuietly: vi.fn(async () => {}),
 }));
+// Пересчёт находок — своё I/O сервисным ключом; в тесте подменён так же, только проверяем
+// порядок (после привязки) и что провал одного не отменяет другой.
+vi.mock("@/lib/fuel-audit/findings-server", () => ({
+  recomputeFindingsQuietly: vi.fn(async () => {}),
+  halvesForDates: vi.fn(() => []),
+}));
 const recompute = vi.mocked(recomputeQuietly);
-beforeEach(() => recompute.mockClear());
+const recomputeFindings = vi.mocked(recomputeFindingsQuietly);
+beforeEach(() => {
+  recompute.mockClear();
+  recomputeFindings.mockClear();
+});
 
 // Поддельный клиент PostgREST. Записывает каждый запрос: таблицу, операцию,
 // фильтры и тело — и отвечает по сценарию. Главное отличие от прежней подделки:
@@ -114,6 +125,9 @@ function world(opts: {
 
 const TZ = "Europe/Berlin";
 const run = (db: never) => releaseEmployeeHoldings(db, ORG, EMP, "user-1", "2026-09-14", "Сотрудник в архиве", TZ);
+/** Освобождение без человека: ночная задача по наступившей дате увольнения (161). */
+const runAsSystem = (db: never) =>
+  releaseEmployeeHoldings(db, ORG, EMP, null, "2026-09-14", "Сотрудник в архиве", TZ);
 
 describe("releaseEmployeeHoldings", () => {
   it("снимает машины, туры и карты и считает, сколько освободилось", async () => {
@@ -128,6 +142,9 @@ describe("releaseEmployeeHoldings", () => {
       employee_id: EMP,
       occurred_on: "2026-09-14",
       recorded_by: "user-1",
+      // Источник проверяем вместе с автором: ограничение в схеме (161) требует их
+      // согласия, и тест без этой пары пройдёт даже у кода, забывшего источник.
+      source: "human",
     });
     // Открытая запись «кто за рулём» закрыта у обеих машин.
     expect(calls.filter((c) => c.table === "vehicle_assignments" && c.op === "update")).toHaveLength(2);
@@ -138,12 +155,28 @@ describe("releaseEmployeeHoldings", () => {
       scope: { employeeIds: [EMP], cardIds: ["c1"], vehicleIds: ["v1", "v2"] },
       client: db,
     });
+    // Находки — ПОСЛЕ привязки, и только за половину даты возврата (`today`): держатель
+    // карты на более ранние числа не меняется.
+    expect(recomputeFindings).toHaveBeenCalledTimes(1);
+    expect(recomputeFindings).toHaveBeenCalledWith(ORG, TZ, "release", expect.any(Object));
+  });
+
+  it("освобождение без человека пишет системную строку без подписи", async () => {
+    // Ночью карту возвращает программа: автора у неё нет, и строка обязана уйти в
+    // журнал помеченной как системная — иначе ограничение схемы отвергнет вставку,
+    // карта вернётся держателю, и уволенный останется с ней на руках.
+    const { db, calls } = fakeDb(world({ cards: ["c1"] }));
+    expect(await runAsSystem(db)).toMatchObject({ cards: 1, failed: [] });
+    const journal = calls.filter((c) => c.table === "fuel_card_handovers");
+    expect(journal).toHaveLength(1);
+    expect(journal[0].body).toMatchObject({ card_id: "c1", recorded_by: null, source: "system" });
   });
 
   it("карта не снята — пересчёт не зовём", async () => {
     const { db } = fakeDb(world({ vehicles: ["v1"], cards: ["c1"], journalFails: true }));
     await run(db);
     expect(recompute).not.toHaveBeenCalled();
+    expect(recomputeFindings).not.toHaveBeenCalled();
   });
 
   it("провал пересчёта увольнение не отменяет", async () => {

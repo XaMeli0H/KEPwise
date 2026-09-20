@@ -18,16 +18,43 @@ export interface WeekData {
   earlier: TourPlanEntry[];
 }
 
+export interface LoadOptions {
+  /**
+   * Брать и архивные туры (`is_active = false`). Неделе на экране — не нужно:
+   * доска показала бы закрытые туры пустыми строками. Прошедшим дням аудита —
+   * нужно (решение 51): архив тура, закрытого заказчиком, иначе стирал бы
+   * историю находок — перепробег в июне был, а правило его больше не видит.
+   */
+  includeArchived?: boolean;
+}
+
+/** Неделя доски: активные туры плюс архивные с живыми записями. Поведение не менялось. */
 export async function loadWeek(supabase: Db, orgId: string, days: string[], today: string): Promise<WeekData> {
+  return loadPeriod(supabase, orgId, days, today);
+}
+
+/** Те же входы за любое окно дней — не только за неделю (аудит топлива берёт полмесяца). */
+export async function loadPeriod(
+  supabase: Db,
+  orgId: string,
+  days: string[],
+  today: string,
+  opts: LoadOptions = {},
+): Promise<WeekData> {
   const first = days[0];
   const last = days[days.length - 1];
   const from = addDays(first, -3);
   const [tours, employees, vehicles, leaves, sick, entries] = await Promise.all([
-    supabase
-      .from("tours")
-      .select("id, tour_number, zone, is_active, assigned_employee_id")
-      .eq("organization_id", orgId)
-      .eq("is_active", true),
+    // Туров у фирмы десятки, но выборка всё равно постраничная: окно аудита
+    // шире недели, а потолок PostgREST в тысячу строк молчит (сторож
+    // `qa/unbounded-select.test.ts` требует этого от растущих таблиц).
+    readAll((a, b) => {
+      const q = supabase
+        .from("tours")
+        .select("id, tour_number, zone, is_active, assigned_employee_id")
+        .eq("organization_id", orgId);
+      return (opts.includeArchived ? q : q.eq("is_active", true)).order("tour_number").order("id").range(a, b);
+    }),
     readAll((a, b) =>
       supabase
         .from("employees")

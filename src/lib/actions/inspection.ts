@@ -6,6 +6,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { assertOwned } from "./ownership";
+import { insertOdometerPoint, needsOdometerPoint } from "@/lib/fleet/odometer-point";
 import type { InspectionEquipmentKey } from "@/types/database";
 import { trackAction } from "@/lib/activity/track-server";
 
@@ -44,21 +45,23 @@ export async function addInspection(input: {
   });
   if (error) throw new Error(error.message);
 
-  // Пробег из обхода обновляет одометр авто, если он больше текущего.
-  if (input.odometer != null) {
-    const { data: v } = await supabase
-      .from("vehicles")
-      .select("current_odometer")
-      .eq("id", input.vehicleId)
-      .eq("organization_id", orgId)
-      .maybeSingle();
-    if (v && input.odometer > (v.current_odometer ?? 0)) {
-      await supabase
-        .from("vehicles")
-        .update({ current_odometer: input.odometer })
-        .eq("id", input.vehicleId)
-        .eq("organization_id", orgId);
-    }
+  // Пробег из обхода — такая же точка журнала, как внесённая руками: число
+  // назвал человек. Своя колонка `vehicle_inspections.odometer` остаётся — это
+  // часть самой записи осмотра.
+  //
+  // `update vehicles.current_odometer` отсюда убран: счётчик считает триггер 157
+  // по живым точкам и поднимает его только вверх. Показание, не попавшее в
+  // журнал, не видел ни расчёт расхода, ни обход одометра, и первое же
+  // аннулирование точки этой машины стирало его пересчётом.
+  if (needsOdometerPoint(input.odometer)) {
+    const pointError = await insertOdometerPoint(supabase, {
+      orgId,
+      vehicleId: input.vehicleId,
+      odometer: input.odometer,
+      recordedBy: session.userId,
+      source: "manual",
+    });
+    if (pointError) throw new Error(pointError);
   }
 
   await trackAction(session, "addInspection", "ok");

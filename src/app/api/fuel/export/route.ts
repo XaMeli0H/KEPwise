@@ -43,7 +43,9 @@ export async function GET() {
     r.plateNumber,
     fuelName[r.fuelType] ?? r.fuelType,
     r.periodMonth.slice(0, 7),
-    r.odometer,
+    // Пробег на конец месяца по журналу; точки нет — пустая ячейка, а не ноль и не
+    // число из месячной строки.
+    r.odometer ?? "",
     r.km ?? "",
     Number(r.liters.toFixed(2)),
     r.lPer100 != null ? Number(r.lPer100.toFixed(1)) : "",

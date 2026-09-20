@@ -32,6 +32,18 @@ export function invoicePeriodFor(date: string): { from: string; to: string } {
 }
 
 /**
+ * Какой половине счёта отвечает диапазон — или ни одной. Цену можно завести
+ * любыми датами (в сиде это скользящие две недели), а подпись «вторая половина»
+ * ставилась по одному признаку «начинается не с первого числа» — и период
+ * 07–20 получал заголовок, которого у него нет. Молчание честнее выдумки.
+ */
+export function invoiceHalfKey(from: string, to: string): "fuelHalfFirst" | "fuelHalfSecond" | null {
+  const half = invoicePeriodFor(from);
+  if (half.from !== from || half.to !== to) return null;
+  return from.endsWith("-01") ? "fuelHalfFirst" : "fuelHalfSecond";
+}
+
+/**
  * Моложе ли момент `iso` чем `days` суток. Окно отката выписки: граница функции 151 —
  * `uploaded_at < now() - 30 days`, и экран обещает ровно то, что сделает база. «Сейчас»
  * приходит параметром — чтобы функция осталась чистой (в разметке страницы `Date.now()`
@@ -49,11 +61,23 @@ export function withinDays(iso: string, days: number, now: Date = new Date()): b
  * текущего: у 16–31 это 1–15 следующего месяца, и февраль с 28 днями считается сам.
  */
 export function invoicePeriodChoices(today: string): {
+  previous: { from: string; to: string };
   current: { from: string; to: string };
   next: { from: string; to: string };
 } {
   const current = invoicePeriodFor(today);
-  return { current, next: invoicePeriodFor(addDays(current.to, 1)) };
+  // Предыдущая половина нужна чаще, чем кажется: счёт за 1–15 приходит уже
+  // после 16-го, и без этой кнопки цену за него вводили обеими датами вручную.
+  // Переход через год и февраль считает `previousPeriod`, своей арифметики дат
+  // здесь не заводим — но пресет наружу не отдаём: все три выбора обязаны быть
+  // одной формы, иначе форма цены получит от одного из них лишнее поле.
+  const preset = current.from.endsWith("-01") ? "invoice_1_15" : "invoice_16_end";
+  const prev = previousPeriod({ ...current, preset });
+  return {
+    previous: { from: prev.from, to: prev.to },
+    current,
+    next: invoicePeriodFor(addDays(current.to, 1)),
+  };
 }
 
 export function resolvePeriod(preset: PeriodPreset, anchor: string, custom?: { from: string; to: string }): Period {

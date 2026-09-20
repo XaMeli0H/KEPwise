@@ -94,7 +94,13 @@ export function StatementList({
       try {
         const r = await deleteStatement(row.id);
         if (!r.ok) {
-          setMessage({ text: `${row.file_name}: ${tError(r.error)}`, warn: true });
+          // Выписку держат разобранные находки — человеку важно ЧИСЛО: оно говорит,
+          // сколько разбора он потеряет, и объясняет, почему кнопка отказала. Общий
+          // `tError` подстановку не делает, и «{n}» осталось бы в тексте.
+          const text = r.error === "fuelStatementHasFindings"
+            ? interpolate(t("fuelStatementHasFindings"), { n: r.reviewed ?? 0 })
+            : tError(r.error);
+          setMessage({ text: `${row.file_name}: ${text}`, warn: true });
           return;
         }
         setMessage({ text: interpolate(t("fuelStatementDeleted"), { n: r.deleted ?? 0 }), warn: false });

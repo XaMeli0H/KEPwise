@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { invoicePeriodChoices, invoicePeriodFor, nextPeriod, previousPeriod, resolvePeriod, sameLastYear, periodFromSearch, isIsoDate, withinDays } from "./period";
+import { invoiceHalfKey, invoicePeriodChoices, invoicePeriodFor, nextPeriod, previousPeriod, resolvePeriod, sameLastYear, periodFromSearch, isIsoDate, withinDays } from "./period";
 
 describe("withinDays", () => {
   const now = new Date("2026-09-16T10:00:00Z");
@@ -22,15 +22,17 @@ describe("withinDays", () => {
 });
 
 describe("invoicePeriodChoices", () => {
-  it("первая половина месяца: следующая половина того же месяца", () => {
+  it("первая половина месяца: предыдущая — конец прошлого, следующая — вторая половина этого", () => {
     expect(invoicePeriodChoices("2026-09-10")).toEqual({
+      previous: { from: "2026-08-16", to: "2026-08-31" },
       current: { from: "2026-09-01", to: "2026-09-15" },
       next: { from: "2026-09-16", to: "2026-09-30" },
     });
   });
 
-  it("вторая половина: следующая — начало следующего месяца", () => {
+  it("вторая половина: предыдущая — первая половина того же месяца", () => {
     expect(invoicePeriodChoices("2026-09-20")).toEqual({
+      previous: { from: "2026-09-01", to: "2026-09-15" },
       current: { from: "2026-09-16", to: "2026-09-30" },
       next: { from: "2026-10-01", to: "2026-10-15" },
     });
@@ -40,11 +42,24 @@ describe("invoicePeriodChoices", () => {
     expect(invoicePeriodChoices("2026-12-31").next).toEqual({ from: "2027-01-01", to: "2027-01-15" });
   });
 
+  it("начало января: предыдущая половина — конец декабря прошлого года", () => {
+    // Ради этого случая кнопка и заводилась: счёт за первую половину января
+    // приходит, когда декабрьский ещё не закрыт, и рукой вводить обе даты с
+    // переходом через год — верный способ ошибиться.
+    expect(invoicePeriodChoices("2027-01-05").previous).toEqual({ from: "2026-12-16", to: "2026-12-31" });
+  });
+
   it("февраль високосного года считает свой конец сам", () => {
     expect(invoicePeriodChoices("2028-02-20")).toEqual({
+      previous: { from: "2028-02-01", to: "2028-02-15" },
       current: { from: "2028-02-16", to: "2028-02-29" },
       next: { from: "2028-03-01", to: "2028-03-15" },
     });
+  });
+
+  it("первая половина марта: предыдущая — конец февраля, с его собственным числом дней", () => {
+    expect(invoicePeriodChoices("2027-03-05").previous).toEqual({ from: "2027-02-16", to: "2027-02-28" });
+    expect(invoicePeriodChoices("2028-03-05").previous).toEqual({ from: "2028-02-16", to: "2028-02-29" });
   });
 });
 
@@ -87,6 +102,25 @@ describe("invoicePeriodFor", () => {
 
   it("handles a leap year February", () => {
     expect(invoicePeriodFor("2028-02-20")).toEqual({ from: "2028-02-16", to: "2028-02-29" });
+  });
+});
+
+describe("invoiceHalfKey", () => {
+  it("половинки счёта названы своими именами", () => {
+    expect(invoiceHalfKey("2026-09-01", "2026-09-15")).toBe("fuelHalfFirst");
+    expect(invoiceHalfKey("2026-09-16", "2026-09-30")).toBe("fuelHalfSecond");
+    expect(invoiceHalfKey("2026-02-16", "2026-02-28")).toBe("fuelHalfSecond");
+    expect(invoiceHalfKey("2028-02-16", "2028-02-29")).toBe("fuelHalfSecond");
+  });
+
+  it("произвольный диапазон не выдаёт себя за половину счёта", () => {
+    // Ровно случай сида: цена заведена на скользящие две недели. Раньше такой
+    // период подписывался «вторая половина» только потому, что начинается не с
+    // первого числа.
+    expect(invoiceHalfKey("2026-09-07", "2026-09-20")).toBeNull();
+    expect(invoiceHalfKey("2026-09-01", "2026-09-30")).toBeNull();
+    expect(invoiceHalfKey("2026-09-16", "2026-09-29")).toBeNull();
+    expect(invoiceHalfKey("2026-09-02", "2026-09-15")).toBeNull();
   });
 });
 

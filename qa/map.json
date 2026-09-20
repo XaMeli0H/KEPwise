@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-16T03:54:43.834Z",
+  "generatedAt": "2026-09-20T15:29:51.670Z",
   "routes": [
     {
       "route": "/cards",
@@ -102,8 +102,19 @@
       "modules": [
         "claims",
         "scheduling",
+        "hr",
         "inspection",
         "fleet"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/daily/tours",
+      "file": "src/app/(app)/daily/tours/page.tsx",
+      "params": [],
+      "modules": [
+        "scheduling",
+        "hr"
       ],
       "redirects": true
     },
@@ -253,8 +264,44 @@
       "redirects": true
     },
     {
+      "route": "/fuel/analytics",
+      "file": "src/app/(app)/fuel/analytics/page.tsx",
+      "params": [],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fuel/audit",
+      "file": "src/app/(app)/fuel/audit/page.tsx",
+      "params": [],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fuel/odometer",
+      "file": "src/app/(app)/fuel/odometer/page.tsx",
+      "params": [],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
       "route": "/fuel/prices",
       "file": "src/app/(app)/fuel/prices/page.tsx",
+      "params": [],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fuel/settings",
+      "file": "src/app/(app)/fuel/settings/page.tsx",
       "params": [],
       "modules": [
         "fuel"
@@ -324,7 +371,10 @@
     {
       "route": "/inspection",
       "file": "src/app/(app)/inspection/page.tsx",
-      "params": [],
+      "params": [
+        "state",
+        "sort"
+      ],
       "modules": [
         "inspection",
         "fleet"
@@ -482,6 +532,13 @@
     {
       "route": "/reports",
       "file": "src/app/(app)/reports/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/reports/fuel",
+      "file": "src/app/(app)/reports/fuel/page.tsx",
       "params": [],
       "modules": [],
       "redirects": true
@@ -776,12 +833,10 @@
       "name": "addInspection",
       "file": "inspection.ts",
       "tables": [
-        "vehicle_inspections",
-        "vehicles"
+        "vehicle_inspections"
       ],
       "ops": [
-        "insert",
-        "update"
+        "insert"
       ],
       "guard": "requireInspectionAccess",
       "helper": false
@@ -1056,6 +1111,19 @@
         "update"
       ],
       "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "cancelScheduledDismissal",
+      "file": "personnel.ts",
+      "tables": [
+        "audit_log",
+        "employees"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requirePersonnelAccess",
       "helper": false
     },
     {
@@ -1896,16 +1964,18 @@
       "helper": false
     },
     {
+      "name": "recomputeAuditNow",
+      "file": "fuel-audit.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "recordOdometer",
       "file": "fleet.ts",
-      "tables": [
-        "vehicle_odometer_entries",
-        "vehicles"
-      ],
-      "ops": [
-        "insert",
-        "update"
-      ],
+      "tables": [],
+      "ops": [],
       "guard": "requireFleetAccess",
       "helper": false
     },
@@ -2161,6 +2231,16 @@
       "helper": false
     },
     {
+      "name": "saveAuditSettings",
+      "file": "fuel-audit.ts",
+      "tables": [
+        "fuel_audit_settings"
+      ],
+      "ops": [],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "saveCardPin",
       "file": "cards.ts",
       "tables": [],
@@ -2196,6 +2276,19 @@
       ],
       "ops": [],
       "guard": "requireComplianceAccess",
+      "helper": false
+    },
+    {
+      "name": "saveOdometerRound",
+      "file": "fuel-odometer.ts",
+      "tables": [
+        "vehicles",
+        "vehicle_odometer_entries"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -2276,6 +2369,18 @@
       ],
       "ops": [],
       "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "saveTourNorms",
+      "file": "scheduling.ts",
+      "tables": [
+        "tours"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireSchedulingAccess",
       "helper": false
     },
     {
@@ -2376,6 +2481,18 @@
         "update"
       ],
       "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "setFindingStatus",
+      "file": "fuel-audit.ts",
+      "tables": [
+        "fuel_audit_findings"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -2590,6 +2707,7 @@
       "name": "setPlanEntries",
       "file": "tourenplanung.ts",
       "tables": [
+        "employees",
         "tour_plan_entries"
       ],
       "ops": [
@@ -3032,6 +3150,18 @@
       "helper": false
     },
     {
+      "name": "voidOdometerEntry",
+      "file": "fuel-odometer.ts",
+      "tables": [
+        "vehicle_odometer_entries"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "voidTransaction",
       "file": "fuel-transactions.ts",
       "tables": [
@@ -3108,6 +3238,16 @@
     {
       "name": "feedback_messages",
       "migration": "20260628190000_039_feedback.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_audit_findings",
+      "migration": "20260920110000_158_fuel_audit_findings.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_audit_settings",
+      "migration": "20260920110000_158_fuel_audit_findings.sql",
       "rls": true
     },
     {
@@ -3759,8 +3899,20 @@
       "tested": false
     },
     {
+      "file": "src/lib/export/csv.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/export/file-name.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/export/format.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/export/send.ts",
+      "tested": false
     },
     {
       "file": "src/lib/export/workbook.ts",
@@ -3789,6 +3941,10 @@
     {
       "file": "src/lib/fleet/damage-view.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/fleet/driver-at.ts",
+      "tested": true
     },
     {
       "file": "src/lib/fleet/geozone.ts",
@@ -3831,6 +3987,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/fleet/odometer-point.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fleet/photo-upload.ts",
       "tested": false
     },
@@ -3851,11 +4011,55 @@
       "tested": true
     },
     {
+      "file": "src/lib/fleet/status-at.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fleet/vehicle-catalog.ts",
       "tested": true
     },
     {
+      "file": "src/lib/fuel-audit/analytics-query.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/fuel-audit/archive-path.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/audit-export-rows.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/audit-export-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/audit-settings.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/by-station.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/consumption.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/expected-km.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/explain-diff.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/export-params.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/export-request.ts",
       "tested": false
     },
     {
@@ -3864,6 +4068,30 @@
     },
     {
       "file": "src/lib/fuel-audit/filters.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/findings-query.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/findings-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/group-by-card.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/groups-export-rows.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/groups-export-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/groups.ts",
       "tested": true
     },
     {
@@ -3876,6 +4104,14 @@
     },
     {
       "file": "src/lib/fuel-audit/normalize.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/odometer-query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/odometer-round.ts",
       "tested": true
     },
     {
@@ -3911,6 +4147,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/fuel-audit/rules.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fuel-audit/totals.ts",
       "tested": true
     },
@@ -3928,7 +4168,7 @@
     },
     {
       "file": "src/lib/fuel/query.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/fuel/units.ts",
@@ -4147,6 +4387,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/personnel/dismissal-sweep-server.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/personnel/document-row.ts",
       "tested": true
     },
@@ -4168,6 +4412,10 @@
     },
     {
       "file": "src/lib/personnel/job-roles.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/leaving.ts",
       "tested": true
     },
     {
@@ -4463,6 +4711,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/stats/quantiles.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/storage/client.ts",
       "tested": false
     },
@@ -4533,6 +4785,10 @@
     {
       "file": "src/lib/tourenplanung/load.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/tourenplanung/period.ts",
+      "tested": true
     },
     {
       "file": "src/lib/tourenplanung/segments.ts",
@@ -4627,6 +4883,8 @@
       "src/lib/complaints/photo.ts",
       "src/lib/complaints/query.ts",
       "src/lib/email/send.ts",
+      "src/lib/export/format.ts",
+      "src/lib/export/send.ts",
       "src/lib/export/workbook.ts",
       "src/lib/feedback/photo.ts",
       "src/lib/fleet/damage-view.ts",
@@ -4636,11 +4894,15 @@
       "src/lib/fleet/occupancy.ts",
       "src/lib/fleet/photo-upload.ts",
       "src/lib/fleet/replacement.ts",
+      "src/lib/fuel-audit/analytics-query.ts",
       "src/lib/fuel-audit/archive-path.ts",
+      "src/lib/fuel-audit/audit-export-server.ts",
+      "src/lib/fuel-audit/export-request.ts",
+      "src/lib/fuel-audit/groups-export-server.ts",
+      "src/lib/fuel-audit/odometer-query.ts",
       "src/lib/fuel-audit/providers/index.ts",
       "src/lib/fuel-audit/query.ts",
       "src/lib/fuel-audit/recompute-server.ts",
-      "src/lib/fuel/query.ts",
       "src/lib/hooks/use-delayed-close.ts",
       "src/lib/hooks/use-guarded-submit.ts",
       "src/lib/hooks/use-keyboard-inset.ts",
@@ -4661,6 +4923,7 @@
       "src/lib/marktzugang/query.ts",
       "src/lib/members/query.ts",
       "src/lib/org/carriers.ts",
+      "src/lib/personnel/dismissal-sweep-server.ts",
       "src/lib/personnel/document-upload.ts",
       "src/lib/personnel/onboarding-items.ts",
       "src/lib/personnel/onboarding-query.ts",

@@ -131,9 +131,13 @@ describe("имена колонок патча — из базы, а не из �
         "vacation_days_per_year", "notes", "tax_id", "social_security_number",
         "health_insurance", "iban", "children_count",
         "licence_categories", "licence_country",
+        // Маршрут водителя (159): пустая ячейка стирает, «0» — законный ноль.
+        "route_type", "extra_km",
       ],
       vehicles: [
         "make", "model", "year", "vin", "avg_fuel_consumption",
+        // Нормы по продуктам (157): та же клеточка семантики, что у avg_fuel_consumption.
+        "avg_kwh_consumption", "avg_adblue_consumption",
         "postal_code",
       ],
       cards: ["label", "valid_until", "consumption_norm", "monthly_limit_liters", "note"],

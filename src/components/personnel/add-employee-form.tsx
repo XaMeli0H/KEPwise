@@ -61,6 +61,24 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
           ))}
         </Select>
       </div>
+      {/* Маршрут (159): у нового водителя его обычно знают сразу. Оба поля
+          необязательные, а ноль километров — осмысленный ответ, поэтому поле
+          пустое, а не предзаполненное нулём. */}
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <Label htmlFor="route_type">{t("empRouteType")}</Label>
+          <Select id="route_type" name="route_type" defaultValue="">
+            <option value="">{t("empRouteNotSet")}</option>
+            <option value="via_depot">{t("empRouteViaDepot")}</option>
+            <option value="direct_home">{t("empRouteDirectHome")}</option>
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor="extra_km">{t("empExtraKm")}</Label>
+          <Input id="extra_km" name="extra_km" type="number" min={0} max={500} inputMode="numeric" />
+          <p className="mt-1 text-[11px] text-muted-foreground">{t("empExtraKmHint")}</p>
+        </div>
+      </div>
       <PersonalIdsFields />
       <div className="grid grid-cols-2 gap-2">
         <div>

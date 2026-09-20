@@ -5,6 +5,8 @@
 import type { createClient } from "@/lib/supabase/server";
 import { ActionError } from "@/lib/actions/action-error";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
+import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
+import { todayIn } from "@/lib/i18n/datetime";
 
 // Строка открывается моментом БД (`now()` триггера 150), а закрываем её часами
 // сервера — они могут разойтись на секунды. «Более раннее» released_at упёрлось
@@ -95,6 +97,10 @@ export async function syncVehicleAssignment(
     await recomputeQuietly(orgId, opts.tz, "fleet", {
       scope: { employeeIds: [current, newDriverId], vehicleIds: [vehicleId] },
     });
+    // Запись закрепления открыта/закрыта СЕЙЧАС: `vehicleAt` в resolve.ts матчит по
+    // интервалу [assigned_at, released_at), поэтому резолюция машины меняется только для
+    // заправок с сегодняшней даты — прошлые заправки видят прежний интервал без изменений.
+    await recomputeFindingsQuietly(orgId, opts.tz, "fleet", { halves: halvesForDates([todayIn(opts.tz)]) });
   }
   return true;
 }
