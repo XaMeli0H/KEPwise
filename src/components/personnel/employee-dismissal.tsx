@@ -11,6 +11,7 @@
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { archiveEmployee } from "@/lib/actions/personnel";
+import { dismissalMode } from "@/lib/personnel/dismissal-schedule";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { TERMINATION_KEY } from "@/lib/personnel/termination";
@@ -91,6 +92,10 @@ function DismissalStep({
 
   const uploading = upload.state === "uploading";
   const canSubmit = !!type && !!until && !uploading && !pending;
+  // Дата в будущем — в архив человек сегодня не уходит: он работает до
+  // последнего дня, а убирает его ночной проход. Кнопка, обещающая архив,
+  // обещала бы то, чего не произойдёт.
+  const scheduled = dismissalMode(until, defaultDate) === "scheduled";
 
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -184,7 +189,7 @@ function DismissalStep({
           {t("cancel")}
         </Button>
         <Button type="submit" variant="danger" disabled={!canSubmit} loading={pending} className="flex-1">
-          {t("terminateEmployee")}
+          {t(scheduled ? "dismissSchedule" : "terminateEmployee")}
         </Button>
       </div>
     </form>

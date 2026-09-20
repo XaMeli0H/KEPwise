@@ -1,7 +1,7 @@
 // src/components/personnel/add-employee-form.tsx
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { localToday } from "@/lib/i18n/local-date";
@@ -19,6 +19,11 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
     {},
   );
   const formRef = useRef<HTMLFormElement>(null);
+  // Стажировка — не общий случай, а вариант: человека берут и сразу по рабочему
+  // контракту. Пока галочка выключена, поля практики в форме нет вовсе, и в
+  // отправку оно не попадает — иначе в карточке появлялась бы дата стажировки у
+  // того, кто никогда не стажировался.
+  const [withInternship, setWithInternship] = useState(false);
 
   useEffect(() => {
     if (!state.ok) return;
@@ -62,19 +67,31 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
         </Select>
       </div>
       <PersonalIdsFields />
-      <div className="grid grid-cols-2 gap-2">
-        <div>
-          <Label htmlFor="birth_date">{t("birthDate")}</Label>
-          <Input id="birth_date" name="birth_date" type="date" />
-        </div>
-        {/* Практика по умолчанию с сегодняшнего дня: так берут почти всех, и
-            пустое поле дороже лишнего — без него отпуск начнёт считаться с
-            первого дня, то есть щедрее положенного. Очистить можно всегда. */}
+      <div>
+        <Label htmlFor="birth_date">{t("birthDate")}</Label>
+        <Input id="birth_date" name="birth_date" type="date" />
+      </div>
+
+      <div>
+        <Checkbox
+          id="has_internship"
+          checked={withInternship}
+          onChange={(e) => setWithInternship(e.target.checked)}
+          label={t("hasInternship")}
+        />
+        <p className="mt-1 text-[11px] text-muted-foreground">{t("hasInternshipHint")}</p>
+      </div>
+
+      {/* Дата практики — только при включённой галочке. Сегодняшний день как
+          умолчание: если стажировку отметили, она почти всегда начинается
+          сегодня, а пустое поле дороже лишнего — без него отпуск считался бы с
+          первого дня, то есть щедрее положенного. */}
+      {withInternship && (
         <div>
           <Label htmlFor="internship_started_on">{t("internshipStartedOn")}</Label>
           <Input id="internship_started_on" name="internship_started_on" type="date" defaultValue={localToday()} />
         </div>
-      </div>
+      )}
       <div>
         <Label htmlFor="employed_since">{t("employedSince")}</Label>
         <Input id="employed_since" name="employed_since" type="date" />

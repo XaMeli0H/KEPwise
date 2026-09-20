@@ -19,6 +19,8 @@ import { isTerminationType } from "@/lib/personnel/termination";
 import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { dismissalScanInput, employeeDocumentRow, type EmployeeDocumentInput } from "@/lib/personnel/document-row";
+import { dismissalMode } from "@/lib/personnel/dismissal-schedule";
+import type { ReleaseFailure } from "@/lib/personnel/release-server";
 
 async function requirePersonnelAccess() {
   const session = await getSessionContext();
@@ -457,11 +459,20 @@ export async function archiveEmployee(input: {
     // кадровой карточке появлялась дата увольнения задним числом.
     todayIn(session.organization!.timezone);
 
+  // Увольнение «через две недели»: пока день не настал, человек работает —
+  // остаётся в списке, в расчётах и при своей машине. Архив поставит ночной
+  // проход в назначенный день (`sweepScheduledDismissals`).
+  const scheduled =
+    dismissalMode(employedUntil, todayIn(session.organization!.timezone)) === "scheduled";
+
   const { data: archivedRows, error } = await supabase
     .from("employees")
     .update({
-      archived_at: new Date().toISOString(),
+      // При отложенном увольнении дату архива не ставим, но АВТОРА решения
+      // записываем сразу: ночной проход укажет его в журнале передач, когда
+      // будет снимать машину и карту — журнал не принимает строку без человека.
       archived_by: session.userId,
+      ...(scheduled ? {} : { archived_at: new Date().toISOString() }),
       archive_reason: input.reason ?? null,
       termination_type: terminationType,
       employed_until: employedUntil,
@@ -480,14 +491,18 @@ export async function archiveEmployee(input: {
   // Сервисным клиентом: право на архив этого человека проверено выше, а машины,
   // туры и карты закрыты политиками fleet/fuel, которых у кадровика может не быть
   // (прогон 14.09b, C). Адресность держит сама функция — см. её шапку.
-  const released = await releaseEmployeeHoldings(
-    createAdminClient(),
-    orgId,
-    input.id,
-    session.userId,
-    todayIn(session.organization!.timezone),
-    t(resolveLocale(session.profile?.locale), "cardReturnedOnArchive"),
-  );
+  // При отложенном увольнении имущество НЕ снимаем: человеку ещё ездить, и
+  // забрать у него машину за две недели до ухода значит остановить работу.
+  const released = scheduled
+    ? { vehicles: 0, tours: 0, cards: 0, failed: [] as ReleaseFailure[] }
+    : await releaseEmployeeHoldings(
+        createAdminClient(),
+        orgId,
+        input.id,
+        session.userId,
+        todayIn(session.organization!.timezone),
+        t(resolveLocale(session.profile?.locale), "cardReturnedOnArchive"),
+      );
 
   // Скан — после архива: увольнение уже проведено, поэтому ошибку вставки не
   // бросаем, а возвращаем флагом — карточка попросит добавить скан вручную.
@@ -509,7 +524,9 @@ export async function archiveEmployee(input: {
     actorId: session.userId,
     entityType: "employee",
     entityId: input.id,
-    action: "archived",
+    // Разные события: «уволен сегодня» и «уволен с будущей даты» — это разные
+    // факты, и в журнале их путать нельзя.
+    action: scheduled ? "dismissal_scheduled" : "archived",
     // Счётчики — только реально изменённые строки; `failed` — что осталось за
     // человеком, чтобы журнал не рапортовал возврат, которого не было.
     payload: {

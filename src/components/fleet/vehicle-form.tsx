@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { fuelUnitKeys } from "@/lib/fuel/units";
 import { createPortal } from "react-dom";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useRouter } from "next/navigation";
@@ -312,7 +313,14 @@ export function VehicleForm({
           <Input id="service_interval_km" name="service_interval_km" type="number" min={1} defaultValue={vehicle?.service_interval_km ?? 15000} />
         </div>
         <div>
-          <Label htmlFor="avg_fuel_consumption">{t("avgConsumption")}</Label>
+          {/* Единица берётся по типу топлива, а не зашита литрами: у электро
+              расход меряется в кВт·ч, и подпись «л/100км» заставляла вписывать
+              литры в электромашину — дальше это число разошлось бы с топливными
+              картами, где единица уже считается по типу. Подпись меняется сразу
+              при переключении типа, до сохранения. */}
+          <Label htmlFor="avg_fuel_consumption">
+            {t("avgConsumption")} ({t(fuelUnitKeys(fuel).per100)})
+          </Label>
           <Input id="avg_fuel_consumption" name="avg_fuel_consumption" type="number" min={0} step="0.1" defaultValue={vehicle?.avg_fuel_consumption ?? ""} />
         </div>
         <div>

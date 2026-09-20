@@ -13,6 +13,7 @@ import { getSignedUrl, getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OnboardingChecklist } from "@/components/personnel/onboarding-checklist";
 import { ageYears, tenure, vacationBase } from "@/lib/personnel/internship";
+import { isLeavingSoon } from "@/lib/personnel/dismissal-schedule";
 
 // Подпись документа в выборе договора к периоду. Тот же словарь, что в разделе
 // документов; держать его здесь дешевле, чем экспортировать из клиентского
@@ -339,7 +340,10 @@ export default async function EmployeeDetailPage({
       ? adjustmentForBalance(balance, entitlement, leavesThisYear, year, {
           week,
           holidays: holidaySet,
-          employedUntil: String(formData.get("employed_until") ?? "").trim() || null,
+          // Дату увольнения форма больше не присылает — берём ту, что уже в
+          // записи. Иначе у уволенного она читалась бы как «пусто», и остаток
+          // отпуска пересчитался бы так, будто человек работает до конца года.
+          employedUntil: e.employed_until,
           employedSince: String(formData.get("employed_since") ?? "").trim() || null,
           contractSince: vacationBase({
             employed_since: String(formData.get("employed_since") ?? "").trim() || null,
@@ -363,7 +367,9 @@ export default async function EmployeeDetailPage({
       birth_date: String(formData.get("birth_date") ?? "").trim() || null,
       employed_since: String(formData.get("employed_since") ?? "").trim() || null,
       internship_started_on: String(formData.get("internship_started_on") ?? "").trim() || null,
-      employed_until: String(formData.get("employed_until") ?? "").trim() || null,
+      // Не из формы, а из записи: поля больше нет, и пустое значение стёрло бы
+      // дату увольнения при любой правке карточки уволенного.
+      employed_until: e.employed_until,
       notes: String(formData.get("notes") ?? "").trim(),
       is_flex: formData.get("is_flex") === "on",
       personal_ids: personalIds.values,
@@ -411,6 +417,20 @@ export default async function EmployeeDetailPage({
           label: t(locale, "employedUntil"),
           value: [
             formatDate(e.employed_until, session.organization.timezone, locale),
+            e.termination_type ? t(locale, TERMINATION_KEY[e.termination_type]) : "",
+          ].filter(Boolean).join(" · "),
+        }]
+      : []),
+    // Увольнение назначено на будущее: человек ещё работает, и дата ухода
+    // обязана быть видна здесь. Иначе она есть только в списке, а тот, кто
+    // открыл карточку, о предстоящем уходе не узнает вовсе.
+    ...(isLeavingSoon(e, today)
+      ? [{
+          label: t(locale, "employedUntil"),
+          value: [
+            tFormat(locale, "leavingOn", {
+              date: formatDate(e.employed_until, session.organization.timezone, locale),
+            }),
             e.termination_type ? t(locale, TERMINATION_KEY[e.termination_type]) : "",
           ].filter(Boolean).join(" · "),
         }]
@@ -670,15 +690,14 @@ export default async function EmployeeDetailPage({
             <div>
               <Label htmlFor="employed_since">{t(locale, "employedSince")}</Label>
               <Input id="employed_since" name="employed_since" type="date" defaultValue={e.employed_since ?? ""} />
-              <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "employedSinceHint")}</p>
               {/* Без этой строки поле читают как «с какого дня идёт отпуск», а
                   отпуск считается от контракта — это разные даты. */}
-              <p className="mt-1 text-xs text-muted-foreground">{t(locale, "employedSinceHint")}</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "employedSinceHint")}</p>
             </div>
-            <div>
-              <Label htmlFor="employed_until">{t(locale, "employedUntil")}</Label>
-              <Input id="employed_until" name="employed_until" type="date" defaultValue={e.employed_until ?? ""} />
-            </div>
+            {/* Даты увольнения здесь нет намеренно: увольнение — отдельный
+                процесс со своим экраном, причиной и сканом. Два пути к одной
+                колонке всегда расходятся, и правка «мимо» процесса оставляла бы
+                человека уволенным без причины и документа. */}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>

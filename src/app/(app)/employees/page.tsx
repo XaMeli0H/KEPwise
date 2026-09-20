@@ -1,6 +1,6 @@
 // src/app/(app)/employees/page.tsx — "Team" operational overview:
 // today's availability + attention items, then a rich roster of cards.
-import { todayIn } from "@/lib/i18n/datetime";
+import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { homePath } from "@/lib/auth/home";
 import { readAll } from "@/lib/supabase/paged";
 import Link from "next/link";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { applicableItems, progressFor } from "@/lib/personnel/onboarding-config";
 import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { isIntern } from "@/lib/personnel/internship";
+import { isLeavingSoon } from "@/lib/personnel/dismissal-schedule";
 import { anniversaryPeople, birthdayPeople, todayIso, yearsLabel } from "@/lib/personnel/celebrations";
 import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
 import { TourManager } from "@/components/personnel/tour-manager";
@@ -19,7 +20,7 @@ import { documentStatus } from "@/lib/personnel/documents";
 import { absentEmployeesInRange, type AbsencePeriod } from "@/lib/scheduling/absence";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import { t, resolveLocale } from "@/lib/i18n/messages";
+import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import type { Employee, EmployeeDocument } from "@/types/database";
 import { EmployeeSearchList } from "@/components/personnel/employee-search-list";
@@ -136,6 +137,14 @@ export default async function EmployeesPage({
   // Метка «стажёр» в списке: практика началась, контракт ещё не начался (12.09:
   // две даты в карточке вместо периодов).
   const interns = new Set(active.filter((e) => isIntern(e, today)).map((e) => e.id));
+  // Увольнение назначено на будущее: человек ещё работает и считается в
+  // сводках, но уход должен быть виден заранее — иначе он просто исчезнет из
+  // списка в свой день, и замену начнут искать задним числом.
+  const leaving = new Map(
+    active
+      .filter((e) => isLeavingSoon(e, today))
+      .map((e) => [e.id, formatDate(e.employed_until, session.organization!.timezone, locale)]),
+  );
 
   const empName = new Map(all.map((e) => [e.id, e.full_name]));
   const managedTours = ((tours as { id: string; tour_number: string; zone: string | null; assigned_employee_id: string | null }[] | null) ?? []).map((tr) => ({
@@ -259,6 +268,11 @@ export default async function EmployeesPage({
             {interns.has(e.id) && (
               <span className="ml-1.5 rounded-md bg-sky-100 px-1.5 py-0.5 align-middle text-[10px] font-medium text-sky-700">
                 {t(locale, "employmentIntern")}
+              </span>
+            )}
+            {leaving.has(e.id) && (
+              <span className="ml-1.5 rounded-md bg-muted px-1.5 py-0.5 align-middle text-[10px] font-medium text-muted-foreground">
+                {tFormat(locale, "leavingOn", { date: leaving.get(e.id)! })}
               </span>
             )}
           </p>

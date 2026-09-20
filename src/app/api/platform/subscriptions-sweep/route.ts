@@ -11,6 +11,7 @@ import { sweepActivity } from "@/lib/activity/sweep";
 import { sweepVehicleDays } from "@/lib/billing/vehicle-days-server";
 import { recordCronRun } from "@/lib/activity/track-server";
 import { sweepReportExports } from "@/lib/reports/export-storage-server";
+import { sweepScheduledDismissals } from "@/lib/personnel/dismissal-sweep";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 300;
@@ -52,6 +53,17 @@ export async function GET(req: Request) {
     console.error("[platform/subscriptions-sweep] vehicle days failed:", e);
     vehicleDays = { error: "failed" };
   }
+  // Увольнения с будущей датой (20.09): человек работает до последнего дня, и
+  // в архив его убирает этот проход. Своя обёртка — падение не должно ронять
+  // биллинг, но и молчать нельзя: пока проход не сработал, уволенный остаётся
+  // в списке и в расчётах.
+  let dismissals: Awaited<ReturnType<typeof sweepScheduledDismissals>> | { error: string };
+  try {
+    dismissals = await sweepScheduledDismissals();
+  } catch (e) {
+    console.error("[platform/subscriptions-sweep] dismissals failed:", e);
+    dismissals = { error: "failed" };
+  }
   // Выгрузки досье старше суток (150): при выгрузке убирается только своя организация,
   // а у той, что перестала выгружать, файлы лежали бы бессрочно. Наилучшее усилие.
   let reportExports: Awaited<ReturnType<typeof sweepReportExports>> | { error: string };
@@ -63,7 +75,7 @@ export async function GET(req: Request) {
   }
   // «Здоровье» на экране «Нагрузка» должно краснеть и когда упал прицеп: иначе
   // учёт стоит месяцами при зелёном прогоне (случай 065 из AGENTS.md).
-  const trailersOk = ![telematics, imports, activity, vehicleDays, reportExports].some(
+  const trailersOk = ![telematics, imports, activity, vehicleDays, reportExports, dismissals].some(
     (r) => r != null && "error" in r,
   );
   try {
@@ -76,8 +88,18 @@ export async function GET(req: Request) {
       activity,
       vehicleDays,
       reportExports,
+      dismissals,
     });
-    return Response.json({ ok: trailersOk, ...result, telematics, imports, activity, vehicleDays, reportExports });
+    return Response.json({
+      ok: trailersOk,
+      ...result,
+      telematics,
+      imports,
+      activity,
+      vehicleDays,
+      reportExports,
+      dismissals,
+    });
   } catch (e) {
     console.error("[platform/subscriptions-sweep] failed:", e);
     await recordCronRun(false, Date.now() - startedAt, {
@@ -86,10 +108,11 @@ export async function GET(req: Request) {
       activity,
       vehicleDays,
       reportExports,
+      dismissals,
       error: "failed",
     });
     return Response.json(
-      { error: "failed", telematics, imports, activity, vehicleDays, reportExports },
+      { error: "failed", telematics, imports, activity, vehicleDays, reportExports, dismissals },
       { status: 500 },
     );
   }
