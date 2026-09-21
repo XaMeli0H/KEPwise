@@ -34,6 +34,8 @@ interface InspectionWizardProps {
   existingMarks?: DamageMark[]
   /** Vision-анализ фото доступен (настроен ключ Anthropic). */
   aiEnabled?: boolean
+  /** ДТП, из карточки которого пришли: акт привяжется к нему (164). */
+  accidentId?: string | null
   onCancel: () => void
   onDone: () => void
 }
@@ -49,6 +51,7 @@ export function InspectionWizard({
   inspectorName,
   existingMarks = [],
   aiEnabled = false,
+  accidentId = null,
   onCancel,
   onDone,
 }: InspectionWizardProps) {
@@ -62,6 +65,9 @@ export function InspectionWizard({
   const [estimate, setEstimate] = useState('')
   const [estimateNote, setEstimateNote] = useState('')
   const [error, setError] = useState<string | null>(null)
+  // Акт сохранён, но связь с ДТП не записалась. Форму после этого не показываем:
+  // повторное «Завершить» завело бы ВТОРОЙ акт с теми же подписями.
+  const [linkFailed, setLinkFailed] = useState(false)
   const [photoPreviews, setPhotoPreviews] = useState<Record<number, string>>({})
   const [photoStatuses, setPhotoStatuses] = useState<Record<number, PhotoStatus>>({})
   // Непринятые предложения ИИ — «призраки» на эскизе
@@ -119,17 +125,44 @@ export function InspectionWizard({
       signatures.push({ role: 'witness', name: witnessName.trim(), dataUrl: sigs.witness })
     }
     startTransition(async () => {
-      const result = await submitVehicleInspection(vehicleId, {
-        marks,
-        culpritEmployeeId: culpritId || null,
-        culpritNote: culpritNote.trim() || null,
-        signatures,
-        repairCostEstimate: estimate === '' ? null : Number(estimate),
-        estimateNote: estimateNote.trim() || null,
-      })
-      if (result.success) onDone()
-      else setError(tError(result.error))
+      const result = await submitVehicleInspection(
+        vehicleId,
+        {
+          marks,
+          culpritEmployeeId: culpritId || null,
+          culpritNote: culpritNote.trim() || null,
+          signatures,
+          repairCostEstimate: estimate === '' ? null : Number(estimate),
+          estimateNote: estimateNote.trim() || null,
+        },
+        accidentId ?? undefined,
+      )
+      if (!result.success) {
+        setError(tError(result.error))
+        return
+      }
+      // Акт есть, связи нет — молчать нельзя: в карточке ДТП шаг «Повреждения»
+      // останется незакрытым, и человек будет искать, куда делся его акт.
+      if (result.linkFailed) setLinkFailed(true)
+      else onDone()
     })
+  }
+
+  if (linkFailed) {
+    return (
+      <div className="space-y-4">
+        <div className="rounded-2xl border border-warning/40 bg-warning/10 p-4 text-sm">
+          {t('dmgAccidentLinkFailed')}
+        </div>
+        <button
+          type="button"
+          onClick={onDone}
+          className="w-full rounded-md bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground"
+        >
+          {t('dmgBackToAccident')} →
+        </button>
+      </div>
+    )
   }
 
   return (

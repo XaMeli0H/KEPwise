@@ -80,7 +80,15 @@ export async function deleteEmployeeData(
   const supabase = await createClient();
 
   // Сначала собираем пути файлов, пока строки ещё существуют.
-  const [{ data: employee }, { data: documents }, { data: notices }, { count: acts }, { count: assignments }] =
+  const [
+    { data: employee },
+    { data: documents },
+    { data: notices },
+    { count: acts },
+    { count: assignments },
+    { count: fines },
+    { count: accidents },
+  ] =
     await Promise.all([
       supabase.from("employees").select("photo_path").eq("id", employeeId).eq("organization_id", orgId).single(),
       supabase.from("employee_documents").select("file_path").eq("employee_id", employeeId).eq("organization_id", orgId),
@@ -96,6 +104,20 @@ export async function deleteEmployeeData(
         .select("*", { count: "exact", head: true })
         .eq("organization_id", orgId)
         .eq("employee_id", employeeId),
+      // Штраф (162) и ДТП (164) держат водителя внешним ключом `on delete restrict`:
+      // оплаченный штраф — расход фирмы, по ДТП ушёл Unfallbericht страховой.
+      // Без этих счётчиков ветка «удалить» упиралась бы в ключ сырой ошибкой,
+      // а обезличивание не запускалось вовсе.
+      supabase
+        .from("fines")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .eq("driver_id", employeeId),
+      supabase
+        .from("accidents")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", orgId)
+        .eq("driver_id", employeeId),
     ]);
 
   if (!employee) return { ok: false, error: "not_found" };
@@ -109,7 +131,7 @@ export async function deleteEmployeeData(
     if (n.file_path) paths.push(n.file_path as string);
   }
 
-  const mustKeepRow = (acts ?? 0) > 0 || (assignments ?? 0) > 0;
+  const mustKeepRow = (acts ?? 0) > 0 || (assignments ?? 0) > 0 || (fines ?? 0) > 0 || (accidents ?? 0) > 0;
   let mode: "deleted" | "anonymized";
 
   if (!mustKeepRow) {

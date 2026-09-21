@@ -1,0 +1,273 @@
+"use client";
+
+// Заведение и правка штрафа — одна форма на оба случая: раздельные неизбежно
+// разъезжаются, и поле, добавленное в одну, в другой забывают.
+//
+// Порядок полей — из спека § 4.2 и он же порядок чтения письма: машина, момент
+// нарушения, водитель (подсказка), затем остальное из постановления. Человек
+// заводит пришедший Bußgeldbescheid за минуту, глядя в бумагу сверху вниз.
+//
+// Срок ответа органу НЕ вычисляется: он стоит в письме. «Получение + 7 дней» —
+// только подсказка, и только когда человек отметил, что это Anhörungsbogen; у
+// парковочного штрафа ответа не бывает вовсе, и пустой срок там норма
+// (спек § 3.3). Подсказка перестаёт двигаться, как только срок тронули руками.
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { addFineFile, createFine, updateFine } from "@/lib/actions/fines";
+import { suggestHearingDue } from "@/lib/incidents/fine-deadlines";
+import { FINE_KIND_KEY, FINE_KINDS } from "@/lib/incidents/fine-labels";
+import { localToday } from "@/lib/i18n/local-date";
+import { DriverSuggestion, type PersonOption } from "@/components/incidents/driver-suggestion";
+import { SubmitButton } from "@/components/ui/submit-button";
+import { Input, Label, Select } from "@/components/ui/input";
+import type { FineKind } from "@/types/database";
+
+export interface VehicleOption {
+  id: string;
+  label: string;
+  archived: boolean;
+}
+
+/** Штраф в том виде, в каком его правит форма. */
+export interface FineFormValues {
+  id: string;
+  vehicle_id: string;
+  /** Локальная минута в поясе фирмы: «2026-06-12T23:50». */
+  occurred_at: string;
+  kind: FineKind;
+  amount: number | null;
+  authority: string;
+  case_number: string;
+  received_on: string | null;
+  hearing_due_on: string | null;
+  payment_due_on: string | null;
+  note: string;
+}
+
+export function FineForm({
+  vehicles,
+  people,
+  fine,
+}: {
+  vehicles: VehicleOption[];
+  people: PersonOption[];
+  /** Задан — форма правит этот штраф, иначе заводит новый. */
+  fine?: FineFormValues;
+}) {
+  const { t, tError } = useI18n();
+  const router = useRouter();
+  const [vehicleId, setVehicleId] = useState(fine?.vehicle_id ?? "");
+  const [occurredAt, setOccurredAt] = useState(fine?.occurred_at ?? "");
+  const [receivedOn, setReceivedOn] = useState(fine?.received_on ?? localToday());
+  const [isHearing, setIsHearing] = useState(Boolean(fine?.hearing_due_on));
+  const [hearingDue, setHearingDue] = useState(fine?.hearing_due_on ?? "");
+  // Тронутый руками срок подсказка больше не двигает: в письме он может стоять
+  // любым, и перезатирать введённое значит спорить с бумагой.
+  const touched = useRef(Boolean(fine?.hearing_due_on));
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isHearing || touched.current) return;
+    setHearingDue(suggestHearingDue(receivedOn) ?? "");
+  }, [isHearing, receivedOn]);
+
+  const val = (v: string | number | null | undefined) => (v == null ? "" : String(v));
+  const active = vehicles.filter((v) => !v.archived);
+  const archived = vehicles.filter((v) => v.archived);
+
+  return (
+    <form
+      action={async (formData: FormData) => {
+        setError(null);
+        // Скан не отправляем вместе с записью: лимит тела server action — 2 МБ,
+        // и тяжёлый снимок уронил бы заведение штрафа целиком.
+        const scan = formData.get("scan");
+        formData.delete("scan");
+        try {
+          if (fine) {
+            await updateFine(fine.id, formData);
+            router.refresh();
+            return;
+          }
+          const id = await createFine(formData);
+          if (scan instanceof File && scan.size > 0) {
+            const fd = new FormData();
+            fd.set("file", scan);
+            try {
+              await addFineFile(id, fd);
+            } catch {
+              // Штраф уже заведён — молчать нельзя, но и терять запись из-за
+              // скана тоже: карточка скажет, что снимок не прикрепился.
+              router.push(`/incidents/fines/${id}?scanNotSaved=1`);
+              return;
+            }
+          }
+          router.push(`/incidents/fines/${id}`);
+        } catch (e) {
+          setError(errorCode(e) ?? "error");
+        }
+      }}
+      className="space-y-3 rounded-2xl bg-card p-4 shadow-sm"
+    >
+      <div>
+        <Label htmlFor="vehicle_id">{t("vehicle")}</Label>
+        <Select
+          id="vehicle_id"
+          name="vehicle_id"
+          value={vehicleId}
+          onChange={(e) => setVehicleId(e.target.value)}
+          required
+        >
+          <option value="">—</option>
+          {active.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.label}
+            </option>
+          ))}
+          {/* Архивные отдельной группой: письмо за прошлый месяц называет
+              машину, которую вчера убрали из парка. */}
+          {archived.length > 0 && (
+            <optgroup label={t("archivedLabel")}>
+              {archived.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </Select>
+      </div>
+
+      <div>
+        <Label htmlFor="occurred_at">{t("fineOccurredAt")}</Label>
+        <Input
+          id="occurred_at"
+          name="occurred_at"
+          type="datetime-local"
+          value={occurredAt}
+          onChange={(e) => setOccurredAt(e.target.value)}
+          required
+        />
+      </div>
+
+      {/* Водитель — только при заведении. В правке его здесь НЕТ намеренно:
+          `updateFine` полей водителя не трогает, и форма, которая делает вид,
+          что меняет их, «сохраняла» бы молча и без следа. На карточке водитель
+          правится своим блоком, который пишет его отдельным действием. */}
+      {!fine && (
+        <div className="rounded-xl border border-border p-3">
+          <p className="mb-2 text-sm font-semibold">{t("driver")}</p>
+          <DriverSuggestion people={people} vehicleId={vehicleId || null} occurredAt={occurredAt} />
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <Label htmlFor="kind">{t("fineKind")}</Label>
+          <Select id="kind" name="kind" defaultValue={fine?.kind ?? "other"}>
+            {FINE_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {t(FINE_KIND_KEY[k])}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor="amount">{t("chargeAmount")} (€)</Label>
+          <Input id="amount" name="amount" inputMode="decimal" defaultValue={val(fine?.amount)} />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <Label htmlFor="authority">{t("fineAuthority")}</Label>
+          <Input id="authority" name="authority" defaultValue={val(fine?.authority)} />
+        </div>
+        <div>
+          <Label htmlFor="case_number">{t("fineCaseNumber")}</Label>
+          <Input id="case_number" name="case_number" defaultValue={val(fine?.case_number)} />
+        </div>
+      </div>
+
+      <div>
+        <Label htmlFor="received_on">{t("fineReceivedOn")}</Label>
+        <Input
+          id="received_on"
+          name="received_on"
+          type="date"
+          value={receivedOn}
+          onChange={(e) => setReceivedOn(e.target.value)}
+        />
+      </div>
+
+      <label className="flex min-h-11 items-center gap-3 text-sm">
+        <input
+          type="checkbox"
+          className="size-5 rounded"
+          checked={isHearing}
+          onChange={(e) => {
+            setIsHearing(e.target.checked);
+            if (!e.target.checked && !touched.current) setHearingDue("");
+          }}
+        />
+        {t("fineIsHearing")}
+      </label>
+
+      {isHearing && (
+        <div>
+          <Label htmlFor="hearing_due_on">{t("fineHearingDue")}</Label>
+          <Input
+            id="hearing_due_on"
+            name="hearing_due_on"
+            type="date"
+            value={hearingDue}
+            onChange={(e) => {
+              touched.current = true;
+              setHearingDue(e.target.value);
+            }}
+          />
+          <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{t("fineHearingHint")}</p>
+        </div>
+      )}
+      {/* Галочка снята — срок ответа не уходит вовсе: у Halterhaftung его нет. */}
+      {!isHearing && <input type="hidden" name="hearing_due_on" value="" />}
+
+      <div>
+        <Label htmlFor="payment_due_on">{t("finePaymentDue")}</Label>
+        <Input
+          id="payment_due_on"
+          name="payment_due_on"
+          type="date"
+          defaultValue={val(fine?.payment_due_on)}
+        />
+      </div>
+
+      <div>
+        <Label htmlFor="note">{t("notes")}</Label>
+        <Input id="note" name="note" defaultValue={val(fine?.note)} />
+      </div>
+
+      {!fine && (
+        <div>
+          <Label htmlFor="scan">{t("fineScan")}</Label>
+          <input
+            id="scan"
+            name="scan"
+            type="file"
+            accept="image/*,application/pdf"
+            className="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
+          />
+        </div>
+      )}
+
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {tError(error)}
+        </p>
+      )}
+      <SubmitButton className="w-full">{t("save")}</SubmitButton>
+    </form>
+  );
+}

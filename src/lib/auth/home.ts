@@ -19,6 +19,7 @@ const HOMES: [module: string, path: string][] = [
   ["claims", "/complaints"],
   ["inspection", "/inspection"],
   ["insurance", "/insurance"],
+  ["incidents", "/incidents"],
   ["compliance", "/marktzugang"],
 ];
 

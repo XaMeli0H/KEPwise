@@ -45,11 +45,13 @@ export async function ReminderBell({
 }) {
   let count = extra;
   try {
-    const { reminders, has2fa } = await routedReminders(session);
+    const { reminders } = await routedReminders(session);
     // Дни рождения приходят всем и ничего не требуют: в красной цифре им не
     // место, иначе у каждого сотрудника постоянно висит «3», как будто горит.
     // На странице они остаются в разделе «Для информации».
-    count += reminders.filter((r) => !isBroadcastReminder(r.category)).length + (has2fa ? 0 : 1);
+    // Второй фактор — рекомендация, а не долг (решение 20.09): в красную цифру
+    // он тоже не идёт, иначе у всех без 2FA висит единица, которую нечем снять.
+    count += reminders.filter((r) => !isBroadcastReminder(r.category)).length;
   } catch {
     /* бейдж не критичен */
   }

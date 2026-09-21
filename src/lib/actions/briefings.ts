@@ -20,12 +20,14 @@ import { parsePaperScanDataUrl } from "@/lib/briefings/paper-scan";
 import { canClose, cycleMonths, participantsFor } from "@/lib/briefings/rules";
 import { isMandatory } from "@/lib/briefings/presets";
 import * as query from "@/lib/briefings/query";
+import { copyTemplateToOrg, findTemplate } from "@/lib/briefings/template-copy-server";
 import {
   BRIEFING_DELIVERY_MODES,
   JOB_ROLES,
   type BriefingCategory,
   type BriefingDeliveryMode,
   type BriefingParticipantStatus,
+  type BriefingTemplateVariant,
   type JobRole,
 } from "@/types/database";
 
@@ -54,6 +56,34 @@ function pathFor(briefingId: string) {
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * Потолок коротких текстовых полей — как в остальных действиях (`accidents.ts`,
+ * `fines.ts`). Название и имя материала печатаются в Nachweis и в списке:
+ * километровая строка из подделанного клиента ломала бы вёрстку документа, и
+ * хранить её незачем.
+ */
+const MAX_TEXT = 200;
+
+/**
+ * Подходит ли редакция образца к теме ведомости.
+ *
+ * Тема — всегда: бланк защиты данных под общим годовым инструктажем (и
+ * наоборот) сделал бы Nachweis недостоверным. Вариант — когда форма сказала,
+ * какой выбирал человек: у годовой темы одна категория и три разных бланка, и
+ * иначе переключение «доставка → офис» с невыключённым выбором не ловится
+ * ничем. Безвариантный бланк (`variant === ""`) годится любой теме, у которой
+ * он единственный.
+ */
+function templateFitsTopic(
+  template: { category: BriefingCategory; variant: BriefingTemplateVariant },
+  category: BriefingCategory,
+  variant?: BriefingTemplateVariant | null,
+): boolean {
+  if (template.category !== category) return false;
+  if (template.variant === "") return true;
+  return variant == null || template.variant === variant;
+}
+
 // ---------------------------------------------------------------------------
 // Создание
 // ---------------------------------------------------------------------------
@@ -74,6 +104,20 @@ export interface CreateBriefingInput {
   job_roles: JobRole[];
   material_path?: string | null;
   material_name?: string | null;
+  /**
+   * Редакция образца KEPwise (166). Приходит от формы выбором «Взять из
+   * библиотеки» и проверяется по реестру: id пишется в ведомость, а Nachweis по
+   * нему печатает «по какому образцу учили». Самой копии в хранилище фирмы
+   * форма НЕ делает — её делает это действие, см. ниже.
+   */
+  material_template_id?: string | null;
+  /**
+   * Вариант темы, который человек видел на экране, когда выбирал образец.
+   * Нужен только для сверки: у годовой темы три разных бланка (доставка,
+   * мастерская, офис) с ОДНОЙ категорией, и смена варианта без сброса выбора
+   * иначе не ловится ничем.
+   */
+  material_variant?: BriefingTemplateVariant | null;
   // Формат и подтверждение понимания — нужны уже на входе, потому что без них
   // `canClose` не пропустит закрытие, а отдельного действия «сохранить формат
   // черновика» этот срез не заводит: правится вместе с созданием.
@@ -135,6 +179,37 @@ export async function createBriefing(input: CreateBriefingInput) {
   if (input.delivery_mode != null && !BRIEFING_DELIVERY_MODES.includes(input.delivery_mode)) {
     throw new ActionError("errValueUnsupported");
   }
+  // Ссылка на редакцию образца тоже приходит из браузера. Сверяем с реестром:
+  // чужой или выдуманный id в ведомости означал бы Nachweis, который ссылается
+  // на образец, по которому не учили.
+  //
+  // Копия образца делается ЗДЕСЬ, на отправке, а не в момент выбора: до 20.09
+  // кнопка «Взять» копировала файл сразу, и каждое раздумье («не та тема»,
+  // «закрою форму») оставляло в бакете фирмы объект, на который никто не
+  // ссылается. Приёмный поток так работал с самого начала — теперь оба пути
+  // одинаковы.
+  let materialPath = input.material_path ?? null;
+  let materialName = input.material_name?.trim() || null;
+  let materialTemplateId: string | null = null;
+  if (input.material_template_id) {
+    const template = await findTemplate(supabase, input.material_template_id);
+    if (!template) throw new ActionError("errTemplateMissing");
+    // Тема образца обязана совпадать с темой ведомости. Id редакции живёт в
+    // браузере и переживает смену темы в форме, если её забыли сбросить: без
+    // этой сверки под «Защитой данных» оказывался водительский бланк, а
+    // Nachweis печатал бы, что учили именно по нему.
+    if (!templateFitsTopic(template, input.category, input.material_variant)) {
+      throw new ActionError("errTemplateMismatch");
+    }
+    materialTemplateId = template.id;
+    // Свой файл сильнее образца: если форма прислала и путь, и id редакции,
+    // копию не делаем — иначе она тут же осталась бы сиротой.
+    if (!materialPath) {
+      const copy = await copyTemplateToOrg(orgId, template);
+      materialPath = copy.path;
+      materialName = copy.name;
+    }
+  }
 
   const employees = await query.getBriefingEmployees(supabase, orgId);
   const { included } = participantsFor(employees, jobRoles, input.briefing_date);
@@ -144,15 +219,16 @@ export async function createBriefing(input: CreateBriefingInput) {
     .insert({
       organization_id: orgId,
       category: input.category,
-      title: input.title.trim(),
+      title: input.title.trim().slice(0, MAX_TEXT),
       content_summary: input.content_summary?.trim() ?? "",
       briefing_date: input.briefing_date,
       duration_minutes: input.duration_minutes ?? null,
       instructor_name: input.instructor_name.trim(),
       instructor_role: input.instructor_role?.trim() ?? "",
       job_roles: jobRoles,
-      material_path: input.material_path ?? null,
-      material_name: input.material_name ?? null,
+      material_path: materialPath,
+      material_name: materialName?.slice(0, MAX_TEXT) ?? null,
+      material_template_id: materialTemplateId,
       delivery_mode: input.delivery_mode ?? null,
       comprehension_checked: input.comprehension_checked ?? false,
       comprehension_note: input.comprehension_note?.trim() ?? "",
@@ -202,6 +278,18 @@ export interface HiringTopicInput {
   /** Название и содержание готовит экран: он знает язык и текст прошлой ведомости фирмы. */
   title: string;
   content_summary?: string;
+  /**
+   * Редакция образца из библиотеки на языке сотрудника (166). Копию в
+   * хранилище фирмы делает СЕРВЕР при отправке: экран приёма только выбирает
+   * язык и вариант, и копировать четыре файла до того, как человек нажал
+   * «Провести», значило бы оставлять мусор в бакете после каждого раздумья.
+   */
+  material_template_id?: string | null;
+  /** Готовый материал фирмы — если тему проводят по своему файлу, а не по образцу. */
+  material_path?: string | null;
+  material_name?: string | null;
+  /** Вариант темы, который выбрал человек, — для той же сверки, что в `createBriefing`. */
+  material_variant?: BriefingTemplateVariant | null;
 }
 
 export interface CreateHiringBriefingsInput {
@@ -245,6 +333,19 @@ export async function createHiringBriefings(input: CreateHiringBriefingsInput) {
     throw new ActionError("errValueUnsupported");
   }
   if (input.topics.some((topic) => !topic.title?.trim())) throw new ActionError("errFieldMissing");
+  // Свой файл в приёмном потоке проверяется ровно как в createBriefing: путь
+  // приходит из браузера, и без префикса организации в ведомость можно вписать
+  // ссылку на чужой документ.
+  for (const topic of input.topics) {
+    if (!topic.material_path) continue;
+    if (
+      !topic.material_path.startsWith(`${orgId}/briefings/`) ||
+      topic.material_path.includes("..") ||
+      !/\.(pdf|pptx?|docx?)$/i.test(topic.material_path)
+    ) {
+      throw new ActionError("Forbidden");
+    }
+  }
   if (!input.instructor_name?.trim()) throw new ActionError("errFieldMissing");
   if (!DATE_RE.test(input.briefing_date)) throw new ActionError("errDateInvalid");
   if (
@@ -302,17 +403,39 @@ export async function createHiringBriefings(input: CreateHiringBriefingsInput) {
       continue;
     }
 
+    // Копия образца делается ЗДЕСЬ — только для темы, которая действительно
+    // заводится. Пропущенная (уже подписана) или продолженная тема файла не
+    // создаёт: иначе каждое повторное открытие карточки оставляло бы в бакете
+    // фирмы четыре копии, на которые никто не ссылается.
+    let materialPath = topic.material_path ?? null;
+    let materialName = topic.material_name?.trim() || null;
+    let materialTemplateId: string | null = null;
+    if (topic.material_template_id) {
+      const template = await findTemplate(supabase, topic.material_template_id);
+      if (!template) throw new ActionError("errTemplateMissing");
+      if (!templateFitsTopic(template, topic.category, topic.material_variant)) {
+        throw new ActionError("errTemplateMismatch");
+      }
+      const copy = await copyTemplateToOrg(orgId, template);
+      materialPath = copy.path;
+      materialName = copy.name;
+      materialTemplateId = copy.templateId;
+    }
+
     const { data: briefing, error: briefingError } = await supabase
       .from("staff_briefings")
       .insert({
         organization_id: orgId,
         category: topic.category,
-        title: topic.title.trim(),
+        title: topic.title.trim().slice(0, MAX_TEXT),
         content_summary: topic.content_summary?.trim() ?? "",
         briefing_date: input.briefing_date,
         duration_minutes: input.duration_minutes ?? null,
         instructor_name: input.instructor_name.trim(),
         instructor_role: input.instructor_role?.trim() ?? "",
+        material_path: materialPath,
+        material_name: materialName?.slice(0, MAX_TEXT) ?? null,
+        material_template_id: materialTemplateId,
         // Должность обязательна схемой, но охват должностей по этой записи не
         // считается — её отличает `hire_employee_id` (миграция 155).
         job_roles: [employee.job_role as JobRole],

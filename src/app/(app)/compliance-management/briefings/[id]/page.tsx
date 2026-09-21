@@ -13,6 +13,8 @@ import { readAll } from "@/lib/supabase/paged";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
 import { getBriefing, getRoundList } from "@/lib/briefings/query";
+import { listTemplates } from "@/lib/briefings/template-copy-server";
+import { pickTemplate } from "@/lib/briefings/template-library";
 import { BriefingCardActions } from "@/components/briefings/card-actions";
 import {
   BRIEFING_CATEGORY_KEY as CATEGORY_KEY,
@@ -63,6 +65,21 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
   // «показать файл отдельно», значит путь к файлу обязан быть хоть на одном
   // экране: собранная как улика бумага, которую нельзя открыть, доказательством
   // не является. Пачкой: у ведомости таких строк может быть много.
+  // Откуда взят материал (166). Запрос уходит ТОЛЬКО когда след редакции есть:
+  // у своего файла спрашивать нечего. Заодно смотрим, не вышла ли с тех пор
+  // редакция новее — это тихая пометка, а не подмена: закрытая ведомость
+  // неизменяема, и материал в ней остаётся тем, по которому учили.
+  const templates = briefing.material_template_id ? await listTemplates(supabase) : [];
+  const usedTemplate = templates.find((x) => x.id === briefing.material_template_id) ?? null;
+  const hasNewerEdition = Boolean(
+    usedTemplate &&
+      pickTemplate(templates, {
+        category: usedTemplate.category,
+        variant: usedTemplate.variant,
+        locale: usedTemplate.locale,
+      })?.id !== usedTemplate.id,
+  );
+
   const scanPaths = alive
     .map((r) => r.signature_path)
     .filter((p): p is string => Boolean(p?.includes("/paper-")));
@@ -146,18 +163,29 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
           страница приложения, клиентская навигация тут не при чём. Файл есть, а
           ссылка не подписалась — говорим это, а не показываем пустоту. */}
       {briefing.material_name && (
-        <p className="rounded-2xl bg-card p-4 text-sm shadow-sm">
-          <span className="text-muted-foreground">{t(locale, "briefingCardMaterial")}: </span>
-          {materialUrl ? (
-            <a href={materialUrl} target="_blank" rel="noopener noreferrer" className="underline">
-              {briefing.material_name}
-            </a>
-          ) : (
-            <span>
-              {briefing.material_name} · {t(locale, "briefingMaterialUnavailable")}
-            </span>
+        <div className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
+          <p>
+            <span className="text-muted-foreground">{t(locale, "briefingCardMaterial")}: </span>
+            {materialUrl ? (
+              <a href={materialUrl} target="_blank" rel="noopener noreferrer" className="underline">
+                {briefing.material_name}
+              </a>
+            ) : (
+              <span>
+                {briefing.material_name} · {t(locale, "briefingMaterialUnavailable")}
+              </span>
+            )}
+          </p>
+          {usedTemplate && (
+            <p className="text-xs tabular-nums text-muted-foreground">
+              {tFormat(locale, "briefingCardTemplate", {
+                date: formatDate(usedTemplate.edition_date, "UTC", locale),
+                version: usedTemplate.version_label,
+              })}
+              {hasNewerEdition ? ` · ${t(locale, "briefingCardTemplateNewer")}` : ""}
+            </p>
           )}
-        </p>
+        </div>
       )}
 
       {(minors > 0 || noBirthDate === null || (noBirthDate ?? 0) > 0) && (

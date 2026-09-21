@@ -55,9 +55,6 @@ export default async function EmployeesPage({
       ? sp.status
       : null;
 
-  // Туры переехали в «Операции» (решение 50): здесь остаётся только указатель
-  // для тех, кто вправе ими управлять, — права те же, что были у менеджера.
-  const canManageTours = canEditModule(session, "scheduling") || canEditModule(session, "hr");
 
   const [
     { data: employees },
@@ -337,16 +334,6 @@ export default async function EmployeesPage({
           );
         })}
       </div>
-
-      {/* Туры переехали в «Операции» (решение 50): здесь только указатель, чтобы
-          человек, искавший их на привычном месте, не упёрся в пустоту. */}
-      {canManageTours && (
-        <p className="text-center">
-          <Link href="/daily/tours" className="min-h-11 text-xs text-muted-foreground underline">
-            {t(locale, "toursMovedHint")}
-          </Link>
-        </p>
-      )}
 
       {/* Attention */}
       {(docList.length > 0 || obList.length > 0) && (

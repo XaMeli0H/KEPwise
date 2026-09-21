@@ -298,6 +298,61 @@ describe("briefingReminders", () => {
     expect(own(asHire, "ladungssicherung")).toEqual([]);
   });
 
+  it("за 30 дней до конца годового цикла — одна строка на фирму с ближайшей датой", () => {
+    // § 3.6 спека: «Годовой инструктаж: N человек до <дата>». Красные строки
+    // выше говорят СКОЛЬКО, эта — КОГДА: без даты менеджер не знает, есть у
+    // него неделя или месяц, чтобы собрать людей.
+    const annual = (employee_id: string, briefing_date: string) => ({
+      employee_id,
+      category: "gesamtunterweisung" as const,
+      briefing_date,
+      cycle_months: 12 as const,
+      participant_status: "signed" as const,
+      briefing_status: "closed" as const,
+    });
+    const out = briefingReminders({
+      staff: [employee(), employee({ id: "e2" })],
+      briefings: [],
+      // e1 истекает 10.10.2026, e2 — 25.09.2026: оба в окне 30 дней.
+      coverage: [annual("e1", "2025-10-10"), annual("e2", "2025-09-25")],
+      today,
+    });
+    // Одна строка «скоро срок» на тему — и в ней ближайшая дата, а не вторая строка.
+    const row = out.find((r) => r.key === "briefing-gesamtunterweisung-due-soon")!;
+    expect(row).toBeDefined();
+    expect(row.severity).toBe("yellow");
+    expect(row.actionRequired).toBe(true);
+    expect(row.titleParams?.count).toBe("2");
+    expect(row.detailKey).toBe("remBriefingAnnualWindowDue");
+    // Ближайшая дата, а не самая дальняя: раньше всех надо успеть к ней.
+    expect(row.detailDate).toBe("2026-09-25");
+    expect(out.some((r) => r.key === "briefing-annual-window")).toBe(false);
+  });
+
+  it("просроченным окно не обещает срока — строки «до даты» нет", () => {
+    const out = briefingReminders({
+      staff: [employee()],
+      briefings: [],
+      coverage: [
+        {
+          employee_id: "e1",
+          category: "gesamtunterweisung",
+          briefing_date: "2025-01-10",
+          cycle_months: 12,
+          participant_status: "signed",
+          briefing_status: "closed",
+        },
+      ],
+      today,
+    });
+    expect(out.some((r) => r.key === "briefing-gesamtunterweisung-due-soon" && r.detailDate)).toBe(false);
+  });
+
+  it("фирма без инструктажей вовсе: красные строки есть, даты срока нет — считать не от чего", () => {
+    const out = briefingReminders({ staff: [employee()], briefings: [], coverage: [], today });
+    expect(out.some((r) => r.detailKey === "remBriefingAnnualWindowDue")).toBe(false);
+  });
+
   it("несовершеннолетний просрочен через полгода, а не через год", () => {
     const out = briefingReminders({
       staff: [employee({ birth_date: "2009-10-01" })],

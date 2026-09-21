@@ -69,6 +69,42 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   setFuelStationShortName: "actSetFuelStationShortName",
   overrideFuelVehicle: "actOverrideFuelVehicle",
   voidFuelTransaction: "actVoidFuelTransaction",
+  // Штрафы (162). Сторож двусторонний — подпись без вызова он тоже не пропустит,
+  // поэтому здесь ровно десять живых действий из src/lib/actions/fines.ts.
+  createFine: "actCreateFine",
+  updateFine: "actUpdateFine",
+  setFineDriver: "actSetFineDriver",
+  setFineStatusDate: "actSetFineStatusDate",
+  setFineCharge: "actSetFineCharge",
+  voidFine: "actVoidFine",
+  // Обратный путь у пометки: ошиблись, пометив ошибочным, — возвращаем в работу.
+  unvoidFine: "actUnvoidFine",
+  deleteFine: "actDeleteFine",
+  addFineFile: "actAddFineFile",
+  deleteFineFile: "actDeleteFineFile",
+  // ДТП (164). Поблочные правки карточки пишутся ОДНИМ именем `updateAccident`:
+  // человеку на экране владельца важно «правил ДТП», а не «правил блок места»,
+  // а сторож требует, чтобы каждое имя было описано словами.
+  createAccident: "actCreateAccident",
+  updateAccident: "actUpdateAccident",
+  setAccidentDriver: "actSetAccidentDriver",
+  signAccident: "actSignAccident",
+  linkDamageAct: "actLinkDamageAct",
+  unlinkDamageAct: "actUnlinkDamageAct",
+  // Второй способ закрыть обязательный шаг «Повреждения»: своих повреждений нет.
+  setNoOwnDamage: "actSetNoOwnDamage",
+  setAccidentInsurance: "actSetAccidentInsurance",
+  setAccidentDates: "actSetAccidentDates",
+  voidAccident: "actVoidAccident",
+  unvoidAccident: "actUnvoidAccident",
+  // Сборка Europäischer Unfallbericht: отдельным именем, а не `updateAccident`,
+  // — документ уходит страховой, и «кто собрал бланк» спрашивают отдельно.
+  buildUnfallbericht: "actBuildUnfallbericht",
+  // Библиотека материалов инструктажей (166). В журнал идёт только ФАКТ: тема,
+  // язык и тем более сотрудник сюда не попадают — это общий бланк, а не
+  // документ фирмы. «Взял образец» отдельной строкой больше нет: копию делает
+  // создание ведомости, и оно уже записано в журнал аудита.
+  downloadBriefingTemplate: "actDownloadBriefingTemplate",
 };
 
 export type EventLabel =

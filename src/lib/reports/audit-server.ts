@@ -11,8 +11,10 @@ export type ReportExportInput = {
    * Объект выгрузки. `staff_briefing` — ведомость инструктажа (Nachweis): её
    * выносят наружу с ФИО и картинками подписей всего штата, поэтому она
    * журналируется так же, как досье машины.
+   * `employee` — досье сотрудника: личное дело человека целиком, и запись о том,
+   * кто и когда его выгрузил, обязательна тем более (ст. 15 / ст. 20 DSGVO).
    */
-  entityType: "vehicle" | "organization" | "staff_briefing";
+  entityType: "vehicle" | "employee" | "organization" | "staff_briefing";
   entityId: string | null;
   report: string;
   details: Record<string, unknown>;

@@ -27,7 +27,7 @@ import {
 } from "@/lib/ai/feature-models";
 import { setSubscriptionState, type SubscriptionPatch } from "@/lib/billing/mutate-server";
 import { extendedPeriodEnd, trialEndsAtFrom } from "@/lib/billing/access";
-import type { BillingCycle, DiscountKind, SubscriptionStatus } from "@/types/database";
+import type { BriefingTemplate, BillingCycle, DiscountKind, SubscriptionStatus } from "@/types/database";
 
 // Роль + 2FA, без хоста: только для clearActiveOrg, который с клиентского хоста
 // уводит в кабинет на админском (кука активной организации — на хост, где нажали).
@@ -36,13 +36,10 @@ import type { BillingCycle, DiscountKind, SubscriptionStatus } from "@/types/dat
 async function requirePlatformRole() {
   const session = await getSessionContext();
   if (!session?.isPlatformAdmin) throw new ActionError("Forbidden");
-  // 2FA: если у админа зарегистрирован аутентификатор, платформенные действия
-  // требуют завершённого челленджа (aal2) в текущей сессии.
-  const supabase = await createClient();
-  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
-    throw new ActionError("Forbidden");
-  }
+  // Второй фактор платформенные действия больше не требуют (решение владельца
+  // 20.09): он стал рекомендацией, а не условием входа. Здесь это стоит дороже
+  // всего в продукте — кабинет открывает данные ВСЕХ фирм, — поэтому решение
+  // записано и в реестр, чтобы следующий проверяющий не счёл это упущением.
   return session;
 }
 
@@ -398,7 +395,14 @@ export async function createOrganization(input: {
     console.error("[platform/createOrganization] owner insert failed:", ownerErr.message);
     // Откат тоже не должен молчать: если он не пройдёт, останется компания без
     // владельца, и это единственный след для диагностики (id и организации, и юзера).
-    const { error: orgDelErr } = await admin.from("organizations").delete().eq("id", data.id);
+    // Через RPC, а не прямым delete: стражи удаления (162/164, 155/165) запрещают
+    // стирать ДТП, штраф с исходом и закрытый инструктаж, и каскад от организации
+    // упирался бы в них. Флаг `kepwise.org_delete` ставит только эта функция.
+    // У новорождённой компании их ещё нет, но путь удаления в продукте один —
+    // второй молча разошёлся бы с первым.
+    const { error: orgDelErr } = await admin.rpc("delete_organization_cascade", {
+      p_org: data.id,
+    });
     if (orgDelErr) {
       console.error(
         "[platform/createOrganization] rollback org delete failed:",
@@ -465,7 +469,15 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
     .eq("organization_id", orgId);
   const userIds = [...new Set((members ?? []).map((m) => m.user_id as string))];
 
-  const { error } = await admin.from("organizations").delete().eq("id", orgId);
+  // Удаляем через `delete_organization_cascade` (164), а не прямым delete.
+  // Стражи удаления держат записи от человека: ДТП не удаляется никогда (164),
+  // штраф с исходом — тоже (162), закрытый инструктаж — тоже (153/155). Каскад
+  // от `organizations` упирался в них, и фирму, где хоть раз завели ДТП или
+  // оплатили штраф, удалить было нельзя вовсе — экран показывал сырой код
+  // `accident_not_deletable`. Флаг транзакции, под которым стражи пропускают
+  // каскад, ставит ТОЛЬКО эта функция, и execute у неё есть лишь у служебного
+  // ключа — того самого, которым мы сюда и пришли после `requirePlatform()`.
+  const { error } = await admin.rpc("delete_organization_cascade", { p_org: orgId });
   if (error) return { ok: false, error: error.message };
 
   // Отказ GoTrue раньше терялся: компания удалена, а аккаунты-сироты оставались
@@ -1123,4 +1135,44 @@ export async function deleteSubscriptionCharge(
   if (row?.organization_id) await logPlatformAction(session.userId, row.organization_id, "add_charge");
   revalidatePath("/platform");
   return { ok: true };
+}
+
+// ── Материалы инструктажей (библиотека, миграция 166) ────────────────────────
+//
+// Реестр общих образцов лежит вне организаций (таблица без organization_id,
+// RLS без политик), поэтому и читается служебным клиентом после requirePlatform().
+//
+// Загрузки новой редакции здесь НЕТ намеренно: у server actions тело ограничено
+// 2 МБ (`serverActions.bodySizeLimit` в next.config.ts), а бланк — до 20 МБ.
+// Напрямую в бакет из браузера тоже нельзя: политик на него нет по построению.
+// Поэтому файл принимает маршрут /api/platform/briefing-templates — тем же
+// гардом и тем же служебным клиентом.
+/**
+ * Строка реестра для экрана кабинета: перечисляем поля поимённо, а не `*`.
+ * `storage_path` и `created_by` наружу не нужны вовсе — путь в приватном бакете
+ * и id платформенного админа экран не рисует, а в payload страницы они уезжали
+ * бы при каждом открытии кабинета.
+ */
+export type BriefingTemplateListRow = Pick<
+  BriefingTemplate,
+  "id" | "category" | "variant" | "locale" | "edition_date" | "version_label" | "file_name"
+>;
+
+export async function listBriefingTemplates(): Promise<BriefingTemplateListRow[]> {
+  await requirePlatform();
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    throw new ActionError("serviceKeyMissing");
+  }
+  const { data, error } = await admin
+    .from("briefing_templates")
+    .select("id, category, variant, locale, edition_date, version_label, file_name")
+    .order("category")
+    .order("variant")
+    .order("locale")
+    .order("edition_date", { ascending: false });
+  if (error) throw new ActionError("error");
+  return (data ?? []) as BriefingTemplateListRow[];
 }

@@ -12,6 +12,7 @@
     "backup:cloud": "bash scripts/backup-cloud.sh",
     "seed": "tsx scripts/seed-pilot.ts",
     "seed:photos": "tsx scripts/seed-photos.ts",
+    "seed:briefing-templates": "tsx scripts/seed-briefing-templates.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",
     "screenshots": "tsx scripts/seed-demo.ts && tsx scripts/screenshots.ts",
     "db:reset": "supabase db reset",

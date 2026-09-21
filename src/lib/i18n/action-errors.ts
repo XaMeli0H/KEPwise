@@ -39,6 +39,19 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "rptErrBuild",
   "rptErrStorage",
   "rptErrNoRight",
+  // Загрузка редакции материала инструктажа (/api/platform/briefing-templates, 166).
+  "briefTplErrTopic",
+  "briefTplErrFile",
+  "briefTplErrTooBig",
+  "briefTplErrSave",
+  "briefTplErrExists",
+  "briefTplErrLocale",
+  // Библиотека материалов инструктажей (166): редакции нет в реестре, образец не
+  // от той темы (выбор пережил смену темы в форме) либо копия в хранилище фирмы
+  // не записалась.
+  "errTemplateMissing",
+  "errTemplateMismatch",
+  "errUploadFailed",
   // История водителей не записалась (syncVehicleAssignment): закрытие или вставка отказали.
   "errVehicleHistory",
   "error",
@@ -87,6 +100,52 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   "no permission": "errNoRightsHere",
   "Not found": "errRecordGone",
   not_found: "errRecordGone",
+  // Штрафы (162): страж удаления в базе кидает коды, а не текст. Без перевода
+  // человек видел бы «Ошибка» там, где причина простая и поправимая: у штрафа
+  // уже есть исход или к нему приложены файлы. Оплаченный штраф — расход фирмы,
+  // он не стирается, а помечается ошибочным с причиной.
+  fine_has_outcome: "errFineHasOutcome",
+  fine_has_files: "errFineHasFiles",
+  // Машины и люди для подсказки водителя читаются узкой служебной функцией:
+  // у человека с правом «ДТП и штрафы» своего доступа к автопарку и кадрам нет.
+  lookupFailed: "errIncidentsLookupFailed",
+  // Отказы действий по штрафам. Каждый объясняет ПРИЧИНУ: человек с письмом из
+  // органа в руках должен понять, он ли ошибся, а не пробовать то же ещё раз.
+  fine_not_found: "errRecordGone",
+  fine_voided: "errFineVoided",
+  // Возврат в работу не помеченного штрафа: соседняя вкладка успела снять пометку.
+  fine_not_voided: "errRecordGone",
+  vehicle_locked: "errFineVehicleLocked",
+  date_in_future: "errDateInFuture",
+  date_before_offence: "errDateBeforeOffence",
+  driver_conflict: "errFineDriverConflict",
+  vehicle_required: "errFieldMissing",
+  reason_required: "errFieldMissing",
+  invalid_field: "errValueUnsupported",
+  notSaved: "errSaveFailed",
+  // ДТП (164). Отказы по той же причине, что у штрафов: человек стоит на
+  // обочине с телефоном, и «Ошибка» вместо причины означает, что он бросит
+  // программу и запишет всё на бумагу.
+  accident_not_found: "errRecordGone",
+  accident_voided: "errAccidentVoided",
+  accident_not_voided: "errRecordGone",
+  // Страж 164: ДТП не удаляется вовсе — по нему мог уйти Unfallbericht страховой.
+  accident_not_deletable: "errAccidentNotDeletable",
+  // Страж 164 `accident_link_same_org()`: подпись или связь из другой фирмы.
+  // Сработать не должен — экшены сами фильтруют по организации сессии.
+  accident_cross_org: "errRecordGone",
+  invalid_coords: "errInvalidCoords",
+  police_case_without_police: "errPoliceCaseNoPolice",
+  settle_needs_report: "errSettleNeedsReport",
+  // Порядок двух дат: урегулирование не бывает раньше сообщения страховой.
+  settle_before_report: "errSettleBeforeReport",
+  too_many_witnesses: "errTooManyWitnesses",
+  already_linked: "errAlreadyLinked",
+  act_other_vehicle: "errActOtherVehicle",
+  accNeedDriverSignature: "errNeedDriverSignature",
+  // Шаг «Повреждения» обязателен (решение владельца 20.09): без акта и без
+  // отметки «своих повреждений нет» ни подпись, ни бланк не собираются.
+  accNeedDamageStep: "errNeedDamageStep",
   // Импорт: у каждого отказа своя причина, и каждая объяснима человеку.
   already_rolled_back: "errRollbackAlready",
   rollback_expired: "errRollbackExpired",

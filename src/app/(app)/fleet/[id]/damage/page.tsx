@@ -2,8 +2,10 @@ import { redirect, notFound } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { damageAiConfigured } from "@/lib/ai/damage-vision";
 import { t, resolveLocale } from "@/lib/i18n/messages";
+import { interpolate } from "@/lib/i18n/interpolate";
 import { AppIcon } from "@/components/ui/app-icon";
 import { pickNoteTranslation, type NoteTranslations } from "@/lib/i18n/note-translations";
 import {
@@ -17,7 +19,8 @@ import {
   type HubMark,
   type HubRepair,
 } from "@/components/fleet/damage-hub";
-import { intlLocale } from "@/lib/i18n/datetime";
+import { formatDate, intlLocale } from "@/lib/i18n/datetime";
+import { incidentsOpenMarkIds } from "@/lib/incidents/lookup-server";
 import type {
   DamageResolution,
   DamageType,
@@ -32,19 +35,92 @@ export default async function VehicleDamagePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ add?: string }>;
+  searchParams: Promise<{ add?: string; accident?: string; repair?: string }>;
 }) {
   const { id } = await params;
-  const { add } = await searchParams;
+  const { add, accident, repair } = await searchParams;
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
+  const orgId = session.organization.id;
+  // Право на сам экран. Обычное — осмотры или автопарк.
+  const canFleet = canEditModule(session, "inspection") || canEditModule(session, "fleet");
+  // Право связать акт с ДТП — отдельное и живёт у другого модуля: служебную
+  // связь ставит только `incidents: edit` (см. submitVehicleInspection).
+  const canIncidents = canEditModule(session, "incidents");
+  // Второй вход — из карточки ДТП. Шаг «Повреждения» обязателен (решение
+  // владельца 20.09) и делается ВНУТРИ оформления ДТП, а у того, кто оформляет
+  // ДТП на дороге, права на автопарк может не быть вовсе. Без этой ветки он не
+  // мог бы закрыть собственный обязательный шаг честно. `?repair=` сюда НЕ
+  // входит: ремонт — дело мастерской.
+  if (!canFleet && !(accident && canIncidents)) {
     redirect(homePath(session));
   }
-  const orgId = session.organization.id;
-  const supabase = await createClient();
 
-  const { data: vehicle } = await supabase
+  const locale = resolveLocale(session.profile?.locale);
+  const dateStr = (iso: string) =>
+    new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+
+  // Пришли из карточки ДТП: мастер осмотра должен знать, к чему привязывать акт.
+  //
+  // Читаем СЛУЖЕБНЫМ клиентом, а не клиентом пользователя. Политика
+  // `accidents select` (164) требует права `incidents`, и у механика с одним
+  // `fleet` строка не читалась — плашки не было, а сервер акт к ДТП всё равно
+  // не привязывал (право связи — у `incidents`). Экран молчал там, где сервер
+  // отказывал: человек оформлял акт по пересланной ссылке и был уверен, что
+  // закрыл шаг ДТП. Теперь экран и сервер говорят одно и то же.
+  //
+  // Запрос узкий и держит границы сам: организация сессии, ЭТА машина, не
+  // помеченное ошибочным — и всего две колонки, ничего о второй стороне.
+  // Оправдание то же, что у `src/lib/incidents/lookup-server.ts`.
+  let accidentLink: { id: string; dateStr: string } | null = null;
+  if (accident) {
+    const { data: acc } = await createAdminClient()
+      .from("accidents")
+      .select("id, occurred_at")
+      .eq("id", accident)
+      .eq("organization_id", orgId)
+      .eq("vehicle_id", id)
+      .is("voided_at", null)
+      .maybeSingle();
+    if (acc) {
+      accidentLink = {
+        id: acc.id as string,
+        // День ДТП — в поясе фирмы: столкновение в 23:50 по Берлину в UTC
+        // уехало бы в следующие сутки, и человек не узнал бы своё ДТП.
+        dateStr: formatDate(acc.occurred_at as string, session.organization.timezone, locale),
+      };
+    }
+  }
+  // Пустил на экран только `?accident=`, а ДТП оказалось чужим, другой машины
+  // или ошибочным — делать здесь нечего. Проверка ПОСЛЕ чтения намеренно:
+  // раньше её негде было сделать, и битый параметр открыл бы человеку без прав
+  // на автопарк весь экран повреждений машины.
+  if (!canFleet && !accidentLink) redirect(homePath(session));
+
+  const supabase = await createClient();
+  // Вход «с дороги»: права на автопарк нет, но ДТП своё, этой машины и не
+  // помеченное ошибочным — обе проверки выше уже пройдены. Ровно в этом режиме
+  // экран читает данные СЛУЖЕБНЫМ клиентом.
+  //
+  // ПОЧЕМУ. Политики чтения перечисляют модули поимённо, и `incidents` среди них
+  // нет: `vehicles select` (116/115), `employees select` (116:210, 215), `damage
+  // inspections select` / `damage marks select` (116:662-664, 116:678-680),
+  // ремонты — там же. Клиентом пользователя человек получил бы «машина не
+  // найдена», пустой выбор виновника и — самое опасное — ПУСТОЙ бледный слой
+  // старых отметок. Шаг «Повреждения» обязателен и весь стоит на правиле
+  // «отмечай только новое»: без старых отметок человек заново обведёт вчерашние
+  // царапины, и они уедут в страховой случай как последствия этого ДТП. Ни одной
+  // ошибки на экране при этом нет.
+  //
+  // Границы те же, что у `src/lib/incidents/lookup-server.ts`: гард — потом
+  // узкий запрос. Каждый запрос несёт `organization_id` сессии и эту машину,
+  // колонки те же, что и в обычном режиме; чужой организации сюда не видно.
+  const viaAccident = !canFleet;
+  const db = viaAccident
+    ? (createAdminClient() as unknown as typeof supabase)
+    : supabase;
+  // Машина. Запрос один и тот же, различается только клиент.
+  const { data: vehicle } = await db
     .from("vehicles")
     .select("id, fleet_number, plate_number, make, model, assigned_employee_id")
     .eq("id", id)
@@ -52,9 +128,36 @@ export default async function VehicleDamagePage({
     .maybeSingle();
   if (!vehicle) notFound();
 
-  const locale = resolveLocale(session.profile?.locale);
-  const dateStr = (iso: string) =>
-    new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+  // Пришли из карточки ДТП по кнопке «Завести ремонт»: открываем мастер ремонта
+  // сразу и отмечаем в нём отметки ЭТОГО ДТП — человек пришёл чинить его
+  // последствия, а не всё открытое на машине. Здесь клиент ОБЫЧНЫЙ, в отличие
+  // от `?accident` выше: ремонт заводит мастерская, и в этот путь входят только
+  // те, у кого право `incidents` и так есть, — служебному ключу тут нечего
+  // чинить. Чужая машина и «ошибочное» ДТП — молча мимо.
+  let repairLink: { id: string; dateStr: string } | null = null;
+  let preselectMarkIds: string[] = [];
+  if (repair) {
+    const { data: acc } = await supabase
+      .from("accidents")
+      .select("id, vehicle_id, occurred_at, voided_at")
+      .eq("id", repair)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    if (acc && acc.vehicle_id === id && !acc.voided_at) {
+      repairLink = {
+        id: acc.id as string,
+        dateStr: formatDate(acc.occurred_at as string, session.organization.timezone, locale),
+      };
+      // Служебное чтение требует права `incidents` (`requireIncidents`) и бросает
+      // `Forbidden` без него. Ловим и просто не предвыбираем: экран повреждений
+      // принадлежит другому модулю и падать из-за чужого параметра не должен.
+      try {
+        preselectMarkIds = await incidentsOpenMarkIds(session, repairLink.id);
+      } catch {
+        preselectMarkIds = [];
+      }
+    }
+  }
 
   interface InspRow {
     id: string;
@@ -94,7 +197,7 @@ export default async function VehicleDamagePage({
   }
 
   const [{ data: inspectionsRaw }, { data: drivers }] = await Promise.all([
-    supabase
+    db
       .from("vehicle_damage_inspections")
       .select(
         "id, submitted_at, created_at, culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, " +
@@ -107,18 +210,23 @@ export default async function VehicleDamagePage({
       .eq("organization_id", orgId)
       .eq("status", "submitted")
       .order("submitted_at", { ascending: false }),
-    supabase
+    db
       .from("employees")
       .select("id, full_name")
       .eq("organization_id", orgId)
       // Любой сотрудник, не только водитель: машину и карту получает и управляющий (14.09).
+      // Только `id, full_name` — как в `incidentsLookup`: ни IBAN, ни налогового
+      // номера, ни страховой в этот путь не попадает по построению.
       .is("archived_at", null)
       .order("full_name"),
   ]);
 
   const inspections = (inspectionsRaw ?? []) as unknown as InspRow[];
 
-  const { data: repairsRaw } = await supabase
+  // Ремонты нужны не сами по себе, а чтобы вычеркнуть закрытые отметки из
+  // бледного слоя: без них человеку из потока ДТП показали бы как «открытые» уже
+  // починенные вчера царапины — та же ложь, только с другой стороны.
+  const { data: repairsRaw } = await db
     .from("vehicle_damage_repairs")
     .select("id, created_at, note, note_i18n, actual_cost, items:vehicle_damage_repair_items(mark_id, resolution)")
     .eq("vehicle_id", id)
@@ -169,7 +277,12 @@ export default async function VehicleDamagePage({
     );
     marks.forEach((m) => marksById.set(m.id, m));
     // Старые сессии без кэша перевода — дозаполняем лениво (только пустой кэш).
-    const noteI18n = await backfillInspectionNoteTranslations(supabase, insp);
+    // В режиме ДТП не дозаполняем вовсе: RPC (048) требует правки `inspection`
+    // или `fleet` и отказала бы — а перевод DeepL к тому моменту уже оплачен, и
+    // так на каждом открытии экрана. Показываем, что в кэше есть.
+    const noteI18n = viaAccident
+      ? { culprit: insp.culprit_note_i18n, estimate: insp.estimate_note_i18n }
+      : await backfillInspectionNoteTranslations(supabase, insp);
     const signatures = await Promise.all(
       (insp.signatures ?? []).map(async (s) => {
         const { data: signedUrl } = await supabase.storage
@@ -236,7 +349,8 @@ export default async function VehicleDamagePage({
           return mark ? { mark, resolution: it.resolution as DamageResolution } : null;
         })
         .filter((x): x is NonNullable<typeof x> => x !== null);
-      const noteI18n = await backfillRepairNoteTranslation(supabase, r);
+      // То же, что у осмотров: в режиме ДТП дозаполнять нечем и некому.
+      const noteI18n = viaAccident ? r.note_i18n : await backfillRepairNoteTranslation(supabase, r);
       return {
         id: r.id,
         dateStr: dateStr(r.created_at),
@@ -270,6 +384,55 @@ export default async function VehicleDamagePage({
       <h1 className="text-xl font-semibold">
         <AppIcon name="wrench" className="inline size-5 -translate-y-px" /> {t(locale, "damageInspection")} — {vehicle.fleet_number} · {vehicle.plate_number}
       </h1>
+      {accidentLink && canIncidents && (
+        // Человек пришёл сюда из ДТП и должен видеть это на каждом шаге: акт
+        // уедет в страховой случай, а не «просто в историю машины».
+        <div className="rounded-2xl border border-accent/40 bg-accent/10 px-4 py-3 text-sm">
+          <p className="font-medium">
+            <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
+            {interpolate(t(locale, "dmgForAccident"), { date: accidentLink.dateStr })}
+          </p>
+          <p className="mt-1 text-muted-foreground">{t(locale, "dmgAccidentHint")}</p>
+          <a
+            href={`/incidents/accidents/${accidentLink.id}?step=damage`}
+            className="mt-1 inline-block underline"
+          >
+            ← {t(locale, "dmgBackToAccident")}
+          </a>
+        </div>
+      )}
+      {accidentLink && !canIncidents && (
+        // Ссылку переслали механику, а права «ДТП и штрафы» у него нет: связь
+        // ставит только оно (submitVehicleInspection), и акт к ДТП НЕ привяжется.
+        // Говорим это ДО работы, а не после — и в карточку ДТП не зовём: она
+        // ему всё равно закрыта.
+        <div className="rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          <p className="leading-snug">
+            <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
+            {interpolate(t(locale, "dmgAccidentNoRight"), { date: accidentLink.dateStr })}
+          </p>
+        </div>
+      )}
+      {repairLink && (
+        // Ремонт из ДТП: человек должен видеть, последствия чего он закрывает,
+        // и иметь дорогу назад — шаг «Повреждения» ждёт его в карточке ДТП.
+        <div className="rounded-2xl border border-accent/40 bg-accent/10 px-4 py-3 text-sm">
+          <p className="font-medium">
+            <AppIcon name="wrench" className="inline size-4 -translate-y-px" />{" "}
+            {interpolate(t(locale, "dmgRepairForAccident"), { date: repairLink.dateStr })}
+          </p>
+          <p className="mt-1 text-muted-foreground">{t(locale, "dmgRepairAccidentHint")}</p>
+          <a
+            href={`/incidents/accidents/${repairLink.id}?step=damage`}
+            className="mt-1 inline-block underline"
+          >
+            ← {t(locale, "dmgBackToAccident")}
+          </a>
+        </div>
+      )}
+      {/* `accidentId` уходит в мастер только с правом связи: без него акт к ДТП
+          не привяжется, и обещать связь, чтобы потом показать `linkFailed`
+          после подписей, — худший из возможных порядков. */}
       <DamageHub
         vehicleId={id}
         orgId={orgId}
@@ -279,7 +442,10 @@ export default async function VehicleDamagePage({
         currentDriverId={vehicle.assigned_employee_id}
         inspectorName={session.profile?.full_name ?? "—"}
         aiEnabled={await damageAiConfigured(orgId)}
-        initialScreen={add === "1" ? "inspect" : "hub"}
+        accidentId={canIncidents ? (accidentLink?.id ?? null) : null}
+        repairAccidentId={repairLink?.id ?? null}
+        preselectMarkIds={preselectMarkIds}
+        initialScreen={accidentLink || add === "1" ? "inspect" : repairLink ? "repair" : "hub"}
       />
     </div>
   );

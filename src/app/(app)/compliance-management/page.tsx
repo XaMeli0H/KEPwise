@@ -34,12 +34,12 @@ export default async function ComplianceManagementPage() {
         <HubLink
           href="/compliance-management/briefings"
           icon="bulb"
-          title={t(locale, "toolsAnnualTraining")}
+          title={t(locale, "briefingsSection")}
           desc={t(locale, "toolsAnnualTrainingDesc")}
         />
       ) : (
         <div className="rounded-2xl bg-card p-4 shadow-sm">
-          <p className="text-sm font-medium">{t(locale, "toolsAnnualTraining")}</p>
+          <p className="text-sm font-medium">{t(locale, "briefingsSection")}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">{t(locale, "toolsAnnualTrainingDesc")}</p>
           <p className="mt-2 text-xs text-muted-foreground">{t(locale, "briefingsNeedRight")}</p>
         </div>

@@ -66,7 +66,10 @@ describe("реестр отчётов", () => {
 
 describe("доступность строки хаба (rowAvailability)", () => {
   it("«скоро» — soon у кого угодно, даже у владельца и наблюдателя в сессии поддержки", () => {
-    const soonRow = REPORTS.find((r) => r.soon)!;
+    // Строки «скоро» в реестре может не быть вовсе (все отчёты выпущены) — правило
+    // проверяем на строке, помеченной «скоро» здесь: оно про сам флаг, а не про
+    // конкретный отчёт.
+    const soonRow = { ...REPORTS[0], soon: true };
     const owner = s({});
     owner.membership = { is_owner: true, module_access: {} } as never;
     expect(rowAvailability(owner, soonRow)).toBe("soon");

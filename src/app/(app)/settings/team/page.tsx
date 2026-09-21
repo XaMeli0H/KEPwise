@@ -10,7 +10,6 @@ import { checkTarget } from "@/lib/team/grant-limits";
 import { ReactivateMemberButton } from "@/components/team/reactivate-member-button";
 import { MemberAccessForm } from "@/components/team/member-access-form";
 import { AddAccountForm } from "@/components/team/add-account-form";
-import { TwoFactorEnroll, TwoFactorChallenge } from "@/components/auth/two-factor";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { summarizeAccess } from "@/lib/team/module-access";
 import type { OrganizationMember, Profile } from "@/types/database";
@@ -23,37 +22,9 @@ export default async function TeamSettingsPage() {
 
   const supabase = await createClient();
 
-  // 2FA обязательна для доступа к «Команда и права» (защита от взлома аккаунтов
-  // сотрудников — здесь заводят логины и раздают права). Без аутентификатора —
-  // экран настройки; с ним, но без пройденного кода — ввод кода. Остальное
-  // приложение остаётся доступным без 2FA.
-  const [{ data: aal }, { data: factors }] = await Promise.all([
-    supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
-    supabase.auth.mfa.listFactors(),
-  ]);
-  const verifiedTotp = (factors?.totp ?? []).find((f) => f.status === "verified");
-  if (!verifiedTotp) {
-    return (
-      <div className="mx-auto max-w-md space-y-4">
-        <h1 className="text-xl font-semibold">
-          <AppIcon name="lock" className="inline size-5 -translate-y-px" /> {t(locale, "team")}
-        </h1>
-        <p className="text-sm text-muted-foreground">{t(locale, "twoFaTeamGate")}</p>
-        <TwoFactorEnroll hintKey="twoFaEnrollHintUser" />
-      </div>
-    );
-  }
-  if (aal?.currentLevel !== "aal2") {
-    return (
-      <div className="mx-auto max-w-md space-y-4">
-        <h1 className="text-xl font-semibold">
-          <AppIcon name="lock" className="inline size-5 -translate-y-px" /> {t(locale, "team")}
-        </h1>
-        <p className="text-sm text-muted-foreground">{t(locale, "twoFaTeamGate")}</p>
-        <TwoFactorChallenge factorId={verifiedTotp.id} />
-      </div>
-    );
-  }
+  // ВТОРОГО ФАКТОРА ЗДЕСЬ БОЛЬШЕ НЕТ (решение владельца 20.09). Раньше раздел
+  // не открывался до ввода кода; теперь второй фактор — рекомендация, и её
+  // человек видит напоминанием. Доступ решают только права.
 
   // Команда — на уровне компании (127): человек → его депо. Строка членства
   // для действий берётся из активного депо, если он там есть, иначе первая.
@@ -165,26 +136,9 @@ export default async function TeamSettingsPage() {
         </div>
       )}
 
-      {/* Правила приёма живут здесь, а не в общем списке настроек: это устройство
-          процесса для тех же людей, которым тут раздают права. Заодно экран
-          закрыт 2FA, как и всё остальное в этом разделе. Показываем тому, у
-          кого право на чек-лист есть: иначе ссылка вела бы на редирект. Свой
-          вход у раздела — в общем списке настроек (B4). */}
-      {(isAdmin(session) || hasModuleAccess(session, "onboarding")) && (
-      <Link
-        href="/settings/onboarding"
-        className="mb-4 flex items-center gap-3 rounded-2xl bg-card p-4 text-sm font-medium shadow-sm hover:bg-muted"
-      >
-        <AppIcon name="users" className="size-5 text-muted-foreground" />
-        <span className="min-w-0">
-          {t(locale, "onboardingSettings")}
-          <span className="block text-xs font-normal text-muted-foreground">
-            {t(locale, "onboardingSettingsDesc")}
-          </span>
-        </span>
-        <AppIcon name="chevron" className="ml-auto size-4 shrink-0 -rotate-90 text-muted-foreground" />
-      </Link>
-      )}
+      {/* Правила приёма — в общем списке настроек (/settings → «Приём на
+          работу»), а не здесь: второй вход к тому же экрану из раздела прав
+          читался как отдельная функция, которой нет (решение владельца 20.09). */}
       <div className="space-y-2">
         {profiles.map(({ member, profile }) => {
           const linkedEmployee = employeeByUserId.get(member.user_id);

@@ -1,19 +1,127 @@
-// Список инструктажей (§ 7.1 спека). Первый экран отвечает на один вопрос:
-// что осталось разобрать. Поэтому долги — сверху, до таблицы.
+// Обзор раздела «Инструктажи» (§ 3.1 спека библиотеки). Экран отвечает на три
+// вопроса подряд, в этом порядке: что горит (долги) → кто чем не закрыт (карта
+// покрытия) → что нажать (две кнопки и тихая ссылка на библиотеку). Список
+// ведомостей — последним: он про прошлое, а человек приходит сюда за будущим.
+import { Fragment } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
-import { todayIn } from "@/lib/i18n/datetime";
+import { readAll } from "@/lib/supabase/paged";
+import { todayIn, formatDate } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { getCoverage, listBriefings, type BriefingListRow } from "@/lib/briefings/query";
+import {
+  coverageMap,
+  COVERAGE_BUCKET_ORDER,
+  type CoverageBucket,
+  type CoverageCell,
+  type CoverageRowOut,
+} from "@/lib/briefings/coverage";
+import { MANDATORY_CATEGORIES } from "@/lib/briefings/presets";
 import { BRIEFING_CATEGORY_KEY as CATEGORY_KEY, BRIEFING_STATUS_KEY as STATUS_KEY } from "@/lib/briefings/labels";
+
+/** Короткие имена колонок карты покрытия — полные названия тем не влезают. */
+const COLUMN_KEY: Partial<Record<string, string>> = {
+  gesamtunterweisung: "briefingColGesamt",
+  datenschutz: "briefingColDatenschutz",
+  gleichbehandlung: "briefingColAgg",
+  ausweispflicht: "briefingColAusweis",
+};
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import type { JobRole } from "@/types/database";
 
+/** Даты в карте — днями без времени, поэтому формат считается в UTC. */
+const DAY_TZ = "UTC";
+
+const BUCKET_KEY: Record<CoverageBucket, string> = {
+  driver: "briefingCoverageGroupDriver",
+  workshop: "briefingCoverageGroupWorkshop",
+  office: "briefingCoverageGroupOffice",
+};
+
+/** Подпись состояния клетки — теми же словами, что и в карточке сотрудника. */
+const CELL_LABEL_KEY: Record<CoverageCell["status"], string> = {
+  ok: "briefingCoverageOk",
+  due_soon: "empBriefingDueSoon",
+  overdue: "empBriefingOverdue",
+  never: "empBriefingNotDone",
+};
+
+// Цвета — общие для всего приложения: красный «надо сейчас», жёлтый «скоро»,
+// зелёный «закрыто». «Никогда» красное наравне с просроченным: § 12 ArbSchG
+// требует инструктаж ДО начала работы, отсрочки у него нет.
+const CELL_TONE: Record<CoverageCell["status"], string> = {
+  ok: "bg-success/15 text-success",
+  due_soon: "bg-warning/15 text-warning",
+  overdue: "bg-danger/15 text-danger",
+  never: "bg-danger/15 text-danger",
+};
+
 function rolesLine(roles: JobRole[], locale: Locale): string {
   return roles.map((r) => t(locale, JOB_ROLE_KEY[r])).join(" · ");
+}
+
+/**
+ * Ссылка клетки: годовую тему проводят общей ведомостью, разовые три
+ * оформляются приёмным потоком в карточке человека — это разные экраны, и
+ * отправить «защиту данных» в общую форму значило бы завести ведомость, которую
+ * потом придётся аннулировать.
+ */
+function cellHref(cell: CoverageCell, employeeId: string): string {
+  return cell.action === "run"
+    ? `/compliance-management/briefings/new?category=${cell.category}&employee=${employeeId}`
+    : `/employees/${employeeId}?add=briefing`;
+}
+
+function CellBody({ cell, locale }: { cell: CoverageCell; locale: Locale }) {
+  // Вторая строка — то, что человек на самом деле спрашивает у клетки: у
+  // годовой темы «до какого числа действует», у разовой — «когда подписал».
+  const day = cell.nextDueOn ?? cell.lastOn;
+  return (
+    <>
+      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${CELL_TONE[cell.status]}`}>
+        {t(locale, CELL_LABEL_KEY[cell.status])}
+      </span>
+      {day && (
+        <span className="mt-0.5 block text-[11px] tabular-nums text-muted-foreground">
+          {formatDate(day, DAY_TZ, locale)}
+        </span>
+      )}
+    </>
+  );
+}
+
+function Cell({
+  cell,
+  employeeId,
+  locale,
+  canEdit,
+}: {
+  cell: CoverageCell;
+  employeeId: string;
+  locale: Locale;
+  canEdit: boolean;
+}) {
+  // Без права на изменение клетка остаётся видимой, но не кликается: обещать
+  // кнопку, которая откажет, хуже, чем её не показывать.
+  if (!canEdit || cell.status === "ok") {
+    return (
+      <span className="block">
+        <CellBody cell={cell} locale={locale} />
+      </span>
+    );
+  }
+  return (
+    <Link
+      href={cellHref(cell, employeeId)}
+      className="block rounded-lg outline-offset-2"
+      title={t(locale, cell.action === "run" ? "briefingCoverageRun" : "briefingCoverageHireCell")}
+    >
+      <CellBody cell={cell} locale={locale} />
+    </Link>
+  );
 }
 
 function BriefingRow({ row, locale }: { row: BriefingListRow; locale: Locale }) {
@@ -60,13 +168,25 @@ export default async function BriefingsPage() {
   const orgId = session.organization.id;
   const today = todayIn(session.organization.timezone);
 
-  // Две независимые выборки — одной волной, не ступенями.
-  const [rows, coverage] = await Promise.all([
+  // Три независимые выборки — одной волной, не ступенями. Имена читаются
+  // отдельно: `getCoverage` отдаёт штат в форме правил (без ФИО), а карте нужно
+  // показать человека, а не uuid.
+  const [rows, coverage, names] = await Promise.all([
     listBriefings(supabase, orgId),
     getCoverage(supabase, orgId, today),
+    readAll<{ id: string; full_name: string }>((a, b) =>
+      supabase.from("employees").select("id, full_name").eq("organization_id", orgId).order("id").range(a, b),
+    ),
   ]);
+  if (names.error) console.error("BriefingsPage: имена сотрудников не прочитаны", names.error.message);
+  const nameOf = new Map(names.data.map((e) => [e.id, e.full_name]));
 
   const { never, overdue, dueSoon, uncoveredRoles } = coverage.gaps;
+  const map = coverageMap(coverage.employees, coverage.rows, today);
+  const groups = COVERAGE_BUCKET_ORDER.map(
+    (bucket) => [bucket, map.rows.filter((r) => r.bucket === bucket)] as const,
+  ).filter(([, list]) => list.length > 0);
+
   // Приёмных ведомостей по четыре на каждого новичка: при тридцати приёмах за
   // год их сто двадцать против десятка настоящих годовых. В общем списке они
   // похоронили бы именно то, что спрашивает проверка, поэтому стоят отдельной
@@ -76,19 +196,11 @@ export default async function BriefingsPage() {
   const hasDebts =
     never.length > 0 || overdue.length > 0 || dueSoon.length > 0 || uncoveredRoles.length > 0;
 
+  const nameFor = (row: CoverageRowOut) => nameOf.get(row.employeeId) ?? "—";
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t(locale, "toolsAnnualTraining")}</h1>
-        {canEdit && (
-          <Link
-            href="/compliance-management/briefings/new"
-            className="shrink-0 rounded-xl bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground"
-          >
-            {t(locale, "briefingsNew")}
-          </Link>
-        )}
-      </div>
+      <h1 className="text-xl font-semibold">{t(locale, "briefingsSection")}</h1>
 
       {hasDebts && (
         <section className="space-y-1 rounded-2xl border border-border bg-card p-4 shadow-sm">
@@ -120,6 +232,130 @@ export default async function BriefingsPage() {
           )}
         </section>
       )}
+
+      {/* Карта покрытия: строки — работающие сотрудники по группам должностей,
+          колонки — четыре обязательные темы. На телефоне таблица из пяти колонок
+          нечитаема, поэтому там те же данные идут карточками. */}
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {t(locale, "briefingCoverageTitle")}
+        </p>
+
+        {map.rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t(locale, "briefingCoverageEmpty")}</p>
+        ) : (
+          <>
+            <div className="hidden overflow-x-auto sm:block">
+              {/* Оболочка приложения шириной max-w-lg — таблица из пяти колонок в
+                  неё впритык не входит, поэтому она в своём `overflow-x-auto`
+                  (так же сделана таблица штрафов по водителям). Ширину держим
+                  минимально возможной, чтобы прокрутка была в пару десятков
+                  пикселей, а не в полтаблицы. */}
+              <table className="w-full min-w-[520px] text-sm">
+                <thead className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                  <tr>
+                    <th className="p-2 font-medium">{t(locale, "employees")}</th>
+                    {MANDATORY_CATEGORIES.map((category) => (
+                      <th key={category} className="p-2 font-medium">
+                        {/* Короткие имена колонок: полное название годовой темы —
+                            шесть строк, и четвёртая колонка уезжала за край. */}
+                        {t(locale, COLUMN_KEY[category] ?? CATEGORY_KEY[category])}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {groups.map(([bucket, list]) => (
+                    <Fragment key={bucket}>
+                      <tr className="border-t border-border bg-muted/40">
+                        <td colSpan={MANDATORY_CATEGORIES.length + 1} className="p-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+                          {t(locale, BUCKET_KEY[bucket])}
+                        </td>
+                      </tr>
+                      {list.map((row) => (
+                        <tr key={row.employeeId} className="border-t border-border align-top">
+                          <td className="p-2">
+                            <Link href={`/employees/${row.employeeId}`} className="font-medium">
+                              {nameFor(row)}
+                            </Link>
+                            <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                              {t(locale, JOB_ROLE_KEY[row.jobRole])}
+                            </span>
+                          </td>
+                          {row.cells.map((cell) => (
+                            <td key={cell.category} className="p-2">
+                              <Cell cell={cell} employeeId={row.employeeId} locale={locale} canEdit={canEdit} />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-3 sm:hidden">
+              {groups.map(([bucket, list]) => (
+                <div key={bucket} className="space-y-2">
+                  <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                    {t(locale, BUCKET_KEY[bucket])}
+                  </p>
+                  {list.map((row) => (
+                    <div key={row.employeeId} className="rounded-xl border border-border p-3">
+                      <Link href={`/employees/${row.employeeId}`} className="block font-medium">
+                        {nameFor(row)}
+                      </Link>
+                      <p className="text-[11px] text-muted-foreground">{t(locale, JOB_ROLE_KEY[row.jobRole])}</p>
+                      <div className="mt-2 space-y-1.5">
+                        {row.cells.map((cell) => (
+                          <div key={cell.category} className="flex items-start justify-between gap-2">
+                            <span className="min-w-0 text-xs text-muted-foreground">
+                              {t(locale, CATEGORY_KEY[cell.category])}
+                            </span>
+                            <span className="shrink-0 text-right">
+                              <Cell cell={cell} employeeId={row.employeeId} locale={locale} canEdit={canEdit} />
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* Два действия и тихая третья ссылка — ровно то, что человек может
+          сделать дальше. Приём на работу начинается в карточке человека (там
+          подставляется его язык и должность), поэтому кнопка ведёт в список
+          сотрудников и говорит об этом прямо, а не молча уводит не туда. */}
+      {canEdit && (
+        <section className="space-y-2">
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/compliance-management/briefings/new"
+              className="rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground"
+            >
+              {t(locale, "briefingCoverageRunMain")}
+            </Link>
+            <Link href="/employees" className="rounded-xl border border-border px-3 py-2 text-sm font-medium">
+              {t(locale, "briefingCoverageHireMain")}
+            </Link>
+          </div>
+          <p className="text-xs text-muted-foreground">{t(locale, "briefingCoverageHireHint")}</p>
+        </section>
+      )}
+      {/* Библиотека открыта праву на просмотр (спек § 6): смотреть и скачивать
+          бланки может и тот, кто инструктажи не заводит. */}
+      <Link
+        href="/compliance-management/briefings/library"
+        className="inline-block text-sm text-muted-foreground underline"
+      >
+        {t(locale, "briefingLibraryLink")}
+      </Link>
 
       {rows.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">

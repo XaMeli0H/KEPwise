@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-20T15:42:44.811Z",
+  "generatedAt": "2026-09-20T21:53:45.535Z",
   "routes": [
     {
       "route": "/cards",
@@ -125,6 +125,15 @@
       "redirects": true
     },
     {
+      "route": "/compliance-management/briefings/library",
+      "file": "src/app/(app)/compliance-management/briefings/library/page.tsx",
+      "params": [],
+      "modules": [
+        "compliance"
+      ],
+      "redirects": true
+    },
+    {
       "route": "/compliance-management/briefings/new",
       "file": "src/app/(app)/compliance-management/briefings/new/page.tsx",
       "params": [],
@@ -164,8 +173,7 @@
       ],
       "modules": [
         "fleet",
-        "hr",
-        "scheduling"
+        "hr"
       ],
       "redirects": true
     },
@@ -181,6 +189,7 @@
         "hr",
         "fleet",
         "compliance",
+        "incidents",
         "scheduling",
         "depots"
       ],
@@ -221,6 +230,7 @@
       "modules": [
         "fleet",
         "maintenance",
+        "incidents",
         "insurance"
       ],
       "redirects": true
@@ -231,7 +241,8 @@
       "params": [],
       "modules": [
         "inspection",
-        "fleet"
+        "fleet",
+        "incidents"
       ],
       "redirects": true
     },
@@ -408,6 +419,85 @@
       "redirects": true
     },
     {
+      "route": "/incidents",
+      "file": "src/app/(app)/incidents/page.tsx",
+      "params": [],
+      "modules": [
+        "incidents"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/incidents/accidents",
+      "file": "src/app/(app)/incidents/accidents/page.tsx",
+      "params": [],
+      "modules": [
+        "incidents"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/incidents/accidents/[id]",
+      "file": "src/app/(app)/incidents/accidents/[id]/page.tsx",
+      "params": [
+        "step"
+      ],
+      "modules": [
+        "incidents",
+        "inspection",
+        "fleet",
+        "insurance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/incidents/accidents/new",
+      "file": "src/app/(app)/incidents/accidents/new/page.tsx",
+      "params": [],
+      "modules": [
+        "incidents"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/incidents/fines",
+      "file": "src/app/(app)/incidents/fines/page.tsx",
+      "params": [],
+      "modules": [
+        "incidents"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/incidents/fines/[id]",
+      "file": "src/app/(app)/incidents/fines/[id]/page.tsx",
+      "params": [
+        "scanNotSaved"
+      ],
+      "modules": [
+        "incidents"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/incidents/fines/by-driver",
+      "file": "src/app/(app)/incidents/fines/by-driver/page.tsx",
+      "params": [],
+      "modules": [
+        "incidents"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/incidents/fines/new",
+      "file": "src/app/(app)/incidents/fines/new/page.tsx",
+      "params": [],
+      "modules": [
+        "incidents"
+      ],
+      "redirects": true
+    },
+    {
       "route": "/inspection",
       "file": "src/app/(app)/inspection/page.tsx",
       "params": [
@@ -576,6 +666,13 @@
       "redirects": true
     },
     {
+      "route": "/reports/employee",
+      "file": "src/app/(app)/reports/employee/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
       "route": "/reports/fuel",
       "file": "src/app/(app)/reports/fuel/page.tsx",
       "params": [],
@@ -652,8 +749,7 @@
       "file": "src/app/(app)/settings/team/page.tsx",
       "params": [],
       "modules": [
-        "team",
-        "onboarding"
+        "team"
       ],
       "redirects": true
     },
@@ -676,7 +772,8 @@
         "scheduling",
         "fuel",
         "compliance",
-        "insurance"
+        "insurance",
+        "incidents"
       ],
       "redirects": true
     },
@@ -854,6 +951,19 @@
         "insert"
       ],
       "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "addFineFile",
+      "file": "fines.ts",
+      "tables": [
+        "fines",
+        "fine_files"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireIncidentsEdit",
       "helper": false
     },
     {
@@ -1165,6 +1275,26 @@
       "helper": false
     },
     {
+      "name": "briefingTemplateDownloadUrl",
+      "file": "briefing-templates.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireLibraryRead",
+      "helper": false
+    },
+    {
+      "name": "buildUnfallbericht",
+      "file": "accidents.ts",
+      "tables": [
+        "accidents"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
       "name": "cancelScheduledDismissal",
       "file": "personnel.ts",
       "tables": [
@@ -1302,6 +1432,18 @@
       "helper": false
     },
     {
+      "name": "createAccident",
+      "file": "accidents.ts",
+      "tables": [
+        "accidents"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
       "name": "createBodyRepair",
       "file": "vehicle-inspection-actions.ts",
       "tables": [
@@ -1364,6 +1506,18 @@
       "helper": false
     },
     {
+      "name": "createFine",
+      "file": "fines.ts",
+      "tables": [
+        "fines"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
       "name": "createHiringBriefings",
       "file": "briefings.ts",
       "tables": [
@@ -1400,8 +1554,7 @@
         "platform_access_log"
       ],
       "ops": [
-        "insert",
-        "delete"
+        "insert"
       ],
       "guard": "requirePlatform",
       "helper": false
@@ -1487,7 +1640,9 @@
         "employee_documents",
         "employee_ausweis_notices",
         "vehicle_handovers",
-        "vehicle_assignments"
+        "vehicle_assignments",
+        "fines",
+        "accidents"
       ],
       "ops": [
         "update",
@@ -1506,6 +1661,30 @@
         "delete"
       ],
       "guard": "requirePersonnelAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteFine",
+      "file": "fines.ts",
+      "tables": [
+        "fines"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "deleteFineFile",
+      "file": "fines.ts",
+      "tables": [
+        "fine_files"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireIncidentsEdit",
       "helper": false
     },
     {
@@ -1627,8 +1806,7 @@
         "platform_access_log"
       ],
       "ops": [
-        "insert",
-        "delete"
+        "insert"
       ],
       "guard": "requirePlatform",
       "helper": false
@@ -1977,6 +2155,19 @@
       "helper": false
     },
     {
+      "name": "linkDamageAct",
+      "file": "accidents.ts",
+      "tables": [
+        "vehicle_damage_inspections",
+        "accident_damage_inspections"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
       "name": "linkEmployeeAccount",
       "file": "team.ts",
       "tables": [
@@ -1995,6 +2186,16 @@
       "tables": [],
       "ops": [],
       "guard": "requireBriefingRead",
+      "helper": false
+    },
+    {
+      "name": "listBriefingTemplates",
+      "file": "platform.ts",
+      "tables": [
+        "briefing_templates"
+      ],
+      "ops": [],
+      "guard": "requirePlatform",
       "helper": false
     },
     {
@@ -2593,6 +2794,46 @@
       "helper": false
     },
     {
+      "name": "setAccidentDates",
+      "file": "accidents.ts",
+      "tables": [
+        "accidents"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "setAccidentDriver",
+      "file": "accidents.ts",
+      "tables": [
+        "accidents"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "setAccidentFault",
+      "file": "accidents.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "setAccidentInsurance",
+      "file": "accidents.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
       "name": "setActiveOrg",
       "file": "platform.ts",
       "tables": [
@@ -2705,6 +2946,42 @@
       "helper": false
     },
     {
+      "name": "setFineCharge",
+      "file": "fines.ts",
+      "tables": [
+        "fines"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "setFineDriver",
+      "file": "fines.ts",
+      "tables": [
+        "fines"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "setFineStatusDate",
+      "file": "fines.ts",
+      "tables": [
+        "fines"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
       "name": "setInitialPassword",
       "file": "auth.ts",
       "tables": [],
@@ -2756,6 +3033,14 @@
       ],
       "ops": [],
       "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "setNoOwnDamage",
+      "file": "accidents.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireIncidentsEdit",
       "helper": false
     },
     {
@@ -3079,6 +3364,18 @@
       "helper": false
     },
     {
+      "name": "signAccident",
+      "file": "accidents.ts",
+      "tables": [
+        "accident_signatures"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
       "name": "signIn",
       "file": "auth.ts",
       "tables": [
@@ -3172,6 +3469,30 @@
       "helper": false
     },
     {
+      "name": "suggestAccidentDriver",
+      "file": "accidents.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireIncidentsRead",
+      "helper": false
+    },
+    {
+      "name": "suggestAccidentInsurer",
+      "file": "accidents.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireIncidentsRead",
+      "helper": false
+    },
+    {
+      "name": "suggestFineDriver",
+      "file": "fines.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireIncidentsRead",
+      "helper": false
+    },
+    {
       "name": "switchDepot",
       "file": "depots.ts",
       "tables": [],
@@ -3202,6 +3523,18 @@
       "helper": false
     },
     {
+      "name": "unlinkDamageAct",
+      "file": "accidents.ts",
+      "tables": [
+        "accident_damage_inspections"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
       "name": "unlinkEmployeeAccess",
       "file": "team.ts",
       "tables": [
@@ -3212,6 +3545,62 @@
         "update"
       ],
       "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "unvoidAccident",
+      "file": "accidents.ts",
+      "tables": [
+        "accidents"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "unvoidFine",
+      "file": "fines.ts",
+      "tables": [
+        "fines"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "updateAccidentCircumstances",
+      "file": "accidents.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "updateAccidentParty",
+      "file": "accidents.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "updateAccidentPlace",
+      "file": "accidents.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "updateAccidentWitnesses",
+      "file": "accidents.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireIncidentsEdit",
       "helper": false
     },
     {
@@ -3272,6 +3661,18 @@
         "update"
       ],
       "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "updateFine",
+      "file": "fines.ts",
+      "tables": [
+        "fines"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireIncidentsEdit",
       "helper": false
     },
     {
@@ -3371,6 +3772,30 @@
       "helper": false
     },
     {
+      "name": "voidAccident",
+      "file": "accidents.ts",
+      "tables": [
+        "accidents"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "voidFine",
+      "file": "fines.ts",
+      "tables": [
+        "fines"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
       "name": "voidOdometerEntry",
       "file": "fuel-odometer.ts",
       "tables": [
@@ -3410,6 +3835,21 @@
   ],
   "tables": [
     {
+      "name": "accident_damage_inspections",
+      "migration": "20260920170000_164_incidents_accidents.sql",
+      "rls": true
+    },
+    {
+      "name": "accident_signatures",
+      "migration": "20260920170000_164_incidents_accidents.sql",
+      "rls": true
+    },
+    {
+      "name": "accidents",
+      "migration": "20260920170000_164_incidents_accidents.sql",
+      "rls": true
+    },
+    {
       "name": "ai_feedback",
       "migration": "20260705210000_054_ai_feedback.sql",
       "rls": true
@@ -3432,6 +3872,11 @@
     {
       "name": "audit_log",
       "migration": "20260614120000_007_audit_log.sql",
+      "rls": true
+    },
+    {
+      "name": "briefing_templates",
+      "migration": "20260920190000_166_briefing_template_library.sql",
       "rls": true
     },
     {
@@ -3472,6 +3917,16 @@
     {
       "name": "feedback_messages",
       "migration": "20260628190000_039_feedback.sql",
+      "rls": true
+    },
+    {
+      "name": "fine_files",
+      "migration": "20260920150000_162_incidents_fines.sql",
+      "rls": true
+    },
+    {
+      "name": "fines",
+      "migration": "20260920150000_162_incidents_fines.sql",
       "rls": true
     },
     {
@@ -4092,6 +4547,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/briefings/coverage.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/briefings/export-server.ts",
       "tested": true
     },
@@ -4121,6 +4580,14 @@
     },
     {
       "file": "src/lib/briefings/rules.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/briefings/template-copy-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/briefings/template-library.ts",
       "tested": true
     },
     {
@@ -4580,6 +5047,58 @@
       "tested": true
     },
     {
+      "file": "src/lib/incidents/accident-deadlines.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/incidents/accident-labels.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/incidents/accident-signatures.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/incidents/accident-status.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/incidents/by-driver.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/incidents/fine-deadlines.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/incidents/fine-labels.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/incidents/fine-status.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/incidents/form-input.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/incidents/insurer.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/incidents/lookup-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/incidents/period.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/incidents/suggest.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/inspection/calc.ts",
       "tested": true
     },
@@ -4684,6 +5203,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/personnel/employee-history.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/personnel/ids.ts",
       "tested": true
     },
@@ -4764,6 +5287,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/reminders/accidents-block.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/reminders/birthday.ts",
       "tested": true
     },
@@ -4772,7 +5299,15 @@
       "tested": true
     },
     {
+      "file": "src/lib/reminders/detail.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/reminders/dismiss.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reminders/fines-block.ts",
       "tested": true
     },
     {
@@ -4820,6 +5355,90 @@
       "tested": false
     },
     {
+      "file": "src/lib/reports/employee/build-absences.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/build-accidents.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/build-briefings.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/build-documents.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/build-fines.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/build-handovers.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/build-summary.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/build-timeline.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/build.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/employee/collect-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/context.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/data.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/dossier-query.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/employee/employees-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/export-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/file-name.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/employee/fixtures.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/labels.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/employee/params.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/employee/rights.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/employee/vehicle-label.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/reports/export-db-server.ts",
       "tested": true
     },
@@ -4858,6 +5477,14 @@
     {
       "file": "src/lib/reports/render/xlsx.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/reports/unfallbericht/build-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/unfallbericht/file-name.ts",
+      "tested": true
     },
     {
       "file": "src/lib/reports/vehicle/attachments-server.ts",
@@ -5167,6 +5794,7 @@
       "src/lib/billing/vehicle-days-server.ts",
       "src/lib/briefings/labels.ts",
       "src/lib/briefings/material-upload.ts",
+      "src/lib/briefings/template-copy-server.ts",
       "src/lib/cards/labels.ts",
       "src/lib/cards/pins.ts",
       "src/lib/cards/query.ts",
@@ -5206,6 +5834,10 @@
       "src/lib/import/logo.ts",
       "src/lib/import/retention-server.ts",
       "src/lib/import/schema.ts",
+      "src/lib/incidents/accident-labels.ts",
+      "src/lib/incidents/fine-labels.ts",
+      "src/lib/incidents/form-input.ts",
+      "src/lib/incidents/lookup-server.ts",
       "src/lib/inspection/query.ts",
       "src/lib/landing/copy.ts",
       "src/lib/landing/shots-version.ts",
@@ -5230,9 +5862,26 @@
       "src/lib/report/sketch-svg.ts",
       "src/lib/reports/audit-server.ts",
       "src/lib/reports/document.ts",
+      "src/lib/reports/employee/build-absences.ts",
+      "src/lib/reports/employee/build-accidents.ts",
+      "src/lib/reports/employee/build-briefings.ts",
+      "src/lib/reports/employee/build-documents.ts",
+      "src/lib/reports/employee/build-fines.ts",
+      "src/lib/reports/employee/build-handovers.ts",
+      "src/lib/reports/employee/build-summary.ts",
+      "src/lib/reports/employee/build-timeline.ts",
+      "src/lib/reports/employee/collect-server.ts",
+      "src/lib/reports/employee/context.ts",
+      "src/lib/reports/employee/data.ts",
+      "src/lib/reports/employee/employees-server.ts",
+      "src/lib/reports/employee/export-server.ts",
+      "src/lib/reports/employee/fixtures.ts",
+      "src/lib/reports/employee/labels.ts",
+      "src/lib/reports/employee/vehicle-label.ts",
       "src/lib/reports/render/fonts.ts",
       "src/lib/reports/render/text-paths.ts",
       "src/lib/reports/render/xlsx.ts",
+      "src/lib/reports/unfallbericht/build-server.ts",
       "src/lib/reports/vehicle/build-checks.ts",
       "src/lib/reports/vehicle/build-damage.ts",
       "src/lib/reports/vehicle/build-documents.ts",
@@ -5275,6 +5924,7 @@
       "src/lib/workshop/service-point-server.ts"
     ],
     "tablesWithoutUndo": [
+      "accident_signatures",
       "ai_feedback",
       "coupons",
       "feedback_messages",
@@ -5284,6 +5934,7 @@
       "imports",
       "ma_subcontractors",
       "notifications",
+      "organization_members",
       "platform_access_requests",
       "platform_support_sessions",
       "profiles",

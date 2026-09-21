@@ -22,18 +22,34 @@ import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { readAll } from "@/lib/supabase/paged";
 import { getEmployeeBriefings, getLastClosedTexts, type EmployeeBriefingRow } from "@/lib/briefings/query";
 import { EmployeeBriefingsSection } from "@/components/personnel/employee-briefings-section";
-import { HiringBriefingForm, type HiringTopicOption } from "@/components/briefings/hiring-briefing-form";
+import {
+  HiringBriefingForm,
+  type HiringTopicOption,
+  type HiringVariantOption,
+} from "@/components/briefings/hiring-briefing-form";
+import { listTemplates } from "@/lib/briefings/template-copy-server";
+import {
+  LIBRARY_TOPICS,
+  templateLocaleFor,
+  toBrowserRow,
+  variantForJobRole,
+  type TemplateRegistryRow,
+} from "@/lib/briefings/template-library";
 import { BRIEFING_PRESETS } from "@/lib/briefings/presets";
 import { DocumentsSection } from "@/components/personnel/documents-section";
 import { CopyValue } from "@/components/ui/copy-value";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
-import { AbsenceHistorySection } from "@/components/personnel/absence-history-section";
 import { MoveToLocation } from "@/components/locations/move-to-location";
-import { HandoverHistorySection } from "@/components/fleet/handover-history-section";
 import { getHandoverHistory } from "@/lib/fleet/handover-history";
 import { absenceHistory } from "@/lib/personnel/absence-history";
+import {
+  employeeHistory,
+  type EmployeeHistoryAccident,
+  type EmployeeHistoryFine,
+} from "@/lib/personnel/employee-history";
+import { EmployeeHistorySection } from "@/components/personnel/employee-history-section";
 import { EmployeeActionsMenu } from "@/components/personnel/employee-actions-menu";
 import { EmployeeDataActions } from "@/components/personnel/employee-data-actions";
 import { EmployeeDismissal } from "@/components/personnel/employee-dismissal";
@@ -46,6 +62,7 @@ import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
 import { formatLicenceCategories } from "@/lib/personnel/licence";
 import { TERMINATION_KEY } from "@/lib/personnel/termination";
 import { formatDate, formatDateTime, todayIn } from "@/lib/i18n/datetime";
+import { monthsBack } from "@/lib/incidents/period";
 import { authorNames } from "@/lib/auth/authors";
 import { parseMark } from "@/lib/personnel/onboarding-marks";
 import { formatIban, formatSvNumber, formatTaxId, parsePersonalIds } from "@/lib/personnel/ids";
@@ -75,6 +92,23 @@ const EMPLOYMENT_KEY: Record<EmploymentType, string> = {
   managing_director: "managingDirectorType",
   unknown: "unknownType",
 };
+
+/**
+ * Строка ДТП для ленты истории. Номер машины приезжает вложением по внешнему
+ * ключу — так он есть и у архивной машины, которой нет в списке живых.
+ */
+type AccidentHistoryRow = Omit<EmployeeHistoryAccident, "vehicleLabel"> & {
+  // PostgREST типизирует вложение как массив, хотя по внешнему ключу приезжает
+  // объект — разбираем обе формы, как в сборщике досье.
+  vehicle: { plate_number: string | null }[] | null;
+};
+
+/** Номер машины из вложения; `null` — машины не видно (право автопарка своё). */
+function accidentPlate(row: AccidentHistoryRow): string | null {
+  const v = row.vehicle as unknown;
+  const one = Array.isArray(v) ? v[0] : v;
+  return ((one as { plate_number?: string | null } | null)?.plate_number ?? null) || null;
+}
 
 /** Маршрут водителя (159): подписи те же, что в шаблоне импорта. */
 const ROUTE_KEY: Record<"via_depot" | "direct_home", string> = {
@@ -108,6 +142,10 @@ export default async function EmployeeDetailPage({
   // Перемещение между локациями (132): владелец/админ компании, локаций больше одной.
   // Под read-only подпиской переезд закрыт, как и любая запись (панель по ?move=1 тоже).
   const canMove = isAdmin(session) && canWrite(session) && session.depots.length > 1;
+  // Штрафы человека видит только право «ДТП и штрафы» — даже кадровик с полным
+  // `hr` без него строки не читает (RLS), и счётчик показал бы ноль у водителя с
+  // тремя штрафами. Поэтому строки нет вовсе, а не строка с нулём (спек § 6).
+  const canSeeIncidents = isAdmin(session) || hasModuleAccess(session, "incidents");
   // § 2a — HR/compliance-артефакт: fleet-редактор без hr журнал не видит (RLS)
   // и фиксировать вручение не может — секцию ему не показываем вовсе.
   // sick_leaves: RLS пишет только hr|scheduling (fleet видит, кто на больничном,
@@ -141,10 +179,12 @@ export default async function EmployeeDetailPage({
     briefingRows,
     briefingTexts,
     instructorNameRows,
+    briefingTemplates,
     handovers,
     { data: orgVehicles },
     { data: orgTours },
-    { data: aal },
+    { data: fineRows },
+    { data: accidentRows },
   ] =
     await Promise.all([
       supabase.from("employees").select("*").eq("id", id).eq("organization_id", orgId).single(),
@@ -192,6 +232,11 @@ export default async function EmployeeDetailPage({
               .range(a, b),
           )
         : Promise.resolve({ data: [] as { full_name: string }[], error: null }),
+      // Реестр редакций из библиотеки — только на экране приёма: там материал
+      // подставляется сам, а карточке без этого экрана он ни к чему.
+      showAddBriefing
+        ? listTemplates(supabase)
+        : Promise.resolve([] as TemplateRegistryRow[]),
       // История передач: и то, что человек получал, и то, что сдавал.
       getHandoverHistory(orgId, { employeeId: id }),
       supabase
@@ -207,18 +252,58 @@ export default async function EmployeeDetailPage({
         .eq("organization_id", orgId)
         .eq("is_active", true)
         .order("tour_number"),
-      // Действия из team.ts требуют aal2 и КИДАЮТ, а не возвращают отказ. Без
-      // этой проверки админ без аутентификатора нажимал «Создать аккаунт» и
-      // получал английский экран ошибки вместо экрана настройки 2FA (B-4).
-      canManageAccess
-        ? supabase.auth.mfa.getAuthenticatorAssuranceLevel()
-        : Promise.resolve({ data: null }),
+      // Штрафы за скользящие 12 месяцев — строками для общей ленты истории.
+      // Ошибочные (`voided_at`) из запроса больше НЕ отсекаем: в ленте они
+      // остаются как след («штраф был, оказался ошибкой»), но помечены — счётом
+      // водителя они по-прежнему не являются, счёт живёт в разделе штрафов.
+      // Начало окна — день, посчитанный в поясе фирмы; отсечка идёт по 00:00 UTC
+      // этого дня, то есть захватывает лишний час-два берлинской ночи — для
+      // скользящего окна в год это незаметно, а суток экран не теряет.
+      canSeeIncidents
+        ? readAll<EmployeeHistoryFine>((a, b) =>
+            supabase
+              .from("fines")
+              .select("id, occurred_at, kind, amount, case_number, voided_at")
+              .eq("organization_id", orgId)
+              .eq("driver_id", id)
+              .gte("occurred_at", `${monthsBack(todayIn(session.organization!.timezone), 12)}T00:00:00Z`)
+              .order("occurred_at", { ascending: false })
+              .order("id")
+              .range(a, b),
+          )
+        : Promise.resolve({ data: [] as EmployeeHistoryFine[], error: null }),
+      // ДТП за то же скользящее окно и по тому же праву, что штрафы: до 20.09
+      // лента показывала штрафы и молчала о ДТП, и карточка водителя, разбившего
+      // машину, выглядела чище карточки того, кто переплатил за парковку.
+      // Ошибочные (`voided_at`) остаются как след — они помечены статусом.
+      canSeeIncidents
+        ? readAll<AccidentHistoryRow>((a, b) =>
+            supabase
+              .from("accidents")
+              // Машина — вложением, а не поиском по списку живых: разбитый
+              // фургон нередко уезжает в архив, а строка ленты обязана назвать
+              // номер и тогда.
+              .select(
+                "id, occurred_at, fault, insurer_reported_on, settled_on, report_path, voided_at, vehicle:vehicles(plate_number)",
+              )
+              .eq("organization_id", orgId)
+              .eq("driver_id", id)
+              .gte("occurred_at", `${monthsBack(todayIn(session.organization!.timezone), 12)}T00:00:00Z`)
+              .order("occurred_at", { ascending: false })
+              .order("id")
+              .range(a, b),
+          )
+        : Promise.resolve({ data: [] as AccidentHistoryRow[], error: null }),
     ]);
 
   if (!employee) notFound();
 
   const e = employee as Employee;
-  const accessAal2 = !canManageAccess || aal?.currentLevel === "aal2";
+  // Штрафы без права «ДТП и штрафы» не спрашивались вовсе — здесь пустой
+  // массив, и в ленте этих строк просто нет. Это «не видно», а не «ноль».
+  const fineList = (fineRows as EmployeeHistoryFine[] | null) ?? [];
+  const accidentList = (accidentRows as AccidentHistoryRow[] | null) ?? [];
+
 
   type MemberRow = {
     id: string;
@@ -231,7 +316,8 @@ export default async function EmployeeDetailPage({
   const docFilePaths = ((documents as EmployeeDocument[] | null) ?? [])
     .map((d) => d.file_path)
     .filter((p): p is string => Boolean(p));
-  const [photoUrl, docFileUrls, membersRes, linkedRes, authUsers, markAuthors] = await Promise.all([
+  const [photoUrl, docFileUrls, membersRes, linkedRes, authUsers, employeeProfileRes, markAuthors] =
+    await Promise.all([
     e.photo_path ? getSignedUrl(STORAGE_BUCKETS.documents, e.photo_path).catch(() => null) : null,
     // Ссылки «Открыть» у документов с файлом; политика 121: только кадровик.
     docFilePaths.length
@@ -260,6 +346,12 @@ export default async function EmployeeDetailPage({
         return []; // нет service-role ключа — fail-soft
       }
     })(),
+    // Язык САМОГО сотрудника — им подставляется бланк на экране приёма:
+    // подписывает он, а не кадровик. Привязанного аккаунта нет — немецкий
+    // (спек § 3.3), и «Другой язык» рядом это поправит.
+    showAddBriefing && e.user_id
+      ? supabase.from("profiles").select("locale").eq("id", e.user_id).maybeSingle()
+      : Promise.resolve({ data: null }),
     // Кто ставил галочки приёма — имена по auth id (профили коллег читаемы).
     authorNames(
       supabase,
@@ -308,6 +400,32 @@ export default async function EmployeeDetailPage({
     (sickLeaves as SickLeave[] | null) ?? [],
     week,
     holidaySet,
+  );
+  // Одна лента вместо трёх списков (решение владельца 20.09): отсутствия,
+  // штрафы, передачи машин, подписанные инструктажи, документы и вехи
+  // трудовых отношений. Подробности — в отчёте по сотруднику; карточка
+  // показывает пять свежих и кнопку «Показать все».
+  const history = employeeHistory(
+    {
+      absences,
+      fines: fineList,
+      accidents: accidentList.map((a) => ({
+        ...a,
+        vehicleLabel: accidentPlate(a),
+      })),
+      handovers,
+      briefings: briefingRows,
+      documents: (documents as EmployeeDocument[] | null) ?? [],
+      employee: {
+        internship_started_on: e.internship_started_on,
+        employed_since: e.employed_since,
+        employed_until: e.employed_until,
+        termination_type: e.termination_type,
+        archived_at: e.archived_at,
+      },
+    },
+    locale,
+    today,
   );
   const vacationOpts = {
     week,
@@ -652,6 +770,17 @@ export default async function EmployeeDetailPage({
             today={today}
             defaultInstructor={session.profile?.full_name ?? ""}
             instructorNames={instructorNameRows.data.map((r) => r.full_name)}
+            // Путь в бакете в браузер не уезжает: экрану хватает даты редакции,
+            // версии и id — файл открывает сервер после проверки права.
+            templates={briefingTemplates.map(toBrowserRow)}
+            // Язык бланка — сотрудника, а не кадровика: подписывает он.
+            templateLocale={templateLocaleFor(
+              resolveLocale((employeeProfileRes.data as { locale?: string } | null)?.locale),
+            )}
+            defaultVariant={variantForJobRole(e.job_role)}
+            variantOptions={LIBRARY_TOPICS.filter(
+              (x) => x.category === "gesamtunterweisung",
+            ).map<HiringVariantOption>((x) => ({ variant: x.variant, title: t(locale, x.titleKey) }))}
             labels={{
               topics: t(locale, "briefingFormTopics"),
               date: t(locale, "briefingFormDate"),
@@ -660,6 +789,13 @@ export default async function EmployeeDetailPage({
               submit: t(locale, "empBriefingCreateAndSign"),
               topicsRequired: t(locale, "empBriefingTopicsRequired"),
               allDone: t(locale, "empBriefingAllDone"),
+              stand: t(locale, "briefingLibStand"),
+              otherLanguage: t(locale, "briefingLibOtherLanguage"),
+              print: t(locale, "briefingLibPrint"),
+              noTemplate: t(locale, "briefingLibNoTemplateHire"),
+              noEdition: t(locale, "briefingLibNoEdition"),
+              sampleNote: t(locale, "briefingLibSampleNote"),
+              variantLabel: t(locale, "briefingLibVariant"),
             }}
           />
         )}
@@ -956,23 +1092,24 @@ export default async function EmployeeDetailPage({
         </p>
       )}
 
-      {canManageAccess && !accessAal2 && (
-        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
-          {t(locale, "twoFaTeamGate")}{" "}
-          <Link href="/settings/team" className="underline">{t(locale, "team")}</Link>
-        </p>
-      )}
       <EmployeeAccessSection
         employeeId={id}
         employeeName={e.full_name}
         linked={linkedAccount}
         unlinkedMembers={unlinkedMembers}
-        canManage={canManageAccess && accessAal2}
+        canManage={canManageAccess}
       />
 
+      {/* Одна лента вместо «Истории отсутствий», «Передач» и плитки штрафов.
+          Штрафы в ней есть только у того, у кого право «ДТП и штрафы»: без
+          права строк нет вовсе — это «не видно», а не «ноль» (спек § 6). */}
       <div className="mb-4">
-        <AbsenceHistorySection history={absences} locale={locale} week={week} holidays={[...holidaySet]} />
-        <HandoverHistorySection rows={handovers} locale={locale} show="vehicle" />
+        <EmployeeHistorySection
+          events={history}
+          title={t(locale, "empHistory")}
+          showAllLabel={tFormat(locale, "historyShowAll", { count: history.length })}
+          emptyLabel={t(locale, "historyNone")}
+        />
       </div>
 
       <DocumentsSection

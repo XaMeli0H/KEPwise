@@ -45,6 +45,16 @@ declare
   pending_count integer;
 begin
   if tg_op = 'DELETE' then
+    -- Удаление ФИРМЫ целиком (delete_organization_cascade, 164) страж не
+    -- держит: он защищает закрытую ведомость от человека, а не организацию от
+    -- её собственного удаления. organization_id — on delete cascade, и без
+    -- этой строки фирму с первым же закрытым инструктажем удалить было бы
+    -- нельзя (и кнопка «удалить компанию» молча переставала бы работать).
+    -- Флаг ставит только security definer функция: из PostgREST set_config
+    -- недостижим.
+    if current_setting('kepwise.org_delete', true) = 'on' then
+      return old;
+    end if;
     if old.status <> 'draft' then
       raise exception 'briefing_closed_immutable' using errcode = '42501';
     end if;

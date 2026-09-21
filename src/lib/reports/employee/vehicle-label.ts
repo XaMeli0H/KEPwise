@@ -1,0 +1,18 @@
+// Подпись машины и карты в досье сотрудника — одинаковая во всех разделах.
+// Машина, которой в компании уже нет (удалена до появления досье), даёт прочерк, а не
+// пустую клетку: пустая читается как «машины не было», а не «её больше не найти».
+import type { EmployeeDossierData } from "./data";
+
+export function vehicleLabel(data: EmployeeDossierData, vehicleId: string | null): string {
+  if (!vehicleId) return "—";
+  const v = data.vehicles.find((x) => x.id === vehicleId);
+  if (!v) return "—";
+  return [v.plate_number, v.fleet_number ? `№ ${v.fleet_number}` : null].filter(Boolean).join(" · ");
+}
+
+export function cardLabel(data: EmployeeDossierData, cardId: string | null): string {
+  if (!cardId) return "—";
+  const c = data.cards.find((x) => x.id === cardId);
+  if (!c) return "—";
+  return [c.card_number, c.label || null].filter(Boolean).join(" · ");
+}

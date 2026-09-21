@@ -16,8 +16,8 @@
 // должность, не инструктированная ни разу, по своим темам молчит, поэтому о
 // таких говорит экран (§ 7.6 спека).
 import { MANDATORY_CATEGORIES } from "@/lib/briefings/presets";
+import { coverageMap, dueWithin } from "@/lib/briefings/coverage";
 import { briefingStatus, lastCoverage, worksOn, type CoverageCandidate } from "@/lib/briefings/rules";
-import { t, tFormat } from "@/lib/i18n/messages";
 import { BRIEFING_CATEGORY_KEY } from "@/lib/briefings/labels";
 import type { BriefingCategory, BriefingStatus, JobRole } from "@/types/database";
 import type { Reminder } from "./query";
@@ -74,12 +74,23 @@ export function briefingReminders(input: BriefingReminderInput): Reminder[] {
     if (!scope.has(category)) scope.set(category, roles);
   }
 
+  // Окно годового цикла (§ 3.6 спека): за 30 дней до конца строка «скоро срок»
+  // несёт ещё и ближайшую дату — она отвечает на вопрос, которого не было:
+  // КОГДА. Считается ОДИН раз из тех же строк охвата (от темы не зависит),
+  // второго запроса нет; просроченные в окно не входят — о них говорит красная
+  // строка, срок им обещать нельзя.
+  const window = dueWithin(coverageMap(input.staff, input.coverage, input.today), 30);
+
   for (const [category, roles] of scope) {
     const buckets = { overdue: 0, never: 0, dueSoon: 0 };
     // Тему называем в самой строке. Обязательных тем четыре, и без названия
     // лента показывала четыре одинаковых «Без инструктажа: N сотрудников»,
     // которые ещё и не убрать крестиком: строка требует действия.
-    const topic = t("de", BRIEFING_CATEGORY_KEY[category]);
+    //
+    // Тема — КЛЮЧ словаря, а не текст: заголовок собирает reminderTitle(r,
+    // locale) у зрителя, и подставить туда готовое немецкое слово значило бы
+    // показать русскому владельцу «Unterweisung» внутри русской фразы.
+    const topic = { key: BRIEFING_CATEGORY_KEY[category] };
 
     for (const person of input.staff) {
       // «Работает на эту дату» — ОБЩЕЙ функцией с составом ведомости, а не
@@ -106,7 +117,9 @@ export function briefingReminders(input: BriefingReminderInput): Reminder[] {
       out.push({
         key: `briefing-${category}-overdue`,
         category: "briefing",
-        title: tFormat("de", "remBriefingOverdue", { count: String(buckets.overdue), topic }),
+        title: "",
+        titleKey: "remBriefingOverdue",
+        titleParams: { count: String(buckets.overdue), topic },
         detail: String(buckets.overdue),
         href: HREF,
         severity: "red",
@@ -117,19 +130,26 @@ export function briefingReminders(input: BriefingReminderInput): Reminder[] {
       out.push({
         key: `briefing-${category}-never`,
         category: "briefing",
-        title: tFormat("de", "remBriefingNever", { count: String(buckets.never), topic }),
+        title: "",
+        titleKey: "remBriefingNever",
+        titleParams: { count: String(buckets.never), topic },
         detail: String(buckets.never),
         href: HREF,
         severity: "red",
         actionRequired: true,
       });
     }
+    const nearest = window.find((d) => d.category === category) ?? null;
     if (buckets.dueSoon > 0) {
       out.push({
         key: `briefing-${category}-due-soon`,
         category: "briefing",
-        title: tFormat("de", "remBriefingDueSoon", { count: String(buckets.dueSoon), topic }),
-        detail: String(buckets.dueSoon),
+        title: "",
+        titleKey: "remBriefingDueSoon",
+        titleParams: { count: String(buckets.dueSoon), topic },
+        // С датой число в подписи лишнее — оно уже стоит в заголовке.
+        detail: nearest ? "" : String(buckets.dueSoon),
+        ...(nearest ? { detailKey: "remBriefingAnnualWindowDue", detailDate: nearest.dueOn } : {}),
         href: HREF,
         severity: "yellow",
         actionRequired: true,

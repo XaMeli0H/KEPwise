@@ -26,6 +26,9 @@ import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
 import { isBirthdaySoon } from "@/lib/reminders/birthday";
 import { briefingReminders } from "@/lib/reminders/briefing-block";
+import { fineReminders } from "@/lib/reminders/fines-block";
+import { accidentReminders } from "@/lib/reminders/accidents-block";
+import { todayIn, dateIn } from "@/lib/i18n/datetime";
 import { toCoverageCandidate } from "@/lib/briefings/query";
 import type { BriefingCategory, BriefingStatus, JobRole } from "@/types/database";
 import { newcomerSince } from "@/lib/personnel/internship";
@@ -33,7 +36,6 @@ import { policyDeadlines } from "@/lib/insurance/deadlines";
 import { insuranceKindInfo } from "@/lib/insurance/kinds";
 import { resolveResponsible } from "@/lib/responsibilities/resolve";
 import { daysUntil as wsDaysUntil, nextCheckDate as wsNextCheckDate } from "@/lib/workshop/logic";
-import { t, tFormat } from "@/lib/i18n/messages";
 import {
   MA_DOCUMENT_TYPES,
   type MaDocumentType,
@@ -59,13 +61,53 @@ export type ReminderCategory =
   | "uvv"
   | "card"
   | "insurance"
+  | "incident"
   | "onboarding"
   | "briefing";
+/**
+ * Подстановка в подпись напоминания: готовое значение или ключ словаря,
+ * который переводится уже при рендере (`{ key: "..." }`).
+ */
+export type ReminderParam = string | number | { key: string };
+
 export type Reminder = {
   key: string;
   category: ReminderCategory;
+  /**
+   * Готовый заголовок: госномер, имя сотрудника, название позиции — то, что не
+   * переводится. Если заголовок берётся из словаря, здесь пусто, а перевод
+   * собирает `reminderTitle(r, locale)` из `titleKey`.
+   */
   title: string;
+  /** Ключ словаря для заголовка (переводится при рендере). */
+  titleKey?: string;
+  /** Подстановки к `titleKey`; значение `{ key }` — тоже из словаря. */
+  titleParams?: Record<string, ReminderParam>;
+  /** День (YYYY-MM-DD) в заголовке — форматируется по локали зрителя. */
+  titleDate?: string;
+  /**
+   * Языконезависимый хвост подписи: «12 km», название задачи, остаток склада.
+   * Всё, что нужно переводить или форматировать, кладётся в поля ниже —
+   * `getReminders(orgId)` не знает локали зрителя (маршрутизация по
+   * ответственным происходит до рендера), и собрать строку он может только
+   * фиксированной локалью. Поэтому он даёт части, а строку из них собирает
+   * `reminderDetail(r, locale)` уже у зрителя.
+   */
   detail: string;
+  /** Ключ словаря для подписи (переводится при рендере). */
+  detailKey?: string;
+  /** Подстановки к `detailKey`; значение `{ key }` — тоже из словаря. */
+  detailParams?: Record<string, ReminderParam>;
+  /** День (YYYY-MM-DD) в подписи — форматируется по локали зрителя. */
+  detailDate?: string;
+  /**
+   * Число в подписи — форматируется по локали зрителя («12,5» по-русски,
+   * «12.5» по-английски). Строкой в `detail` оно ушло бы с точкой всем.
+   */
+  detailNumber?: number;
+  detailDigits?: number;
+  /** Единица измерения к числу («л/100 км») — ключ словаря. */
+  detailUnitKey?: string;
   href: string;
   severity: ReminderSeverity;
   /** Требует решения (vs. информационное — ДР, аномалии топлива). */
@@ -136,6 +178,10 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   // теперь отдельный (миграция 139). Раньше они уходили ответственному за парк,
   // который этих строк не видит, то есть не приходили никому.
   insurance: "insurance",
+  // Штрафы открывает отдельное право `incidents`, и ответственный за них
+  // отдельный (163). Без этой записи напоминание не адресуется НИКОМУ: у
+  // ответственного за парк строк нет, и движок отбрасывает их молча.
+  incident: "incidents",
   // Приём на работу — кадровое дело; поимённые пункты уходят своим адресатам
   // через `Reminder.memberId`, а всё остальное (конец стажировки, решение по
   // человеку) — кадровику.
@@ -167,18 +213,18 @@ const MA_CYCLE_KEY: Record<NachweisCycle, string> = {
 };
 
 // Имя документа — немецкое, с листа заказчика, с номером позиции (единое для
-// карточки, отчёта и ленты). Как и блок 6 (Zulassung) выше, getReminders(orgId)
-// не знает locale зрителя (роутинг по ответственным происходит до рендера) —
-// подписи строятся фиксированной локалью "de".
+// карточки, отчёта и ленты). Переводить его нельзя ни на одну локаль: человек
+// ищет эту позицию в списке заказчика по немецкому названию.
 function maDocName(docType: MaDocumentType): string {
   return nachweisTitle(docType);
 }
 
-function maCycleDetail(docType: MaDocumentType): string {
+/** Ключ подписи цикла обновления — переводится при рендере. */
+function maCycleKey(docType: MaDocumentType): string | undefined {
   // Снятая с листа позиция (14.09) может остаться в уже загруженных документах —
   // подпись цикла для неё не нужна, но падать на ней нельзя.
   const rule = ruleOf(docType);
-  return rule ? t("de", MA_CYCLE_KEY[rule.cycle]) : "";
+  return rule ? MA_CYCLE_KEY[rule.cycle] : undefined;
 }
 
 /** Участник для маршрутизации: нужен только флаг владельца и права по модулям. */
@@ -366,7 +412,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
       key: `complaint-${c.id}`,
       category: "complaint",
       title: c.parcel_number || c.driverName,
-      detail: c.occurred_on,
+      detail: "",
+      detailDate: c.occurred_on,
       href: `/complaints/${c.id}`,
       severity: "red",
       actionRequired: true,
@@ -383,7 +430,11 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         key: `fuel-${f.vehicleId}`,
         category: "fuel",
         title: vehicleTitle(f.plateNumber, f.make, f.model),
-        detail: f.latest.lPer100 != null ? `${f.latest.lPer100.toFixed(1)} ${t("de", fuelUnitKeys(f.fuelType).per100)}` : "",
+        detail: "",
+        detailNumber: f.latest.lPer100 ?? undefined,
+        detailDigits: 1,
+        // Единица («л/100 км», «кВт·ч/100 км») зависит от топлива — ключ, а не текст.
+        detailUnitKey: f.latest.lPer100 != null ? fuelUnitKeys(f.fuelType).per100 : undefined,
         href: `/fuel/${f.vehicleId}`,
         severity: "yellow",
         actionRequired: false,
@@ -453,7 +504,9 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         key: `vdoc-${d.id}`,
         category: "document",
         title: fleetById.get(d.vehicle_id) ?? "",
-        detail: `${t("de", VDOC_NAME_KEY[d.doc_type])} · ${d.expires_on}`,
+        detail: "",
+        detailKey: VDOC_NAME_KEY[d.doc_type],
+        detailDate: d.expires_on,
         href: `/fleet/${d.vehicle_id}`,
         severity: "yellow",
         actionRequired: true,
@@ -469,7 +522,9 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         // Без названия документа строка читалась как «что-то истекло»: у машины
         // их несколько, а просроченная страховка и просроченный ТÜV — разные
         // по тяжести вещи.
-        detail: `${t("de", VDOC_NAME_KEY[d.doc_type] ?? "otherDoc")} · ${d.expires_on}`,
+        detail: "",
+        detailKey: VDOC_NAME_KEY[d.doc_type] ?? "otherDoc",
+        detailDate: d.expires_on,
         href: `/fleet/${d.vehicle_id}`,
         severity: expired ? "red" : "yellow",
         actionRequired: true,
@@ -489,26 +544,157 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   for (const p of policies ?? []) {
     // Полис на архивную машину не тревожит: сама машина уже вне работы.
     if (p.scope === "vehicle" && p.vehicle_id && !fleetById.has(p.vehicle_id)) continue;
-    const kindName =
+    // Вид полиса: своя пометка («прочее») — готовый текст, остальные — ключ
+    // словаря, который переводится у зрителя.
+    const kindKey =
       p.kind === "other" && p.kind_note
-        ? p.kind_note
-        : t("de", insuranceKindInfo(p.kind)?.labelKey ?? "optionOther");
+        ? null
+        : (insuranceKindInfo(p.kind)?.labelKey ?? "optionOther");
     // Что именно застраховано: машина по госномеру, иначе — сам вид полиса.
-    const subject =
-      p.scope === "vehicle" && p.vehicle_id ? (fleetById.get(p.vehicle_id) ?? kindName) : kindName;
+    const plate = p.scope === "vehicle" && p.vehicle_id ? fleetById.get(p.vehicle_id) : undefined;
+    const subject = plate ?? (kindKey ? "" : (p.kind_note as string));
+    const subjectKey = plate ? undefined : (kindKey ?? undefined);
 
     for (const d of policyDeadlines(p, today)) {
       out.push({
         key: `policy-${d.kind}-${p.id}`,
         category: "insurance",
         title: subject,
-        detail: `${t("de", d.kind === "notice" ? "insNoticeDue" : "insPolicyExpires")} · ${d.date}`,
+        titleKey: subjectKey,
+        detail: "",
+        detailKey: d.kind === "notice" ? "insNoticeDue" : "insPolicyExpires",
+        detailDate: d.date,
         href: `/insurance/${p.id}`,
         severity: d.severity,
         actionRequired: true,
       });
     }
   }
+
+  // 6b. Штрафы: срок ответа органу и срок оплаты (162). Запрос RLS-scoped —
+  // у кого нет модуля «ДТП и штрафы», тот и строк не увидит.
+  //
+  // «Сегодня» здесь берём В ПОЯСЕ ФИРМЫ, а не UTC: срок Anhörungsbogen
+  // календарный, и с полуночи до двух ночи по Берлину UTC-дата — это вчера,
+  // то есть срок, истекающий сегодня, показался бы просроченным. Остальной
+  // движок живёт на `today` выше (UTC — долг, записанный в
+  // `qa/utc-date-debt.txt`); наследовать этот долг новому блоку нельзя, а
+  // переписывать движок целиком — отдельная работа.
+  const { data: orgTz } = await supabase
+    .from("organizations")
+    .select("timezone")
+    .eq("id", orgId)
+    .maybeSingle();
+  const orgTimezone = (orgTz as { timezone?: string | null } | null)?.timezone ?? null;
+  const todayLocal = todayIn(orgTimezone);
+  // `fines` — растущая таблица (письма приходят месяцами), поэтому только
+  // `readAll`: PostgREST режет выборку на тысяче строк со статусом 200.
+  // Заведомо закрытые (ошибочные и оплаченные) отсекаем уже в запросе — их
+  // `fineDeadlines` всё равно гасит, но возить их через сеть незачем.
+  const fineRows = await readAll<{
+    id: string;
+    vehicle_id: string;
+    hearing_due_on: string | null;
+    payment_due_on: string | null;
+    forwarded_on: string | null;
+    paid_on: string | null;
+    appealed_on: string | null;
+    voided_at: string | null;
+  }>((from, to) =>
+    supabase
+      .from("fines")
+      .select(
+        "id, vehicle_id, hearing_due_on, payment_due_on, forwarded_on, paid_on, appealed_on, voided_at",
+      )
+      .eq("organization_id", orgId)
+      .is("voided_at", null)
+      .is("paid_on", null)
+      .order("id")
+      .range(from, to),
+  );
+  if (fineRows.error) console.error("[reminders] штрафы не прочитаны", fineRows.error.message);
+  // Номера АРХИВНЫХ машин — отдельным точечным запросом по конкретным id.
+  // `fleetById` собран только из живых: остальным блокам архивные не нужны, и
+  // снимать там фильтр значило бы тащить проданный парк во все напоминания. А у
+  // штрафа машина бывает уже продана — письмо приходит месяцами позже, срок
+  // ответа органу при этом живой. Строка «ответь до пятницы» без госномера
+  // бесполезна: по какой машине отвечать, человек не узнает.
+  const unknownVehicleIds = [...new Set(fineRows.data.map((f) => f.vehicle_id))].filter(
+    (id) => !fleetById.has(id),
+  );
+  const archivedPlates = new Map<string, string>();
+  if (unknownVehicleIds.length) {
+    const { data: archived, error: archivedError } = await supabase
+      .from("vehicles")
+      .select("id, plate_number")
+      .eq("organization_id", orgId)
+      .in("id", unknownVehicleIds);
+    if (archivedError) console.error("[reminders] номера архивных машин не прочитаны", archivedError.message);
+    for (const v of archived ?? []) archivedPlates.set(v.id as string, v.plate_number as string);
+  }
+  out.push(
+    ...fineReminders({
+      fines: fineRows.data.map((f) => ({
+        ...f,
+        plate: fleetById.get(f.vehicle_id) ?? archivedPlates.get(f.vehicle_id) ?? "",
+      })),
+      today: todayLocal,
+    }),
+  );
+
+  // 6c. ДТП: срок сообщения страховой (164). Запрос RLS-scoped — у кого нет
+  // модуля «ДТП и штрафы», тот и строк не увидит.
+  //
+  // Пояс фирмы, не UTC: день ДТП считается тем же todayLocal/dateIn, что и
+  // сроки штрафов выше. Машина после ДТП часто уже в архиве (списали), поэтому
+  // госномер добирается тем же точечным запросом, что у штрафов.
+  const accidentRows = await readAll<{
+    id: string;
+    vehicle_id: string;
+    occurred_at: string;
+    insurer_reported_on: string | null;
+    voided_at: string | null;
+  }>((from, to) =>
+    supabase
+      .from("accidents")
+      .select("id, vehicle_id, occurred_at, insurer_reported_on, voided_at")
+      .eq("organization_id", orgId)
+      .is("voided_at", null)
+      .is("insurer_reported_on", null)
+      .order("id")
+      .range(from, to),
+  );
+  if (accidentRows.error) console.error("[reminders] ДТП не прочитаны", accidentRows.error.message);
+  // Госномера архивных машин: дополняем ту же карту `archivedPlates`, добирая
+  // только id, которых там ещё нет (штраф и ДТП могут ссылаться на разные
+  // списанные машины).
+  const unknownAccidentVehicleIds = [...new Set(accidentRows.data.map((a) => a.vehicle_id))].filter(
+    (id) => !fleetById.has(id) && !archivedPlates.has(id),
+  );
+  if (unknownAccidentVehicleIds.length) {
+    const { data: archived, error: archivedError } = await supabase
+      .from("vehicles")
+      .select("id, plate_number")
+      .eq("organization_id", orgId)
+      .in("id", unknownAccidentVehicleIds);
+    if (archivedError)
+      console.error("[reminders] номера архивных машин (ДТП) не прочитаны", archivedError.message);
+    for (const v of archived ?? []) archivedPlates.set(v.id as string, v.plate_number as string);
+  }
+  out.push(
+    ...accidentReminders({
+      accidents: accidentRows.data.map((a) => ({
+        id: a.id,
+        plate: fleetById.get(a.vehicle_id) ?? archivedPlates.get(a.vehicle_id) ?? "",
+        // День ДТП — dateIn момента в поясе фирмы, не UTC-срез: столкновение
+        // в 23:50 по Берлину иначе получило бы срок на сутки раньше.
+        occurredDay: dateIn(a.occurred_at, orgTimezone),
+        insurer_reported_on: a.insurer_reported_on,
+        voided_at: a.voided_at,
+      })),
+      today: todayLocal,
+    }),
+  );
 
   // Отсутствует прописка (Zulassung, обязательна в Германии) — одна агрегированная
   // строка, чтобы не превращать ленту во флуд при пустых документах.
@@ -533,7 +719,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         key: `birthday-${e.id}`,
         category: "birthday",
         title: e.full_name,
-        detail: e.birth_date ?? "",
+        detail: "",
+        detailDate: e.birth_date ?? undefined,
         href: `/employees/${e.id}`,
         severity: "yellow",
         actionRequired: false,
@@ -553,7 +740,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
       key: `inspection-${r.vehicleId}`,
       category: "inspection",
       title: vehicleTitle(r.plateNumber, r.make, r.model),
-      detail: r.nextDue ?? r.lastInspectedOn ?? "",
+      detail: "",
+      detailDate: r.nextDue ?? r.lastInspectedOn ?? undefined,
       href: `/inspection/${r.vehicleId}`,
       severity,
       actionRequired: overdue || (r.daysUntil != null && r.daysUntil <= 1),
@@ -614,8 +802,11 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         out.push({
           key: `ma-doc-${docType}`,
           category: "compliance",
-          title: tFormat("de", "maRemMissing", { name: maDocName(docType) }),
-          detail: maCycleDetail(docType),
+          title: "",
+          titleKey: "maRemMissing",
+          titleParams: { name: maDocName(docType) },
+          detail: "",
+          detailKey: maCycleKey(docType),
           href: "/marktzugang/documents",
           severity: "red",
           actionRequired: true,
@@ -628,11 +819,14 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
       out.push({
         key: `ma-doc-${docType}`,
         category: "compliance",
-        title:
+        title: "",
+        titleKey: status === "expired" ? "maRemExpired" : "maRemExpiring",
+        titleParams:
           status === "expired"
-            ? tFormat("de", "maRemExpired", { name: maDocName(docType) })
-            : tFormat("de", "maRemExpiring", { name: maDocName(docType), days: days ?? 0 }),
-        detail: maCycleDetail(docType),
+            ? { name: maDocName(docType) }
+            : { name: maDocName(docType), days: days ?? 0 },
+        detail: "",
+        detailKey: maCycleKey(docType),
         href: "/marktzugang/documents",
         severity: status === "expired" ? "red" : "yellow",
         actionRequired: true,
@@ -648,7 +842,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
       out.push({
         key: regReminder.key,
         category: "compliance",
-        title: t("de", regReminder.labelKey),
+        title: "",
+        titleKey: regReminder.labelKey,
         detail: "",
         href: "/marktzugang/profile",
         severity: regReminder.severity,
@@ -694,8 +889,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   }
 
   // Red first.
-  // 11. Мастерская: остаток ниже минимума. Как и остальные блоки, строки —
-  // фиксированной локалью "de" (getReminders не знает локали зрителя).
+  // 11. Мастерская: остаток ниже минимума. Подпись здесь языконезависимая —
+  // «3 / min 5», — поэтому ключей словаря ей не нужно.
   const [{ data: wsItems }, { data: wsMoves }] = await Promise.all([
     supabase
       .from("workshop_items")
@@ -761,10 +956,11 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     out.push({
       key: `warranty-repair-${r.id}`,
       category: "warranty",
-      title: r.vehicle
-        ? vehicleTitle(r.vehicle.plate_number, r.vehicle.make, r.vehicle.model)
-        : t("de", "wsWarrantyWorks"),
-      detail: `${t("de", "wsWarrantyUntil")} ${r.work_warranty_until}`,
+      title: r.vehicle ? vehicleTitle(r.vehicle.plate_number, r.vehicle.make, r.vehicle.model) : "",
+      titleKey: r.vehicle ? undefined : "wsWarrantyWorks",
+      detail: "",
+      detailKey: "wsWarrantyUntil",
+      detailDate: r.work_warranty_until,
       href: `/fleet/${r.vehicle_id}?tab=repairs`,
       severity: "yellow",
       actionRequired: false,
@@ -797,7 +993,9 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         key: `warranty-equipment-${eq.id}`,
         category: "warranty",
         title: eq.name,
-        detail: `${t("de", "wsWarrantyUntil")} ${eq.warranty_until}`,
+        detail: "",
+        detailKey: "wsWarrantyUntil",
+        detailDate: eq.warranty_until,
         href: "/workshop/equipment",
         severity: "yellow",
         actionRequired: false,
@@ -812,7 +1010,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         key: `uvv-${eq.id}`,
         category: "uvv",
         title: eq.name,
-        detail: t("de", "wsCheckFirstDue"),
+        detail: "",
+        detailKey: "wsCheckFirstDue",
         href: "/workshop/equipment",
         severity: "yellow",
         actionRequired: true,
@@ -822,7 +1021,9 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         key: `uvv-${eq.id}`,
         category: "uvv",
         title: eq.name,
-        detail: `${t("de", "wsCheckOverdue")} · ${next}`,
+        detail: "",
+        detailKey: "wsCheckOverdue",
+        detailDate: next,
         href: "/workshop/equipment",
         severity: "red",
         actionRequired: true,
@@ -833,7 +1034,9 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         key: `uvv-${eq.id}`,
         category: "uvv",
         title: eq.name,
-        detail: `${t("de", "wsNextCheck")}: ${next}`,
+        detail: "",
+        detailKey: "wsNextCheck",
+        detailDate: next,
         href: "/workshop/equipment",
         severity: "yellow",
         actionRequired: true,
@@ -857,7 +1060,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         key: `card-${c.id}`,
         category: "card",
         title: c.card_number,
-        detail: t("de", c.status === "lost" ? "fcStLost" : "fcStBlocked"),
+        detail: "",
+        detailKey: c.status === "lost" ? "fcStLost" : "fcStBlocked",
         href: `/cards/registry/${c.id}`,
         severity: "yellow",
         actionRequired: true,
@@ -871,7 +1075,9 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         key: `card-${c.id}`,
         category: "card",
         title: c.card_number,
-        detail: tFormat("de", "fcRemExpired", { number: c.card_number }),
+        detail: "",
+        detailKey: "fcRemExpired",
+        detailParams: { number: c.card_number },
         href: `/cards/registry/${c.id}`,
         severity: "red",
         actionRequired: true,
@@ -882,7 +1088,9 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         key: `card-${c.id}`,
         category: "card",
         title: c.card_number,
-        detail: tFormat("de", "fcRemExpiring", { number: c.card_number, days: String(days) }),
+        detail: "",
+        detailKey: "fcRemExpiring",
+        detailParams: { number: c.card_number, days: String(days) },
         href: `/cards/registry/${c.id}`,
         severity: "yellow",
         actionRequired: true,
@@ -930,7 +1138,9 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
       key: `onboarding-open-${id}`,
       category: "onboarding",
       title: name,
-      detail: tFormat("de", "remOnboardingOpen", { name, count: String(open) }),
+      detail: "",
+      detailKey: "remOnboardingOpen",
+      detailParams: { name, count: String(open) },
       href: `/employees/${id}`,
       severity: "yellow",
       actionRequired: true,

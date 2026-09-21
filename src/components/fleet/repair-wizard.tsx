@@ -18,11 +18,18 @@ interface RepairWizardProps {
   onCancel: () => void
   /** Вызывается с id закрытых меток — хаб сразу убирает их из открытых. */
   onDone: (closedMarkIds: string[]) => void
+  /** Отметки, отмеченные заранее (переход из карточки ДТП): человек пришёл
+   *  чинить ПОСЛЕДСТВИЯ КОНКРЕТНОГО ДТП, а не всё открытое на машине. */
+  preselectMarkIds?: string[]
 }
 
-export function RepairWizard({ vehicleId, openMarks, onCancel, onDone }: RepairWizardProps) {
+export function RepairWizard({ vehicleId, openMarks, onCancel, onDone, preselectMarkIds }: RepairWizardProps) {
   const { t, tError } = useI18n()
-  const [selected, setSelected] = useState<Record<string, boolean>>({})
+  // Предвыбор — только начальное состояние: остальные открытые отметки остаются
+  // в списке и снимаемы, вдруг чинят заодно.
+  const [selected, setSelected] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries((preselectMarkIds ?? []).map((id) => [id, true])),
+  )
   const [resolution, setResolution] = useState<Record<string, DamageResolution>>({})
   const [note, setNote] = useState('')
   const [actualCost, setActualCost] = useState('')

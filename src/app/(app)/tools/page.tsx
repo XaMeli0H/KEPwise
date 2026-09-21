@@ -28,6 +28,7 @@ export default async function ToolsPage() {
   const canFuel = admin || hasModuleAccess(session, "fuel");
   const canCompliance = admin || hasModuleAccess(session, "compliance");
   const canInsurance = admin || hasModuleAccess(session, "insurance");
+  const canIncidents = admin || hasModuleAccess(session, "incidents");
   const soon = { badge: t(locale, "comingSoon"), note: t(locale, "comingSoonNote") };
 
   return (
@@ -52,6 +53,7 @@ export default async function ToolsPage() {
         desc={t(locale, "toolsComplianceMgmtDesc")}
       />
       {canInsurance && <HubLink href="/insurance" icon="shield" title={t(locale, "insTitle")} />}
+      {canIncidents && <HubLink href="/incidents" icon="siren" title={t(locale, "incidents")} />}
       {canCompliance && <HubLink href="/marktzugang" icon="list" title={t(locale, "marktzugang")} />}
       <HubLink
         href="/worktime"

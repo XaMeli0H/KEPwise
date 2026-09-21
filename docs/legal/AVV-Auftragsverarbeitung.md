@@ -21,8 +21,11 @@ Rahmen der Nutzung der Software **KEPwise** (Flottenverwaltung) durch den Verant
   Beanstandungen, Tank-/Kontrolldaten).
 - **Art der Verarbeitung:** Speichern, Anzeigen, Ändern, Auswerten, Löschen/Archivieren.
 - **Datenkategorien:** Stammdaten Mitarbeiter (Name, Kontakt, Beschäftigung, ggf. Geburtsdatum,
-  Urlaub), **Gesundheitsdaten** (Krankmeldungen, Art. 9 DSGVO), Fahrzeug-/Betriebsdaten.
-- **Betroffene:** Mitarbeiter/Fahrer des Verantwortlichen.
+  Urlaub), **Gesundheitsdaten** (Krankmeldungen, Art. 9 DSGVO), Fahrzeug-/Betriebsdaten,
+  Unfalldaten einschließlich Daten Dritter (Unfallgegner: Name, Anschrift, Versicherer,
+  Versicherungsscheinnummer, Kennzeichen) und Zeugen (Name, Kontakt).
+- **Betroffene:** Mitarbeiter/Fahrer des Verantwortlichen sowie **Dritte (Unfallgegner) und
+  Zeugen**, deren Daten der Verantwortliche im Rahmen der Schadensregulierung erfasst.
 
 ## § 3 Weisungsgebundenheit
 Der Auftragsverarbeiter verarbeitet Daten nur auf dokumentierte Weisung des Verantwortlichen

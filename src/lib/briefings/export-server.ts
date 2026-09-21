@@ -69,6 +69,13 @@ export interface NachweisData {
      */
     hire_employee_id: string | null;
     material_name: string | null;
+    /**
+     * Метка версии образца KEPwise, если материал взят из библиотеки (166).
+     * Печатается рядом с именем файла — решение владельца: проверяющий должен
+     * видеть, по какой редакции бланка инструктировали, а не только как
+     * назывался файл. `null` или пусто — материал свой, строка без добавки.
+     */
+    material_template_version?: string | null;
     delivery_mode: BriefingDeliveryMode | null;
     comprehension_checked: boolean;
     comprehension_note: string;
@@ -304,7 +311,23 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
           ? [{ label: t(locale, "briefingFormTopics"), value: b.content_summary }]
           : []),
         ...(b.material_name
-          ? [{ label: t(locale, "briefingCardMaterial"), value: b.material_name }]
+          ? [
+              {
+                label: t(locale, "briefingCardMaterial"),
+                // «Vorlage» и «Stand» не переводим (глоссарий): строка адресована
+                // проверяющему, и она одна и та же на любом языке ведомости.
+                //
+                // У копии образца это уже сказано в самом имени файла
+                // («… — Vorlage KEPwise (RU), Stand 2026.1»), и приписка
+                // повторила бы редакцию дважды. Она остаётся для СВОЕГО файла,
+                // проведённого по образцу: там имя — «praesentation.pdf», и без
+                // приписки проверяющий не узнает, по какой редакции учили.
+                value:
+                  b.material_template_version && !b.material_name.includes("Vorlage KEPwise")
+                    ? `${b.material_name} · Vorlage KEPwise, Stand ${b.material_template_version}`
+                    : b.material_name,
+              },
+            ]
           : []),
       ],
       factsAsOf: b.closed_at ? stampDate(b.closed_at, tz, locale) : plainDate(b.briefing_date, locale),

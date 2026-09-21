@@ -209,6 +209,7 @@ export async function POST(req: Request) {
             access,
             adminBypass,
             userId: session.userId,
+            locale,
           });
           if (tu.name === "run_query" && r.ok) {
             const j = r.json as { sql?: string; row_count?: number };

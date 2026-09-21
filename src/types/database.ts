@@ -100,6 +100,13 @@ export interface StaffBriefing {
   hire_employee_id: string | null;
   material_path: string | null;
   material_name: string | null;
+  /**
+   * Редакция образца KEPwise, из которой скопирован материал (миграция 166).
+   * `null` — материал свой или его нет. Ставится при создании; у закрытой
+   * ведомости неизменяема (страж в 166), иначе Nachweis сослался бы на
+   * редакцию, по которой не учили.
+   */
+  material_template_id: string | null;
   delivery_mode: BriefingDeliveryMode | null;
   comprehension_checked: boolean;
   comprehension_note: string;
@@ -132,6 +139,47 @@ export interface StaffBriefingParticipant {
   absent_reason: string | null;
   void_reason: string | null;
   signed_at: string | null;
+  created_at: string;
+}
+
+/**
+ * Вариант годового инструктажа по рабочему месту. Пустая строка — тема без
+ * вариантов (разовые при приёме): в БД так и лежит `''`, а не null, чтобы
+ * сравнения и уникальный путь обходились без тройственной логики.
+ */
+export type BriefingTemplateVariant = "" | "driver" | "workshop" | "office";
+export const BRIEFING_TEMPLATE_VARIANTS: BriefingTemplateVariant[] = ["", "driver", "workshop", "office"];
+
+/**
+ * Редакция общего образца материала (миграция 166). Таблица без
+ * `organization_id` намеренно: бланки одинаковы для всех фирм (решение
+ * владельца 19.09), как справочник марок в 084. Пишет только платформа
+ * сервисным ключом; читает приложение через `briefing_templates_list()`.
+ * Append-only: новая редакция — новая строка, старая остаётся.
+ */
+export interface BriefingTemplate {
+  id: string;
+  category: BriefingCategory;
+  variant: BriefingTemplateVariant;
+  /** Язык самого бланка. Материалов на tr/pl нет — им предлагается немецкий. */
+  locale: Locale;
+  /** Дата редакции: по ней видно, что копия у фирмы старее выложенной. */
+  edition_date: string;
+  /** Метка версии из бланка, «2026.1». */
+  version_label: string;
+  /** Путь в приватном бакете `briefing-templates`. */
+  storage_path: string;
+  /** Имя файла при скачивании — по-немецки, как его ждёт человек. */
+  file_name: string;
+  /** Основание одной строкой (немецкое) — печатается на карточке библиотеки. */
+  law_note: string;
+  /**
+   * Кто выложил редакцию. Наружу НЕ уходит: `briefing_templates_list()` эту
+   * колонку не отдаёт (это id платформенного админа, а не факт о материале),
+   * поэтому в приложении она есть только на платформенном пути через
+   * служебный клиент.
+   */
+  created_by: string | null;
   created_at: string;
 }
 
@@ -201,6 +249,7 @@ export type ModuleKey =
   | "reports"
   | "compliance"
   | "insurance"
+  | "incidents"
   // Разделы настроек (145) — см. комментарий у MODULE_KEYS.
   | "team"
   | "responsibilities"
@@ -233,7 +282,10 @@ export type ResponsibilityCategory =
   | "compliance"
   // Полисы открывает отдельное право `insurance` — значит и ответственный за них
   // отдельный, иначе напоминание о Kündigungsfrist не видит никто (139).
-  | "insurance";
+  | "insurance"
+  // Штрафы и ДТП ведёт отдельный человек, и право под них отдельное (162/163) —
+  // значит и ответственный отдельный, иначе срок Anhörungsbogen не видит никто.
+  | "incidents";
 
 export const RESPONSIBILITY_CATEGORIES: ResponsibilityCategory[] = [
   "fleet",
@@ -244,6 +296,7 @@ export const RESPONSIBILITY_CATEGORIES: ResponsibilityCategory[] = [
   "scheduling",
   "fuel",
   "insurance",
+  "incidents",
   "compliance",
 ];
 
@@ -259,6 +312,7 @@ export const MODULE_KEYS: ModuleKey[] = [
   "reports",
   "compliance",
   "insurance",
+  "incidents",
   // Разделы настроек (145): раньше все они были закрыты одним «админом», и
   // кадровику ради чек-листа приёма приходилось давать полный админ вместе с
   // правами всех сотрудников и счётом. Решение владельца 14.09 — своё право на
@@ -1580,4 +1634,139 @@ export interface ImportRowSnapshot {
   before: Record<string, unknown> | null;
   seq: number;
   created_at: string;
+}
+
+// --- Штрафы (миграция 162) ---
+
+/** Вид нарушения из постановления (миграция 162). */
+export type FineKind = "speed" | "parking" | "phone" | "distance" | "red_light" | "other";
+
+/**
+ * Откуда взялся водитель штрафа. `null` — не подставлен.
+ * `current` — истории закреплений на тот момент не было, подставлен нынешний
+ * водитель: в статистике такие строки отличимы от достоверных (спек § 3.2).
+ */
+export type FineDriverSource = "plan" | "assignment" | "current" | "manual";
+
+/** Даты исхода, каждая ставится своей кнопкой и отменяется очисткой. */
+export type FineStatusDateField = "forwarded_on" | "paid_on" | "appealed_on";
+
+export interface Fine {
+  id: string;
+  organization_id: string;
+  vehicle_id: string;
+  occurred_at: string;
+  kind: FineKind;
+  amount: number | null;
+  authority: string;
+  case_number: string;
+  received_on: string | null;
+  /** Срок ответа ИЗ ПИСЬМА; пусто у парковочного штрафа — это норма. */
+  hearing_due_on: string | null;
+  payment_due_on: string | null;
+  driver_id: string | null;
+  driver_source: FineDriverSource | null;
+  /** «Водитель не установлен, платит фирма» — штатный исход, не недоделка. */
+  driver_unresolved: boolean;
+  forwarded_on: string | null;
+  paid_on: string | null;
+  appealed_on: string | null;
+  charged_to_driver: boolean;
+  charged_amount: number | null;
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string | null;
+  note: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FineFile {
+  id: string;
+  organization_id: string;
+  fine_id: string;
+  file_path: string;
+  title: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+// --- ДТП (миграция 164) ---
+
+/** Чья вина — та же тройка, что у дозаполнения акта повреждений (144). */
+export type AccidentFault = "ours" | "third_party" | "unknown";
+
+/** Подпись водителя обязательна для сборки PDF, второй стороны — нет (спек § 2.4). */
+export type AccidentSignatureRole = "driver" | "other_party";
+
+/** Свидетель: только имя и контакт — ПДн третьего лица, лишнего не храним. */
+export interface Witness {
+  name: string;
+  contact: string;
+}
+
+export interface Accident {
+  id: string;
+  organization_id: string;
+  vehicle_id: string;
+  occurred_at: string;
+  driver_id: string | null;
+  /** Те же значения, что у штрафа: правило подсказки одно на продукт. */
+  driver_source: FineDriverSource | null;
+  location_text: string;
+  lat: number | null;
+  lng: number | null;
+  description: string;
+  police_called: boolean;
+  police_case_number: string;
+  /** ПДн ТРЕТЬЕГО ЛИЦА: в журнал событий и витрины ассистента не попадает. */
+  other_name: string;
+  other_address: string;
+  other_insurer: string;
+  other_policy_number: string;
+  other_make: string;
+  other_plate: string;
+  /** ПДн третьих лиц, см. other_name. */
+  witnesses: Witness[];
+  fault: AccidentFault;
+  policy_id: string | null;
+  /** Снимок Selbstbeteiligung на момент ДТП — полис потом меняется. */
+  deductible: number | null;
+  insurer_amount: number | null;
+  company_amount: number | null;
+  insurer_reported_on: string | null;
+  settled_on: string | null;
+  report_path: string | null;
+  report_built_at: string | null;
+  /** «Своих повреждений нет» — закрывает шаг «Повреждения» без акта; автор и момент. */
+  no_own_damage_at: string | null;
+  no_own_damage_by: string | null;
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string | null;
+  note: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AccidentSignature {
+  id: string;
+  organization_id: string;
+  accident_id: string;
+  role: AccidentSignatureRole;
+  signer_name: string;
+  signature_path: string;
+  signed_at: string;
+  created_by: string | null;
+}
+
+export interface AccidentDamageLink {
+  id: string;
+  organization_id: string;
+  accident_id: string;
+  inspection_id: string;
+  linked_by: string | null;
+  linked_at: string;
 }

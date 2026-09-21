@@ -30,8 +30,8 @@ const SECTIONS: { h: string; p: string[] }[] = [
     h: "§ 2 Art, Umfang, Zweck der Verarbeitung; Datenarten; Betroffene",
     p: [
       "(1) Art und Zweck: Speicherung, Anzeige, Änderung, Auswertung, Archivierung und Löschung von Daten zum Betrieb der Flottenverwaltung (Fahrzeuge, Personal, Wartung, Beanstandungen, Tank- und Kontrolldaten).",
-      "(2) Datenarten (Anlage 1): Konto-/Anmeldedaten; Mitarbeiter-/Fahrerstammdaten (Name, Kontakt, Beschäftigung, ggf. Geburtsdatum, Urlaub); besondere Kategorien gem. Art. 9 (Krankmeldungen); Fahrzeug- und Betriebsdaten; Nutzungsprotokoll der Anwendung (Anwesenheit, aufgerufene Bereiche, betätigte Schaltflächen, ausgeführte Aktionen — nur Bezeichnung und Pfad, ohne Inhalte und ohne Gesundheitsdaten).",
-      "(3) Kreis der Betroffenen: Beschäftigte/Fahrer des Verantwortlichen sowie Nutzer der Anwendung.",
+      "(2) Datenarten (Anlage 1): Konto-/Anmeldedaten; Mitarbeiter-/Fahrerstammdaten (Name, Kontakt, Beschäftigung, ggf. Geburtsdatum, Urlaub); besondere Kategorien gem. Art. 9 (Krankmeldungen); Fahrzeug- und Betriebsdaten; Unfalldaten einschließlich Daten Dritter (Unfallgegner: Name, Anschrift, Versicherer, Versicherungsscheinnummer, Kennzeichen) und Zeugen (Name, Kontakt); Nutzungsprotokoll der Anwendung (Anwesenheit, aufgerufene Bereiche, betätigte Schaltflächen, ausgeführte Aktionen — nur Bezeichnung und Pfad, ohne Inhalte und ohne Gesundheitsdaten).",
+      "(3) Kreis der Betroffenen: Beschäftigte/Fahrer des Verantwortlichen sowie Nutzer der Anwendung; ferner Dritte (Unfallgegner) und Zeugen, deren Daten der Verantwortliche im Rahmen der Schadensregulierung erfasst.",
     ],
   },
   {

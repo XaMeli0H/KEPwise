@@ -131,11 +131,26 @@ interface DamageHubProps {
   inspectorName: string
   /** Vision-анализ фото доступен (настроен ключ Anthropic). */
   aiEnabled?: boolean
+  /**
+   * ДТП, из карточки которого пришли (`?accident=` на экране повреждений):
+   * акт привязывается к нему, а после фиксации человек возвращается туда же —
+   * отметка повреждений это шаг ДТП, а не отдельное дело.
+   */
+  accidentId?: string | null
+  /**
+   * ДТП, последствия которого чинят (`?repair=` на экране повреждений). Отдельно
+   * от `accidentId`: там акт ПРИВЯЗЫВАЕТСЯ к ДТП, здесь ничего не привязывается —
+   * ремонт закрывает уже привязанные отметки, а ДТП нужно только чтобы вернуть
+   * человека туда, откуда он пришёл.
+   */
+  repairAccidentId?: string | null
+  /** Отметки этого ДТП — приходят в мастер ремонта уже отмеченными. */
+  preselectMarkIds?: string[]
   /** Стартовый экран: 'inspect' — сразу мастер осмотра (переход из пикера автопарка). */
-  initialScreen?: 'hub' | 'inspect'
+  initialScreen?: 'hub' | 'inspect' | 'repair'
 }
 
-export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history, drivers, currentDriverId, inspectorName, aiEnabled = false, initialScreen = 'hub' }: DamageHubProps) {
+export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history, drivers, currentDriverId, inspectorName, aiEnabled = false, accidentId = null, repairAccidentId = null, preselectMarkIds, initialScreen = 'hub' }: DamageHubProps) {
   const { t } = useI18n()
   const router = useRouter()
   const [screen, setScreen] = useState<'hub' | 'inspect' | 'repair'>(initialScreen)
@@ -149,8 +164,24 @@ export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history,
     router.refresh()
   }
 
+  /** Осмотр зафиксирован: из ДТП — обратно в ДТП, иначе остаёмся в хабе машины. */
+  const inspectionDone = () => {
+    if (accidentId) {
+      router.push(`/incidents/accidents/${accidentId}?step=damage`)
+      router.refresh()
+      return
+    }
+    done()
+  }
+
+  /** Ремонт заведён: из ДТП — обратно в ДТП, иначе остаёмся в хабе машины. */
   const repairDone = (closedMarkIds: string[]) => {
     setLocallyClosed((prev) => new Set([...prev, ...closedMarkIds]))
+    if (repairAccidentId) {
+      router.push(`/incidents/accidents/${repairAccidentId}?step=damage`)
+      router.refresh()
+      return
+    }
     done()
   }
 
@@ -165,8 +196,9 @@ export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history,
           inspectorName={inspectorName}
           existingMarks={openMarks}
           aiEnabled={aiEnabled}
+          accidentId={accidentId}
           onCancel={() => setScreen('hub')}
-          onDone={done}
+          onDone={inspectionDone}
         />
       </div>
     )
@@ -178,6 +210,7 @@ export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history,
         <RepairWizard
           vehicleId={vehicleId}
           openMarks={openMarks}
+          preselectMarkIds={preselectMarkIds}
           onCancel={() => setScreen('hub')}
           onDone={repairDone}
         />

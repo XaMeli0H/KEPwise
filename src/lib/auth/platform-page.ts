@@ -12,9 +12,7 @@ import { createElement } from "react";
 import { adminHost, adminUrl, hostRule, requestHost } from "@/lib/auth/admin-host";
 import { homePath } from "@/lib/auth/home";
 import { getSessionContext } from "@/lib/auth/session";
-import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
-import { TwoFactorChallenge, TwoFactorEnroll } from "@/components/auth/two-factor";
 import type { SessionContext } from "@/types/database";
 
 type Gate =
@@ -60,15 +58,7 @@ export async function requirePlatformPage(path: string): Promise<Gate> {
   }
   if (!session.isPlatformAdmin) redirect(homePath(session));
 
-  const supabase = await createClient();
-  const [{ data: aal }, { data: factors }] = await Promise.all([
-    supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
-    supabase.auth.mfa.listFactors(),
-  ]);
-  const verifiedTotp = (factors?.totp ?? []).find((f) => f.status === "verified");
-  if (!verifiedTotp) return { ok: false, screen: frame(locale, createElement(TwoFactorEnroll)) };
-  if (aal?.currentLevel !== "aal2") {
-    return { ok: false, screen: frame(locale, createElement(TwoFactorChallenge, { factorId: verifiedTotp.id })) };
-  }
+  // Второй фактор здесь больше не проверяется (решение владельца 20.09):
+  // он стал рекомендацией. Кабинет по-прежнему закрыт платформенной ролью.
   return { ok: true, session, locale };
 }

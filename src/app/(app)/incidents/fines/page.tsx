@@ -1,0 +1,315 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
+import { createClient } from "@/lib/supabase/server";
+import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
+import { readAll } from "@/lib/supabase/paged";
+import { incidentsLookup } from "@/lib/incidents/lookup-server";
+import { fineBucket, fineStatus, type FineBucket } from "@/lib/incidents/fine-status";
+import { fineDeadlines, type FineDeadline } from "@/lib/incidents/fine-deadlines";
+import { FINE_KIND_KEY, FINE_SOURCE_KEY, FINE_STATUS_KEY } from "@/lib/incidents/fine-labels";
+import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
+import type { FineDriverSource, FineKind } from "@/types/database";
+
+/**
+ * Список штрафов. Состояние экрана целиком лежит в адресе (чип, машина,
+ * водитель) — значит экраном делятся ссылкой, и ссылка из карточки машины
+ * открывает ровно то, что обещала строка «Штрафы: N открытых».
+ *
+ * Карточки рисует сервер, в браузер уезжает только строка поиска: словарь шести
+ * локалей в клиент не утекает (тот же приём, что в «Обходах»).
+ */
+
+/** Ровно те колонки, которые рисует строка и по которым считаются чипы. */
+interface FineRow {
+  id: string;
+  vehicle_id: string;
+  occurred_at: string;
+  kind: FineKind;
+  amount: number | null;
+  authority: string;
+  case_number: string;
+  driver_id: string | null;
+  driver_source: FineDriverSource | null;
+  driver_unresolved: boolean;
+  forwarded_on: string | null;
+  paid_on: string | null;
+  appealed_on: string | null;
+  hearing_due_on: string | null;
+  payment_due_on: string | null;
+  voided_at: string | null;
+}
+
+const COLUMNS =
+  "id, vehicle_id, occurred_at, kind, amount, authority, case_number, driver_id, driver_source, " +
+  "driver_unresolved, forwarded_on, paid_on, appealed_on, hearing_due_on, payment_due_on, voided_at";
+
+const BUCKETS: FineBucket[] = ["needs_driver", "awaiting_authority", "to_pay", "closed"];
+
+function isBucket(raw: string | undefined): raw is FineBucket {
+  return BUCKETS.includes(raw as FineBucket);
+}
+
+/** Срок словами: «Ответить органу до 22.09 · осталось 2 дн.» */
+function deadlineText(d: FineDeadline, locale: Locale, tz: string): string {
+  const label = t(locale, d.kind === "hearing" ? "fineHearingDue" : "finePaymentDue");
+  const when =
+    d.daysLeft < 0
+      ? tFormat(locale, "fineOverdueDays", { n: -d.daysLeft })
+      : d.daysLeft === 0
+        ? t(locale, "fineDueToday")
+        : tFormat(locale, "fineDaysLeft", { n: d.daysLeft });
+  return `${label} ${formatDate(d.date, tz, locale)} · ${when}`;
+}
+
+export default async function FinesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ state?: string; vehicle?: string; driver?: string }>;
+}) {
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+  if (!isAdmin(session) && !hasModuleAccess(session, "incidents")) redirect(homePath(session));
+
+  const locale = resolveLocale(session.profile?.locale);
+  const tz = session.organization.timezone;
+  const today = todayIn(tz);
+  const orgId = session.organization.id;
+  const canEdit = canEditModule(session, "incidents");
+  const supabase = await createClient();
+  const sp = await searchParams;
+
+  // Одна волна: список штрафов и справочник машин и людей независимы, и ступенью
+  // человек ждал бы их по очереди.
+  const [finesRes, lookup] = await Promise.all([
+    // `fines` — растущая таблица: PostgREST молча отдал бы первую тысячу строк,
+    // и список выглядел бы полным, потеряв штрафы прошлого года.
+    readAll<FineRow>((a, b) =>
+      supabase
+        .from("fines")
+        .select(COLUMNS)
+        .eq("organization_id", orgId)
+        .order("occurred_at", { ascending: false })
+        .order("id")
+        .range(a, b)
+        .overrideTypes<FineRow[], { merge: false }>(),
+    ),
+    incidentsLookup(session),
+  ]);
+  // Обрезанный список читается как «столько штрафов и есть» — молчать нельзя.
+  if (finesRes.error) throw new Error(finesRes.error.message);
+
+  const plateOf = new Map(lookup.vehicles.map((v) => [v.id, v.plate_number]));
+  const fleetNumberOf = new Map(lookup.vehicles.map((v) => [v.id, v.fleet_number]));
+  const nameOf = new Map(lookup.people.map((p) => [p.id, p.full_name]));
+
+  // Сужение из карточки машины, карточки сотрудника и статистики по водителям.
+  // Чипы его НЕ снимают: это область экрана, а не фильтр статуса, и счётчики
+  // чипов считаются уже внутри неё — иначе «нужен водитель: 7» относилось бы ко
+  // всей фирме, хотя человек пришёл смотреть одну машину.
+  //
+  // `driver=none` — строка «Водитель не установлен» из статистики: там у неё
+  // нет идентификатора, и без отдельного значения её имя вело бы в полный
+  // список, а человек решил бы, что нажал мимо.
+  const vehicleId = sp.vehicle?.trim() || null;
+  const driverParam = sp.driver?.trim() || null;
+  const noDriver = driverParam === "none";
+  const driverId = noDriver ? null : driverParam;
+  const scoped = finesRes.data.filter(
+    (r) =>
+      (!vehicleId || r.vehicle_id === vehicleId) &&
+      (!driverId || r.driver_id === driverId) &&
+      (!noDriver || r.driver_id === null),
+  );
+
+  const stateFilter = isBucket(sp.state) ? sp.state : null;
+  const shown = stateFilter ? scoped.filter((r) => fineBucket(r) === stateFilter) : scoped;
+
+  // Счётчики сверху (спек § 4.2). «Просрочено» — хоть один красный срок;
+  // «Anhörungsbogen ≤ 3 дн.» — живой срок ответа, который ещё не наступил.
+  const deadlinesOf = new Map(scoped.map((r) => [r.id, fineDeadlines(r, today)]));
+  const overdue = scoped.filter((r) => deadlinesOf.get(r.id)?.some((d) => d.severity === "red")).length;
+  const hearingSoon = scoped.filter((r) =>
+    deadlinesOf.get(r.id)?.some((d) => d.kind === "hearing" && d.daysLeft >= 0),
+  ).length;
+
+  const hrefWith = (state: FineBucket | null) => {
+    const q = new URLSearchParams();
+    if (state) q.set("state", state);
+    if (vehicleId) q.set("vehicle", vehicleId);
+    if (driverParam) q.set("driver", driverParam);
+    return q.size ? `/incidents/fines?${q}` : "/incidents/fines";
+  };
+
+  const chips: { key: FineBucket | null; label: string; n: number; cls: string }[] = [
+    { key: null, label: t(locale, "all"), n: scoped.length, cls: "" },
+    {
+      key: "needs_driver",
+      label: t(locale, "fineChipNeedsDriver"),
+      n: scoped.filter((r) => fineBucket(r) === "needs_driver").length,
+      cls: "text-warning",
+    },
+    {
+      key: "awaiting_authority",
+      label: t(locale, "fineChipAwaiting"),
+      n: scoped.filter((r) => fineBucket(r) === "awaiting_authority").length,
+      cls: "",
+    },
+    {
+      key: "to_pay",
+      label: t(locale, "fineChipToPay"),
+      n: scoped.filter((r) => fineBucket(r) === "to_pay").length,
+      cls: "text-danger",
+    },
+    {
+      key: "closed",
+      label: t(locale, "fineChipClosed"),
+      n: scoped.filter((r) => fineBucket(r) === "closed").length,
+      cls: "text-success",
+    },
+  ];
+
+  const euro = (n: number) => `${formatNumber(n, locale, 2)} €`;
+
+  const cards: FleetCard[] = shown.map((r) => {
+    const plate = plateOf.get(r.vehicle_id) ?? "—";
+    const driverName = r.driver_id ? (nameOf.get(r.driver_id) ?? null) : null;
+    const due = deadlinesOf.get(r.id)?.[0] ?? null;
+    const status = fineStatus(r);
+    return {
+      key: r.id,
+      // Ищут по тому, что лежит в письме: номер машины, номер дела, имя
+      // водителя и название органа (спек § 4.2).
+      haystack: [plate, fleetNumberOf.get(r.vehicle_id), r.case_number, driverName, r.authority]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase(),
+      node: (
+        <Link
+          href={`/incidents/fines/${r.id}`}
+          className={`flex items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm ${
+            r.voided_at ? "opacity-60" : ""
+          }`}
+        >
+          <div className="min-w-0">
+            <p className="font-semibold">
+              {plate}
+              <span className="text-xs font-normal text-muted-foreground">
+                {" · "}
+                {formatDate(r.occurred_at, tz, locale)}
+                {r.amount != null ? ` · ${euro(r.amount)}` : ""}
+              </span>
+            </p>
+            <p className="truncate text-xs text-muted-foreground">
+              {t(locale, FINE_KIND_KEY[r.kind])}
+              {/* Имя без пометки источника выглядит увереннее, чем оно есть;
+                  пустое поле читается как «мы не знаем», а не «никто не ехал». */}
+              {driverName
+                ? ` · ${driverName}${r.driver_source ? ` (${t(locale, FINE_SOURCE_KEY[r.driver_source])})` : ""}`
+                : r.driver_unresolved
+                  ? ` · ${t(locale, "fineStDriverUnresolved")}`
+                  : ` · ${t(locale, "noDriver")}`}
+            </p>
+            {due && (
+              // Срок НЕ обрезаем: в обрезанной строке первым пропадает
+              // «просрочено на 12 дн.» — то единственное, ради чего её читают.
+              <p className={`text-xs leading-snug ${due.severity === "red" ? "text-danger" : "text-warning"}`}>
+                {deadlineText(due, locale, tz)}
+              </p>
+            )}
+          </div>
+          <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+            {t(locale, FINE_STATUS_KEY[status])}
+          </span>
+        </Link>
+      ),
+    };
+  });
+
+  return (
+    <div className="space-y-4">
+      <Link href="/incidents" className="text-xs text-muted-foreground hover:underline">
+        ‹ {t(locale, "incidents")}
+      </Link>
+
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">{t(locale, "incFines")}</h1>
+        {canEdit && (
+          <Link
+            href="/incidents/fines/new"
+            className="inline-flex min-h-11 shrink-0 items-center rounded-xl bg-blue-600 px-3 text-sm font-medium text-white"
+          >
+            ＋ {t(locale, "fineNew")}
+          </Link>
+        )}
+      </div>
+
+      {/* Пустой список под фильтром читается как «штрафов нет вообще» — поэтому
+          видно, по кому он сужен и как его снять. */}
+      {(vehicleId || driverParam) && (
+        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          {vehicleId && (
+            <span className="rounded-full bg-muted px-2 py-0.5">
+              {t(locale, "fineFilterVehicle")}: {plateOf.get(vehicleId) ?? "—"}
+            </span>
+          )}
+          {noDriver && <span className="rounded-full bg-muted px-2 py-0.5">{t(locale, "fineFilterNoDriver")}</span>}
+          {driverId && (
+            <span className="rounded-full bg-muted px-2 py-0.5">
+              {t(locale, "fineFilterDriver")}: {nameOf.get(driverId) ?? "—"}
+            </span>
+          )}
+          <Link href="/incidents/fines" className="hover:underline">
+            {t(locale, "fineFilterClear")}
+          </Link>
+        </p>
+      )}
+
+      {/* Сроки — одной строкой, а не двумя плитками: экран списка должен
+          показывать список, а не шапку (до 20.09 первая строка штрафа начиналась
+          на 830 px). Ненулевое число подсвечено, ноль — приглушён. */}
+      <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span>
+          {t(locale, "fineOverdueCount")}:{" "}
+          <span className={overdue ? "font-semibold text-danger" : ""}>{overdue}</span>
+        </span>
+        <span>
+          {t(locale, "fineHearingSoon")}:{" "}
+          <span className={hearingSoon ? "font-semibold text-warning" : ""}>{hearingSoon}</span>
+        </span>
+      </p>
+
+      {/* Пять корзин — таблетками в один ряд с прокруткой: пять плиток в две
+          строки съедали треть экрана. Число в цвете корзины, подпись рядом. */}
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+        {chips.map((c) => {
+          const isActive = stateFilter === c.key;
+          return (
+            <Link
+              key={c.key ?? "all"}
+              href={hrefWith(isActive ? null : c.key)}
+              aria-pressed={isActive}
+              className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm shadow-sm ${
+                isActive ? "bg-accent/10 ring-1 ring-accent" : "bg-card"
+              }`}
+            >
+              <span className={`font-semibold ${c.cls}`}>{c.n}</span>
+              <span className="text-muted-foreground">{c.label}</span>
+            </Link>
+          );
+        })}
+      </div>
+
+      <FleetSearchList
+        cards={cards}
+        placeholder={t(locale, "fineSearchHint")}
+        // «Штрафов нет» — только когда их правда нет. Под фильтром пусто по
+        // другой причине, и общий текст сбивал бы с толку.
+        empty={stateFilter || vehicleId || driverParam ? t(locale, "fineNoneForFilter") : t(locale, "fineNone")}
+        noResults={t(locale, "nothingFound")}
+      />
+    </div>
+  );
+}

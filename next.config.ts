@@ -6,6 +6,11 @@ const nextConfig: NextConfig = {
   // маршрута досье. Проверка: .next/server/app/api/reports/vehicle-dossier/route.js.nft.json.
   outputFileTracingIncludes: {
     "/api/reports/vehicle-dossier": ["./src/lib/reports/render/fonts/*.ttf"],
+    "/api/reports/employee-dossier": ["./src/lib/reports/render/fonts/*.ttf"],
+    // Unfallbericht собирается server action'ом со страницы карточки ДТП —
+    // шрифты обязаны попасть в её бандл, иначе на Vercel PDF упадёт на
+    // Font.register («ENOENT»), а локально соберётся: cwd там настоящий.
+    "/incidents/accidents/[id]": ["./src/lib/reports/render/fonts/*.ttf"],
   },
   experimental: {
     // Keep visited route segments warm in the client Router Cache, so navigating
@@ -47,8 +52,12 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           {
+            // geolocation=(self): место ДТП снимается GPS телефона на экране
+            // «на месте» (/incidents/accidents/new). Пустые скобки запрещали
+            // геолокацию всему домену, и отказ браузера выглядел бы как отказ
+            // человека — без единой ошибки на экране. Камера и микрофон закрыты.
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=()",
+            value: "camera=(), microphone=(), geolocation=(self)",
           },
         ],
       },

@@ -34,6 +34,16 @@ export interface GlossaryBanned {
 
 export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
   {
+    key: "incFines",
+    de: "Bußgeld",
+    why: "Штраф по OWiG называется Bußgeld; «Strafe» — это уголовное наказание, и диспетчер с этим словом процесс не узнает.",
+  },
+  {
+    key: "accReport",
+    de: "Unfallbericht",
+    why: "Европейский бланк извещения о ДТП называется Europäischer Unfallbericht — так он подписан и так его спрашивает страховая. «Unfallprotokoll» — это протокол полиции, другой документ.",
+  },
+  {
     key: "walkaround",
     de: "Fahrzeugkontrolle",
     why: "Периодическая проверка машины (интервал в месяцах, оценка состояния, аварийное оснащение). НЕ Abfahrtkontrolle: та по DGUV V70 ежедневная, водитель делает её перед сменой. И не «Rundgang» — это обход здания.",

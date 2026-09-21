@@ -37,6 +37,7 @@ import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import type { InsurancePolicy, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
 import { resolveVehicleStage, STAGE_LABEL_KEY } from "@/lib/fleet/stage";
+import { fineBucket, type FineStatusInput } from "@/lib/incidents/fine-status";
 import { getServicePlanItems, getVehicleServicePoints } from "@/lib/workshop/plan-query";
 
 const PERIOD_LABEL: Record<Period, string> = {
@@ -108,8 +109,20 @@ export default async function VehicleDetailPage({
   if (!vehicle) notFound();
 
   const companyId = session.company?.id ?? orgId;
+  // Штрафы машины видит только право «ДТП и штрафы»: без него строки не читаются
+  // (RLS), и счётчик показал бы ноль там, где штрафов три. Поэтому не строка с
+  // нулём, а отсутствие строки (спек § 6, находка A2).
+  const canSeeIncidents = isAdmin(session) || hasModuleAccess(session, "incidents");
   // Одной волной, не ступенями: каждое ожидание здесь платит вся страница.
-  const [occupiedBy, tasks, { data: vehicleDocs }, planItems, planPoints] = await Promise.all([
+  const [
+    occupiedBy,
+    tasks,
+    { data: vehicleDocs },
+    planItems,
+    planPoints,
+    { data: fineRows, error: finesError },
+    { count: accidentCount, error: accidentsError },
+  ] = await Promise.all([
     getDriverOccupancy(orgId, id),
     getVehicleTasks(orgId, id),
     supabase
@@ -120,7 +133,38 @@ export default async function VehicleDetailPage({
       .order("created_at"),
     getServicePlanItems(companyId),
     getVehicleServicePoints(companyId, id),
+    // Считаем открытые письма по самим строкам, а не `count`: «открыт» — это не
+    // колонка, а вывод из дат (fineBucket). Потолок в 500 последних штрафов на
+    // одну машину здесь щедрый: столько писем на один номер не приходит и за
+    // десять лет, а без границы сторож растущих таблиц не пустит.
+    canSeeIncidents
+      ? supabase
+          .from("fines")
+          .select("id, voided_at, paid_on, appealed_on, forwarded_on, driver_id, driver_unresolved")
+          .eq("organization_id", orgId)
+          .eq("vehicle_id", id)
+          .order("occurred_at", { ascending: false })
+          .range(0, 499)
+      : Promise.resolve({ data: null, error: null }),
+    // ДТП машины — чистым `count` без строк: в карточке нужно только число, а
+    // данные второй стороны на этот экран не выносятся вовсе. Помеченные
+    // ошибочными не считаем: они остаются в истории, но из счётчиков выпадают.
+    canSeeIncidents
+      ? supabase
+          .from("accidents")
+          .select("id", { count: "exact", head: true })
+          .eq("organization_id", orgId)
+          .eq("vehicle_id", id)
+          .is("voided_at", null)
+      : Promise.resolve({ count: null, error: null }),
   ]);
+  // Не посчитали — говорим «—», а не «0 открытых»: ноль читается как факт
+  // «штрафов нет», и человек на него сошлётся.
+  const openFines = finesError
+    ? "—"
+    : String(((fineRows as FineStatusInput[] | null) ?? []).filter((f) => fineBucket(f) !== "closed").length);
+  // То же правило для ДТП: не посчитали — «—», а не «0».
+  const accidentsLabel = accidentsError ? "—" : String(accidentCount ?? 0);
   const locale = resolveLocale(session.profile?.locale);
 
   // Чем застрахована машина: свой полис, а если его нет — флотский.
@@ -574,6 +618,41 @@ export default async function VehicleDetailPage({
           locale={locale}
         />
       </div>
+
+      {/* Штрафы машины. Строка есть только у права «ДТП и штрафы» — у остальных
+          на её месте пусто, а не «0 открытых»: ноль здесь прочли бы как факт
+          «штрафов нет», хотя человек просто не видит строк (спек § 6). */}
+      {canSeeIncidents && (
+        <div className="mb-4">
+          <Link
+            href={`/incidents/fines?vehicle=${id}`}
+            className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
+          >
+            <span className="text-sm font-medium tabular-nums">
+              <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
+              {tFormat(locale, "fineOpenCount", { n: openFines })}
+            </span>
+            <span className="text-sm text-muted-foreground">›</span>
+          </Link>
+        </div>
+      )}
+
+      {/* ДТП машины — по тому же правилу, что и штрафы: без права «ДТП и штрафы»
+          строки нет вовсе, а не «ДТП: 0» (спек § 6, находка A2). */}
+      {canSeeIncidents && (
+        <div className="mb-4">
+          <Link
+            href={`/incidents/accidents?vehicle=${id}`}
+            className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
+          >
+            <span className="text-sm font-medium tabular-nums">
+              <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
+              {tFormat(locale, "accVehicleCount", { n: accidentsLabel })}
+            </span>
+            <span className="text-sm text-muted-foreground">›</span>
+          </Link>
+        </div>
+      )}
 
       {canSeeInsurance && (
       <div className="mb-4">

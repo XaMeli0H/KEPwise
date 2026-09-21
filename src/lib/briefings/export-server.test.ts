@@ -65,6 +65,45 @@ describe("buildBriefingDocument", () => {
     expect(doc.summary.facts.find((f) => f.value === "unterweisung-2026.pdf")).toBeDefined();
   });
 
+  it("материал из библиотеки печатается с редакцией образца, свой — без неё", () => {
+    // Решение владельца: проверяющий должен видеть, по КАКОЙ редакции бланка
+    // инструктировали, а не только как назывался файл. «Vorlage» и «Stand» не
+    // переводим — строка одна и та же на любом языке ведомости (глоссарий).
+    const fromLibrary = buildBriefingDocument(
+      data({
+        briefing: { ...data().briefing, material_template_version: "2026.1" },
+      }),
+      "ru",
+    );
+    expect(
+      fromLibrary.summary.facts.find((f) =>
+        f.value === "unterweisung-2026.pdf · Vorlage KEPwise, Stand 2026.1",
+      ),
+    ).toBeDefined();
+
+    const own = buildBriefingDocument(data(), "ru");
+    expect(own.summary.facts.some((f) => String(f.value).includes("Vorlage KEPwise"))).toBe(false);
+
+    // Копия образца называется уже по-немецки и с редакцией внутри имени —
+    // приписка повторила бы «Stand 2026.1» второй раз (ревью 20.09).
+    const copy = buildBriefingDocument(
+      data({
+        briefing: {
+          ...data().briefing,
+          material_name: "Gesamtunterweisung Paketzustellung — Vorlage KEPwise (RU), Stand 2026.1",
+          material_template_version: "2026.1",
+        },
+      }),
+      "ru",
+    );
+    const material = copy.summary.facts.find((f) =>
+      String(f.value).includes("Vorlage KEPwise"),
+    );
+    expect(material?.value).toBe(
+      "Gesamtunterweisung Paketzustellung — Vorlage KEPwise (RU), Stand 2026.1",
+    );
+  });
+
   it("аннулированная ведомость говорит это ПЕРВЫМ разделом и не выглядит действующей", () => {
     const doc = buildBriefingDocument(
       data({

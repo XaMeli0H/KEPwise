@@ -62,8 +62,13 @@ export type ClosableBriefing = Pick<StaffBriefing, "category" | "delivery_mode" 
 
 const DAY_MS = 86_400_000;
 
-/** iso + n дней, в UTC (без чтения текущего времени). */
-function addDays(iso: string, n: number): string {
+/**
+ * iso + n дней, в UTC (без чтения текущего времени). Экспортируется, чтобы
+ * карта покрытия считала окно «истекает в ближайшие 30 дней» ТОЙ ЖЕ
+ * арифметикой, что и `briefingStatus` — своя копия расходится на границе
+ * месяца и даёт жёлтую строку на день раньше или позже экрана.
+ */
+export function addDays(iso: string, n: number): string {
   const t = Date.parse(`${iso}T00:00:00Z`);
   return new Date(t + n * DAY_MS).toISOString().slice(0, 10);
 }

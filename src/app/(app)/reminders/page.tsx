@@ -5,6 +5,7 @@ import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { type Reminder, type ReminderCategory } from "@/lib/reminders/query";
 import { routedReminders } from "@/lib/reminders/personal";
 import { isDismissible } from "@/lib/reminders/dismiss";
+import { reminderDetail, reminderTitle } from "@/lib/reminders/detail";
 import { DismissButton } from "@/components/reminders/dismiss-button";
 import { getDoneVehicleTasks } from "@/lib/vehicle-tasks/query";
 import type { Locale } from "@/lib/i18n/messages";
@@ -41,6 +42,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "remCatCard");
     case "insurance":
       return t(l, "remCatInsurance");
+    case "incident":
+      return t(l, "remCatIncident");
     case "onboarding":
       return t(l, "remCatOnboarding");
     case "briefing":
@@ -53,6 +56,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
 // То, что требует действия, крестиком не прячется — см. isDismissible.
 function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
   // Для обхода — локализованный отсчёт «через N дней» / «Просрочен» вместо даты.
+  // Остальным подпись собирает reminderDetail: движок отдаёт её частями (ключ
+  // словаря, день), потому что не знает локали зрителя.
   const sub =
     r.category === "inspection" && r.daysUntil != null
       ? r.daysUntil <= 0
@@ -60,7 +65,7 @@ function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
         : tFormat(locale, "inspectionDueIn", { days: r.daysUntil })
       : r.category === "damage"
         ? t(locale, "dmgIncompleteBadge")
-        : r.detail;
+        : reminderDetail(r, locale);
   return (
     <div className="flex items-center gap-1 rounded-2xl bg-card p-4 shadow-sm">
       <Link href={r.href} className="flex min-w-0 flex-1 items-center justify-between gap-3">
@@ -71,7 +76,7 @@ function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
             }`}
           />
           <div className="min-w-0">
-            <p className="font-medium">{r.title}</p>
+            <p className="font-medium">{reminderTitle(r, locale)}</p>
             <p className="text-xs text-muted-foreground">
               {categoryLabel(r.category, locale)}
               {sub ? ` · ${sub}` : ""}
@@ -104,6 +109,12 @@ export default async function RemindersPage() {
   ]);
 
   // Персональное: у зрителя нет 2FA — предложить настроить (исчезает после включения).
+  //
+  // Именно ПРЕДЛОЖИТЬ. С 20.09 второй фактор больше не закрывает ни «Команду и
+  // права», ни платформенный кабинет — решение владельца. Поэтому и строка здесь
+  // жёлтая и без пометки «требует решения»: красный пункт, который человек не
+  // обязан закрывать, за неделю приучает не смотреть на ленту вовсе, и рядом с
+  // ним перестают замечать просроченный Anhörungsbogen и истёкший TÜV.
   const reminders: Reminder[] = has2fa
     ? routed
     : [
@@ -113,8 +124,8 @@ export default async function RemindersPage() {
           title: t(locale, "twoFaTitle"),
           detail: t(locale, "twoFaReminderHint"),
           href: "/settings#security",
-          severity: "red",
-          actionRequired: true,
+          severity: "yellow",
+          actionRequired: false,
         },
         ...routed,
       ];

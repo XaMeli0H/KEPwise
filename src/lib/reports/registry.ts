@@ -12,7 +12,11 @@ export type ReportEntry = {
 
 export const REPORTS: ReportEntry[] = [
   { id: "vehicle_dossier", group: "dossier", titleKey: "rptVehicleDossier", descKey: "rptVehicleDossierDesc", href: "/reports/vehicle", module: null },
-  { id: "employee_dossier", group: "dossier", titleKey: "rptEmployeeDossier", descKey: "rptEmployeeDossierDesc", href: null, module: null, soon: true },
+  // Досье сотрудника, как и досье машины, module === null: его открывает право
+  // «Отчёты», а не право модуля. Состав документа режут права внутри
+  // (src/lib/reports/employee/rights.ts): штрафы и ДТП — только с «ДТП и штрафы»,
+  // больничные — никогда провайдеру.
+  { id: "employee_dossier", group: "dossier", titleKey: "rptEmployeeDossier", descKey: "rptEmployeeDossierDesc", href: "/reports/employee", module: null },
   { id: "fuel_export", group: "exports", titleKey: "fuel", descKey: "rptFuelExportDesc", href: "/api/fuel/export", module: "fuel", format: "xlsx" },
   // Три строки топлива ведут на ОБЩИЙ экран «период + формат + язык» (решение 54), а не
   // отдают текущий период молча: бухгалтер закрывает август, и ему нужны обе половины

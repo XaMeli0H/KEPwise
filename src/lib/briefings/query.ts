@@ -36,7 +36,7 @@ type Db = Awaited<ReturnType<typeof createClient>>;
 // стирает его до обычного `string`, и весь результат схлопывается в
 // `GenericStringError`.
 const BRIEFING_COLUMNS = `id, organization_id, category, title, content_summary, briefing_date, duration_minutes,
-  instructor_name, instructor_role, job_roles, material_path, material_name, delivery_mode,
+  instructor_name, instructor_role, job_roles, material_path, material_name, material_template_id, delivery_mode,
   comprehension_checked, comprehension_note, questions_logged, status, closed_at, annulled_at,
   annulled_by, annul_reason, created_by, created_at, updated_at, hire_employee_id`;
 
@@ -405,6 +405,12 @@ export async function getLastClosedTexts(
 
 export interface CoverageOverview {
   today: string;
+  /**
+   * Штат в форме rules.ts — отдаётся наружу, чтобы карта покрытия
+   * (`coverageMap`) считалась из ТЕХ ЖЕ строк, что и блок долгов, и без
+   * второго запроса к сотрудникам на том же экране.
+   */
+  employees: BriefingEmployee[];
   /** Сырые строки охвата — для карточки сотрудника/PDF, которым нужна дата последней подписи. */
   rows: CoverageCandidate[];
   gaps: ReturnType<typeof coverageGaps>;
@@ -447,5 +453,5 @@ export async function getCoverage(supabase: Db, orgId: string, today: string): P
 
   const rows = rawRows.data.map(toCoverageCandidate);
   const gaps = coverageGaps(employees, rows, briefings.data, today);
-  return { today, rows, gaps };
+  return { today, employees, rows, gaps };
 }

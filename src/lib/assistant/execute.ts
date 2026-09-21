@@ -16,6 +16,7 @@ import { complaintsBreakdown, fuelTrend } from "./aggregates";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
 import { getReminders } from "@/lib/reminders/query";
+import { reminderDetail, reminderTitle } from "@/lib/reminders/detail";
 import {
   getMaHeadcount,
   getMarktzugangSummary,
@@ -172,6 +173,8 @@ export interface ReadToolContext {
   access: ModuleAccess;
   adminBypass: boolean;
   userId: string;
+  /** Язык собеседника: лента напоминаний отдаётся модели уже на нём. */
+  locale?: Locale;
 }
 
 /** Ответ длиннее этого модели не нужен — она всё равно не сможет им распорядиться. */
@@ -611,12 +614,16 @@ export async function executeReadTool(
       }
       case "list_reminders": {
         const rows = await getReminders(orgId);
+        // Движок отдаёт подписи частями (ключ словаря, день) — собираем их на
+        // языке собеседника, иначе модель пересказывает немецкие строки и даты
+        // вида 2026-09-17 человеку, который пишет ей по-русски.
+        const locale: Locale = ctx?.locale ?? "de";
         return {
           ok: true,
           json: rows.slice(0, MAX_ROWS).map((r) => ({
             category: r.category,
-            title: r.title,
-            detail: r.detail,
+            title: reminderTitle(r, locale),
+            detail: reminderDetail(r, locale),
             severity: r.severity,
           })),
         };

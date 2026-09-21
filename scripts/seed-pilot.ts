@@ -36,8 +36,21 @@ const USERS = [
   { email: "admin@kepwise.local", password: "kepwise-demo", isOwner: true, name: "Admin User", modules: {} },
   { email: "petru@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Petru Coordinator", modules: { fleet: "edit", scheduling: "edit", fuel: "view" } },
   { email: "ciprian@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Ciprian Fleet", modules: { fleet: "edit", inspection: "edit" } },
-  // Для eval-прогона ассистента (scripts/assistant-eval.ts): все модули, без 2FA.
-  { email: "eval@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Eval Bot", modules: { fleet: "edit", inspection: "edit", scheduling: "edit", fuel: "edit", claims: "edit", hr: "edit", maintenance: "edit", compliance: "edit" } },
+  // Для eval-прогона ассистента (scripts/assistant-eval.ts) и для обхода маршрутов
+  // (scripts/qa-routes.mjs): все прикладные модули, без 2FA. Забыть здесь модуль
+  // значит не проверить ни одного его экрана: обходчик молча уводит с закрытой
+  // страницы на домашнюю и пишет «проверено».
+  { email: "eval@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Eval Bot", modules: { fleet: "edit", inspection: "edit", scheduling: "edit", fuel: "edit", claims: "edit", hr: "edit", maintenance: "edit", compliance: "edit", insurance: "edit", incidents: "edit" } },
+  // Оформляет ДТП на дороге и БОЛЬШЕ НИЧЕГО не умеет. Ради него он здесь и
+  // появился: шаг «Повреждения» в ДТП обязателен, а права на автопарк у такого
+  // человека нет — и без такого аккаунта не проверить, что схему кузова он всё
+  // же открывает (через `?accident=`), а ремонт — уже нет. Под админом и под
+  // Eval Bot'ом эта разница не видна вовсе: у них есть всё.
+  { email: "sergiu@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Sergiu Roadside", modules: { incidents: "edit" } },
+  // Только смотрит: страховая спрашивает по телефону, она отвечает. Пара к
+  // Sergiu — «просмотр» отдельно от «правки»: кнопки связи и отметки «своих
+  // повреждений нет» ей показывать нельзя.
+  { email: "iulia@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Iulia Office", modules: { incidents: "view", fleet: "view" } },
 ] as const;
 
 const DRIVER_NAMES = [
@@ -2822,6 +2835,1089 @@ async function main() {
     }
   }
 
+  // ── Длинная история отсутствий у одного водителя ──────────────────────────
+  //
+  // Лента отсутствий в карточке сотрудника с 20.09 показывает только три
+  // последние записи, остальное прячется под «Показать ещё (N)»
+  // (`absence-history-section.tsx`, PREVIEW_COUNT = 3). До этого блока в сиде
+  // было пять отсутствий на всю фирму и максимум два на человека — кнопка не
+  // появлялась ни у кого, и ни обходчик маршрутов, ни проверка глазами её не
+  // видели. Состояние, которого нет в сиде, не проверяет никто.
+  //
+  // Восемь записей и обязательно в ДВУХ календарных годах: лента режется по
+  // трём строкам СКВОЗЬ годы, и видно должно быть и это, и то, что спрятанная
+  // часть не рвёт годовые заголовки с итогами. Смесь видов — отпуск, за свой
+  // счёт, «другое», больничный — чтобы цветные метки ленты и годовые итоги
+  // (отпуск считается в буднях, больничный в календарных днях) были на чём
+  // посмотреть.
+  {
+    const { count: longAbsence } = await supabase
+      .from("leaves")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .eq("note", "Demo: Abwesenheitshistorie");
+
+    if (!longAbsence) {
+      // Год и месяц — в поясе фирмы, как у назначенных увольнений выше: в ночь
+      // с 31 декабря UTC-дата уже следующего года, и «прошлый год» уехал бы.
+      const [thisYear, thisMonth] = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" })
+        .format(new Date())
+        .split("-")
+        .map(Number);
+      /** Дата в месяце, отстоящем на n месяцев назад от текущего. */
+      const monthsAgo = (n: number, day: number) => {
+        const total = thisYear * 12 + (thisMonth - 1) - n;
+        const y = Math.floor(total / 12);
+        const m = (total % 12) + 1;
+        return `${y}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      };
+      // Отпуск и «за свой счёт» списываются только по будням (решение 12.09),
+      // поэтому диапазон строится из будней, а не из календарных суток: суббота
+      // в отпуске сбивала бы итог года.
+      const weekday = (iso: string) => {
+        const d = new Date(`${iso}T12:00:00Z`);
+        while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + 1);
+        return d.toISOString().slice(0, 10);
+      };
+      const workRange = (iso: string, workdays: number) => {
+        const starts_on = weekday(iso);
+        const d = new Date(`${starts_on}T12:00:00Z`);
+        for (let left = workdays - 1; left > 0; ) {
+          d.setUTCDate(d.getUTCDate() + 1);
+          if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) left--;
+        }
+        return { starts_on, ends_on: d.toISOString().slice(0, 10) };
+      };
+      const calRange = (iso: string, days: number) => ({
+        starts_on: iso,
+        ends_on: new Date(Date.parse(`${iso}T12:00:00Z`) + (days - 1) * 86400000)
+          .toISOString()
+          .slice(0, 10),
+      });
+
+      // Кого нагружаем историей — спрашиваем у базы. Нужен человек, у которого
+      // отсутствий ещё нет (иначе два блока сида дерутся за один экран), он не
+      // увольняется, не в архиве и работает достаточно давно: запись раньше
+      // приёма на работу — это не «длинная история», а противоречие в карточке.
+      // Голый IMP01 сюда не попадёт: у него нет employed_since.
+      const hiredBefore = monthsAgo(26, 1);
+      const { data: busyLeaves } = await supabase
+        .from("leaves")
+        .select("employee_id")
+        .eq("organization_id", orgId);
+      const { data: busySick } = await supabase
+        .from("sick_leaves")
+        .select("employee_id")
+        .eq("organization_id", orgId);
+      const taken = new Set([
+        ...(busyLeaves ?? []).map((r) => r.employee_id as string),
+        ...(busySick ?? []).map((r) => r.employee_id as string),
+      ]);
+      const { data: drivers } = await supabase
+        .from("employees")
+        .select("id, full_name, employed_since")
+        .eq("organization_id", orgId)
+        .eq("job_role", "driver")
+        .is("archived_at", null)
+        .is("termination_type", null)
+        .not("employed_since", "is", null)
+        .order("employee_code");
+      const hero = (drivers ?? []).find(
+        (e) => !taken.has(e.id) && (e.employed_since as string) <= hiredBefore,
+      );
+
+      if (!hero) {
+        // Не молчим: без этого человека кнопка «Показать ещё» на стенде не
+        // появляется, и срез ленты снова никто не проверит.
+        console.log(
+          "Long absence history skipped: нет свободного водителя со стажем больше двух лет",
+        );
+      } else {
+        const note = "Demo: Abwesenheitshistorie";
+        // Этот год — три отпуска и «за свой счёт»; прошлый — отпуска, «другое»
+        // и больничный. Месяцы берутся сдвигом от текущего, а не жёстко:
+        // сид запускают в любое время года, и «февраль» в январе был бы будущим.
+        const leaveRows = [
+          { ...workRange(monthsAgo(2, 6), 5), leave_type: "vacation" },
+          { ...workRange(monthsAgo(5, 14), 2), leave_type: "unpaid" },
+          { ...workRange(monthsAgo(8, 9), 10), leave_type: "vacation" },
+          { ...workRange(monthsAgo(14, 20), 1), leave_type: "other" },
+          { ...workRange(monthsAgo(20, 11), 5), leave_type: "vacation" },
+          { ...workRange(monthsAgo(23, 8), 4), leave_type: "vacation" },
+        ].map((r) => ({
+          organization_id: orgId,
+          employee_id: hero.id,
+          leave_type: r.leave_type,
+          starts_on: r.starts_on,
+          ends_on: r.ends_on,
+          status: "approved",
+          note,
+        }));
+        const { error: lvErr } = await supabase.from("leaves").insert(leaveRows);
+        if (lvErr) throw new Error(`long absence leaves failed: ${lvErr.message}`);
+
+        // Больничные — в календарных днях: болезнь выходных не знает.
+        const sickRows = [
+          calRange(monthsAgo(3, 12), 3),
+          calRange(monthsAgo(17, 5), 5),
+        ].map((r) => ({
+          organization_id: orgId,
+          employee_id: hero.id,
+          starts_on: r.starts_on,
+          ends_on: r.ends_on,
+          note,
+        }));
+        const { error: skErr } = await supabase.from("sick_leaves").insert(sickRows);
+        if (skErr) throw new Error(`long absence sick leaves failed: ${skErr.message}`);
+
+        const years = [...new Set([...leaveRows, ...sickRows].map((r) => r.starts_on.slice(0, 4)))]
+          .sort()
+          .join(" и ");
+        console.log(
+          `Long absence history: ${hero.full_name} — ${leaveRows.length + sickRows.length} отсутствий за ${years} (лента режется по трём строкам, остальное под «Показать ещё»)`,
+        );
+      }
+    }
+  }
+
+  // ── Штрафы (Bußgeld, 162): по одной строке на каждое состояние экрана ──────
+  //
+  // Состояние, которого нет в сиде, никто не проверяет: его не видит обходчик
+  // маршрутов, не видят ревьюеры /qa и не видит человек, открывший экран. До
+  // этого блока модуль на стенде был невидим — штрафов не было ни одного, и
+  // список, карточка, статистика и лента напоминаний показывали пустоту.
+  //
+  // Поэтому строк больше, чем «для красоты»: каждая заводится ради конкретного
+  // состояния, и у каждой в комментарии написано, что именно она показывает.
+  // Покрыты все семь исходов fineStatus (получен, водитель определён, водитель
+  // не установлен, передан в орган, оплачен, обжалован, ошибочный), все четыре
+  // значения driver_source и пустое, обе корзины чипов с обеих сторон, оба
+  // срока в ленте напоминаний (жёлтый и красный) и три состояния «через время»
+  // из спека § 7: машина в архиве, водитель в архиве, нарушение в 23:50 по
+  // Берлину.
+  //
+  // Голому IMP01 штрафов не заводим намеренно (docs/testing-policy.md): богатый
+  // сид прячет пустые состояния.
+  {
+    const { count: fineCount } = await supabase
+      .from("fines")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+
+    if (!fineCount) {
+      const adminId = userIdByEmail.get("admin@kepwise.local")!;
+      // Даты — в поясе фирмы, а не в UTC: ночью по Берлину toISOString() даёт
+      // вчерашнее число, и «срок через два дня» стал бы «через три». Тот же
+      // способ, что у назначенных увольнений выше; «sv-SE» печатает ГГГГ-ММ-ДД.
+      const fineDay = (n: number) =>
+        new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(
+          new Date(Date.now() + n * 86400000),
+        );
+      // Смещение Берлина на конкретный момент: летом +02:00, зимой +01:00.
+      // Без него «23:50 по Берлину» после перехода на зимнее время уехало бы
+      // на другие сутки — ровно тот случай, ради которого occurred_at сделан
+      // timestamptz, а день считает приложение.
+      const berlinOffsetMin = (at: Date) => {
+        const s = new Intl.DateTimeFormat("en-US", {
+          timeZone: "Europe/Berlin",
+          timeZoneName: "longOffset",
+        }).format(at);
+        const m = s.match(/GMT([+-])(\d{2}):(\d{2})/);
+        return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
+      };
+      /** Момент нарушения: заданное местное время заданного берлинского дня. */
+      const momentOn = (date: string, hhmm: string) => {
+        const [h, m] = hhmm.split(":").map(Number);
+        const midnight = Date.parse(`${date}T00:00:00Z`);
+        const off = berlinOffsetMin(new Date(midnight));
+        return new Date(midnight + (h * 60 + m - off) * 60000).toISOString();
+      };
+      /** То же, но день задан сдвигом от сегодня. */
+      const momentAgo = (daysAgo: number, hhmm: string) => momentOn(fineDay(-daysAgo), hhmm);
+
+      const { data: fleetWithDriver } = await supabase
+        .from("vehicles")
+        .select("id, plate_number, assigned_employee_id")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .not("assigned_employee_id", "is", null)
+        .order("plate_number");
+      const vans = fleetWithDriver ?? [];
+
+      if (vans.length < 5) {
+        // Не молчим: без машин с водителем половина состояний не заводится.
+        console.log("Fines skipped: мало машин с закреплённым водителем");
+      } else {
+        // Расхождение плана и закрепления (находка B1). Ищем его у базы, а не
+        // считаем по номеру в списке: Stammfahrer, замену и машины раздают
+        // разные блоки сида по разным сортировкам. Stammfahrer на открытом
+        // больничном, его тур на эти дни отдан FLEX-водителю БЕЗ своей машины —
+        // значит замена ехала на машине закреплённого, и журнал закреплений с
+        // планом туров называют в этот день РАЗНЫХ людей.
+        const { data: openSick } = await supabase
+          .from("sick_leaves")
+          .select("employee_id")
+          .eq("organization_id", orgId)
+          .is("ends_on", null)
+          .limit(1);
+        const stammId = openSick?.[0]?.employee_id ?? null;
+        const { data: stammTours } = stammId
+          ? await supabase
+              .from("tours")
+              .select("id")
+              .eq("organization_id", orgId)
+              .eq("assigned_employee_id", stammId)
+              .limit(1)
+          : { data: [] as { id: string }[] };
+        const { data: replacements } = stammTours?.[0]
+          ? await supabase
+              .from("tour_plan_entries")
+              .select("plan_date, employee_id")
+              .eq("organization_id", orgId)
+              .eq("tour_id", stammTours[0].id)
+              .eq("kind", "replacement")
+              .order("plan_date")
+              .limit(1)
+          : { data: [] as { plan_date: string; employee_id: string }[] };
+        const replaced = replacements?.[0] ?? null;
+        const stammVan = stammId ? vans.find((v) => v.assigned_employee_id === stammId) : undefined;
+
+        // Машина в архиве со штрафом (спек § 7, «через время»). Заводим свою, а
+        // не убираем в архив чужую: остальные машины сида уже разобраны под
+        // заправки, передачи и обходы, и архив одной из них увёл бы за собой
+        // чужие состояния.
+        const { data: oldVanRows } = await supabase
+          .from("vehicles")
+          .insert({
+            organization_id: orgId,
+            plate_number: "B-ALT 0099",
+            make: "Fiat",
+            model: "Ducato",
+            year: 2016,
+            fuel_type: "diesel",
+            vehicle_type: "van",
+            status: "out_of_service",
+            is_archived: true,
+            archived_at: momentAgo(120, "09:00"),
+          })
+          .select("id");
+        const oldVan = oldVanRows?.[0] ?? null;
+
+        // Водитель в архиве со штрафом: статистика по водителям показывает
+        // уволенных отдельной группой внизу, и группа эта не должна быть пустой.
+        const { data: exRows } = await supabase
+          .from("employees")
+          .insert({
+            organization_id: orgId,
+            full_name: "Nicolae Ursu",
+            employee_code: "EX01",
+            job_role: "driver",
+            archived_at: momentAgo(60, "17:00"),
+            archived_by: adminId,
+            archive_reason: "Arbeitsverhältnis beendet",
+            termination_type: "employee",
+          })
+          .select("id");
+        const exDriver = exRows?.[0] ?? null;
+
+        // Все строки заводятся ОДНИМ набором ключей. PostgREST в пакетной
+        // вставке строит один INSERT по объединению ключей и подставляет NULL
+        // там, где ключа в строке нет, — умолчание схемы при этом не работает
+        // (AGENTS.md, грабля с tax_id). Поэтому у каждой строки перечислено всё,
+        // включая `false` и пустые строки, а не «что понадобилось».
+        const base = {
+          organization_id: orgId,
+          created_by: adminId,
+          driver_id: null as string | null,
+          driver_source: null as string | null,
+          driver_unresolved: false,
+          received_on: null as string | null,
+          hearing_due_on: null as string | null,
+          payment_due_on: null as string | null,
+          forwarded_on: null as string | null,
+          paid_on: null as string | null,
+          appealed_on: null as string | null,
+          charged_to_driver: false,
+          charged_amount: null as number | null,
+          voided_at: null as string | null,
+          voided_by: null as string | null,
+          void_reason: null as string | null,
+          note: "",
+        };
+
+        const rows: Record<string, unknown>[] = [
+          // 1. Письмо пришло, водитель ещё не назван, ответить органу надо
+          //    через два дня. Даёт жёлтую строку в ленте напоминаний и
+          //    наполняет чип «нужен водитель». У этой же строки есть файл —
+          //    значит на её карточке кнопка «удалить» отключена.
+          {
+            ...base,
+            vehicle_id: vans[0].id,
+            occurred_at: momentAgo(12, "14:35"),
+            kind: "speed",
+            amount: 105.5,
+            authority: "Bußgeldstelle Berlin",
+            case_number: "BE-26-014782",
+            received_on: fineDay(-5),
+            hearing_due_on: fineDay(2),
+          },
+          // 2. Срок Anhörungsbogen уже прошёл: красная строка в ленте, которая
+          //    не исчезает и крестиком не прячется. Пока ответа нет, штраф
+          //    висит на фирме — ради этого состояния и затевался модуль.
+          {
+            ...base,
+            vehicle_id: vans[1].id,
+            occurred_at: momentAgo(30, "08:12"),
+            kind: "red_light",
+            amount: 200,
+            authority: "Polizeipräsidium Potsdam",
+            case_number: "BB-26-3391",
+            received_on: fineDay(-16),
+            hearing_due_on: fineDay(-9),
+          },
+          // 3. Журнал закреплений и план туров называют РАЗНЫХ людей: в этот
+          //    день на машине закреплённого ехала замена. Единственная строка,
+          //    на которой видно подстановку «по плану» и оговорку о вытесненном
+          //    Stammfahrer. Не собралась — ниже подставляем обычное закрепление,
+          //    но громко говорим об этом в лог.
+          {
+            ...base,
+            vehicle_id: (stammVan ?? vans[2]).id,
+            occurred_at:
+              replaced && stammVan
+                ? momentOn(replaced.plan_date, "09:20")
+                : momentAgo(4, "09:20"),
+            kind: "phone",
+            amount: 128.5,
+            authority: "Bußgeldstelle Berlin",
+            case_number: "BE-26-015001",
+            received_on: fineDay(-1),
+            hearing_due_on: fineDay(6),
+            driver_id:
+              replaced && stammVan ? replaced.employee_id : (vans[2].assigned_employee_id as string),
+            driver_source: replaced && stammVan ? "plan" : "assignment",
+          },
+          // 4. Водитель не установлен, платит фирма (Halterhaftung): машина
+          //    стояла, письмо пришло поздно. Срока ответа органу у такого
+          //    штрафа не бывает вовсе — пустой hearing_due_on здесь норма, а не
+          //    забытое поле. Момент — 00:25 ПО БЕРЛИНУ: в UTC это ещё ПРОШЛЫЕ
+          //    сутки, и экран обязан показать берлинский день, а не вчерашний.
+          {
+            ...base,
+            vehicle_id: vans[2].id,
+            occurred_at: momentAgo(45, "00:25"),
+            kind: "parking",
+            amount: 30,
+            authority: "Ordnungsamt Berlin-Mitte",
+            case_number: "OA-26-7781",
+            received_on: fineDay(-8),
+            payment_due_on: fineDay(5),
+            driver_unresolved: true,
+          },
+          // 5. Оплачен и взыскан с водителя: закрытая корзина, сумма удержания
+          //    и подстановка «по журналу закреплений».
+          {
+            ...base,
+            vehicle_id: vans[3].id,
+            occurred_at: momentAgo(70, "11:05"),
+            kind: "speed",
+            amount: 60,
+            authority: "Bußgeldstelle Berlin",
+            case_number: "BE-26-013004",
+            received_on: fineDay(-40),
+            hearing_due_on: fineDay(-33),
+            forwarded_on: fineDay(-32),
+            paid_on: fineDay(-20),
+            driver_id: vans[3].assigned_employee_id as string,
+            driver_source: "assignment",
+            charged_to_driver: true,
+            charged_amount: 60,
+          },
+          // 6. Нарушение РАНЬШЕ, чем начался журнал закреплений (в сиде он
+          //    ведётся 90 дней): отрезка на тот момент нет, и подставлен
+          //    нынешний водитель — отдельный, более слабый исход `current`.
+          //    Без такой строки колонка «подставлено нынешним водителем» в
+          //    статистике всегда была бы нулём. Ответ органу отправлен, поэтому
+          //    просроченный срок ответа в ленте молчит — это правило видно
+          //    только на такой строке.
+          {
+            ...base,
+            vehicle_id: vans[4].id,
+            occurred_at: momentAgo(150, "16:40"),
+            kind: "distance",
+            amount: 88.5,
+            authority: "Bußgeldstelle Hamburg",
+            case_number: "HH-26-20455",
+            received_on: fineDay(-14),
+            hearing_due_on: fineDay(-7),
+            forwarded_on: fineDay(-6),
+            driver_id: vans[4].assigned_employee_id as string,
+            driver_source: "current",
+          },
+          // 7. Обжалован: водителя выбрал человек руками (`manual`) — машину в
+          //    тот день брал не тот, кто за ней закреплён. Срок оплаты уже
+          //    прошёл, но обжалование его гасит: красной строки в ленте нет.
+          {
+            ...base,
+            vehicle_id: vans[0].id,
+            occurred_at: momentAgo(95, "07:55"),
+            kind: "speed",
+            amount: 160,
+            authority: "Bußgeldstelle Berlin",
+            case_number: "BE-26-012211",
+            received_on: fineDay(-30),
+            hearing_due_on: fineDay(-23),
+            forwarded_on: fineDay(-22),
+            appealed_on: fineDay(-10),
+            payment_due_on: fineDay(-2),
+            driver_id: vans[1].assigned_employee_id as string,
+            driver_source: "manual",
+          },
+          // 8. Ошибочный: штраф на чужой номер, помечен с причиной уже после
+          //    отправки ответа. В счётчики, статистику и напоминания не входит,
+          //    но из истории не исчезает — серая строка в корзине «закрыты».
+          {
+            ...base,
+            vehicle_id: vans[1].id,
+            occurred_at: momentAgo(20, "12:00"),
+            kind: "other",
+            amount: 55,
+            authority: "Bußgeldstelle Berlin",
+            case_number: "BE-26-014990",
+            received_on: fineDay(-9),
+            hearing_due_on: fineDay(-2),
+            voided_at: momentAgo(1, "10:30"),
+            voided_by: adminId,
+            void_reason: "Kennzeichen gehört nicht zu uns",
+          },
+        ];
+
+        // 9. Машина в архиве: штраф остаётся с ней и после вывода из парка —
+        //    это расход фирмы, и удалить машину со штрафом нельзя.
+        if (oldVan) {
+          rows.push({
+            ...base,
+            vehicle_id: oldVan.id,
+            occurred_at: momentAgo(200, "10:10"),
+            kind: "parking",
+            amount: 45,
+            authority: "Ordnungsamt Berlin-Mitte",
+            case_number: "OA-26-5510",
+            received_on: fineDay(-190),
+            payment_due_on: fineDay(-182),
+            paid_on: fineDay(-183),
+            driver_unresolved: true,
+          });
+        }
+        // 10. Водитель в архиве: уволенный не пропадает из статистики, он идёт
+        //     отдельной группой внизу. Штраф остаётся с ним.
+        if (exDriver) {
+          rows.push({
+            ...base,
+            vehicle_id: vans[2].id,
+            occurred_at: momentAgo(120, "13:25"),
+            kind: "speed",
+            amount: 70,
+            authority: "Bußgeldstelle Berlin",
+            case_number: "BE-26-011870",
+            received_on: fineDay(-100),
+            hearing_due_on: fineDay(-93),
+            forwarded_on: fineDay(-92),
+            paid_on: fineDay(-80),
+            driver_id: exDriver.id,
+            driver_source: "manual",
+          });
+        }
+
+        const { data: madeFines, error: fineErr } = await supabase
+          .from("fines")
+          .insert(rows)
+          .select("id, case_number");
+        if (fineErr) throw new Error(`fines insert failed: ${fineErr.message}`);
+
+        // Скан постановления у первой строки: подписанная ссылка должна вести
+        // на живой файл, а карточка — отказываться удалять штраф с файлом.
+        const first = (madeFines ?? []).find((f) => f.case_number === "BE-26-014782");
+        if (first) {
+          const path = `${orgId}/incidents/fines/${first.id}/bescheid.pdf`;
+          const pdf = Buffer.from(
+            "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n" +
+              "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+              "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\n" +
+              "trailer<</Root 1 0 R>>\n%%EOF\n",
+            "latin1",
+          );
+          const up = await supabase.storage
+            .from("documents")
+            .upload(path, pdf, { contentType: "application/pdf", upsert: true });
+          // Файл не лёг — строку всё равно заводим: экраны читают базу, а
+          // ссылка на отсутствующий объект честно отдаст 404.
+          if (up.error) console.log("fine file upload skipped:", up.error.message);
+          const { error: ffErr } = await supabase.from("fine_files").insert({
+            organization_id: orgId,
+            fine_id: first.id,
+            file_path: path,
+            title: "Bußgeldbescheid",
+            created_by: adminId,
+          });
+          if (ffErr) throw new Error(`fine_files insert failed: ${ffErr.message}`);
+        }
+
+        if (!(replaced && stammVan)) {
+          console.log(
+            "Fines: расхождение плана и закрепления НЕ заведено (нет больничного Stammfahrer'а с заменой) — состояние «несколько кандидатов» на стенде не видно",
+          );
+        }
+        console.log(
+          `Inserted ${madeFines?.length ?? 0} fines: 2 «нужен водитель» (1 просрочен), 2 у органа, 2 к оплате, ` +
+            `${(madeFines?.length ?? 0) - 6} закрытых (оплата, ошибочный, машина в архиве, водитель в архиве), 1 скан`,
+        );
+      }
+    }
+  }
+
+  // ——— ДТП (Unfallbericht) — три момента спека § 7 (план 164, задача 11) ———
+  //
+  // Устройство один в один со штрафами выше: count-проверка от повторного
+  // сида, даты в поясе Берлина, вставка ОДНИМ набором ключей — PostgREST в
+  // пакетной вставке подставляет NULL вместо умолчания схемы там, где строка
+  // не назвала колонку (грабля с tax_id, AGENTS.md).
+  //
+  // ПЕРСОНАЛЬНЫЕ ДАННЫЕ ТРЕТЬИХ ЛИЦ (164, комментарий в самой миграции):
+  // other_name/other_address/other_insurer/witnesses — данные людей, которые в
+  // фирме не работают и согласия не давали. Сид попадает на демо-стенды и в
+  // скриншоты, поэтому имена здесь ЯВНО выдуманные (Max Mustermann, Erika
+  // Musterfrau, Zeuge: Klaus Beispiel) — НЕ заменять настоящими именами ради
+  // правдоподобия, через полгода это забудется и станет утечкой.
+  //
+  // Голому IMP01 ДТП не заводим (docs/testing-policy.md): богатый сид прячет
+  // пустые состояния.
+  {
+    const { count: accidentCount } = await supabase
+      .from("accidents")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+
+    if (!accidentCount) {
+      const adminId = userIdByEmail.get("admin@kepwise.local")!;
+      // Те же способы счёта дня и момента, что у штрафов выше: sv-SE печатает
+      // ГГГГ-ММ-ДД, смещение Берлина считаем на конкретный момент (лето/зима),
+      // occurred_at — timestamptz, день считает приложение.
+      const accDay = (n: number) =>
+        new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(
+          new Date(Date.now() + n * 86400000),
+        );
+      const berlinOffsetMin = (at: Date) => {
+        const s = new Intl.DateTimeFormat("en-US", {
+          timeZone: "Europe/Berlin",
+          timeZoneName: "longOffset",
+        }).format(at);
+        const m = s.match(/GMT([+-])(\d{2}):(\d{2})/);
+        return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
+      };
+      const momentOn = (date: string, hhmm: string) => {
+        const [h, m] = hhmm.split(":").map(Number);
+        const midnight = Date.parse(`${date}T00:00:00Z`);
+        const off = berlinOffsetMin(new Date(midnight));
+        return new Date(midnight + (h * 60 + m - off) * 60000).toISOString();
+      };
+      const momentAgo = (daysAgo: number, hhmm: string) => momentOn(accDay(-daysAgo), hhmm);
+
+      type CarRow = { id: string; plate_number: string; assigned_employee_id: string | null };
+      const { data: driverVans } = await supabase
+        .from("vehicles")
+        .select("id, plate_number, assigned_employee_id")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        .not("assigned_employee_id", "is", null)
+        .order("plate_number");
+      const cars = (driverVans ?? []) as CarRow[];
+
+      if (cars.length < 5) {
+        // Не молчим: без пяти машин с закреплённым водителем часть состояний
+        // не заводится вовсе.
+        console.log("Accidents skipped: мало машин с закреплённым водителем");
+      } else {
+        // Полис под ДТП: программа сама подсказывает Haftpflicht при чужой вине
+        // и Vollkasko при своей (src/lib/incidents/insurer.ts) — сиду хватает
+        // взять реальный непросроченный полис нужного вида у машины с
+        // водителем, саму функцию подсказки не гоняем.
+        const today = accDay(0);
+        const { data: candidatePolicies } = await supabase
+          .from("insurance_policies")
+          .select("id, vehicle_id, kind, deductible")
+          .eq("organization_id", orgId)
+          .eq("scope", "vehicle")
+          .in("kind", ["kfz_haftpflicht", "kfz_vollkasko"])
+          .or(`expires_on.is.null,expires_on.gt.${today}`)
+          .in(
+            "vehicle_id",
+            cars.map((c) => c.id),
+          );
+        const haftpflicht = (candidatePolicies ?? []).find((p) => p.kind === "kfz_haftpflicht");
+        const vollkasko = (candidatePolicies ?? []).find((p) => p.kind === "kfz_vollkasko");
+        if (!haftpflicht) console.log("Accidents: непросроченный Haftpflicht не найден среди машин с водителем");
+        if (!vollkasko) console.log("Accidents: непросроченный Vollkasko не найден среди машин с водителем");
+        const vehicle1 = haftpflicht ? cars.find((c) => c.id === haftpflicht.vehicle_id) : undefined;
+        const vehicle3 = vollkasko ? cars.find((c) => c.id === vollkasko.vehicle_id) : undefined;
+
+        // Раздаём машины сценариям без повторов, где это возможно.
+        const usedIds = new Set<string>();
+        const takeCar = (preferred?: CarRow): CarRow => {
+          if (preferred && !usedIds.has(preferred.id)) {
+            usedIds.add(preferred.id);
+            return preferred;
+          }
+          const next = cars.find((c) => !usedIds.has(c.id));
+          if (next) usedIds.add(next.id);
+          return next ?? cars[0];
+        };
+        const car1 = takeCar(vehicle1);
+        const car3 = takeCar(vehicle3);
+        const car2 = takeCar();
+        const car4 = takeCar();
+        const car6 = takeCar();
+
+        // Водитель в архиве: штраф фазы 1 уже завёл такого — переиспользуем,
+        // а не заводим второго (спек § 7, «через время»).
+        const { data: exRows } = await supabase
+          .from("employees")
+          .select("id")
+          .eq("organization_id", orgId)
+          .eq("employee_code", "EX01")
+          .limit(1);
+        const exDriver = exRows?.[0] ?? null;
+        if (!exDriver) console.log("Accidents: архивный водитель EX01 не найден — переиспользовать нечего");
+
+        // Машина в архиве: штраф фазы 1 уже завёл такую — переиспользуем.
+        const { data: oldVanRows } = await supabase
+          .from("vehicles")
+          .select("id")
+          .eq("organization_id", orgId)
+          .eq("plate_number", "B-ALT 0099")
+          .limit(1);
+        const oldVan = oldVanRows?.[0] ?? null;
+        if (!oldVan) console.log("Accidents: архивная машина B-ALT 0099 не найдена — переиспользовать нечего");
+
+        // Имена водителей для подписи — настоящее имя из карточки, а не
+        // родовое «Fahrer»: так и подписывает живой человек на бланке.
+        const driverIds = [car1, car3, car4]
+          .map((c) => c.assigned_employee_id)
+          .filter((id): id is string => Boolean(id));
+        const { data: driverEmployees } = await supabase
+          .from("employees")
+          .select("id, full_name")
+          .in("id", driverIds.length ? driverIds : ["00000000-0000-0000-0000-000000000000"]);
+        const nameOf = (id: string | null | undefined) =>
+          driverEmployees?.find((e) => e.id === id)?.full_name ?? "Fahrer";
+
+        // Все строки — ОДНИМ набором ключей (грабля с tax_id, AGENTS.md):
+        // PostgREST в пакетной вставке строит один INSERT по объединению
+        // ключей и подставляет NULL там, где ключа в строке нет.
+        const base = {
+          organization_id: orgId,
+          created_by: adminId,
+          driver_id: null as string | null,
+          driver_source: null as string | null,
+          location_text: "",
+          lat: null as number | null,
+          lng: null as number | null,
+          description: "",
+          police_called: false,
+          police_case_number: "",
+          other_name: "",
+          other_address: "",
+          other_insurer: "",
+          other_policy_number: "",
+          other_make: "",
+          other_plate: "",
+          witnesses: [] as { name: string; contact: string }[],
+          fault: "unknown" as "ours" | "third_party" | "unknown",
+          policy_id: null as string | null,
+          deductible: null as number | null,
+          insurer_amount: null as number | null,
+          company_amount: null as number | null,
+          insurer_reported_on: null as string | null,
+          settled_on: null as string | null,
+          report_path: null as string | null,
+          report_built_at: null as string | null,
+          voided_at: null as string | null,
+          voided_by: null as string | null,
+          void_reason: null as string | null,
+          // Отметка «своих повреждений нет» (164) — второй честный способ
+          // закрыть обязательный шаг «Повреждения». Держим её в `base`, а не
+          // только в той строке, где она нужна: PostgREST в пакетной вставке
+          // строит один INSERT по объединению ключей (грабля с tax_id, AGENTS.md).
+          no_own_damage_at: null as string | null,
+          no_own_damage_by: null as string | null,
+          note: "",
+        };
+
+        // Описание — заодно и уникальный ключ строки: после вставки находим
+        // свою запись по нему (тем же способом, что штраф ищет себя по
+        // case_number) — порядок возврата INSERT ... RETURNING не гарантирован.
+        const DESC_1 =
+          "Auffahrunfall an der Ampel, Gegenverkehr bog ab und touchierte unser Heck.";
+        const DESC_2 = "Parkschaden auf dem Betriebshof, Gegenseite nicht angetroffen.";
+        const DESC_3 =
+          "Beim Rückwärts-Einparken Außenspiegel eines fremden Fahrzeugs touchiert, kein Schaden am eigenen Fahrzeug.";
+        const DESC_4 =
+          "Gegenseite touchierte beim Ausparken unser Heck und fuhr weiter, bevor Angaben ausgetauscht wurden.";
+        const DESC_5 = "Auffahrunfall auf dem Wertstoffhof, Fahrzeug war zum Unfallzeitpunkt bereits ausgemustert.";
+        const DESC_6 = "Falsches Kennzeichen im ersten Anruf notiert — Unfall gehört zu einem anderen Fahrzeug.";
+
+        const rows: Record<string, unknown>[] = [
+          // 1. Сегодня, чужая вина, заполнено всё: вторая сторона, свидетель,
+          //    полиция с номером дела, обе подписи, один связанный акт
+          //    повреждений (шаг 3 ниже), полис — Haftpflicht (его номер и
+          //    нужен второй стороне, спек § 5.4), франшиза снята снимком.
+          //    insurer_reported_on пуст НАРОЧНО — жёлтая строка «сообщить
+          //    страховой» в ленте живёт ровно на этом. report_path тоже пуст
+          //    (шаг 2 задачи): кнопка «Собрать Unfallbericht» должна остаться
+          //    нажимаемой на стенде — это и есть проверка.
+          {
+            ...base,
+            vehicle_id: car1.id,
+            occurred_at: momentAgo(0, "08:40"),
+            driver_id: car1.assigned_employee_id,
+            driver_source: "assignment",
+            location_text: "Kreuzung Frankfurter Allee / Rigaer Str., Berlin",
+            lat: 52.5157,
+            lng: 13.4547,
+            description: DESC_1,
+            police_called: true,
+            police_case_number: "ST/2026/041877",
+            other_name: "Max Mustermann",
+            other_address: "Musterstraße 1, 10115 Berlin",
+            other_insurer: "R+V Versicherung",
+            other_policy_number: "RV-2260-4471",
+            other_make: "VW Golf",
+            other_plate: "B-XY 4321",
+            witnesses: [{ name: "Zeuge: Klaus Beispiel", contact: "+49 30 5551234" }],
+            fault: "third_party",
+            policy_id: haftpflicht?.id ?? null,
+            // У обязательной Haftpflicht во флоте сида франшизы не бывает
+            // (см. блок «Документы авто» выше — там i%3===0 держит её null).
+            // Здесь — демонстрационное значение самого снимка, не значение
+            // поля deductible живого полиса.
+            deductible: 500,
+          },
+          // 2. Десятидневное, НЕ сообщено страховой: красная строка в ленте
+          //    (момент «через время» — срок 7 дней уже прошёл на три дня).
+          //    Плюс водитель в архиве — переиспользуем exDriver штрафа.
+          {
+            ...base,
+            vehicle_id: car2.id,
+            occurred_at: momentAgo(10, "09:15"),
+            driver_id: exDriver?.id ?? car2.assigned_employee_id,
+            driver_source: exDriver ? "manual" : "assignment",
+            location_text: "Rastplatz A10, Nuthetal",
+            description: DESC_2,
+            fault: "unknown",
+          },
+          // 3. Без повреждений НАШЕЙ машины: свой водитель задел чужое зеркало
+          //    на парковке. fault='ours', полис — Vollkasko (свой ущерб платит
+          //    наша каско), акта повреждений нет и не будет, location_text
+          //    заполнен, координат нет (GPS не брали).
+          //
+          //    Обязательный шаг «Повреждения» (164) закрыт ВТОРЫМ честным
+          //    способом — отметкой «своих повреждений нет»: акт заводить не по
+          //    чему, а без отметки шаг висел бы открытым вечно и бланк не
+          //    собрался бы. Это и есть состояние, которое проверяет сценарий:
+          //    карточка и Unfallbericht живут без единой отметки на схеме, а
+          //    «Завести ремонт» честно говорит, что чинить нечего.
+          //    Время отметки — тот же день, сразу после звонка водителя.
+          {
+            ...base,
+            vehicle_id: car3.id,
+            occurred_at: momentAgo(6, "16:20"),
+            driver_id: car3.assigned_employee_id,
+            driver_source: "assignment",
+            location_text: "Parkplatz REWE, Frankfurter Allee 100, Berlin",
+            description: DESC_3,
+            fault: "ours",
+            policy_id: vollkasko?.id ?? null,
+            no_own_damage_at: momentAgo(6, "17:00"),
+            no_own_damage_by: adminId,
+          },
+          // 4. Вторая сторона уехала: все other_* пустые, полиция вызвана с
+          //    номером дела, подпись ТОЛЬКО водителя (шаг 2 ниже), witnesses —
+          //    один свидетель. Проверяет надпись «Unterschrift der Gegenseite
+          //    liegt nicht vor» в PDF и пустые блоки на карточке.
+          //
+          //    Шаг «Повреждения» у него ЗАКРЫТ связанным актом (шаг 3 ниже):
+          //    заднее крыло помяли, и повреждения отметили. Раньше здесь стояла
+          //    подпись при открытом шаге — состояние, которого продукт больше не
+          //    допускает вовсе (подпись идёт только после закрытого шага), и сид
+          //    показывал на стенде невозможное.
+          {
+            ...base,
+            vehicle_id: car4.id,
+            occurred_at: momentAgo(2, "19:45"),
+            driver_id: car4.assigned_employee_id,
+            driver_source: "assignment",
+            location_text: "Aral Tankstelle, Landsberger Allee 200, Berlin",
+            description: DESC_4,
+            police_called: true,
+            police_case_number: "ST/2026/042655",
+            witnesses: [{ name: "Erika Musterfrau", contact: "+49 30 5559876" }],
+            fault: "third_party",
+          },
+          // 6. Помеченное ошибочным: voided_at/voided_by/void_reason — серое,
+          //    вне счётчиков и вне ленты (accidentBucket → closed, лента
+          //    accidentDeadlines гаснет по voided_at).
+          {
+            ...base,
+            vehicle_id: car6.id,
+            occurred_at: momentAgo(15, "07:30"),
+            driver_id: car6.assigned_employee_id,
+            driver_source: "assignment",
+            location_text: "Betriebshof, Berlin",
+            description: DESC_6,
+            voided_at: momentAgo(1, "09:00"),
+            voided_by: adminId,
+            void_reason: "Verwechslung mit anderem Fahrzeug",
+          },
+        ];
+
+        // 5. Закрытое: insurer_reported_on, settled_on, insurer_amount,
+        //    company_amount, deductible — чип «закрыты», в ленте молчит.
+        //    Плюс машина в архиве — переиспользуем oldVan штрафа (спек § 7,
+        //    «через время»). Архивная машина без истории закрепления — водителя
+        //    сознательно не подставляем (тот же приём, что у штрафа oldVan:
+        //    там driver_unresolved, здесь driver_id/driver_source оба null).
+        rows.push({
+          ...base,
+          vehicle_id: (oldVan?.id ?? car6.id) as string,
+          occurred_at: momentAgo(45, "10:10"),
+          location_text: "Wertstoffhof Spandau, Berlin",
+          description: DESC_5,
+          fault: "third_party",
+          insurer_reported_on: accDay(-40),
+          settled_on: accDay(-10),
+          insurer_amount: 2950.75,
+          company_amount: 300,
+          deductible: 300,
+        });
+
+        const { data: made, error: accErr } = await supabase
+          .from("accidents")
+          .insert(rows)
+          .select("id, vehicle_id, description");
+        if (accErr) throw new Error(`accidents insert failed: ${accErr.message}`);
+
+        const byDesc = (d: string) => made?.find((r) => r.description === d) ?? null;
+        const acc1 = byDesc(DESC_1);
+        const acc4 = byDesc(DESC_4);
+
+        // Шаг 2: подписи — PNG-заглушки тем же служебным клиентом, что кладёт
+        // файл штрафа, в бакет signatures по пути
+        // <org>/accidents/<id>/<role>-<ts>.png. Собранный PDF в сиде не
+        // генерируем — report_path остаётся пустым нарочно (см. комментарий к
+        // строке 1): кнопка «Собрать» на стенде должна быть нажимаема.
+        const SIGN_WAVE = "M 18 108 C 58 44, 98 148, 142 88 S 222 48, 258 100 S 338 130, 382 74";
+        const signaturePng = async () =>
+          sharp(
+            Buffer.from(
+              `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><path d="${SIGN_WAVE}" stroke="#1e2a4a" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`,
+            ),
+          )
+            .png()
+            .toBuffer();
+        const signAccident = async (
+          accidentId: string,
+          role: "driver" | "other_party",
+          signerName: string,
+          at: string,
+        ) => {
+          const path = `${orgId}/accidents/${accidentId}/${role}-${Date.now()}.png`;
+          const up = await supabase.storage
+            .from("signatures")
+            .upload(path, await signaturePng(), { contentType: "image/png", upsert: true });
+          // Файл не лёг — строку всё равно подписываем: экраны читают базу, а
+          // на месте картинки честно встанет плашка «нет файла».
+          if (up.error) console.log("accident signature upload skipped:", up.error.message);
+          const { error } = await supabase.from("accident_signatures").insert({
+            organization_id: orgId,
+            accident_id: accidentId,
+            role,
+            signer_name: signerName,
+            signature_path: path,
+            signed_at: at,
+            created_by: adminId,
+          });
+          if (error) throw new Error(`accident signature insert failed: ${error.message}`);
+        };
+
+        if (acc1) {
+          await signAccident(acc1.id, "driver", nameOf(car1.assigned_employee_id), momentAgo(0, "08:55"));
+          await signAccident(acc1.id, "other_party", "Max Mustermann", momentAgo(0, "09:05"));
+        }
+        if (acc4) {
+          await signAccident(acc4.id, "driver", nameOf(car4.assigned_employee_id), momentAgo(2, "20:00"));
+        }
+
+        // Шаг 3: акт повреждений для сценария № 1 — заводим НАСТОЯЩИЙ поданный
+        // акт машины car1 сами, а не ищем чужой по базе: сид до этого не
+        // заводил ни одного submitted-акта вообще, поэтому связь молчала, и
+        // секции 10/11/13 Unfallbericht + экран связи на стенде стояли
+        // пустыми. Дата акта — тот же день, что у аварии (сегодня, чуть позже
+        // occurred_at). Метки: dent и scratch на левой стороне — mark_kind
+        // НЕ "zone": zone-метка красит всю панель без геометрии и на схеме не
+        // рисуется (src/lib/reports/vehicle/sketch-marks.ts, комментарий
+        // «легаси-строка без вида метки»); "point"/"stroke" рисуют реальную
+        // точку/линию по координатам viewBox схемы (van-sketch/paths.ts).
+        // Третья метка — zone на заднем бампере, для разнообразия в таблице.
+        if (acc1) {
+          const actAt = momentAgo(0, "09:30");
+          const { data: act, error: actErr } = await supabase
+            .from("vehicle_damage_inspections")
+            .insert({
+              organization_id: orgId,
+              vehicle_id: acc1.vehicle_id,
+              created_by: adminId,
+              status: "submitted",
+              created_at: actAt,
+              submitted_at: momentAgo(0, "09:45"),
+              // Оценка ремонта — чтобы на карточке ДТП была видна строка оценки
+              // в акте и «Оценка ремонта по актам» в блоке страховой.
+              repair_cost_estimate: 1250,
+              estimate_note: "Tür vorne links richten und lackieren, Stoßstange hinten tauschen",
+            })
+            .select("id")
+            .single();
+          if (actErr || !act) throw new Error(`damage inspection insert failed: ${actErr?.message}`);
+
+          const { error: marksErr } = await supabase.from("vehicle_damage_marks").insert([
+            {
+              organization_id: orgId,
+              inspection_id: act.id,
+              view: "left",
+              zone_id: "door-front",
+              label: "Delle Fahrertür",
+              damage_type: "dent",
+              mark_kind: "point",
+              points: [{ x: 200, y: 150 }],
+              severity: "medium",
+              source: "manual",
+            },
+            {
+              organization_id: orgId,
+              inspection_id: act.id,
+              view: "left",
+              zone_id: "panel-rear",
+              label: "Kratzer Seitenwand hinten links",
+              damage_type: "scratch",
+              mark_kind: "stroke",
+              points: [
+                { x: 450, y: 150 },
+                { x: 500, y: 158 },
+                { x: 555, y: 168 },
+              ],
+              severity: "light",
+              source: "manual",
+            },
+            {
+              organization_id: orgId,
+              inspection_id: act.id,
+              view: "rear",
+              zone_id: "bumper-rear",
+              label: "Kratzer hinterer Stoßfänger",
+              damage_type: "scratch",
+              mark_kind: "zone",
+              points: null,
+              severity: "light",
+              source: "manual",
+            },
+          ]);
+          if (marksErr) throw new Error(`damage marks insert failed: ${marksErr.message}`);
+
+          const { error: linkErr } = await supabase.from("accident_damage_inspections").insert({
+            organization_id: orgId,
+            accident_id: acc1.id,
+            inspection_id: act.id,
+            linked_by: adminId,
+          });
+          if (linkErr) throw new Error(`accident damage link failed: ${linkErr.message}`);
+          console.log(
+            "Accidents: акт повреждений заведён и связан с ДТП № 1 (2 метки на схеме + 1 zone)",
+          );
+        }
+
+        // Шаг 4: акт повреждений для сценария № 4 («вторая сторона уехала»).
+        // Нужен не для разнообразия, а потому, что без него сид показывал
+        // невозможное состояние: подпись водителя стоит, а обязательный шаг
+        // «Повреждения» открыт. Продукт такого порядка не допускает (подпись
+        // идёт только после закрытого шага, reportReadiness), и стенд врал бы
+        // про собственное правило. Набор колонок — тот же, что у акта № 1;
+        // метки только "point": zone-метка на схеме не рисуется.
+        // Времена: ДТП 19:45 → акт 19:55 → подача 19:58 → подпись 20:00.
+        if (acc4) {
+          const { data: act4, error: act4Err } = await supabase
+            .from("vehicle_damage_inspections")
+            .insert({
+              organization_id: orgId,
+              vehicle_id: acc4.vehicle_id,
+              created_by: adminId,
+              status: "submitted",
+              created_at: momentAgo(2, "19:55"),
+              submitted_at: momentAgo(2, "19:58"),
+              repair_cost_estimate: 480,
+              estimate_note: "Heckstoßstange instand setzen",
+            })
+            .select("id")
+            .single();
+          if (act4Err || !act4) throw new Error(`damage inspection insert failed: ${act4Err?.message}`);
+
+          const { error: marks4Err } = await supabase.from("vehicle_damage_marks").insert([
+            {
+              organization_id: orgId,
+              inspection_id: act4.id,
+              view: "rear",
+              zone_id: "bumper-rear",
+              label: "Delle hinterer Stoßfänger",
+              damage_type: "dent",
+              mark_kind: "point",
+              points: [{ x: 300, y: 320 }],
+              severity: "medium",
+              source: "manual",
+            },
+            {
+              organization_id: orgId,
+              inspection_id: act4.id,
+              view: "rear",
+              zone_id: "bumper-rear",
+              label: "Kratzer rechts am Stoßfänger",
+              damage_type: "scratch",
+              mark_kind: "point",
+              points: [{ x: 360, y: 335 }],
+              severity: "light",
+              source: "manual",
+            },
+          ]);
+          if (marks4Err) throw new Error(`damage marks insert failed: ${marks4Err.message}`);
+
+          const { error: link4Err } = await supabase.from("accident_damage_inspections").insert({
+            organization_id: orgId,
+            accident_id: acc4.id,
+            inspection_id: act4.id,
+            linked_by: adminId,
+          });
+          if (link4Err) throw new Error(`accident damage link failed: ${link4Err.message}`);
+          console.log("Accidents: акт повреждений заведён и связан с ДТП № 4 (2 метки на схеме)");
+        }
+
+        console.log(
+          `Inserted ${made?.length ?? 0} accidents: 1 сегодняшнее (жёлтая лента, обе подписи, Haftpflicht, ` +
+            "связанный акт повреждений), " +
+            "1 десятидневное неотправленное (красная лента, водитель в архиве), " +
+            "1 без повреждений своей машины (Vollkasko, шаг закрыт отметкой «своих повреждений нет»), " +
+            "1 «вторая сторона уехала» (только подпись водителя, шаг закрыт своим актом), 1 закрытое (машина в архиве), 1 ошибочно помеченное",
+        );
+      }
+    }
+  }
+
   // ——— «Голый» сотрудник: как он приезжает импортом из файла.
   //
   // Заводится ПОСЛЕДНИМ и намеренно: ни один блок выше не успеет прицепить к
@@ -2877,6 +3973,10 @@ async function main() {
 
   console.log("\nPilot seed complete.");
   console.log("Login: admin@kepwise.local / kepwise-demo");
+  // Материалы инструктажей — не данные фирмы, а общий справочник образцов
+  // (миграция 166), поэтому они наливаются отдельной командой. Подсказка
+  // здесь, чтобы после db:reset о ней не забывали: без неё библиотека пуста.
+  console.log("Материалы инструктажей: npm run seed:briefing-templates");
 }
 
 main().catch((err) => {

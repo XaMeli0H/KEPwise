@@ -481,6 +481,19 @@ export async function deleteVehiclePermanently(
     // это доказательная база на десять лет. Переводим сырую ошибку внешнего
     // ключа в понятный ответ — «архивируй, а не удаляй».
     const blocked = /foreign key|violates|verletzt/i.test(error.message);
+    // Штрафы (162) держат машину тем же внешним ключом, но по своей причине:
+    // оплаченный штраф — расход фирмы, и каскад стёр бы его вместе с машиной.
+    // Общий текст про «подписанные протоколы» отправил бы человека искать акты,
+    // которых нет, — поэтому причина называется своими словами.
+    // Имя ограничения приезжает то в message, то в details — смотрим оба.
+    if (blocked && /fines_vehicle_id_fkey/i.test(`${error.message} ${error.details ?? ""}`)) {
+      return { ok: false, error: "vehicleHasFines" };
+    }
+    // ДТП (164) держат машину так же: по делу ушёл Unfallbericht страховой,
+    // и запись — часть переписки по страховому случаю на десять лет.
+    if (blocked && /accidents_vehicle_id_fkey/i.test(`${error.message} ${error.details ?? ""}`)) {
+      return { ok: false, error: "vehicleHasAccidents" };
+    }
     return { ok: false, error: blocked ? "vehicleHasSignedDocs" : error.message };
   }
 

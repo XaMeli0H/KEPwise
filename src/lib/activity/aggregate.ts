@@ -26,6 +26,7 @@ const PATH_LABEL_KEYS: [prefix: string, key: string][] = [
   ["/complaints", "claims"],
   ["/inspection", "walkaround"],
   ["/scheduling", "calendarNav"],
+  ["/incidents", "incidents"],
   ["/insurance", "insTitle"],
   ["/marktzugang", "marktzugang"],
   ["/reminders", "notifications"],

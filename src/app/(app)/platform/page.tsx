@@ -18,10 +18,10 @@ import { CreateOrgForm } from "@/components/platform/create-org-form";
 import { IntegrationsSection } from "@/components/platform/integrations-section";
 import { AiModelsSection } from "@/components/platform/ai-models-section";
 import { ReportsSection } from "@/components/platform/reports-section";
+import { BriefingTemplatesSection } from "@/components/platform/briefing-templates-section";
 import { CouponsSection } from "@/components/platform/coupons-section";
 import { getFeatureModelSettings } from "@/lib/ai/feature-models";
-import { TwoFactorEnroll, TwoFactorChallenge } from "@/components/auth/two-factor";
-import { markFeedbackHandled } from "@/lib/actions/platform";
+import { markFeedbackHandled, listBriefingTemplates } from "@/lib/actions/platform";
 import { getSecretStatuses, getOrgSecretMasks } from "@/lib/platform/secrets";
 
 // Коды действий журнала доступа → человекочитаемые ключи.
@@ -45,6 +45,9 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   create_coupon: "accessCreateCoupon",
   set_org_settings: "accessSetOrgSettings",
   add_charge: "accessAddCharge",
+  // Библиотека материалов инструктажей (166): действие без организации —
+  // бланк общий для всех фирм.
+  upload_briefing_template: "accessUploadBriefingTemplate",
 };
 import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionCharge, MaCompanyProfile } from "@/types/database";
 
@@ -76,29 +79,9 @@ export default async function PlatformPage() {
 
   const supabase = await createClient();
 
-  // 2FA-гейт кабинета: без зарегистрированного аутентификатора — только экран
-  // регистрации; с аутентификатором, но без пройденного челленджа — только ввод кода.
-  const [{ data: aal }, { data: factors }] = await Promise.all([
-    supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
-    supabase.auth.mfa.listFactors(),
-  ]);
-  const verifiedTotp = (factors?.totp ?? []).find((f) => f.status === "verified");
-  if (!verifiedTotp) {
-    return (
-      <div className="mx-auto max-w-md space-y-4">
-        <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "platform")}</h1>
-        <TwoFactorEnroll />
-      </div>
-    );
-  }
-  if (aal?.currentLevel !== "aal2") {
-    return (
-      <div className="mx-auto max-w-md space-y-4">
-        <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "platform")}</h1>
-        <TwoFactorChallenge factorId={verifiedTotp.id} />
-      </div>
-    );
-  }
+  // Второй фактор кабинет больше не требует (решение владельца 20.09). Это
+  // самое дорогое место снятия: кабинет открывает данные всех фирм сразу —
+  // решение записано в реестр, чтобы его не приняли за упущение.
 
   const periodMonth = `${new Date().toISOString().slice(0, 7)}-01`; // текущий UTC-месяц
   const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: maProfiles }, { data: vehicleDays }] = await Promise.all([
@@ -241,6 +224,10 @@ export default async function PlatformPage() {
 
   const secretStatuses = await getSecretStatuses();
 
+  // Реестр общих материалов инструктажей (166). Ошибку не роняем на всю
+  // страницу: кабинет нужен и без библиотеки (например, без сервисного ключа).
+  const briefingTemplates = await listBriefingTemplates().catch(() => []);
+
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "platform")}</h1>
@@ -273,6 +260,8 @@ export default async function PlatformPage() {
       <CouponsSection coupons={(coupons as Coupon[] | null) ?? []} locale={locale} />
 
       <ReportsSection reports={reports ?? []} />
+
+      <BriefingTemplatesSection templates={briefingTemplates} />
 
       <div>
         <p className="mb-2 text-sm font-medium">{t(locale, "allOrganizations")}</p>

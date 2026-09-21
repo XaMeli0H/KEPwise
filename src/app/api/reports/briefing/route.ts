@@ -26,6 +26,7 @@ import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { todayIn } from "@/lib/i18n/datetime";
 import { LOCALES, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import { getBriefing, getRoundList } from "@/lib/briefings/query";
+import { listTemplates } from "@/lib/briefings/template-copy-server";
 import {
   buildBriefingDocument,
   signatureImageKey,
@@ -155,6 +156,13 @@ export async function GET(request: Request) {
         : null,
   }));
 
+  // Редакция образца — только когда след есть: у своего материала спрашивать
+  // нечего, а лишний поход в базу платит каждая выгрузка.
+  const templateVersion = briefing.material_template_id
+    ? ((await listTemplates(supabase)).find((x) => x.id === briefing.material_template_id)
+        ?.version_label ?? null)
+    : null;
+
   const today = todayIn(session.organization.timezone);
   const document = buildBriefingDocument(
     {
@@ -171,6 +179,7 @@ export async function GET(request: Request) {
         job_roles: briefing.job_roles,
         hire_employee_id: briefing.hire_employee_id,
         material_name: briefing.material_name,
+        material_template_version: templateVersion,
         delivery_mode: briefing.delivery_mode,
         comprehension_checked: briefing.comprehension_checked,
         comprehension_note: briefing.comprehension_note,
