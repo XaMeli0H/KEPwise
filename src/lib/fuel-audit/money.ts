@@ -21,10 +21,13 @@ export function parseDe(text: string): bigint | null {
   return BigInt(whole) * MICRO + BigInt(frac);
 }
 
-/** Округление до центов, половина вверх (kaufmännisch). */
+/** Округление до центов, половина от нуля (kaufmännisch, симметрично для обоих знаков). */
 export function toCents(v: bigint): bigint {
   const step = 10_000n;
-  return ((v + step / 2n) / step) * step;
+  const isNegative = v < 0n;
+  const abs = isNegative ? -v : v;
+  const rounded = ((abs + step / 2n) / step) * step;
+  return isNegative ? -rounded : rounded;
 }
 
 /** Произведение двух величин масштаба 10^6 остаётся в том же масштабе. */
@@ -32,12 +35,20 @@ export function mulMicro(a: bigint, b: bigint): bigint {
   return (a * b) / MICRO;
 }
 
+/** Округление и форматирование: общая логика для fmtDe и microToDbNumber. */
+function roundAndFormat(v: bigint, dec: number, separator: string): string {
+  const div = 10n ** BigInt(6 - dec);
+  const isNegative = v < 0n;
+  const abs = isNegative ? -v : v;
+  const r = (abs + div / 2n) / div;
+  const s = r.toString().padStart(dec + 1, "0");
+  const formatted = `${s.slice(0, -dec)}${separator}${s.slice(-dec)}`;
+  return isNegative ? `-${formatted}` : formatted;
+}
+
 /** Печать по-немецки: для текста отказа и отладки, не для экрана. */
 export function fmtDe(v: bigint, dec = 2): string {
-  const div = 10n ** BigInt(6 - dec);
-  const r = (v + div / 2n) / div;
-  const s = r.toString().padStart(dec + 1, "0");
-  return `${s.slice(0, -dec)},${s.slice(-dec)}`;
+  return roundAndFormat(v, dec, ",");
 }
 
 /**
@@ -45,8 +56,5 @@ export function fmtDe(v: bigint, dec = 2): string {
  * и цена 1,9134 могла бы записаться как 1.9133999999.
  */
 export function microToDbNumber(v: bigint, dec: 2 | 4): string {
-  const div = 10n ** BigInt(6 - dec);
-  const r = (v + div / 2n) / div;
-  const s = r.toString().padStart(dec + 1, "0");
-  return `${s.slice(0, -dec)}.${s.slice(-dec)}`;
+  return roundAndFormat(v, dec, ".");
 }

@@ -29,6 +29,14 @@ describe("toCents", () => {
     expect(toCents(112_495_000n)).toBe(112_500_000n);
     expect(toCents(91_938_870n)).toBe(91_940_000n);
   });
+
+  it("отрицательные суммы: половина от нуля, симметрично (Storno, Gutschrift)", () => {
+    // Отрицательные: корректирующие счета, вычеты; одноцентовая проверка плаусибильности
+    // должна признать |сумма| целиком, а rounding половины — одинаково для обоих знаков.
+    expect(toCents(-6_000n)).toBe(-10_000n);
+    expect(toCents(-112_494_976n)).toBe(-112_490_000n);
+    expect(toCents(-112_495_000n)).toBe(-112_500_000n);
+  });
 });
 
 describe("mulMicro", () => {
@@ -48,11 +56,21 @@ describe("fmtDe", () => {
     expect(fmtDe(11_119_840_000n)).toBe("11119,84");
     expect(fmtDe(1_913_400n, 4)).toBe("1,9134");
   });
+
+  it("отрицательные: корректирующие счета (Storno)", () => {
+    expect(fmtDe(-5_000_000n)).toBe("-5,00");
+    expect(fmtDe(-1_913_400n, 4)).toBe("-1,9134");
+  });
 });
 
 describe("microToDbNumber", () => {
   it("строкой, чтобы numeric в Postgres не прошёл через double", () => {
     expect(microToDbNumber(112_500_000n, 2)).toBe("112.50");
     expect(microToDbNumber(1_913_400n, 4)).toBe("1.9134");
+  });
+
+  it("отрицательные: корректирующие счета без смещения знака", () => {
+    expect(microToDbNumber(-112_500_000n, 2)).toBe("-112.50");
+    expect(microToDbNumber(-50_000n, 2)).toBe("-0.05");
   });
 });
