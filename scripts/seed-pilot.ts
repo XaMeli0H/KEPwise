@@ -70,6 +70,8 @@ const OFFICE_STAFF: { name: string; role: string }[] = [
   { name: "Agnieszka Nowak", role: "accountant" },
   { name: "Sabine Kern", role: "hr" },
   { name: "Tomasz Wójcik", role: "warehouse" },
+  { name: "Marius Ilie", role: "foreman" },
+  { name: "Katrin Vogel", role: "transport_manager" },
 ];
 
 const MAKES = ["Mercedes-Benz", "Ford", "Volkswagen", "Fiat", "Renault"];
