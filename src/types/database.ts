@@ -29,8 +29,10 @@ export type EmploymentType =
  */
 export type JobRole =
   | "driver"
+  | "foreman"
   | "dispatcher"
   | "fleet_manager"
+  | "transport_manager"
   | "mechanic"
   | "warehouse"
   | "accountant"
@@ -41,8 +43,10 @@ export type JobRole =
 
 export const JOB_ROLES: JobRole[] = [
   "driver",
+  "foreman",
   "dispatcher",
   "fleet_manager",
+  "transport_manager",
   "mechanic",
   "warehouse",
   "accountant",
@@ -633,6 +637,9 @@ export interface FuelStation {
   updated_at: string;
 }
 
+/** Вид загруженного документа (168): выписка xlsx или счёт PDF. */
+export type StatementSourceKind = "umsatzliste_xlsx" | "invoice_pdf";
+
 /** Загруженная выписка провайдера (151): источник строк fuel_transactions. */
 export interface FuelStatement {
   id: string;
@@ -640,7 +647,7 @@ export interface FuelStatement {
   provider: string;
   file_name: string;
   file_sha256: string;
-  /** Бакет imports; null после чистки через 90 дней. */
+  /** Бакет imports; null после чистки через 90 дней. Расширение — по source_kind (168). */
   archive_path: string | null;
   period_from: string;
   period_to: string;
@@ -649,6 +656,14 @@ export interface FuelStatement {
   rows_known: number;
   uploaded_by: string;
   uploaded_at: string;
+  /** 168: из какого документа строки. По умолчанию выписка. */
+  source_kind: StatementSourceKind;
+  /** Номер счёта; у выписки пусто. Уникален в организации там, где он есть (168). */
+  invoice_no: string;
+  invoice_date: string | null;
+  /** Дата первой/последней строки ДОКУМЕНТА (справочно): ось модуля — половины месяца. */
+  doc_period_from: string | null;
+  doc_period_to: string | null;
 }
 
 /** Заправка как событие из выписки (151), с производной привязкой к машине и цене. */
@@ -665,7 +680,8 @@ export interface FuelTransaction {
   liters: number;
   product: FuelProduct;
   product_raw: string;
-  pump_amount_gross: number;
+  /** Betrag gem. Säulenpreis из выписки; в счёте цены на колонке нет вовсе — null (168). */
+  pump_amount_gross: number | null;
   station_id: string;
   tx_key: string;
   card_id: string | null;
@@ -686,6 +702,16 @@ export interface FuelTransaction {
   voided_by: string | null;
   void_reason: string;
   created_at: string;
+  /**
+   * 168: счёт, подтвердивший строку. statement_id при этом НЕ меняется — счёт не
+   * перевешивает строку выписки, а только дописывает ей денежные колонки документа.
+   * Все пять doc_* пишутся один раз (write-once), обнуляет их только откат счёта.
+   */
+  doc_statement_id: string | null;
+  doc_net_price: number | null;
+  doc_net_amount: number | null;
+  doc_gross_amount: number | null;
+  doc_vat_rate: number | null;
 }
 
 /** Договорная цена по периоду счёта (151): базовая или для конкретной станции. */
@@ -719,6 +745,13 @@ export interface FuelInvoice {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  /** 168: счёт, из которого итог разобран. null — итог заведён руками. */
+  statement_id: string | null;
+  source: "manual" | "invoice_pdf";
+  /** Сборы счёта (Servicegebühr и прочее) отдельно от топлива (168). */
+  fee_total: number;
+  /** Литры по продукту из итогов счёта: ключи — FuelProduct (168). */
+  liters_by_product: Record<string, number>;
 }
 
 /** Важность находки аудита (158): hard — разбирать обязательно, info — «ещё не настроено». */
