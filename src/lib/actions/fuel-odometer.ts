@@ -137,6 +137,11 @@ export async function saveOdometerRound(month: string, rows: OdometerRoundRow[])
       continue;
     }
     if (value === null) return { ok: false, error: "odoBadReading" };
+    // Ноль — пустое поле, а не показание: точка «0 км» становится показанием месяца, и
+    // расход за этот месяц уже не посчитать (прод, 21.09). С 169 его не примет и сама
+    // таблица (`check (odometer > 0)`), а отказ базы посреди пачки — это половина
+    // сохранённого обхода вместо понятного «проверь эту строку».
+    if (value === 0) return { ok: false, error: "odoZeroReading" };
     readings.set(row.vehicleId, value);
   }
   if (readings.size === 0) return { ok: false, error: "odoNothingToSave" };

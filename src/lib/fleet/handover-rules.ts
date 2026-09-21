@@ -79,7 +79,10 @@ export function checkHandover(input: HandoverCheckInput): {
     blocks.push("same_person_signs");
   }
 
-  if (!Number.isFinite(odometerKm) || odometerKm < 0 || odometerKm > MAX_ODOMETER) {
+  // Ноль — не показание, а пустое поле: акт пишет точку журнала пробега, и «0 км»
+  // становится показанием месяца — расход за этот месяц посчитать уже нельзя
+  // (найдено на проде 21.09, тот же запрет в действии и check-констрейнтом в 169).
+  if (!Number.isFinite(odometerKm) || Math.round(odometerKm) <= 0 || odometerKm > MAX_ODOMETER) {
     blocks.push("odometer_invalid");
   } else if (odometerKm < vehicle.current_odometer) {
     // Одометр назад не крутится, но в базе могла быть опечатка — решает человек.

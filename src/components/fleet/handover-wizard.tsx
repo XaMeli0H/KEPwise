@@ -144,12 +144,19 @@ export function HandoverWizard({
     }
   }
 
+  // Ноль — пустое поле, а не показание: акт пишет точку журнала пробега, и «0 км»
+  // становится показанием месяца — расход за месяц уже не посчитать (прод, 21.09).
+  // Поле подставляется из карточки, а у новой машины там стоит ноль: без этой
+  // проверки «0» проходило как измеренное число.
+  const odometerZero = odometerKm.trim() !== "" && !(Math.round(Number(odometerKm)) > 0);
+
   const canSubmit = Boolean(
     employee &&
       vehicle &&
       reason &&
       (reason !== "other" || reasonNote.trim()) &&
       odometerKm &&
+      !odometerZero &&
       driverSignature &&
       (!companySignature || companyName.trim()),
   );
@@ -341,11 +348,18 @@ export function HandoverWizard({
           <input
             type="number"
             inputMode="numeric"
-            min={0}
+            min={1}
             value={odometerKm}
             onChange={(e) => setOdometerEdit(e.target.value)}
-            className={`${inputCls} mb-3`}
+            className={`${inputCls} ${odometerZero ? "" : "mb-3"}`}
           />
+          {/* Кнопка гаснет — причина обязана быть видна рядом с полем, иначе человек
+              ищет, что ещё не заполнил, и пробует отправить снова. */}
+          {odometerZero && (
+            <p role="alert" className="mb-3 mt-1 text-xs text-danger">
+              {t("odoZeroReading")}
+            </p>
+          )}
           <label className="mb-1 block text-sm text-muted-foreground">{t("comment")}</label>
           <textarea
             value={note}

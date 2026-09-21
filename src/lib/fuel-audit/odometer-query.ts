@@ -17,6 +17,7 @@ import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { isElectric } from "@/lib/fuel/units";
+import { isUsableReading } from "@/lib/fuel/calc";
 import { dateIn } from "@/lib/i18n/datetime";
 import { parseAuditSettings } from "./audit-settings";
 import { localToUtcIso } from "./normalize";
@@ -55,6 +56,14 @@ export type RoundVehicle = {
   /** Электро считается в кВт·ч — у поля и чипа другая единица. */
   electric: boolean;
   base: RoundBase | null;
+  /**
+   * Счётчик из карточки машины (`vehicles.current_odometer`), когда прошлой точки нет
+   * вовсе и счётчик заполнен. НЕ подставляется сам и в расчёт не идёт: это подсказка,
+   * которую человек подтверждает одним касанием, и только тогда она становится
+   * показанием. Без неё у фирмы после импорта парка нет первой точки, и расход не
+   * начинает считаться никогда; а число, подставленное программой, — не измерение.
+   */
+  cardOdometer: number | null;
   /** Заправки основного продукта с прошлой точки до момента обхода; null — считать нечем. */
   liters: number | null;
   entries: RoundEntry[];
@@ -75,6 +84,7 @@ type VehicleRow = {
   is_archived: boolean;
   archived_at: string | null;
   fuel_type: VehicleFuelType;
+  current_odometer: number | null;
 };
 
 type EntryRow = {
@@ -116,7 +126,8 @@ export async function getOdometerRound(orgId: string, tz: string, month: string)
 
   const [vehicles, entries, settingsRow] = await Promise.all([
     readAll<VehicleRow>((f, t) =>
-      supabase.from("vehicles").select("id, fleet_number, plate_number, is_archived, archived_at, fuel_type")
+      supabase.from("vehicles")
+        .select("id, fleet_number, plate_number, is_archived, archived_at, fuel_type, current_odometer")
         .eq("organization_id", orgId).order("fleet_number").order("id").range(f, t)),
     // Аннулированные точки тоже читаем: человек, аннулировавший опечатку, должен увидеть
     // её зачёркнутой с причиной — иначе «я же отменил, куда делось» превращается в повтор.
@@ -164,7 +175,10 @@ export async function getOdometerRound(orgId: string, tz: string, month: string)
   const bases = new Map<string, RoundBase>();
   for (const v of shown) {
     const live = (byVehicle.get(v.id) ?? []).filter(
-      (e) => !e.voided_at && Date.parse(e.recorded_at) < monthStartMs,
+      // `isUsableReading`: точка «0 км» — пустое поле, доехавшее до журнала передачей
+      // авто (до 169), а не показание. Взять её базой значит посчитать интервалом весь
+      // пробег машины и подписать это «прошлым показанием» (прод, 21.09).
+      (e) => !e.voided_at && isUsableReading(e.odometer) && Date.parse(e.recorded_at) < monthStartMs,
     );
     const last = live.at(-1);
     if (last) {
@@ -193,6 +207,11 @@ export async function getOdometerRound(orgId: string, tz: string, month: string)
     archived: v.is_archived,
     electric: isElectric(v.fuel_type),
     base: bases.get(v.id) ?? null,
+    // Подсказку даём только там, где сравнивать не с чем: при живой прошлой точке
+    // карточка — второе мнение, и предлагать выбор между двумя числами значит
+    // перекладывать на человека расхождение, которого он не создавал.
+    cardOdometer:
+      !bases.has(v.id) && isUsableReading(Number(v.current_odometer)) ? Number(v.current_odometer) : null,
     liters: liters.get(v.id) ?? null,
     entries: (byVehicle.get(v.id) ?? [])
       .filter((e) => Date.parse(e.recorded_at) >= monthStartMs && Date.parse(e.recorded_at) < monthEndMs)

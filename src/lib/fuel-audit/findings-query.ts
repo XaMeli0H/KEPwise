@@ -593,7 +593,13 @@ export async function getRepeatKeys(orgId: string, previous: Period): Promise<Se
 }
 
 export type VehicleLabel = { fleet_number: string; plate_number: string };
-export type CardLabel = { card_number: string; label: string };
+/**
+ * Подпись карты — её НОМЕР, и только он: метка «KURIER 2» убрана из продукта решением
+ * владельца 21.09 (номер она дублировала, смысла не несла и мешала читать строку).
+ * Номер оставлен потому, что именно он напечатан в счёте провайдера — по нему человек
+ * сводит экран с бумагой.
+ */
+export type CardLabel = { card_number: string };
 export type SubjectLabels = { vehicles: Map<string, VehicleLabel>; cards: Map<string, CardLabel> };
 
 /**
@@ -613,14 +619,14 @@ export async function getSubjectLabels(
       ? supabase.from("vehicles").select("id, fleet_number, plate_number").eq("organization_id", orgId).in("id", vehicles)
       : Promise.resolve({ data: [] as (VehicleLabel & { id: string })[], error: null }),
     cards.length
-      ? supabase.from("fuel_cards").select("id, card_number, label").eq("organization_id", orgId).in("id", cards)
+      ? supabase.from("fuel_cards").select("id, card_number").eq("organization_id", orgId).in("id", cards)
       : Promise.resolve({ data: [] as (CardLabel & { id: string })[], error: null }),
   ]);
   failed("vehicles", vehicleRows.error);
   failed("cards", cardRows.error);
   return {
     vehicles: new Map((vehicleRows.data ?? []).map((v) => [v.id, { fleet_number: v.fleet_number, plate_number: v.plate_number }])),
-    cards: new Map((cardRows.data ?? []).map((c) => [c.id, { card_number: c.card_number, label: c.label }])),
+    cards: new Map((cardRows.data ?? []).map((c) => [c.id, { card_number: c.card_number }])),
   };
 }
 

@@ -278,7 +278,8 @@ export default async function FuelAuditPage({
                     return (
                       <li key={e.id} className="flex items-center justify-between gap-2 py-1.5">
                         <span className="min-w-0 truncate text-sm font-medium">
-                          {c ? `${c.card_number}${c.label ? ` · ${c.label}` : ""}` : t(locale, "remCatCard")}
+                          {/* Только номер: метка карты убрана из продукта 21.09. */}
+                          {c ? c.card_number : t(locale, "remCatCard")}
                         </span>
                         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                           {tFormat(locale, "auditRatingScore", { score: String(e.score), hard: String(e.hard) })}

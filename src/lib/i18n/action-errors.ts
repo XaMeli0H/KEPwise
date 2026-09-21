@@ -209,6 +209,10 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   forbidden_consent: "errConsentMemberOnly",
   invalid_mark: "error",
   invalid_payload: "error",
+  // Передача авто без показания одометра (21.09): ноль — пустое поле, а не измерение.
+  // Общее «Ошибка» здесь особенно дорого: человек перезаходит в мастер и подписывает
+  // акт заново, а нужно вписать одно число — и без него месяц учёта топлива слепой.
+  odometer_zero: "odoZeroReading",
   invalid_photo: "dmgPhotoError",
   invalid_signatures: "errSignatureInvalid",
   invalid_signature_image: "errSignatureInvalid",

@@ -252,6 +252,25 @@ function VehicleRow({
           : t("odoRoundNoLast")}
       </p>
 
+      {/* Прошлой точки нет, а счётчик в карточке заполнен — предлагаем его одним
+          касанием. САМИ не подставляем (решение 30 и правило журнала): подтверждённое
+          человеком число — показание, подставленное программой — выдумка. Но и молчать
+          нельзя: без первой точки расход у фирмы не начинает считаться никогда, а
+          набирать шесть цифр по памяти на стоянке человек не станет. Подпись говорит,
+          откуда число, чтобы его проверили по одометру, а не приняли на веру. */}
+      {canEdit && !vehicle.base && vehicle.cardOdometer != null && value.trim() === "" && (
+        <div className="space-y-0.5">
+          <button
+            type="button"
+            onClick={() => onChange(String(vehicle.cardOdometer))}
+            className="min-h-11 text-xs font-medium text-accent underline tabular-nums"
+          >
+            {interpolate(t("odoRoundUseCard"), { v: formatNumber(vehicle.cardOdometer, locale, 0) })}
+          </button>
+          <p className="text-[11px] text-muted-foreground">{t("odoRoundCardHint")}</p>
+        </div>
+      )}
+
       {vehicle.entries.length > 0 && (
         <div className="rounded-xl border border-border p-2">
           <p className="mb-1 text-[11px] font-medium text-muted-foreground">{t("odoRoundEntered")}</p>

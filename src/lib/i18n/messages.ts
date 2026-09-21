@@ -51,6 +51,9 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    odoRoundCardHint: "Aus der Fahrzeugkarte — prüfen und bestätigen",
+    odoRoundUseCard: "{v} km übernehmen",
+    odoZeroReading: "Null ist kein Kilometerstand — trage den Wert vom Tacho ein",
     briefingCoverageGapsCount: "{n} mit Lücke",
     onboardingRolesHint: "Keine Position gewählt — der Punkt gilt für alle. Häkchen bei Personen anderer Positionen bleiben gespeichert.",
     onboardingRolesAll: "Alle Positionen",
@@ -3162,6 +3165,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    odoRoundCardHint: "Из карточки машины — проверь и подтверди",
+    odoRoundUseCard: "Подставить {v} км",
+    odoZeroReading: "Ноль — это не показание: впиши пробег с одометра",
     briefingCoverageGapsCount: "{n} с пробелом",
     onboardingRolesHint: "Ни одна должность не выбрана — пункт положен всем. Отметки у людей других должностей сохраняются.",
     onboardingRolesAll: "Все должности",
@@ -6273,6 +6279,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    odoRoundCardHint: "Din fișa vehiculului — verifică și confirmă",
+    odoRoundUseCard: "Preia {v} km",
+    odoZeroReading: "Zero nu este un kilometraj — scrie valoarea de pe bord",
     briefingCoverageGapsCount: "{n} cu lacune",
     onboardingRolesHint: "Nicio funcție aleasă — punctul e valabil pentru toți. Bifele persoanelor cu alte funcții se păstrează.",
     onboardingRolesAll: "Toate funcțiile",
@@ -9384,6 +9393,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    odoRoundCardHint: "From the vehicle card — check and confirm",
+    odoRoundUseCard: "Use {v} km",
+    odoZeroReading: "Zero is not a reading — enter the value from the odometer",
     briefingCoverageGapsCount: "{n} with a gap",
     onboardingRolesHint: "No position selected — the item applies to everyone. Marks of people in other positions are kept.",
     onboardingRolesAll: "All positions",
@@ -12495,6 +12507,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    odoRoundCardHint: "Araç kartından — kontrol et ve onayla",
+    odoRoundUseCard: "{v} km değerini kullan",
+    odoZeroReading: "Sıfır bir kilometre değeri değil — göstergedeki değeri gir",
     briefingCoverageGapsCount: "{n} boşluklu",
     onboardingRolesHint: "Pozisyon seçilmedi — madde herkes için geçerli. Diğer pozisyonlardaki kişilerin işaretleri saklanır.",
     onboardingRolesAll: "Tüm pozisyonlar",
@@ -15606,6 +15621,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    odoRoundCardHint: "Z karty pojazdu — sprawdź i potwierdź",
+    odoRoundUseCard: "Wstaw {v} km",
+    odoZeroReading: "Zero to nie odczyt — wpisz przebieg z licznika",
     briefingCoverageGapsCount: "{n} z luką",
     onboardingRolesHint: "Nie wybrano stanowiska — punkt dotyczy wszystkich. Zaznaczenia osób z innych stanowisk zostają.",
     onboardingRolesAll: "Wszystkie stanowiska",

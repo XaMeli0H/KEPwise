@@ -116,6 +116,16 @@ describe("чип у поля ввода", () => {
     });
   });
 
+  it("ноль — «проверь»: пустое поле, а не показание", () => {
+    // Тот же отказ даёт и действие (169: таблица живой нулевой точки не принимает),
+    // поэтому человек узнаёт о нём до нажатия «Сохранить обход».
+    expect(readingChip("0", base, null, LIMITS)).toEqual({
+      status: "check",
+      reasonKey: "odoZeroReading",
+    });
+    expect(readingChip("0", null, null, LIMITS).reasonKey).toBe("odoZeroReading");
+  });
+
   it("первое показание машины принимается без сравнения", () => {
     expect(readingChip("100000", null, null, LIMITS)).toEqual({ status: "ok" });
   });

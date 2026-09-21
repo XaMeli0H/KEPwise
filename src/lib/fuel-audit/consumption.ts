@@ -2,7 +2,7 @@
 // Чистая логика: точки одометра приходят уже отсортированными и без аннулированных
 // (это делает вызывающий, у него есть доступ к БД и полю voided_at) — здесь мы просто
 // режем время между соседними точками на интервалы и раскладываем заправки по ним.
-import { kmDriven, litersPer100 } from "@/lib/fuel/calc";
+import { isUsableReading, kmDriven, litersPer100 } from "@/lib/fuel/calc";
 import type { FuelProduct } from "@/types/database";
 
 export type OdoPoint = { recordedAt: string; odometer: number; source: string };
@@ -35,10 +35,15 @@ const MS_PER_DAY = 86_400_000;
  */
 export function buildIntervals(points: OdoPoint[], rows: FuelRow[]): Interval[] {
   const intervals: Interval[] = [];
+  // Точка «0 км» — не показание, а пустое поле, записанное передачей авто до 169.
+  // Оставить её в цепочке хуже, чем выбросить: интервал ДО неё уходит в минус, а
+  // интервал ПОСЛЕ приписывает машине весь её пробег за одни сутки — и правило P
+  // с правилом N считают по этим числам. Для расчёта такой точки просто нет.
+  const usable = points.filter((p) => isUsableReading(p.odometer));
 
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1];
-    const b = points[i];
+  for (let i = 1; i < usable.length; i++) {
+    const a = usable[i - 1];
+    const b = usable[i];
     const aTime = Date.parse(a.recordedAt);
     const bTime = Date.parse(b.recordedAt);
 

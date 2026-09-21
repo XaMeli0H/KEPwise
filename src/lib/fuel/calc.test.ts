@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isUsableReading,
   kmDriven,
   litersPer100,
   consumptionTrend,
@@ -17,6 +18,27 @@ describe("kmDriven", () => {
   it("null for non-positive distance (odometer not advanced / typo)", () => {
     expect(kmDriven(10000, 10000)).toBeNull();
     expect(kmDriven(9000, 10000)).toBeNull();
+  });
+  it("ноль в журнале — это отсутствие точки, а не отсчёт от нуля", () => {
+    // Точка «0 км» приезжала из передачи авто с пустым полем (до 169). Считать от неё
+    // значило бы объявить весь пробег машины километрами одного месяца.
+    expect(kmDriven(143_644, 0)).toBeNull();
+    expect(kmDriven(0, 143_644)).toBeNull();
+    expect(kmDriven(143_644, -5)).toBeNull();
+  });
+});
+
+describe("isUsableReading", () => {
+  it("измерение — только положительное число", () => {
+    expect(isUsableReading(1)).toBe(true);
+    expect(isUsableReading(143_644)).toBe(true);
+  });
+  it("ноль, пусто и мусор — не измерение", () => {
+    expect(isUsableReading(0)).toBe(false);
+    expect(isUsableReading(-1)).toBe(false);
+    expect(isUsableReading(null)).toBe(false);
+    expect(isUsableReading(undefined)).toBe(false);
+    expect(isUsableReading(Number.NaN)).toBe(false);
   });
 });
 

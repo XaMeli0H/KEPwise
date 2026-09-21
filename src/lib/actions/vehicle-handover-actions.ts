@@ -58,12 +58,28 @@ function signatureOk(sig: { name?: unknown; dataUrl?: unknown } | null | undefin
   return typeof sig.dataUrl === "string" && sig.dataUrl.length > 0;
 }
 
-function legOk(orgId: string, leg: HandoverVehicleLegInput | null): boolean {
-  if (!leg) return true;
-  if (!Number.isFinite(leg.odometerKm) || leg.odometerKm < 0 || leg.odometerKm > 5_000_000) return false;
-  if (!noteOk(leg.note)) return false;
+/**
+ * Что не так с ногой передачи — код, а не «нет». Отдельный код нужен ровно одному
+ * отказу: показание одометра. Остальное («подделали форму») человеку объяснить нечем,
+ * и оно остаётся общим `invalid_payload`.
+ */
+type LegProblem = "odometer_zero" | "invalid_payload";
+
+function legProblem(orgId: string, leg: HandoverVehicleLegInput | null): LegProblem | null {
+  if (!leg) return null;
+  // Ноль — это НЕ измерение, а незаполненное поле. Акт пишет точку журнала
+  // (`source = 'handover'` ниже), и «0 км» становится показанием месяца: интервал до
+  // следующей точки — весь пробег машины, расход посчитать нельзя, экран месяца говорит
+  // «0 км» на машине с 143 644 км на карточке. Одно пустое поле убивало месяц учёта
+  // топлива тихо, без единой ошибки (найдено на проде 21.09). В базе тот же запрет
+  // стоит check-констрейнтом (169), здесь — чтобы человек услышал причину.
+  // Округляем до целого, как и сама запись: 0,4 км тоже станет нулём.
+  const km = Math.round(leg.odometerKm);
+  if (!Number.isFinite(leg.odometerKm) || km <= 0) return "odometer_zero";
+  if (km > 5_000_000) return "invalid_payload";
+  if (!noteOk(leg.note)) return "invalid_payload";
   const photos = leg.photos ?? [];
-  if (photos.length > MAX_PHOTOS) return false;
+  if (photos.length > MAX_PHOTOS) return "invalid_payload";
   if (
     !photos.every(
       (p) =>
@@ -73,10 +89,11 @@ function legOk(orgId: string, leg: HandoverVehicleLegInput | null): boolean {
         (p.note == null || (typeof p.note === "string" && p.note.length <= MAX_NOTE)),
     )
   ) {
-    return false;
+    return "invalid_payload";
   }
   const newMarks = leg.newMarks ?? [];
-  return newMarks.length <= MAX_NEW_MARKS && newMarks.every(isValidMark);
+  if (newMarks.length > MAX_NEW_MARKS || !newMarks.every(isValidMark)) return "invalid_payload";
+  return null;
 }
 
 // Снимок отчёта в бакет reports + SHA-256 в append-only журнал, под каждым из
@@ -344,6 +361,8 @@ async function createHandoverLeg(
   // вместе с напоминанием о ТО прыгали без видимой причины.
   // `.select("id")`: отказ RLS на insert — ноль строк без ошибки, и без проверки
   // акт подписывался бы с показанием, которого в журнале нет.
+  // Ноль сюда не доезжает: его отсекает `legProblem` выше, а с 169 не примет и сама
+  // таблица (`check (odometer > 0)`) — точка «0 км» ломала расчёт расхода за месяц.
   const { data: odoRows, error: odoError } = await supabase
     .from("vehicle_odometer_entries")
     .insert({
@@ -471,7 +490,10 @@ export async function replaceDriverVehicle(
     return { success: false, error: "invalid_signatures" };
   }
   const orgId = session.organization.id;
-  if (!legOk(orgId, oldVehicle) || !legOk(orgId, newVehicle)) return { success: false, error: "invalid_payload" };
+  // Первая же беда любой из двух ног — с её собственным кодом: «Ошибка» в ответ на
+  // пустой одометр человек чинит перезаходом в мастер, а не вводом числа.
+  const legIssue = legProblem(orgId, oldVehicle) ?? legProblem(orgId, newVehicle);
+  if (legIssue) return { success: false, error: legIssue };
   if (reason === "archive_replacement" && !archivedVehicleId) return { success: false, error: "invalid_payload" };
   const reasonNote = payload.reasonNote?.trim() || null;
   if (reason === "other" && !reasonNote) return { success: false, error: "invalid_payload" };
@@ -694,7 +716,8 @@ export async function handOverVehicle(
     return { success: false, error: "invalid_payload" };
   }
   if (reason === "other" && !reasonNote) return { success: false, error: "invalid_payload" };
-  if (!legOk(orgId, leg)) return { success: false, error: "invalid_payload" };
+  const legIssue = legProblem(orgId, leg);
+  if (legIssue) return { success: false, error: legIssue };
   if (!signatureOk(driverSignature)) return { success: false, error: "invalid_payload" };
   if (companySignature !== null && companySignature !== undefined && !signatureOk(companySignature)) {
     return { success: false, error: "invalid_payload" };

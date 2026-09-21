@@ -78,7 +78,7 @@ export function VehicleReplaceWizard({
   fixedReason,
   archivedVehicleId,
 }: VehicleReplaceWizardProps) {
-  const { t } = useI18n()
+  const { t, tError } = useI18n()
   const router = useRouter()
   // fixed* приходят из query-параметров и могут не резолвиться в переданных
   // списках (сотрудник не is_driver/архивирован, машина архивная — реальный
@@ -181,6 +181,13 @@ export function VehicleReplaceWizard({
   }
 
   const hasOldVehicle = Boolean(oldInfo?.vehicle)
+  // Ноль — пустое поле, а не показание: акт пишет точку журнала пробега, и «0 км»
+  // становится показанием месяца — расход за месяц уже не посчитать (прод, 21.09).
+  // Поле подставляется из карточки машины, а у новой там ноль: без этой проверки
+  // «0» уезжало в журнал как измеренное число.
+  const zeroReading = (v: string) => v.trim() !== '' && !(Math.round(Number(v)) > 0)
+  const oldOdometerZero = hasOldVehicle && zeroReading(oldLeg.odometerKm)
+  const newOdometerZero = zeroReading(newLeg.odometerKm)
   const canSubmit = Boolean(
     employee &&
       reason &&
@@ -188,7 +195,8 @@ export function VehicleReplaceWizard({
       vehicle &&
       newInfo?.vehicle &&
       newLeg.odometerKm &&
-      (!hasOldVehicle || oldLeg.odometerKm) &&
+      !newOdometerZero &&
+      (!hasOldVehicle || (oldLeg.odometerKm && !oldOdometerZero)) &&
       signatureDataUrl,
   )
 
@@ -222,7 +230,9 @@ export function VehicleReplaceWizard({
         router.push(`/fleet/${vehicle.id}`)
         router.refresh()
       } else {
-        setError(t('handoverSaveError'))
+        // Сервер называет причину кодом (пустой одометр, занятая машина, архив) —
+        // показываем её, а не общее «не сохранилось»: иначе человек чинит наугад.
+        setError(result.error ? tError(result.error) : t('handoverSaveError'))
       }
     })
   }
@@ -340,11 +350,18 @@ export function VehicleReplaceWizard({
           <input
             type="number"
             inputMode="numeric"
-            min={0}
+            min={1}
             value={oldLeg.odometerKm}
             onChange={(e) => setOldLeg((s) => ({ ...s, odometerKm: e.target.value }))}
-            className={`${inputCls} mb-3`}
+            className={`${inputCls} ${oldOdometerZero ? '' : 'mb-3'}`}
           />
+          {/* Кнопка гаснет — причина обязана стоять рядом с полем, иначе человек
+              ищет, чего ещё не хватает, и жмёт «Сохранить» снова. */}
+          {oldOdometerZero && (
+            <p role="alert" className="mb-3 mt-1 text-xs text-danger">
+              {t('odoZeroReading')}
+            </p>
+          )}
           <label className="mb-1 block text-sm text-muted-foreground">{t('comment')}</label>
           <textarea
             value={oldLeg.note}
@@ -403,11 +420,16 @@ export function VehicleReplaceWizard({
           <input
             type="number"
             inputMode="numeric"
-            min={0}
+            min={1}
             value={newLeg.odometerKm}
             onChange={(e) => setNewLeg((s) => ({ ...s, odometerKm: e.target.value }))}
-            className={`${inputCls} mb-3`}
+            className={`${inputCls} ${newOdometerZero ? '' : 'mb-3'}`}
           />
+          {newOdometerZero && (
+            <p role="alert" className="mb-3 mt-1 text-xs text-danger">
+              {t('odoZeroReading')}
+            </p>
+          )}
           <label className="mb-1 block text-sm text-muted-foreground">{t('comment')}</label>
           <textarea
             value={newLeg.note}

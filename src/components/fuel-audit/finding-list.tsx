@@ -103,10 +103,9 @@ export function FindingList({
               )}
               {card && (
                 <>
-                  <span className="text-muted-foreground">
-                    {card.card_number}
-                    {card.label ? ` · ${card.label}` : ""}
-                  </span>
+                  {/* Только номер карты: метку убрали из продукта 21.09 (дублировала
+                      номер). Номер — то, что печатает счёт провайдера. */}
+                  <span className="text-muted-foreground">{card.card_number}</span>
                   {/* Водитель в находке взят из журнала передач карты (fuel_card_handovers) —
                       если журнал отстаёт (карту передали в пятницу, запись сделали в
                       понедельник), назван не тот человек. Правка — только там, поэтому

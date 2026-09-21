@@ -143,6 +143,10 @@ export function readingChip(
   const parsed = parseReading(value);
   if (parsed === "empty") return { status: "empty" };
   if (parsed === null) return { status: "check", reasonKey: "odoBadReading" };
+  // Ноль — пустое поле, а не показание: и действие его отвергает, и таблица с 169 не
+  // примет. Чип обязан сказать это ДО нажатия, иначе человек узнаёт об отказе, потеряв
+  // весь набранный обход.
+  if (parsed === 0) return { status: "check", reasonKey: "odoZeroReading" };
   // Сравнивать не с чем: у машины это первое показание. Второго мнения нет — и выдумывать
   // его нельзя, «ок» здесь значит только «принимается».
   if (!base) return { status: "ok" };

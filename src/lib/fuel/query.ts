@@ -23,6 +23,7 @@ import { DEFAULT_TIMEZONE, dateIn } from "@/lib/i18n/datetime";
 import { isElectric } from "./units";
 import type { FuelProduct, VehicleFuelType } from "@/types/database";
 import {
+  isUsableReading,
   kmDriven,
   litersPer100,
   consumptionTrend,
@@ -144,6 +145,12 @@ export function monthEndPoints(
 ): Map<string, Map<string, MonthEndPoint>> {
   const byVehicle = new Map<string, Map<string, MonthEndPoint>>();
   for (const p of points) {
+    // Ноль — пустое поле, доехавшее до журнала (передача авто с незаполненным
+    // одометром, до 169), а не показание. Считать его «последней точкой месяца»
+    // значит объявить 0 км пробегом на конец месяца: ровно так на проде 21.09
+    // месяц показывал «0 км · передача» у машин с 143 644 км на карточке. Такая
+    // точка для расчёта ОТСУТСТВУЕТ — месяц скажет «показания нет», а не соврёт.
+    if (!isUsableReading(Number(p.odometer))) continue;
     const month = dateIn(p.recorded_at, tz).slice(0, 7);
     const perMonth = byVehicle.get(p.vehicle_id) ?? new Map<string, MonthEndPoint>();
     const kept = perMonth.get(month);
@@ -526,6 +533,9 @@ async function lastLivePoint(
     .eq("organization_id", orgId)
     .eq("vehicle_id", vehicleId)
     .is("voided_at", null)
+    // Ноль — пустое поле, доехавшее до журнала (передача авто до 169), а не показание:
+    // под подписью «прошлый пробег» он значил бы, что машина стояла с нуля.
+    .gt("odometer", 0)
     .order("recorded_at", { ascending: false })
     .limit(1)
     .maybeSingle();

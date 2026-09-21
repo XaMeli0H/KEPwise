@@ -117,6 +117,13 @@ describe("пробег", () => {
     expect(checkHandover(issue({ odometerKm: -1 })).blocks).toContain("odometer_invalid");
     expect(checkHandover(issue({ odometerKm: 9_000_000 })).blocks).toContain("odometer_invalid");
   });
+
+  it("ноль — запрет: это пустое поле, а не показание", () => {
+    // Акт пишет точку журнала, и «0 км» становится показанием месяца — расход за
+    // этот месяц уже не посчитать (прод, 21.09).
+    expect(checkHandover(issue({ odometerKm: 0 })).blocks).toContain("odometer_invalid");
+    expect(checkHandover(issue({ odometerKm: 0.4 })).blocks).toContain("odometer_invalid");
+  });
 });
 
 describe("несколько бед сразу", () => {

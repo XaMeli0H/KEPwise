@@ -32,6 +32,23 @@ describe("buildIntervals", () => {
     expect(intervals[0].byProduct[0].consumption).toBe(20);
   });
 
+  it("точка «0 км» из журнала выброшена, а не режет цепочку", () => {
+    // Такие точки писала передача авто с пустым полем одометра (до 169). В цепочке
+    // они дают интервал в минус до себя и весь пробег машины после — правило P и
+    // правило N считали бы по выдуманным числам.
+    const points = [
+      pt("2026-06-01T00:00:00Z", 1000),
+      pt("2026-06-05T00:00:00Z", 0, "handover"),
+      pt("2026-06-08T00:00:00Z", 1500),
+    ];
+    const intervals = buildIntervals(points, [row("2026-06-06T08:00:00Z", 50)]);
+    expect(intervals).toHaveLength(1);
+    expect(intervals[0].km).toBe(500);
+    expect(intervals[0].from).toBe("2026-06-01T00:00:00Z");
+    expect(intervals[0].to).toBe("2026-06-08T00:00:00Z");
+    expect(intervals[0].byProduct[0].consumption).toBe(10);
+  });
+
   it("заправка ровно в момент второй точки входит в интервал, который ею заканчивается", () => {
     const points = [
       pt("2026-06-01T00:00:00Z", 1000),
