@@ -12,6 +12,9 @@ const nextConfig: NextConfig = {
     // Font.register («ENOENT»), а локально соберётся: cwd там настоящий.
     "/incidents/accidents/[id]": ["./src/lib/reports/render/fonts/*.ttf"],
   },
+  // pdfjs грузится только на сервере и не должен проходить через бандлер:
+  // legacy-сборка обращается к node:fs и к своим воркерам.
+  serverExternalPackages: ["pdfjs-dist"],
   experimental: {
     // Keep visited route segments warm in the client Router Cache, so navigating
     // back to a section within the window is instant (no server round-trip).
