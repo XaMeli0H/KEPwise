@@ -1,0 +1,107 @@
+// src/lib/fuel-audit/invoice-plan.ts — что даст загрузка счёта.
+//
+// Чистая функция. Отличие от плана выписки (import-plan.ts) в одном, но
+// важном: знакомая строка здесь не «пропускается», а идёт на ПОДТВЕРЖДЕНИЕ —
+// счёт дописывает ей свои денежные колонки, не меняя владельца строки.
+import { invoicePeriodFor } from "./period";
+import { txKey } from "./normalize";
+import { PRODUCT_ORDER, type PlanCard } from "./import-plan";
+import type { ParsedInvoice, ParsedInvoiceRow } from "./providers";
+import type { FuelProduct } from "@/types/database";
+
+export type InvoicePlan = {
+  invoiceNo: string;
+  invoiceDate: string;
+  docPeriodFrom: string;
+  docPeriodTo: string;
+  periodFrom: string;
+  periodTo: string;
+  rowsTotal: number;
+  newRows: ParsedInvoiceRow[];
+  confirmRows: { txKey: string; row: ParsedInvoiceRow }[];
+  unknownCards: { cardNumber: string; count: number }[];
+  cardsWithoutHolder: { cardNumber: string; count: number }[];
+  newStations: string[];
+  byProduct: { product: FuelProduct; count: number }[];
+  totals: ParsedInvoice["totals"];
+  feeTotal: string;
+  litersByProduct: Record<string, string>;
+  /** Период пересекается с уже загруженной выпиской, а совпавших строк ноль. */
+  overlapWarning: boolean;
+  /** За этот период уже есть итог с ДРУГИМИ суммами (ручной ввод). */
+  invoiceConflict: { net: number; gross: number | null } | null;
+};
+
+export function planInvoice(
+  parsed: ParsedInvoice,
+  existingKeys: Set<string>,
+  cards: PlanCard[],
+  stationNames: Set<string>,
+  overlap: { hasStatementInPeriod: boolean },
+  existingInvoice: { net_total: number; gross_total: number | null } | null,
+): InvoicePlan {
+  const provider = parsed.provider.toLowerCase();
+  const active = new Map<string, PlanCard>();
+  for (const c of cards) {
+    if (c.status === "archived" || c.provider.trim().toLowerCase() !== provider) continue;
+    const number = c.card_number.trim();
+    if (!active.has(number)) active.set(number, c);
+  }
+
+  const newRows: ParsedInvoiceRow[] = [];
+  const confirmRows: { txKey: string; row: ParsedInvoiceRow }[] = [];
+  const unknown = new Map<string, number>();
+  const noHolder = new Map<string, number>();
+  const stations = new Set<string>();
+  const products = new Map<FuelProduct, number>();
+
+  for (const r of parsed.rows) {
+    const key = txKey(parsed.provider, r.cardNumber, r.occurredLocal, r.liters);
+    if (existingKeys.has(key)) confirmRows.push({ txKey: key, row: r });
+    else newRows.push(r);
+
+    const card = active.get(r.cardNumber);
+    if (!card) unknown.set(r.cardNumber, (unknown.get(r.cardNumber) ?? 0) + 1);
+    else if (!card.current_holder_id) noHolder.set(r.cardNumber, (noHolder.get(r.cardNumber) ?? 0) + 1);
+
+    // Имя станции — как напечатано; разбор адреса к счёту не применяется.
+    if (!stationNames.has(r.stationRaw)) stations.add(r.stationRaw);
+    products.set(r.product, (products.get(r.product) ?? 0) + 1);
+  }
+
+  // Период — КАЛЕНДАРНАЯ половина: на ней стоят пресеты экрана, ключи находок
+  // и поиск итогов счёта. Даты документа лежат рядом, справочно.
+  const half = invoicePeriodFor(parsed.docPeriodFrom || parsed.invoiceDate);
+
+  const netNum = Number(parsed.totals.net);
+  const grossNum = Number(parsed.totals.gross);
+  const conflict =
+    existingInvoice &&
+    (Math.abs(existingInvoice.net_total - netNum) > 0.02 ||
+      (existingInvoice.gross_total !== null && Math.abs(existingInvoice.gross_total - grossNum) > 0.005))
+      ? { net: existingInvoice.net_total, gross: existingInvoice.gross_total }
+      : null;
+
+  return {
+    invoiceNo: parsed.invoiceNo,
+    invoiceDate: parsed.invoiceDate,
+    docPeriodFrom: parsed.docPeriodFrom,
+    docPeriodTo: parsed.docPeriodTo,
+    periodFrom: half.from,
+    periodTo: half.to,
+    rowsTotal: parsed.rows.length,
+    newRows,
+    confirmRows,
+    unknownCards: [...unknown.entries()].map(([cardNumber, count]) => ({ cardNumber, count })),
+    cardsWithoutHolder: [...noHolder.entries()].map(([cardNumber, count]) => ({ cardNumber, count })),
+    newStations: [...stations],
+    byProduct: PRODUCT_ORDER.filter((p) => products.has(p)).map((product) => ({ product, count: products.get(product)! })),
+    totals: parsed.totals,
+    feeTotal: parsed.feeTotal,
+    litersByProduct: parsed.litersByProduct,
+    // Пересечение есть, а совпало НИ ОДНОЙ строки — скорее всего, время в
+    // источниках разное, и загрузка задвоит расход. Спрашиваем до записи.
+    overlapWarning: overlap.hasStatementInPeriod && confirmRows.length === 0 && parsed.rows.length > 0,
+    invoiceConflict: conflict,
+  };
+}
