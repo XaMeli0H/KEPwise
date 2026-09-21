@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-21T20:36:10.685Z",
+  "generatedAt": "2026-09-21T23:25:09.326Z",
   "routes": [
     {
       "route": "/cards",
@@ -327,7 +327,9 @@
       "file": "src/app/(app)/fuel/audit/page.tsx",
       "params": [],
       "modules": [
-        "fuel"
+        "fuel",
+        "hr",
+        "fleet"
       ],
       "redirects": true
     },
@@ -2131,6 +2133,23 @@
       "helper": false
     },
     {
+      "name": "importInvoice",
+      "file": "fuel-invoices.ts",
+      "tables": [
+        "fuel_stations",
+        "fuel_statements",
+        "fuel_transactions",
+        "fuel_invoices",
+        "imports"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "importStatement",
       "file": "fuel-statements.ts",
       "tables": [
@@ -2320,6 +2339,14 @@
       "ops": [
         "update"
       ],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "previewInvoice",
+      "file": "fuel-invoices.ts",
+      "tables": [],
+      "ops": [],
       "guard": "requireFuelEdit",
       "helper": false
     },
@@ -2638,6 +2665,17 @@
         "delete"
       ],
       "guard": "loadRun",
+      "helper": false
+    },
+    {
+      "name": "rollbackInvoice",
+      "file": "fuel-invoices.ts",
+      "tables": [
+        "fuel_statements",
+        "imports"
+      ],
+      "ops": [],
+      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -4843,6 +4881,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/fuel-audit/invoice-plan.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fuel-audit/labels.ts",
       "tested": true
     },
@@ -4903,6 +4945,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/fuel-audit/readiness.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fuel-audit/recompute-diff.ts",
       "tested": true
     },
@@ -4917,6 +4963,10 @@
     {
       "file": "src/lib/fuel-audit/rules.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/source-kind.ts",
+      "tested": false
     },
     {
       "file": "src/lib/fuel-audit/totals.ts",
@@ -5040,7 +5090,7 @@
     },
     {
       "file": "src/lib/import/retention-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/import/rollback.ts",
@@ -5843,6 +5893,7 @@
       "src/lib/fuel-audit/providers/index.ts",
       "src/lib/fuel-audit/query.ts",
       "src/lib/fuel-audit/recompute-server.ts",
+      "src/lib/fuel-audit/source-kind.ts",
       "src/lib/hooks/use-delayed-close.ts",
       "src/lib/hooks/use-guarded-submit.ts",
       "src/lib/hooks/use-keyboard-inset.ts",
@@ -5853,7 +5904,6 @@
       "src/lib/import/export-rows.ts",
       "src/lib/import/extract.ts",
       "src/lib/import/logo.ts",
-      "src/lib/import/retention-server.ts",
       "src/lib/import/schema.ts",
       "src/lib/incidents/accident-labels.ts",
       "src/lib/incidents/fine-labels.ts",
@@ -5949,6 +5999,7 @@
       "ai_feedback",
       "coupons",
       "feedback_messages",
+      "fuel_invoices",
       "fuel_statements",
       "fuel_stations",
       "fuel_transactions",
