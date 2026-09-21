@@ -1,5 +1,6 @@
-// Экран загрузки выписки провайдера (спек § 6). Один экран — одно действие: выбрать файл,
-// посмотреть, что приедет, загрузить.
+// Экран загрузки документа провайдера (спек § 6). Один экран — одно действие: выбрать файл,
+// посмотреть, что приедет, загрузить. Документов два — выписка (xlsx) и счёт (PDF), —
+// но экран один: вид файла определяется по нему самому, а не выбором человека.
 //
 // Право «просмотр» сюда не пускает: экран целиком про запись (спек § 9). Первый слой —
 // гард ниже, второй — `canEditModule` внутри `previewStatement`/`importStatement` и политики
@@ -10,6 +11,7 @@ import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
 import { getLastStatement } from "@/lib/fuel-audit/query";
+import { LANDING_CONTACT_EMAIL } from "@/lib/landing/copy";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { StatementImport } from "@/components/fuel-audit/statement-import";
 
@@ -50,7 +52,9 @@ export default async function FuelStatementImportPage() {
           </p>
         </div>
       )}
-      <StatementImport cardFormPath="/cards/registry" tz={tz} />
+      {/* Адрес поддержки отдаём пропом: он нужен в отказе по счёту, а словарь лендинга
+          в браузерный бандл этого экрана тащить незачем. */}
+      <StatementImport cardFormPath="/cards/registry" tz={tz} contactEmail={LANDING_CONTACT_EMAIL} />
     </FocusScreen>
   );
 }

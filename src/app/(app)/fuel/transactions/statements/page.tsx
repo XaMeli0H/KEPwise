@@ -9,11 +9,12 @@ import { redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { withinDays } from "@/lib/fuel-audit/period";
+import { withinDays, withinInvoiceRollback } from "@/lib/fuel-audit/period";
 import { getStatements } from "@/lib/fuel-audit/query";
 import { StatementList } from "@/components/fuel-audit/statement-list";
 
-/** Столько живёт откат выписки — то же число, что в функции 151. */
+/** Столько живёт откат выписки — то же число, что в функции 151. У счёта окно другое
+ *  (конец следующего квартала, функция 168), его считает `withinInvoiceRollback`. */
 const DELETE_DAYS = 30;
 
 export default async function FuelStatementsPage() {
@@ -28,6 +29,7 @@ export default async function FuelStatementsPage() {
 
   // Срок отката считаем от момента загрузки, а не от календарного дня: у функции 151
   // граница — `uploaded_at < now() - 30 days`, и экран обещает ровно то, что она сделает.
+  // У счёта граница календарная — конец квартала, следующего за кварталом загрузки (168).
   const view = rows.map((s) => ({
     id: s.id,
     file_name: s.file_name,
@@ -39,7 +41,14 @@ export default async function FuelStatementsPage() {
     uploaded_at: s.uploaded_at,
     hasArchive: !!s.archive_path,
     uploaderName: uploaders.get(s.uploaded_by) ?? "",
-    canDelete: withinDays(s.uploaded_at, DELETE_DAYS),
+    // Окно отката считаем по виду документа: выписка — 30 дней от загрузки, счёт —
+    // конец следующего квартала. Экран обещает ровно то, что сделает база; общее
+    // «30 дней» гасило бы кнопку у счёта, который откатить ещё можно.
+    canDelete: s.source_kind === "invoice_pdf"
+      ? withinInvoiceRollback(s.uploaded_at)
+      : withinDays(s.uploaded_at, DELETE_DAYS),
+    sourceKind: s.source_kind,
+    invoiceNo: s.invoice_no,
   }));
 
   return (
@@ -65,7 +74,9 @@ export default async function FuelStatementsPage() {
         </Link>
       </div>
 
-      {canEdit && view.length > 0 && (
+      {/* Подсказка про 30 дней — про ВЫПИСКУ: у счёта окно другое, и своё обещание он
+          несёт у своей кнопки. Показываем её только когда выписки в журнале есть. */}
+      {canEdit && view.some((s) => s.sourceKind !== "invoice_pdf") && (
         <p className="text-xs leading-snug text-muted-foreground">{t(locale, "fuelStatementDeleteHint")}</p>
       )}
       {/* Список рисуется всегда, даже пустой: он же держит пустое состояние, и сообщение

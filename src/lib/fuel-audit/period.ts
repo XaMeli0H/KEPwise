@@ -56,6 +56,26 @@ export function withinDays(iso: string, days: number, now: Date = new Date()): b
 }
 
 /**
+ * Окно отката СЧЁТА — до конца следующего квартала от загрузки, то же, что считает
+ * `delete_fuel_invoice` (168): `date_trunc('quarter', uploaded_at) + 6 месяцев − 1 день`.
+ * Счёт живёт дольше выписки (30 дней) потому, что это бухгалтерский документ: ошибку в
+ * нём находят на закрытии квартала, а не на следующей неделе.
+ *
+ * Отдельная функция, а не `withinDays(iso, 180)`: у квартала граница календарная, и
+ * «180 дней» разошлись бы с базой ровно там, где человеку откажут молча — кнопка есть,
+ * а функция кидает `statement_too_old`.
+ */
+export function withinInvoiceRollback(iso: string, now: Date = new Date()): boolean {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return false;
+  const q = Math.floor(at.getUTCMonth() / 3) * 3;
+  // День 0 месяца (q+6) — последний день месяца (q+5), то есть конец следующего квартала.
+  const deadline = Date.UTC(at.getUTCFullYear(), q + 6, 0);
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return today <= deadline;
+}
+
+/**
  * Две половинки счёта, которые человек заводит в форме цены: та, в которой мы сейчас, и
  * следующая. «Следующая» — не «плюс полмесяца», а период, начинающийся со дня после конца
  * текущего: у 16–31 это 1–15 следующего месяца, и февраль с 28 днями считается сам.

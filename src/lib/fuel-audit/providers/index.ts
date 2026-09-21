@@ -17,17 +17,6 @@ export { InvoiceLayoutError, CreditNoteError } from "./hoyer-invoice-doc";
 export { NoTextLayerError } from "./hoyer-invoice-text";
 export type { VerifyIssue } from "./hoyer-invoice-verify";
 
-export type StatementSourceKind = "umsatzliste_xlsx" | "invoice_pdf";
-
-/**
- * Что за файл принесли. По расширению И по типу: браузер иногда не ставит тип,
- * а расширение человек может переименовать — совпасть должно хотя бы одно.
- */
-export function sourceKindOf(fileName: string, mimeType: string): StatementSourceKind | null {
-  const name = fileName.toLowerCase();
-  if (name.endsWith(".pdf") || mimeType === "application/pdf") return "invoice_pdf";
-  if (name.endsWith(".xlsx") || mimeType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
-    return "umsatzliste_xlsx";
-  }
-  return null;
-}
+// Вид файла живёт в модуле-листе `../source-kind`: его спрашивает и экран загрузки,
+// а через этот файл в браузерный бандл уехали бы exceljs и pdfjs-dist.
+export { sourceKindOf, XLSX_MIME, type StatementSourceKind } from "../source-kind";

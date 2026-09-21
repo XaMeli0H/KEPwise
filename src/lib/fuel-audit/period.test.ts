@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { invoiceHalfKey, invoicePeriodChoices, invoicePeriodFor, nextPeriod, previousPeriod, resolvePeriod, sameLastYear, periodFromSearch, isIsoDate, withinDays } from "./period";
+import { invoiceHalfKey, invoicePeriodChoices, invoicePeriodFor, nextPeriod, previousPeriod, resolvePeriod, sameLastYear, periodFromSearch, isIsoDate, withinDays, withinInvoiceRollback } from "./period";
 
 describe("withinDays", () => {
   const now = new Date("2026-09-16T10:00:00Z");
@@ -18,6 +18,27 @@ describe("withinDays", () => {
 
   it("мусор вместо момента — не открывает окно", () => {
     expect(withinDays("не дата", 30, now)).toBe(false);
+  });
+});
+
+describe("withinInvoiceRollback", () => {
+  it("счёт загружен в этом квартале — откат есть до конца следующего", () => {
+    // Загрузка 16.09.2026 (Q3) → крайний день 31.12.2026.
+    expect(withinInvoiceRollback("2026-09-16T10:00:00Z", new Date("2026-12-31T23:00:00Z"))).toBe(true);
+  });
+
+  it("первый день через-квартала — окно закрыто", () => {
+    expect(withinInvoiceRollback("2026-09-16T10:00:00Z", new Date("2027-01-01T00:30:00Z"))).toBe(false);
+  });
+
+  it("окно считается от квартала загрузки, а не от 180 дней", () => {
+    // Загрузка 01.07 и 30.09 — один квартал, один и тот же крайний день.
+    expect(withinInvoiceRollback("2026-07-01T00:00:00Z", new Date("2026-12-31T00:00:00Z"))).toBe(true);
+    expect(withinInvoiceRollback("2026-09-30T00:00:00Z", new Date("2026-12-31T00:00:00Z"))).toBe(true);
+  });
+
+  it("мусор вместо момента — не открывает окно", () => {
+    expect(withinInvoiceRollback("не дата", new Date("2026-09-16T10:00:00Z"))).toBe(false);
   });
 });
 
