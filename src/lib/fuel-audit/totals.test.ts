@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { reconcile, summarize } from "./totals";
 
 const row = (o: Partial<Parameters<typeof summarize>[0][number]> = {}) => ({
-  liters: 50, product: "diesel" as const, pump_amount_gross: 110, net_amount: 86, price_id: "p", resolution: "resolved" as const, station_id: "s1", voided_at: null, ...o,
+  liters: 50, product: "diesel" as const, pump_amount_gross: 110, net_amount: 86, price_id: "p", resolution: "resolved" as const, station_id: "s1", voided_at: null,
+  doc_statement_id: null, doc_net_amount: null, doc_gross_amount: null, ...o,
+});
+
+/** Строка, которую подтвердил счёт: цены на колонке у неё нет вовсе (168). */
+const docRow = (o: Partial<Parameters<typeof summarize>[0][number]> = {}) => row({
+  liters: 48.05, pump_amount_gross: null, net_amount: null, price_id: null,
+  doc_net_amount: 91.94, doc_gross_amount: 109.41, doc_statement_id: "inv1", ...o,
 });
 
 describe("summarize", () => {
@@ -70,5 +77,41 @@ describe("reconcile", () => {
   it("grossDiff is null when the invoice has no gross total", () => {
     const t = summarize([row()]);
     expect(reconcile(t, { net_total: 86, gross_total: null })).toEqual({ netDiff: 0, grossDiff: null, unpricedCount: 0 });
+  });
+});
+
+describe("суммы по документу", () => {
+  it("строка счёта: брутто и нетто берутся из документа, а не из цены", () => {
+    // Пересчёт по договорным ценам расходится с печатным Warenwert на центы —
+    // и период, проверенный счётом до цента, перестал бы сходиться.
+    const t = summarize([docRow()]);
+    expect(t.netAmount).toBeCloseTo(91.94, 2);
+    expect(t.grossPump).toBeCloseTo(109.41, 2);
+    expect(t.docRows).toBe(1);
+    expect(t.unpriced).toBe(0);
+    // Разбивка по продуктам считает то же нетто, что и итог.
+    expect(t.byProduct[0].netAmount).toBeCloseTo(91.94, 2);
+  });
+
+  it("пустой pump_amount_gross у строки выписки НЕ считается NaN", () => {
+    // `toHundredths(null)` даёт NaN, а NaN молча отравляет всю сумму столбца.
+    const t = summarize([row({ pump_amount_gross: null, net_amount: 10 })]);
+    expect(Number.isNaN(t.grossPump)).toBe(false);
+    expect(t.grossPump).toBe(0);
+    expect(t.docRows).toBe(0);
+  });
+
+  it("период со счётом сходится в ноль по документу", () => {
+    const t = summarize([docRow()]);
+    const r = reconcile(t, { net_total: 91.94, gross_total: 109.41 });
+    expect(r.netDiff).toBe(0);
+    expect(r.grossDiff).toBe(0);
+  });
+
+  it("смешанный период: строка счёта по документу, строка выписки по своим числам", () => {
+    const t = summarize([docRow(), row({ station_id: "s2" })]);
+    expect(t.netAmount).toBeCloseTo(91.94 + 86, 2);
+    expect(t.grossPump).toBeCloseTo(109.41 + 110, 2);
+    expect(t.docRows).toBe(1);
   });
 });

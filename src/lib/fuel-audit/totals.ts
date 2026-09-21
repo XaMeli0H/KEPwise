@@ -10,17 +10,27 @@ import type { FuelInvoice, FuelProduct, FuelTransaction } from "@/types/database
 
 export type TotalsInput = Pick<
   FuelTransaction,
-  "liters" | "product" | "pump_amount_gross" | "net_amount" | "price_id" | "resolution" | "station_id" | "voided_at"
+  | "liters" | "product" | "pump_amount_gross" | "net_amount" | "price_id" | "resolution" | "station_id" | "voided_at"
+  // 168: деньги документа. Без них итог периода, закрытого счётом, считался бы по
+  // договорным ценам — и не сошёлся бы со счётом, который сам себя проверил до цента.
+  | "doc_statement_id" | "doc_net_amount" | "doc_gross_amount"
 >;
 
 export type Totals = {
   count: number;
   netAmount: number;
+  /**
+   * Брутто периода: у строки выписки — цена на колонке, у строки, подтверждённой
+   * счётом, — брутто документа. Одна колонка, потому что сверять со счётом можно
+   * только одно число, а не два полусуммы.
+   */
   grossPump: number;
   stations: number;
   unpriced: number;
   unresolved: number;
   voided: number;
+  /** Сколько строк периода подтвердил счёт: ноль — период закрыт одной выпиской. */
+  docRows: number;
   byProduct: { product: FuelProduct; liters: number; netAmount: number; count: number }[];
 };
 
@@ -40,18 +50,34 @@ export function summarize(rows: TotalsInput[]): Totals {
   let grossHundredths = 0;
   let unpriced = 0;
   let unresolved = 0;
+  let docRows = 0;
 
   for (const r of live) {
+    // Строку подтвердил счёт — деньги берём ИЗ ДОКУМЕНТА: он и есть истина за этот
+    // период, а пересчёт по договорным ценам расходится с ним на центы (сумма
+    // построчных 11 119,80 против Warenwert 11 119,84). Одно число об одном.
+    const fromDoc = r.doc_statement_id !== null && r.doc_net_amount !== null;
+    if (fromDoc) docRows += 1;
+    const net = fromDoc ? (r.doc_net_amount ?? 0) : (r.net_amount ?? 0);
+    // `pump_amount_gross` с 168 nullable: у строки счёта цены на колонке нет вовсе.
+    // `toHundredths(null)` дал бы NaN и отравил бы всю сумму молча, поэтому «нет
+    // значения» — это ноль ЯВНО, а не по случайности приведения типов.
+    const gross = fromDoc ? (r.doc_gross_amount ?? 0) : (r.pump_amount_gross ?? 0);
+
     const acc = byProduct.get(r.product) ?? { liters: 0, netAmount: 0, count: 0 };
     acc.liters += toHundredths(r.liters);
-    acc.netAmount += toHundredths(r.net_amount ?? 0);
+    // Разбивка по продуктам считает то же нетто, что и итог: иначе сумма столбца в
+    // выгрузке не сошлась бы с общим нетто на том же листе.
+    acc.netAmount += toHundredths(net);
     acc.count += 1;
     byProduct.set(r.product, acc);
 
-    netHundredths += toHundredths(r.net_amount ?? 0);
-    grossHundredths += toHundredths(r.pump_amount_gross);
+    netHundredths += toHundredths(net);
+    grossHundredths += toHundredths(gross);
     stations.add(r.station_id);
-    if (r.price_id === null) unpriced += 1;
+    // Цена документа есть — строка не «без цены»: договорной цены у неё может и не
+    // быть, но нетто за неё названо счётом, и занижать итог ей нечем.
+    if (r.price_id === null && !fromDoc) unpriced += 1;
     if (r.resolution !== "resolved" && r.resolution !== "override") unresolved += 1;
   }
 
@@ -63,6 +89,7 @@ export function summarize(rows: TotalsInput[]): Totals {
     unpriced,
     unresolved,
     voided: rows.length - live.length,
+    docRows,
     byProduct: PRODUCT_ORDER.filter((p) => byProduct.has(p)).map((p) => {
       const acc = byProduct.get(p)!;
       return { product: p, liters: acc.liters / 100, netAmount: acc.netAmount / 100, count: acc.count };
@@ -72,7 +99,13 @@ export function summarize(rows: TotalsInput[]): Totals {
 
 export type Reconciliation = { netDiff: number | null; grossDiff: number | null; unpricedCount: number };
 
-/** «по нашим строкам − по счёту»: положительное — у нас больше, чем в счёте. */
+/**
+ * «по нашим строкам − по счёту»: положительное — у нас больше, чем в счёте.
+ *
+ * Форма не зависит от того, чем закрыт период: `summarize` уже посчитал нетто и
+ * брутто по документу там, где документ есть (`docRows > 0`), — поэтому период,
+ * закрытый счётом, сходится здесь ровно в ноль.
+ */
 export function reconcile(totals: Totals, invoice: Pick<FuelInvoice, "net_total" | "gross_total"> | null): Reconciliation {
   if (!invoice) return { netDiff: null, grossDiff: null, unpricedCount: totals.unpriced };
   return {

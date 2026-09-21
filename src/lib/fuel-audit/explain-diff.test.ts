@@ -11,6 +11,7 @@ const totals = (over: Partial<Parameters<typeof explainDiff>[0]["totals"]> = {})
   grossPump: 1190,
   unpriced: 0,
   voided: 0,
+  docRows: 0,
   ...over,
 });
 
@@ -105,6 +106,27 @@ describe("explainDiff", () => {
       invoiceGross: 1120,
     });
     expect(more.map((c) => c.code)).not.toContain("voided");
+  });
+
+  it("под проверенным счётом не пишем «не хватает строк»", () => {
+    // Период закрыт счётом, и он сошёлся до цента: любая версия здесь ложная.
+    const out = explainDiff({
+      totals: totals({ docRows: 12, netAmount: 91.94, grossPump: 109.41 }),
+      rec: { netDiff: 0, grossDiff: 0, unpricedCount: 0 },
+      invoiceGross: 109.41,
+    });
+    expect(out).toEqual([]);
+  });
+
+  it("счёт сошёлся, но строки без цены остались — молчим только про сошедшееся", () => {
+    // Молчание оправдано нулём разницы, а не самим фактом счёта: разошлось —
+    // разбор работает как прежде.
+    const out = explainDiff({
+      totals: totals({ docRows: 12, unpriced: 2 }),
+      rec: { netDiff: -40, grossDiff: -50, unpricedCount: 2 },
+      invoiceGross: 1240,
+    });
+    expect(out.map((c) => c.code)).toContain("unpriced");
   });
 
   it("без брутто счёта причину не выдумываем", () => {

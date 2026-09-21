@@ -91,9 +91,13 @@ export default async function FuelTransactionCardPage({
         </div>
 
         <dl className="mt-3 space-y-1.5 border-t border-border pt-3 text-sm">
-          <Pair label={t(locale, "fuelTotalGrossPump")}>
-            <span className="tabular-nums">{formatNumber(tx.pump_amount_gross, locale, 2)} €</span>
-          </Pair>
+          {/* Цены на колонке у строки из счёта нет вовсе (168) — строки в карточке
+              тоже нет. Ноль здесь читался бы как «заправились бесплатно». */}
+          {tx.pump_amount_gross !== null && (
+            <Pair label={t(locale, "fuelTotalGrossPump")}>
+              <span className="tabular-nums">{formatNumber(tx.pump_amount_gross, locale, 2)} €</span>
+            </Pair>
+          )}
           <Pair label={t(locale, "fuelTxNetPrice")}>
             {tx.net_price == null ? (
               <span className="text-warning">

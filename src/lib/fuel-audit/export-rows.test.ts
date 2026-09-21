@@ -11,7 +11,8 @@ const row = (o: Partial<TransactionListRow> = {}): TransactionListRow => ({
   price_id: "p", resolution: "resolved", card_label_raw: "KURIER 2", card_number_raw: "482682",
   card_id: "c1", station_id: "s1", vehicle_id: "v", employee_id: "e",
   voided_at: null, void_reason: "", vehicle_override_id: null, override_note: "",
-  station: { short_name: "Wildau", name_raw: "Sprint Tankstelle (AP) - Chausseestr. 1, 15745 Wildau" },
+  doc_statement_id: null, doc_net_amount: null, doc_gross_amount: null,
+  station:{ short_name: "Wildau", name_raw: "Sprint Tankstelle (AP) - Chausseestr. 1, 15745 Wildau" },
   vehicle: { fleet_number: "2002", plate_number: "B-DT 2002" }, employee: { full_name: "Mihai Ionescu" }, ...o,
 });
 

@@ -62,13 +62,17 @@ export async function sweepImportFiles(now = new Date()): Promise<RetentionResul
   return result;
 }
 
-/** Срок хранения исходника выписки топлива (спек аудита топлива § 4.1). */
+/** Срок хранения исходника ВЫПИСКИ топлива (спек аудита топлива § 4.1). Счёт живёт бессрочно. */
 export const FUEL_STATEMENT_FILE_DAYS = 90;
 
 /**
  * Файлы выписок топлива (151) старше 90 дней. Та же логика, что у импорта: удаляется
  * файл, запись о выписке и её заправки остаются навсегда; archive_path = null — признак
  * «исходник убран по сроку». Служебный ключ: человеку исходник живой выписки удалять нельзя.
+ *
+ * Счета (`source_kind = "invoice_pdf"`, 168) чистка не трогает: счёт — бухгалтерский
+ * документ и хранится БЕССРОЧНО (решение владельца 21.09, HGB). Срок 90 дней относится
+ * только к выпискам Umsatzliste.
  */
 export async function sweepFuelStatementFiles(now = new Date()): Promise<RetentionResult> {
   const supabase = createAdminClient();
@@ -77,7 +81,10 @@ export async function sweepFuelStatementFiles(now = new Date()): Promise<Retenti
 
   const { data, error } = await supabase
     .from("fuel_statements")
-    .select("id, organization_id, archive_path")
+    .select("id, organization_id, archive_path, source_kind")
+    // Счёт — бухгалтерский документ и хранится бессрочно (решение владельца 21.09):
+    // чистка 90 дней берёт ТОЛЬКО выписки Umsatzliste.
+    .eq("source_kind", "umsatzliste_xlsx")
     .lte("uploaded_at", cutoff)
     .not("archive_path", "is", null)
     .order("uploaded_at")
@@ -90,7 +97,11 @@ export async function sweepFuelStatementFiles(now = new Date()): Promise<Retenti
   // Второй слой к ограничению 151: удаляем только ровно свой путь выписки. Ключ сервиса видит
   // весь бакет, и чужой путь в archive_path стёр бы чужие файлы.
   const statements = (data ?? []).filter((s) => {
-    const ok = s.archive_path === fuelStatementArchivePath(s.organization_id as string, s.id as string);
+    // Вид источника передаём ЯВНО: расширение пути зависит от него (168), и умолчание
+    // здесь было бы совпадением, а не решением — у счёта путь кончается на .pdf.
+    const ok = s.archive_path === fuelStatementArchivePath(
+      s.organization_id as string, s.id as string, "umsatzliste_xlsx",
+    );
     if (!ok) result.errors.push(`fuel statement ${s.id as string}: unexpected archive_path, skipped`);
     return ok;
   });

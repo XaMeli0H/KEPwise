@@ -108,13 +108,19 @@ export function voidedTotalsSheet(rows: readonly TransactionListRow[], l: Export
     l.t("fuelPriceProduct"), l.t("fuelExportColQuantity"), l.t("fuelExportColUnit"),
     l.t("fuelTotalNet"), l.t("fuelTotalGrossPump"), l.t("fuelTotalCount"),
   ];
-  const acc = new Map<FuelProduct, { liters: number; net: number; gross: number; count: number }>();
+  const acc = new Map<FuelProduct, { liters: number; net: number; gross: number; grossRows: number; count: number }>();
   for (const r of rows) {
     if (!r.voided_at) continue;
-    const cur = acc.get(r.product) ?? { liters: 0, net: 0, gross: 0, count: 0 };
+    const cur = acc.get(r.product) ?? { liters: 0, net: 0, gross: 0, grossRows: 0, count: 0 };
     cur.liters += toHundredths(r.liters);
     cur.net += toHundredths(r.net_amount ?? 0);
-    cur.gross += toHundredths(r.pump_amount_gross);
+    // Цена на колонке есть не у всех строк: счёт её не печатает вовсе (168). Считаем
+    // только то, что названо, и отдельно помним, было ли названо хоть раз — иначе
+    // «0,00 €» в файле прочтут как «заправка досталась даром».
+    if (r.pump_amount_gross !== null) {
+      cur.gross += toHundredths(r.pump_amount_gross);
+      cur.grossRows += 1;
+    }
     cur.count += 1;
     acc.set(r.product, cur);
   }
@@ -127,7 +133,8 @@ export function voidedTotalsSheet(rows: readonly TransactionListRow[], l: Export
         l.t(productLabelKey(p)), b.liters / 100, l.t(productUnitKey(p)),
         // Ноль нетто у аннулированной строки — «цены не было», а не «стоило ноль».
         b.net > 0 ? b.net / 100 : null,
-        b.gross / 100,
+        // Ни у одной строки продукта цены на колонке не было — пустая ячейка, не ноль.
+        b.grossRows > 0 ? b.gross / 100 : null,
         b.count,
       ];
     }),

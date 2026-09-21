@@ -16,8 +16,11 @@ import type { FuelInvoice, FuelPrice, FuelStation, FuelStatement, FuelTransactio
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// doc_* (168) — не для показа в списке, а для итогов: `summarize` считает деньги
+// строки, подтверждённой счётом, по документу, и без этих трёх колонок период со
+// счётом не сошёлся бы ни в нетто, ни в брутто.
 const TX_COLUMNS =
-  "id, provider, occurred_at, occurred_local, liters, product, pump_amount_gross, net_amount, net_price, price_id, resolution, card_label_raw, card_number_raw, card_id, station_id, vehicle_id, employee_id, voided_at, void_reason, vehicle_override_id, override_note, " +
+  "id, provider, occurred_at, occurred_local, liters, product, pump_amount_gross, net_amount, net_price, price_id, resolution, card_label_raw, card_number_raw, card_id, station_id, vehicle_id, employee_id, voided_at, void_reason, vehicle_override_id, override_note, doc_statement_id, doc_net_amount, doc_gross_amount, " +
   "station:fuel_stations!fuel_transactions_station_id_fkey(short_name, name_raw), " +
   "vehicle:vehicles!fuel_transactions_vehicle_id_fkey(fleet_number, plate_number), " +
   "employee:employees!fuel_transactions_employee_id_fkey(full_name)";
@@ -36,6 +39,7 @@ export type TransactionListRow = Pick<
   | "id" | "provider" | "occurred_at" | "occurred_local" | "liters" | "product" | "pump_amount_gross" | "net_amount" | "net_price"
   | "price_id" | "resolution" | "card_label_raw" | "card_number_raw" | "card_id" | "station_id" | "vehicle_id" | "employee_id"
   | "voided_at" | "void_reason" | "vehicle_override_id" | "override_note"
+  | "doc_statement_id" | "doc_net_amount" | "doc_gross_amount"
 > & {
   station: { short_name: string; name_raw: string } | null;
   vehicle: { fleet_number: string; plate_number: string } | null;
@@ -43,10 +47,15 @@ export type TransactionListRow = Pick<
 };
 
 // Без select("*"): в payload страницы уходит только то, что показывают экраны (AGENTS.md).
-const STATEMENT_COLUMNS = "id, provider, file_name, period_from, period_to, rows_total, rows_new, rows_known, uploaded_at, archive_path";
+// Вид источника и номер счёта (168) экрану нужны: без них журнал не отличит счёт от
+// выписки — а у них разные откат, срок хранения и подпись строки.
+const STATEMENT_COLUMNS =
+  "id, provider, file_name, period_from, period_to, rows_total, rows_new, rows_known, uploaded_at, archive_path, " +
+  "source_kind, invoice_no, invoice_date, doc_period_from, doc_period_to";
 export type StatementRow = Pick<
   FuelStatement,
-  "id" | "provider" | "file_name" | "period_from" | "period_to" | "rows_total" | "rows_new" | "rows_known" | "uploaded_at" | "archive_path"
+  | "id" | "provider" | "file_name" | "period_from" | "period_to" | "rows_total" | "rows_new" | "rows_known" | "uploaded_at" | "archive_path"
+  | "source_kind" | "invoice_no" | "invoice_date" | "doc_period_from" | "doc_period_to"
 >;
 
 const STATION_COLUMNS = "id, provider, name_raw, short_name, address, postal_code, city, is_partner";
@@ -66,9 +75,13 @@ function normalizeTx(row: TransactionListRow): TransactionListRow {
   return {
     ...row,
     liters: toNum(row.liters),
-    pump_amount_gross: toNum(row.pump_amount_gross),
+    // Пусто — это пусто: у строки счёта цены на колонке нет вовсе (168), и `toNum`
+    // превратил бы «нет значения» в честный ноль, который молча попал бы в сумму.
+    pump_amount_gross: toNumOrNull(row.pump_amount_gross),
     net_amount: toNumOrNull(row.net_amount),
     net_price: toNumOrNull(row.net_price),
+    doc_net_amount: toNumOrNull(row.doc_net_amount),
+    doc_gross_amount: toNumOrNull(row.doc_gross_amount),
   };
 }
 

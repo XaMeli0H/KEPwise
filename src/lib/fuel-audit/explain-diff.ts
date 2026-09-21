@@ -56,7 +56,7 @@ export interface DiffCause {
 }
 
 export interface ExplainInput {
-  totals: Pick<Totals, "count" | "netAmount" | "grossPump" | "unpriced" | "voided">;
+  totals: Pick<Totals, "count" | "netAmount" | "grossPump" | "unpriced" | "voided" | "docRows">;
   rec: Reconciliation;
   /** Брутто счёта: без него разделить причины нечем. */
   invoiceGross: number | null;
@@ -71,6 +71,11 @@ export interface ExplainInput {
 export function explainDiff(input: ExplainInput): DiffCause[] {
   const { totals, rec, invoiceGross } = input;
   if (rec.netDiff === null) return [];
+
+  // Период закрыт счётом, и он сошёлся: молчать здесь правильнее, чем предлагать
+  // версию. Счёт проверил сам себя до цента, и любая подсказка под ним — заведомо
+  // ложная («не хватает строк» прямо под документом, который сошёлся).
+  if (totals.docRows > 0 && rec.netDiff === 0 && rec.grossDiff === 0) return [];
 
   const causes: DiffCause[] = [];
   const tolerance = CENT_PER_ROW * totals.count;
