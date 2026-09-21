@@ -39,9 +39,14 @@ export type ParsedInvoice = {
 
 /** Счёт не сошёлся. Наружу уходят все расхождения: человек увидит, где именно. */
 export class InvoiceVerifyError extends Error {
-  constructor(public readonly issues: VerifyIssue[]) {
+  // Обычное поле, а не параметрическое свойство конструктора: node в режиме
+  // снятия типов последнее не поддерживает, а скрипт сверки с настоящим счётом
+  // должен запускаться без лишних зависимостей.
+  readonly issues: VerifyIssue[];
+  constructor(issues: VerifyIssue[]) {
     super("invoice_not_verified");
     this.name = "InvoiceVerifyError";
+    this.issues = issues;
   }
 }
 

@@ -1,6 +1,19 @@
 // Nachweis der Unterweisung — документ, который уходит из системы и читается
 // отдельно от неё (§ 7.8 и § 8 спека, образец состава — DGUV Regel 100-001).
 //
+// Вид ведомости — бумажный бланк самой фирмы («Teilnehmerliste /
+// Unterschriftennachweis»), который до этого заполняли от руки. Решение
+// владельца: проверка — это момент, когда «достаём отчёт и говорим: вот, все
+// инструктажи проведены», и лист должен выглядеть тем, что инспектор видел
+// сотни раз. Порядок сверху вниз:
+//   1. название инструктажа и подзаголовок с темами;
+//   2. шапка в четыре строки: фирма, дата, депо, кто проводил;
+//   3. одна фраза — что подтверждает подпись;
+//   4. таблица: Nr. · Name, Vorname · Datum · Unterschrift (сама картинка);
+//   5. линия для подписи проводившего.
+// Титульная страница со сводкой фактов (продолжительность, форма проведения,
+// материал, проверка понимания) остаётся: этого бланк не держал, а DGUV спросит.
+//
 // Что обязательно на бумаге: фирма, дата, продолжительность, тема и содержание,
 // ФИО и роль инструктирующего, список участников с подтверждениями. Плюс три
 // вещи, которых в образце нет, но без них документ вводит в заблуждение:
@@ -14,7 +27,7 @@
 // Аннулированная ведомость говорит это ПЕРВОЙ строкой: её нельзя предъявить как
 // действующую. Плашка стоит на титульной странице, а не только в разделе:
 // проверяющий смотрит первый лист.
-import { dateIn, formatDate, formatDateTime } from "@/lib/i18n/datetime";
+import { dateIn, formatDate, formatDateTime, intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { ImageMap, ReportBlock, ReportDocument, ReportSection, TableCell } from "@/lib/reports/document";
 import { BRIEFING_CATEGORY_KEY, BRIEFING_PARTICIPANT_STATUS_KEY } from "./labels";
@@ -50,6 +63,13 @@ export interface NachweisParticipant {
 
 export interface NachweisData {
   company: string;
+  /**
+   * Депо (локация), где проводили инструктаж — четвёртая строка шапки бумажного
+   * бланка фирмы. У компании без депо это имя основной локации; пусто — строка в
+   * шапке остаётся, но с прочерком: проверяющий должен видеть, что поле есть и
+   * его не заполнили, а не думать, что документ его не предусматривает.
+   */
+  location?: string | null;
   briefing: {
     id: string;
     category: BriefingCategory;
@@ -136,7 +156,25 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
   const missing = data.missingSignatures ?? 0;
   const paperPdf = data.paperPdfScans ?? 0;
   const roles = b.job_roles.map((r) => t(locale, JOB_ROLE_KEY[r])).join(" · ");
-  const alive = data.participants.filter((p) => p.status !== "voided");
+  /**
+   * Порядок ведомости — по ФАМИЛИИ, а не по времени добавления: проверяющий
+   * ищет в списке человека, которого назвал, и ведёт пальцем по алфавиту.
+   * Он же держит нумерацию на месте: отменённая подпись номера не занимает
+   * (см. `alive`), а когда человек подписывается заново, его новая строка
+   * встаёт в тот же алфавитный слот — распечатка, сделанная до правки, всё
+   * ещё сходится с этой построчно.
+   */
+  const collator = new Intl.Collator(intlLocale(locale), { sensitivity: "base", numeric: true });
+  const alive = data.participants
+    .filter((p) => p.status !== "voided")
+    .sort(
+      (x, y) =>
+        collator.compare(x.employee_name, y.employee_name) ||
+        collator.compare(x.employee_code ?? "", y.employee_code ?? "") ||
+        // Последний ключ — id: два полных однофамильца без табельных номеров
+        // всё равно должны идти в одном и том же порядке при каждой выгрузке.
+        (x.id < y.id ? -1 : x.id > y.id ? 1 : 0),
+    );
   const voided = data.participants.filter((p) => p.status === "voided");
   const signed = alive.filter((p) => p.signatureKey);
   const annulledText = tFormat(locale, "briefingNachweisAnnulled", {
@@ -158,21 +196,120 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
     });
   }
 
-  const rosterRows: TableCell[][] = alive.map((p) => {
+  /**
+   * Строка ведомости — четыре колонки бумажного бланка фирмы: номер, имя, дата,
+   * подпись. Того, что в бланке негде было держать, а у нас есть, колонки не
+   * добавляют (иначе лист перестаёт быть узнаваемым), а несут внутри своей
+   * клетки — рядом с тем, к чему относится:
+   *   • табельный номер и полугодовой цикл JArbSchG — к имени (это про человека);
+   *   • язык листа и пометка «подписано позже» — к дате (это про подтверждение).
+   */
+  const rosterRows: TableCell[][] = alive.map((p, i) => {
     const later =
       p.signed_at && dateIn(p.signed_at, tz) > b.briefing_date
         ? ` · ${tFormat(locale, "briefingNachweisSignedLater", { date: stampDate(p.signed_at, tz, locale) })}`
         : "";
+    const code = p.employee_code ? ` · ${p.employee_code}` : "";
     const cycle = p.cycle_months === 6 ? ` · ${t(locale, "briefingNachweisMinorCycle")}` : "";
+    const sheet = p.confirm_locale ? ` · ${p.confirm_locale.toUpperCase()}` : "";
     const reason = p.absent_reason ? ` · ${p.absent_reason}` : "";
     return [
-      p.employee_name,
-      p.employee_code ?? "—",
-      t(locale, JOB_ROLE_KEY[p.job_role]),
-      `${t(locale, BRIEFING_PARTICIPANT_STATUS_KEY[p.status])}${reason}${cycle}`,
-      `${stamp(p.signed_at, tz, locale)}${later}`,
-      p.confirm_locale ?? "—",
+      // Номер — позвоночник документа: 1..N по тем, кто в списке и есть.
+      String(i + 1),
+      `${p.employee_name}${code}${cycle}`,
+      // Дата И ВРЕМЯ подтверждения: юридически важно, когда именно человек
+      // подписал, а не только в какой день.
+      p.signed_at ? `${stamp(p.signed_at, tz, locale)}${sheet}${later}` : "—",
+      p.signatureKey
+        ? { image: { key: p.signatureKey }, text: "" }
+        : // Не подписал — в клетке подписи стоит состояние с причиной, серым.
+          // Ни пропустить строку (список выглядел бы полным), ни оставить клетку
+          // пустой (читается как «забыли приложить подпись») нельзя.
+          { image: null, text: `${t(locale, BRIEFING_PARTICIPANT_STATUS_KEY[p.status])}${reason}` },
     ];
+  });
+
+  const unconfirmed = alive.filter((p) => p.status !== "signed" && p.status !== "paper");
+  const tally = (["absent", "pending"] as const)
+    .map((st) => ({ st, n: unconfirmed.filter((p) => p.status === st).length }))
+    .filter((x) => x.n > 0)
+    .map((x) => `${t(locale, BRIEFING_PARTICIPANT_STATUS_KEY[x.st])} ${x.n}`)
+    .join(" · ");
+
+  const rosterBlocks: ReportBlock[] = [
+    // Шапка бланка: фирма, дата, депо, кто проводил. Она стоит НАД списком, а не
+    // только на титульной странице: лист с подписями отрывают и показывают
+    // отдельно, и он обязан сам отвечать, чей он и от какого числа.
+    {
+      kind: "kv",
+      rows: [
+        { label: t(locale, "briefingNachweisCompany"), value: data.company || "—" },
+        { label: t(locale, "briefingNachweisBriefingDate"), value: plainDate(b.briefing_date, locale) },
+        { label: t(locale, "briefingNachweisLocation"), value: data.location || "—" },
+        {
+          label: t(locale, "briefingNachweisInstructorPerson"),
+          value: b.instructor_role ? `${b.instructor_name} · ${b.instructor_role}` : b.instructor_name,
+        },
+      ],
+    },
+    // Что именно подтверждает подпись — одной фразой прямо над таблицей, как в
+    // бланке. Без неё подпись доказывает только присутствие, а спрашивают про
+    // «понял содержание и будет соблюдать».
+    { kind: "note", text: t(locale, "briefingNachweisConfirmSentence") },
+    {
+      kind: "table",
+      columns: [
+        t(locale, "briefingNachweisNo"),
+        t(locale, "briefingNachweisNameCol"),
+        t(locale, "briefingFormDate"),
+        t(locale, "briefingNachweisSignatureCol"),
+      ],
+      // Ширины заданы руками: у клетки с картинкой длины текста нет, и
+      // автоширина отдала бы подписи самую узкую колонку.
+      colWidths: ["6%", "42%", "25%", "27%"],
+      rowHeight: 26,
+      rows: rosterRows,
+    },
+    {
+      kind: "note",
+      // Строка охвата объясняет проверяющему, по какому правилу список полон.
+      // У приёмной ведомости правило другое: она заведена на одного человека,
+      // и её должность стоит в записи только потому, что колонка обязательна.
+      text: b.hire_employee_id
+        ? tFormat(locale, "briefingNachweisScopeHire", {
+            date: plainDate(b.briefing_date, locale),
+          })
+        : tFormat(locale, "briefingNachweisScope", {
+            n: alive.length,
+            date: plainDate(b.briefing_date, locale),
+            roles,
+          }),
+    },
+  ];
+  // Двухбуквенный код языка в колонке даты без объяснения — загадка в документе
+  // для надзора. Строка-легенда появляется только тогда, когда коды в списке
+  // действительно есть.
+  if (alive.some((p) => p.confirm_locale)) {
+    rosterBlocks.push({ kind: "note", text: t(locale, "briefingNachweisSheetLangHint") });
+  }
+  // Счёт подписей — чтобы «кого не хватает» читалось цифрой, а не пересчётом
+  // шестидесяти строк глазами. Когда подписали все, считать нечего.
+  if (unconfirmed.length > 0) {
+    rosterBlocks.push({
+      kind: "note",
+      text: tFormat(locale, "briefingNachweisTally", {
+        signed: alive.length - unconfirmed.length,
+        total: alive.length,
+        rest: tally,
+      }),
+    });
+  }
+  // Подпись инструктирующего: система её не собирает, он подписывает распечатку —
+  // как подписывал бумажный бланк.
+  rosterBlocks.push({
+    kind: "signline",
+    label: t(locale, "briefingNachweisInstructorSignature"),
+    name: b.instructor_role ? `${b.instructor_name} · ${b.instructor_role}` : b.instructor_name,
   });
 
   sections.push({
@@ -180,42 +317,14 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
     title: t(locale, "briefingNachweisRoster"),
     internal: false,
     personal: true,
-    blocks: [
-      {
-        kind: "note",
-        // Строка охвата объясняет проверяющему, по какому правилу список полон.
-        // У приёмной ведомости правило другое: она заведена на одного человека,
-        // и её должность стоит в записи только потому, что колонка обязательна.
-        text: b.hire_employee_id
-          ? tFormat(locale, "briefingNachweisScopeHire", {
-              date: plainDate(b.briefing_date, locale),
-            })
-          : tFormat(locale, "briefingNachweisScope", {
-              n: alive.length,
-              date: plainDate(b.briefing_date, locale),
-              roles,
-            }),
-      },
-      {
-        kind: "table",
-        columns: [
-          // «Сотрудник», а не «Название»: ключ формы создания сюда не годится —
-          // в документе для проверки колонка с ФИО должна называться собой.
-          t(locale, "briefingNachweisPerson"),
-          t(locale, "briefingNachweisEmployeeNo"),
-          t(locale, "jobRole"),
-          t(locale, "status"),
-          t(locale, "briefingNachweisSignedAt"),
-          t(locale, "briefingNachweisSheetLang"),
-        ],
-        rows: rosterRows,
-      },
-    ],
+    blocks: rosterBlocks,
   });
 
-  // Незагруженные картинки объявляются пометкой ПЕРЕД подписями: рядом с именем
-  // человека рендерер напечатает серую плашку, но само число «сколько не
-  // приложилось» должно стоять словами — плашку легко принять за оформление.
+  // Сами подписи стоят теперь в клетках ведомости, и вторая сетка картинок
+  // удваивала бы документ. Раздел остаётся ради того, что по картинке НЕ видно:
+  // сколько подписей не приложилось (в клетке серая плашка — её легко принять за
+  // оформление), сколько лежит бумажными сканами в PDF, и не пуста ли ведомость
+  // подписями вообще. Сказать нечего — раздела нет.
   const signatureBlocks: ReportBlock[] = [];
   if (missing > 0) {
     signatureBlocks.push({ kind: "note", text: tFormat(locale, "briefingNachweisSignatureMissing", { n: missing }) });
@@ -223,25 +332,19 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
   if (paperPdf > 0) {
     signatureBlocks.push({ kind: "note", text: tFormat(locale, "briefingNachweisPaperPdf", { n: paperPdf }) });
   }
-  if (signed.length > 0) {
-    signatureBlocks.push({
-      kind: "images",
-      images: signed.map((p) => ({
-        key: p.signatureKey!,
-        caption: `${p.employee_name} · ${stamp(p.signed_at, tz, locale)}`,
-      })),
-    });
-  } else if (missing === 0 && paperPdf === 0) {
+  if (signed.length === 0 && missing === 0 && paperPdf === 0) {
     signatureBlocks.push({ kind: "note", text: t(locale, "briefingNachweisNoSignatures") });
   }
 
-  sections.push({
-    id: "signatures",
-    title: t(locale, "briefingNachweisSignatures"),
-    internal: false,
-    personal: true,
-    blocks: signatureBlocks,
-  });
+  if (signatureBlocks.length > 0) {
+    sections.push({
+      id: "signatures",
+      title: t(locale, "briefingNachweisSignatures"),
+      internal: false,
+      personal: true,
+      blocks: signatureBlocks,
+    });
+  }
 
   if (voided.length > 0) {
     sections.push({
@@ -265,8 +368,13 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
 
   return {
     locale,
-    title: t(locale, "briefingNachweisTitle"),
-    subject: `${t(locale, BRIEFING_CATEGORY_KEY[b.category])} · ${b.title}`,
+    // Заголовок — НАЗВАНИЕ самого инструктажа («Jährliche Gesamtunterweisung
+    // 2026»), как на бланке фирмы: его ищут глазами в папке и называют в
+    // разговоре. Подзаголовок несёт темы и слова «Teilnehmerliste /
+    // Unterschriftennachweis» — что это за лист. Термин «Nachweis der
+    // Unterweisung» остаётся подписью блока фактов на титульной странице.
+    title: b.title,
+    subject: `${b.content_summary.trim() || t(locale, BRIEFING_CATEGORY_KEY[b.category])} — ${t(locale, "briefingNachweisSubtitle")}`,
     subjectShort: `${t(locale, BRIEFING_CATEGORY_KEY[b.category])} · ${plainDate(b.briefing_date, locale)}`,
     period: plainDate(b.briefing_date, locale),
     generatedAt: data.generatedAt,
@@ -332,15 +440,17 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
       ],
       factsAsOf: b.closed_at ? stampDate(b.closed_at, tz, locale) : plainDate(b.briefing_date, locale),
     },
-    summaryTitle: t(locale, "briefingNachweisTitle"),
-    factsTitle: t(locale, "toolsAnnualTraining"),
+    summaryTitle: t(locale, "toolsAnnualTraining"),
+    factsTitle: t(locale, "briefingNachweisTitle"),
     contentsTitle: t(locale, "rptContents"),
     internalMark: "",
     internalShort: "",
     timelineColumns: [t(locale, "briefingFormDate"), t(locale, "status"), t(locale, "briefingFormTopics")],
-    // Те же подписи, что у досье машины: рендерер один, и документы не должны
-    // расходиться в служебных строках.
-    photoUnavailable: t(locale, "rptPhotoUnavailable"),
+    // Служебные строки — те же, что у досье машины (рендерер один), кроме
+    // плашки на месте несостоявшейся картинки: в этом документе картинка бывает
+    // только подписью, и слово «фото» на месте подписи сбивает с толку того,
+    // кто как раз выясняет, подписал человек или нет.
+    photoUnavailable: t(locale, "briefingNachweisSignatureFileMissing"),
     pageLabel: t(locale, "rptPageOf"),
     sections,
   };

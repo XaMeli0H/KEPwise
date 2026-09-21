@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildBriefingDocument, signatureImageKey, type NachweisData, type NachweisParticipant } from "./export-server";
+import { isImageCell, type ImageCell } from "@/lib/reports/document";
 
 const participant = (over: Partial<NachweisParticipant> = {}): NachweisParticipant => ({
   id: "p1",
@@ -48,6 +49,31 @@ const data = (over: Partial<NachweisData> = {}): NachweisData => ({
 
 function sectionIds(doc: ReturnType<typeof buildBriefingDocument>): string[] {
   return doc.sections.map((s) => s.id);
+}
+
+type Doc = ReturnType<typeof buildBriefingDocument>;
+
+/** Ведомость: Nr. · Name, Vorname · Datum · Unterschrift (бланк фирмы). */
+const COL = { no: 0, name: 1, date: 2, signature: 3 } as const;
+
+function rosterTable(doc: Doc) {
+  const block = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "table");
+  if (block?.kind !== "table") throw new Error("в разделе состава нет таблицы");
+  return block;
+}
+
+/** Клетка подписи: картинка или объяснение, почему её нет. */
+function signatureCell(doc: Doc, row = 0): ImageCell {
+  const cell = rosterTable(doc).rows[row][COL.signature];
+  if (!isImageCell(cell)) throw new Error("в колонке подписи не клетка с картинкой");
+  return cell;
+}
+
+function rosterNotes(doc: Doc): string[] {
+  return doc.sections
+    .find((s) => s.id === "roster")!
+    .blocks.filter((b) => b.kind === "note")
+    .map((b) => (b.kind === "note" ? b.text : ""));
 }
 
 describe("buildBriefingDocument", () => {
@@ -165,11 +191,7 @@ describe("buildBriefingDocument", () => {
     // список полон. У ведомости на одного новичка обычный текст («все, кто
     // работал в эту дату с такими должностями») превращается в письменное
     // утверждение, которое опровергается соседним документом той же фирмы.
-    const scopeOf = (doc: ReturnType<typeof buildBriefingDocument>) => {
-      const roster = doc.sections.find((s) => s.id === "roster")!;
-      const note = roster.blocks[0];
-      return note.kind === "note" ? note.text : "";
-    };
+    const scopeOf = (doc: Doc) => rosterNotes(doc).join(" ");
 
     expect(scopeOf(buildBriefingDocument(data(), "ru"))).toContain("все, кто работал");
 
@@ -186,17 +208,18 @@ describe("buildBriefingDocument", () => {
       data({ participants: [participant({ signed_at: "2026-10-08T06:00:00Z" })] }),
       "ru",
     );
-    const table = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "table");
-    expect(table?.kind).toBe("table");
-    const cell = table?.kind === "table" ? String(table.rows[0][4]) : "";
-    expect(cell).toContain("подписано позже: 08.10.2026");
+    expect(String(rosterTable(doc).rows[0][COL.date])).toContain("подписано позже: 08.10.2026");
   });
 
   it("подпись в день инструктажа пометки не получает", () => {
     const doc = buildBriefingDocument(data(), "ru");
-    const table = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "table");
-    const cell = table?.kind === "table" ? String(table.rows[0][4]) : "";
-    expect(cell).not.toContain("подписано позже");
+    expect(String(rosterTable(doc).rows[0][COL.date])).not.toContain("подписано позже");
+  });
+
+  it("в колонке «Дата» стоят и дата, и время: юридически важно, когда именно подписал", () => {
+    const doc = buildBriefingDocument(data(), "ru");
+    // 08:30 UTC = 10:30 по Берлину.
+    expect(String(rosterTable(doc).rows[0][COL.date])).toContain("17.09.2026, 10:30");
   });
 
   it("дата подписи — по часовому поясу фирмы, а не по UTC", () => {
@@ -207,8 +230,7 @@ describe("buildBriefingDocument", () => {
       data({ participants: [participant({ signed_at: "2026-09-17T22:30:00Z" })] }),
       "ru",
     );
-    const table = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "table");
-    const cell = table?.kind === "table" ? String(table.rows[0][4]) : "";
+    const cell = String(rosterTable(doc).rows[0][COL.date]);
     expect(cell).toContain("18.09.2026, 00:30");
     expect(cell).toContain("подписано позже: 18.09.2026");
   });
@@ -223,9 +245,8 @@ describe("buildBriefingDocument", () => {
       }),
       "ru",
     );
-    const roster = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "table");
-    const names = roster?.kind === "table" ? roster.rows.map((r) => String(r[0])) : [];
-    expect(names).toEqual(["Dan Enache"]);
+    const names = rosterTable(doc).rows.map((r) => String(r[COL.name]));
+    expect(names).toEqual(["Dan Enache · K-14"]);
 
     const corrections = doc.sections.find((s) => s.id === "corrections");
     expect(corrections).toBeDefined();
@@ -242,49 +263,162 @@ describe("buildBriefingDocument", () => {
       data({ participants: [participant(), participant({ id: "p2", employee_name: "Dan Enache" })] }),
       "ru",
     );
-    const note = doc.sections.find((s) => s.id === "roster")!.blocks[0];
-    expect(note.kind === "note" && note.text).toContain("2 человек");
-    expect(note.kind === "note" && note.text).toContain("17.09.2026");
-    expect(note.kind === "note" && note.text).toContain("Водитель");
+    const notes = rosterNotes(doc).join(" ");
+    expect(notes).toContain("2 человек");
+    expect(notes).toContain("17.09.2026");
+    expect(notes).toContain("Водитель");
   });
 
   it("несовершеннолетний помечен полугодовым циклом со ссылкой на норму", () => {
+    // Колонок у бланка четыре, и отдельной колонки «Статус» больше нет: пометка
+    // про человека стоит рядом с его именем.
     const doc = buildBriefingDocument(data({ participants: [participant({ cycle_months: 6 })] }), "ru");
-    const table = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "table");
-    const cell = table?.kind === "table" ? String(table.rows[0][3]) : "";
-    expect(cell).toContain("JArbSchG");
+    expect(String(rosterTable(doc).rows[0][COL.name])).toContain("JArbSchG");
   });
 
-  it("подписи идут картинками по ключу строки участника, а не по сотруднику", () => {
+  it("подпись — картинка В КЛЕТКЕ строки, по ключу участника, а не по сотруднику", () => {
     const doc = buildBriefingDocument(data(), "ru");
-    const images = doc.sections.find((s) => s.id === "signatures")!.blocks.find((b) => b.kind === "images");
     // Двоеточие, а не дефис: рендерер отчётов берёт вид картинки из части ключа
     // до двоеточия. С `sig-p1` подпись попадала в ветку фотографии и печаталась
     // в рамке 4:3 с обрезкой по краям. Менять разделитель нельзя.
-    expect(images?.kind === "images" && images.images[0].key).toBe("sig:p1");
+    expect(signatureCell(doc).image?.key).toBe("sig:p1");
+    // Место под картинку задано таблицей: строка обязана вместить подпись.
+    expect(rosterTable(doc).rowHeight).toBeGreaterThan(20);
+    expect(rosterTable(doc).colWidths).toHaveLength(4);
   });
 
-  it("без подписей раздел не пустой, а объясняет себя", () => {
+  it("ведомость идёт четырьмя колонками бумажного бланка и нумерует строки с единицы", () => {
+    const doc = buildBriefingDocument(
+      data({
+        participants: [
+          participant({ id: "p1", employee_name: "Vasile Marin" }),
+          participant({ id: "p2", employee_name: "Andrei Stan" }),
+          participant({ id: "p3", employee_name: "Ion Popescu" }),
+        ],
+      }),
+      "ru",
+    );
+    const table = rosterTable(doc);
+    expect(table.columns).toEqual(["№", "Фамилия, имя", "Дата", "Подпись"]);
+    expect(table.rows.map((r) => String(r[COL.no]))).toEqual(["1", "2", "3"]);
+    // Порядок — по фамилии: проверяющий ищет человека, которого назвал.
+    expect(table.rows.map((r) => String(r[COL.name]).split(" ·")[0])).toEqual([
+      "Andrei Stan",
+      "Ion Popescu",
+      "Vasile Marin",
+    ]);
+  });
+
+  it("отменённая подпись номера не занимает — распечатка сходится и после правки", () => {
+    // Иначе список перестаёт совпадать сам с собой: человек переподписал, и все
+    // номера после него уехали на единицу.
+    const doc = buildBriefingDocument(
+      data({
+        participants: [
+          participant({ id: "p1", employee_name: "Andrei Stan" }),
+          participant({ id: "p2", employee_name: "Dan Enache", status: "voided", void_reason: "тапнул не того", signatureKey: null }),
+          participant({ id: "p3", employee_name: "Ion Popescu" }),
+        ],
+      }),
+      "ru",
+    );
+    const rows = rosterTable(doc).rows;
+    expect(rows.map((r) => String(r[COL.no]))).toEqual(["1", "2"]);
+    expect(rows.map((r) => String(r[COL.name]).split(" ·")[0])).toEqual(["Andrei Stan", "Ion Popescu"]);
+  });
+
+  it("не подписавший виден со своей причиной, но подписью это не выглядит", () => {
+    // Ни пропустить строку (список выглядел бы полным), ни оставить клетку
+    // пустой (читается как «забыли приложить») нельзя.
+    const doc = buildBriefingDocument(
+      data({
+        participants: [
+          participant({ id: "p1", employee_name: "Andrei Stan", status: "absent", signatureKey: null, signed_at: null, absent_reason: "болел" }),
+          participant({ id: "p2", employee_name: "Dan Enache", status: "pending", signatureKey: null, signed_at: null }),
+        ],
+      }),
+      "ru",
+    );
+    const rows = rosterTable(doc).rows;
+    // Оба в списке и с номерами: их ждали.
+    expect(rows.map((r) => String(r[COL.no]))).toEqual(["1", "2"]);
+    // Картинки нет — вместо неё состояние с причиной.
+    expect(signatureCell(doc, 0).image).toBeNull();
+    expect(signatureCell(doc, 0).text).toBe("Отсутствовал · болел");
+    expect(signatureCell(doc, 1).image).toBeNull();
+    expect(signatureCell(doc, 1).text).toBe("Не отмечен");
+    // Даты подтверждения у них нет, и выдумывать её нечем.
+    expect(String(rows[0][COL.date])).toBe("—");
+    // Счёт внизу называет то же самое цифрой.
+    expect(rosterNotes(doc).join(" ")).toContain("Подписали: 0 из 2");
+  });
+
+  it("шапка ведомости повторяет бланк: фирма, дата, депо, кто проводил", () => {
+    // Лист с подписями отрывают и показывают отдельно — он обязан сам отвечать,
+    // чей он и от какого числа.
+    const doc = buildBriefingDocument(data({ location: "Depot Süd" }), "ru");
+    const kv = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "kv");
+    expect(kv?.kind === "kv" && kv.rows.map((r) => r.label)).toEqual([
+      "Предприятие",
+      "Дата инструктажа",
+      "Депо / место проведения",
+      "Проводивший инструктаж",
+    ]);
+    expect(kv?.kind === "kv" && kv.rows[0].value).toBe("GLS Pilot GmbH");
+    expect(kv?.kind === "kv" && kv.rows[2].value).toBe("Depot Süd");
+    expect(kv?.kind === "kv" && kv.rows[3].value).toBe("Ruslan Chirtoaca · Geschäftsführer");
+  });
+
+  it("депо не заполнено — строка остаётся с прочерком, а не исчезает", () => {
+    const kv = buildBriefingDocument(data(), "ru")
+      .sections.find((s) => s.id === "roster")!
+      .blocks.find((b) => b.kind === "kv");
+    expect(kv?.kind === "kv" && kv.rows[2].value).toBe("—");
+  });
+
+  it("над таблицей стоит фраза о том, что подтверждает подпись, а под ней — линия инструктирующего", () => {
+    const blocks = buildBriefingDocument(data(), "ru").sections.find((s) => s.id === "roster")!.blocks;
+    const table = blocks.findIndex((b) => b.kind === "table");
+    const sentence = blocks.findIndex((b) => b.kind === "note" && b.text.includes("Своей подписью я подтверждаю"));
+    expect(sentence).toBeGreaterThan(-1);
+    expect(sentence).toBeLessThan(table);
+    const sign = blocks[blocks.length - 1];
+    expect(sign.kind).toBe("signline");
+    expect(sign.kind === "signline" && sign.label).toBe("Подпись проводившего инструктаж");
+    expect(sign.kind === "signline" && sign.name).toContain("Ruslan Chirtoaca");
+  });
+
+  it("заголовок — название инструктажа, подзаголовок — темы и «список участников»", () => {
+    const doc = buildBriefingDocument(data(), "ru");
+    expect(doc.title).toBe("Годовой инструктаж 2026");
+    expect(doc.subject).toContain("Осмотр перед выездом, крепление груза");
+    expect(doc.subject).toContain("подтверждение подписями");
+  });
+
+  it("без подписей документ говорит это вслух", () => {
     const doc = buildBriefingDocument(
       data({ participants: [participant({ status: "absent", signatureKey: null, signed_at: null })] }),
       "ru",
     );
     const block = doc.sections.find((s) => s.id === "signatures")!.blocks[0];
-    expect(block.kind).toBe("note");
+    expect(block.kind === "note" && block.text).toContain("нет подписей");
   });
 
-  it("не приложенная картинка объявляется вслух и человек остаётся в разделе подписей", () => {
+  it("когда всё приложилось, отдельного раздела подписей нет — они стоят в ведомости", () => {
+    expect(sectionIds(buildBriefingDocument(data(), "ru"))).not.toContain("signatures");
+  });
+
+  it("не приложенная картинка объявляется вслух, а человек остаётся строкой ведомости", () => {
     // Файл подписи не скачался. Пропустить строку значило бы отдать документ, в
     // составе которого стоит «Подписал» со временем, а подписи нет и ничто на
     // это не указывает — такой Nachweis выглядит полным.
     const doc = buildBriefingDocument(data({ missingSignatures: 1 }), "ru");
-    const blocks = doc.sections.find((s) => s.id === "signatures")!.blocks;
-    expect(blocks[0].kind).toBe("note");
-    expect(blocks[0].kind === "note" && blocks[0].text).toContain("1");
-    expect(blocks[0].kind === "note" && blocks[0].text).toContain("неполный");
-    const images = blocks.find((b) => b.kind === "images");
-    expect(images?.kind === "images" && images.images[0].key).toBe("sig:p1");
-    expect(images?.kind === "images" && images.images[0].caption).toContain("Ion Popescu");
+    const note = doc.sections.find((s) => s.id === "signatures")!.blocks[0];
+    expect(note.kind === "note" && note.text).toContain("1");
+    expect(note.kind === "note" && note.text).toContain("неполный");
+    // Ключ в клетке остаётся: рендерер напечатает на месте подписи плашку.
+    expect(signatureCell(doc).image?.key).toBe("sig:p1");
+    expect(String(rosterTable(doc).rows[0][COL.name])).toContain("Ion Popescu");
   });
 
   it("бумажный скан в PDF не печатается картинкой, но объявлен пометкой", () => {
@@ -295,11 +429,12 @@ describe("buildBriefingDocument", () => {
       data({ participants: [participant({ status: "paper", signatureKey: null })], paperPdfScans: 1 }),
       "ru",
     );
-    const blocks = doc.sections.find((s) => s.id === "signatures")!.blocks;
-    const notes = blocks.filter((b) => b.kind === "note");
+    const notes = doc.sections.find((s) => s.id === "signatures")!.blocks;
     // Ровно одна пометка: «подписей нет» здесь было бы неправдой — они есть.
     expect(notes).toHaveLength(1);
     expect(notes[0].kind === "note" && notes[0].text).toContain("PDF");
-    expect(blocks.some((b) => b.kind === "images")).toBe(false);
+    // В клетке — «На бумаге», а не пустота: строка сама объясняет, где подпись.
+    expect(signatureCell(doc).image).toBeNull();
+    expect(signatureCell(doc).text).toBe("На бумаге");
   });
 });

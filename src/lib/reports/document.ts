@@ -16,9 +16,24 @@ export type NumFormat = "km" | "money" | "decimal" | "percent" | "integer";
  * то, что печатает PDF в языке документа. Число и текст строит построитель одним правилом.
  */
 export type NumCell = { n: number | null; text: string; fmt: NumFormat };
-export type TableCell = string | number | null | NumCell;
+/**
+ * Клетка с картинкой: подпись в ведомости инструктажа рисуется В САМОЙ клетке —
+ * так устроен бумажный бланк фирмы (Teilnehmerliste / Unterschriftennachweis),
+ * и проверяющий читает строку целиком: номер, имя, дата, подпись.
+ *
+ * `image` = null — подписи нет, и тогда `text` обязан сказать почему
+ * («Отсутствовал · отпуск»): пустая клетка читается как «забыли приложить», а
+ * это ровно та двусмысленность, из-за которой документ теряет силу.
+ */
+export type ImageCell = { image: ImageRef | null; text: string };
+export type TableCell = string | number | null | NumCell | ImageCell;
 
-/** Текст ячейки для печати и сравнения: у числовой — её text. */
+/** Клетка с картинкой, а не числовая: у обеих есть `text`, различает `image`. */
+export function isImageCell(v: TableCell): v is ImageCell {
+  return v !== null && typeof v === "object" && "image" in v;
+}
+
+/** Текст ячейки для печати и сравнения: у числовой и картиночной — её text. */
 export function cellText(v: TableCell): string | number | null {
   return v !== null && typeof v === "object" ? v.text : v;
 }
@@ -30,6 +45,13 @@ export type TableBlock = {
   columns: string[];
   rows: TableCell[][];
   numeric?: boolean[];
+  /**
+   * Доли колонок в процентах, когда содержимое их не задаёт: у клетки с
+   * подписью длины текста нет, и автоширина отдала бы ей самую узкую колонку.
+   */
+  colWidths?: string[];
+  /** Минимальная высота строки: клетка с подписью должна вмещать картинку. */
+  rowHeight?: number;
 };
 
 export type TimelineTone = "default" | "alert" | "repair";
@@ -51,7 +73,22 @@ export type EmptyBlock = { kind: "empty"; reason: EmptyReason; text: string };
 /** Пояснение к разделу: почему цифры такие («состояние на сегодня», «литры без пробега»). */
 export type NoteBlock = { kind: "note"; text: string };
 
-export type ReportBlock = KeyValueBlock | TableBlock | TimelineBlock | ImageBlock | EmptyBlock | NoteBlock;
+/**
+ * Строка для подписи от руки. Подпись инструктирующего система не собирает —
+ * он подписывает распечатку, как подписывал бумажный бланк. Поэтому в документе
+ * это линия с его напечатанным именем, а не пустое место: проверяющий видит,
+ * чья подпись должна тут стоять.
+ */
+export type SignLineBlock = { kind: "signline"; label: string; name: string };
+
+export type ReportBlock =
+  | KeyValueBlock
+  | TableBlock
+  | TimelineBlock
+  | ImageBlock
+  | EmptyBlock
+  | NoteBlock
+  | SignLineBlock;
 
 export type ReportSection = {
   id: string;

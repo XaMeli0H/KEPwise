@@ -5,9 +5,9 @@
 import React from "react";
 import { Document, Image, Link, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import {
-  cellText,
-  type ImageBlock, type ImageMap, type ImageRef, type KeyValueBlock, type ReportBlock, type ReportDocument, type ReportSection,
-  type TableBlock, type TimelineBlock, type TimelineItem, type TimelineTone,
+  cellText, isImageCell,
+  type ImageBlock, type ImageCell, type ImageMap, type ImageRef, type KeyValueBlock, type ReportBlock, type ReportDocument, type ReportSection,
+  type SignLineBlock, type TableBlock, type TimelineBlock, type TimelineItem, type TimelineTone,
 } from "@/lib/reports/document";
 import { REPORT_FONT_STACK, REPORT_SYMBOLS, registerReportFonts } from "./fonts";
 
@@ -84,6 +84,14 @@ const s = StyleSheet.create({
   th: { ...LH, fontSize: 7, fontWeight: 700, color: C.muted, paddingVertical: 4, paddingHorizontal: 3 },
   tr: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: C.rowRule },
   td: { ...LH, fontSize: 8, paddingVertical: 3, paddingHorizontal: 3 },
+  // Клетка без подписи объясняет себя словами — серым, чтобы её нельзя было
+  // принять за подпись: «Отсутствовал» стоит на месте улики, но уликой не является.
+  tdStandIn: { ...LH, fontSize: 7.5, color: C.muted, paddingVertical: 3, paddingHorizontal: 3 },
+  tdImage: { justifyContent: "center", paddingVertical: 2, paddingHorizontal: 3 },
+  signLine: { flexDirection: "row", alignItems: "flex-end", marginTop: 6 },
+  signLineLabel: { ...LH, fontSize: 8.5 },
+  signLineRule: { flexGrow: 1, borderBottomWidth: 0.75, borderBottomColor: C.rail, marginLeft: 6, marginBottom: 1 },
+  signLineName: { ...LH, fontSize: 7, color: C.muted, marginTop: 2 },
   tlRow: { flexDirection: "row" },
   tlDate: { ...LH, width: DATE_W, fontSize: 8, color: C.muted, paddingTop: 0.5, fontFeatureSettings: TNUM },
   tlRail: { width: RAIL_W },
@@ -328,7 +336,7 @@ function Block({ ctx, block }: { ctx: Ctx; block: ReportBlock }) {
     case "kv":
       return <KvBlock block={block} />;
     case "table":
-      return <Table block={block} />;
+      return <Table ctx={ctx} block={block} />;
     case "timeline":
       return <Timeline ctx={ctx} block={block} />;
     case "images":
@@ -337,6 +345,8 @@ function Block({ ctx, block }: { ctx: Ctx; block: ReportBlock }) {
       return <Text style={[s.block, s.muted]}>{block.text}</Text>;
     case "note":
       return <Text style={[s.block, s.muted, { fontSize: 7.5 }]}>{block.text}</Text>;
+    case "signline":
+      return <SignLine block={block} />;
     default:
       return assertNever(block);
   }
@@ -359,6 +369,9 @@ function KvBlock({ block }: { block: KeyValueBlock }) {
 
 /** Доли колонок по длине содержимого: «Nr.» узкая, комментарий широкий. */
 function columnWidths(block: TableBlock): string[] {
+  // Построитель задал ширины сам — у клетки с картинкой длины текста нет, и
+  // считать её по содержимому значит отдать подписи самую узкую колонку.
+  if (block.colWidths?.length === block.columns.length) return block.colWidths;
   const weights = block.columns.map((c, i) => {
     const headerWord = Math.max(...c.split(/\s+/).map((w) => w.length));
     let cell = 0;
@@ -373,8 +386,10 @@ function columnWidths(block: TableBlock): string[] {
   return weights.map((w) => `${((w / sum) * 100).toFixed(3)}%`);
 }
 
-function Table({ block }: { block: TableBlock }) {
+function Table({ ctx, block }: { ctx: Ctx; block: TableBlock }) {
   const widths = columnWidths(block);
+  /** Ширина колонки в пунктах — картинке в клетке нужен предел в числах, не в процентах. */
+  const points = (w: string) => (parseFloat(w) / 100) * CONTENT_W;
   const align = (i: number) => (block.numeric?.[i] ? { textAlign: "right" as const, fontFeatureSettings: TNUM } : {});
   return (
     <View style={s.block}>
@@ -390,8 +405,26 @@ function Table({ block }: { block: TableBlock }) {
           ))}
         </View>
         {block.rows.map((r, ri) => (
-          <View key={ri} style={s.tr} wrap={false}>
+          // Строка с подписью не рвётся между страницами (wrap={false}), а шапка
+          // выше — fixed: таблица переезжает на второй лист со своей шапкой.
+          <View
+            key={ri}
+            style={[s.tr, block.rowHeight ? { minHeight: block.rowHeight, alignItems: "center" } : {}]}
+            wrap={false}
+          >
             {r.map((cell, i) => {
+              if (isImageCell(cell)) {
+                return (
+                  <SignatureTd
+                    key={i}
+                    ctx={ctx}
+                    cell={cell}
+                    width={widths[i]}
+                    maxWidth={points(widths[i]) - 6}
+                    height={(block.rowHeight ?? 26) - 6}
+                  />
+                );
+              }
               const v = cellText(cell);
               // `undefined` — тоже пусто, а не слово «undefined» в документе: построитель,
               // достающий подпись из карты по ключу, при незнакомом ключе даёт именно его
@@ -484,6 +517,69 @@ function pngSize(buf: Buffer): { w: number; h: number } | null {
   const w = buf.readUInt32BE(16);
   const h = buf.readUInt32BE(20);
   return w > 0 && h > 0 ? { w, h } : null;
+}
+
+/**
+ * Подпись внутри клетки таблицы — так устроен бумажный бланк фирмы: номер, имя,
+ * дата и сама подпись в одной строке.
+ *
+ * Высоту клетки задаёт таблица, а не картинка: одинаковая высота строк делает
+ * список читаемым и, главное, одинаковой раскладку в оба прохода рендера
+ * (см. renderPdf) — иначе номера страниц в оглавлении не сошлись бы.
+ */
+function SignatureTd({
+  ctx, cell, width, maxWidth, height,
+}: { ctx: Ctx; cell: ImageCell; width: string; maxWidth: number; height: number }) {
+  // Подписи нет — слова серым. Пустая клетка читалась бы как «забыли приложить».
+  if (!cell.image) {
+    return <Text style={[s.tdStandIn, { width }]}>{cell.text || "—"}</Text>;
+  }
+  const img = ctx.images[cell.image.key];
+  if (!img) {
+    // Файл не скачался — серая плашка на месте подписи; число таких документ
+    // объявляет отдельной пометкой. Пустая клетка выглядела бы как «не подписал».
+    return (
+      <View style={[s.tdImage, { width }]}>
+        <View style={[s.placeholder, { width: Math.min(maxWidth, 90), height }]}>
+          <Text style={s.placeholderText}>{ctx.doc.photoUnavailable}</Text>
+        </View>
+      </View>
+    );
+  }
+  const size = pngSize(img.data);
+  const ratio = size ? size.h / size.w : 0.4;
+  let h = height;
+  let w = h / ratio;
+  if (w > maxWidth) {
+    w = maxWidth;
+    h = maxWidth * ratio;
+  }
+  const src = { data: img.data, format: img.mime === "image/png" ? ("png" as const) : ("jpg" as const) };
+  return (
+    <View style={[s.tdImage, { width }]}>
+      {/* Проход layout: блок той же геометрии вместо картинки — pdfkit не встраивает
+          шестьдесят подписей ради раскладки, которая идёт в мусор. */}
+      {ctx.pass.kind === "layout" ? (
+        <View style={{ width: w, height: h }} />
+      ) : (
+        /* eslint-disable-next-line jsx-a11y/alt-text -- Image из @react-pdf: у PDF-картинки нет alt. */
+        <Image src={src} style={{ width: w, height: h, objectFit: "contain", objectPosition: "left" }} />
+      )}
+    </View>
+  );
+}
+
+/** Линия под подпись от руки на распечатке (образец фирмы: подпись инструктирующего). */
+function SignLine({ block }: { block: SignLineBlock }) {
+  return (
+    <View style={s.block} wrap={false}>
+      <View style={s.signLine}>
+        <Text style={s.signLineLabel}>{block.label}:</Text>
+        <View style={s.signLineRule} />
+      </View>
+      {block.name ? <Text style={s.signLineName}>{block.name}</Text> : null}
+    </View>
+  );
 }
 
 /* eslint-disable jsx-a11y/alt-text -- Image здесь из @react-pdf: у PDF-картинки нет alt, правило для HTML <img>. */

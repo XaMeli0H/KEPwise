@@ -219,6 +219,18 @@ describe("buildInvoiceDoc: вёрстка, которой в опоре нет",
     expect(d.unreadable[0].where).toBe("482682 · Diesel");
   });
 
+  it("нечитаемый подытог до первой «Karte:» называет страницу, а не молчит", () => {
+    // Блока ещё нет — раньше такая строка исчезала вместе со своей проверкой,
+    // потому что признак «Zw.-Summe» рассматривался только внутри блока.
+    const pages: TextPage[] = [{ page: 1, rows: [...TITLE, HEADER,
+      sub(517, "Diesel", "10,00", "2O,OO", "23,80"),
+    ] }];
+    const d = buildInvoiceDoc(pages);
+    expect(d.unreadable).toEqual([
+      { page: 1, kind: "subtotal", where: "стр. 1 · Diesel", raw: "Zw.-Summe Diesel 10,00 2O,OO 23,80" },
+    ]);
+  });
+
   it("строка заправки с нечитаемыми деньгами названа по карте, дате и времени", () => {
     const pages: TextPage[] = [{ page: 1, rows: [...TITLE, HEADER,
       { y: 517, cells: [{ x: 45, s: "Karte: 482682" }] },

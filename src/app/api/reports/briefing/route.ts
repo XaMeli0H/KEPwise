@@ -166,7 +166,14 @@ export async function GET(request: Request) {
   const today = todayIn(session.organization.timezone);
   const document = buildBriefingDocument(
     {
-      company: session.organization.name ?? "",
+      // «Unternehmen» — фирма (головная организация), «Depot / Standort» —
+      // локация, где инструктаж провели. У депо это его имя, у самой компании —
+      // имя её основной локации (133): тот же расчёт, что в досье машины.
+      company: session.company?.name ?? session.organization.name ?? "",
+      location:
+        session.organization.parent_id === null
+          ? session.organization.location_name || null
+          : session.organization.name,
       briefing: {
         id: briefing.id,
         category: briefing.category,

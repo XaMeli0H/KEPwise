@@ -2,7 +2,7 @@
 // Оформления нет — только то, что нужно для работы с цифрами: жирная шапка, закреплённая
 // первая шапка, числа — числами, ширина колонок по содержимому. Картинок в Excel нет.
 import ExcelJS from "exceljs";
-import type { NumFormat, ReportBlock, ReportDocument, ReportSection } from "@/lib/reports/document";
+import { isImageCell, type NumFormat, type ReportBlock, type ReportDocument, type ReportSection } from "@/lib/reports/document";
 
 /** Предел длины имени листа в формате xlsx. */
 const SHEET_NAME_MAX = 31;
@@ -101,13 +101,16 @@ function addBlock(ws: ExcelJS.Worksheet, doc: ReportDocument, b: ReportBlock, he
         const row = ws.addRow(r.map((v, i) => {
           // Не внесено — пустая ячейка, а не текст «—»: сумма в Excel по колонке не ломается.
           if (v === null) return null;
+          // Картинок в Excel нет (спек § 7): от клетки с подписью остаётся её
+          // текст — «Отсутствовал · отпуск» или пусто там, где подпись была.
+          if (isImageCell(v)) return v.text || null;
           if (typeof v === "object") return v.n;
           // Голое число остаётся числом только в числовой колонке; в текстовой — текстом.
           if (b.numeric?.[i] && typeof v === "number") return v;
           return typeof v === "number" ? String(v) : v;
         }));
         r.forEach((v, i) => {
-          if (v === null || typeof v !== "object" || v.n === null) return;
+          if (v === null || typeof v !== "object" || isImageCell(v) || v.n === null) return;
           // Целое в десятичной колонке (литры без дробной части) — без «,0».
           row.getCell(i + 1).numFmt = v.fmt === "decimal" && Number.isInteger(v.n) ? NUM_FMT.km : NUM_FMT[v.fmt];
         });
@@ -121,6 +124,11 @@ function addBlock(ws: ExcelJS.Worksheet, doc: ReportDocument, b: ReportBlock, he
       return;
     case "images":
       // Картинки в Excel не вшиваем (спек § 7): выбор уровня вложений для Excel скрыт.
+      return;
+    case "signline":
+      // Линию рисовать негде, но кто должен подписать — остаётся строкой.
+      ws.addRow([b.label, b.name]);
+      ws.addRow([]);
       return;
     default: {
       const never: never = b;

@@ -265,15 +265,22 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
         continue;
       }
 
-      if (/^Zw\.-Summe/.test(lead) && block) {
+      if (/^Zw\.-Summe/.test(lead)) {
         const liters = parseDe(one("menge"));
         const net = parseDe(one("net"));
         const gross = parseDe(one("gross"));
-        if (liters !== null && net !== null && gross !== null) {
+        if (block && liters !== null && net !== null && gross !== null) {
           block.subtotals.push({ productRaw: one("product"), liters, net, gross });
-        } else {
+        } else if (liters === null || net === null || gross === null) {
           // Потерянный подытог забирает с собой и проверку, которую он ведёт.
-          unreadable.push({ page: page.page, kind: "subtotal", where: `${block.card} · ${one("product")}`.trim(), raw });
+          // Признак «Zw.-Summe» проверяем БЕЗ условия на открытый блок, как и у
+          // «Übertrag»: непрочитанная печатная величина остаётся расхождением
+          // даже там, где мы не поняли, к какой карте она относится, — иначе
+          // отказ снова звучит «итог не сходится» вместо имени строки.
+          unreadable.push({
+            page: page.page, kind: "subtotal",
+            where: `${block ? block.card : `стр. ${page.page}`} · ${one("product")}`.trim(), raw,
+          });
         }
         continue;
       }

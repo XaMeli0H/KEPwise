@@ -42,7 +42,10 @@ import {
   AUDIT_TABS,
   type AuditTab,
 } from "@/lib/fuel-audit/findings-query";
+import { getResolutionRows } from "@/lib/fuel-audit/query";
+import { auditReadiness, isUnassignedFinding } from "@/lib/fuel-audit/readiness";
 import { FindingList } from "@/components/fuel-audit/finding-list";
+import { AuditReadinessGate } from "@/components/fuel-audit/readiness-gate";
 import { AuditRecomputeButton } from "@/components/fuel-audit/audit-recompute";
 
 const PRESETS: { preset: PeriodPreset; key: string }[] = [
@@ -82,13 +85,32 @@ export default async function FuelAuditPage({
   const kind = parseKind(sp.kind);
 
   // Одна волна: запросы друг от друга не зависят, а ступенями экран ждал бы вчетверо дольше.
-  const [findings, { settings }, gaps, repeats] = await Promise.all([
+  const [allFindings, { settings }, gaps, repeats, resolutions] = await Promise.all([
     getFindings(orgId, period),
     getAuditSettings(orgId),
     getConsumptionGaps(orgId, tz, period),
     // Бонус повторяемости рейтинга: то же правило по тому же объекту в прошлом периоде.
     getRepeatKeys(orgId, previousPeriod(period)),
+    getResolutionRows(orgId, period),
   ]);
+
+  // Можно ли вообще разбирать этот период (§ «готовность», решение владельца 21.09).
+  const readiness = auditReadiness({
+    transactions: resolutions,
+    vehicles: gaps.vehicles,
+    noSecondPoint: gaps.noSecondPoint,
+  });
+
+  // ЕДИНСТВЕННОЕ место подавления, и только показа. Пока период не разобрать, находки
+  // класса «заправки без привязки» (одна на карту) не перечисляем по одной: они все про
+  // одно — справочники пусты, — и рамка выше говорит это один раз, с числами и ссылками.
+  // Из базы при этом не пропадает ничего: движок их посчитал и записал, пересчёт их не
+  // трогает, статус и история на месте. Закрылись пробелы — период перестаёт быть
+  // blocked, и те же строки появляются в списке сами, со своим «впервые замечено».
+  // Фильтр стоит ДО KPI, вкладок, чипов и рейтинга нарочно: иначе счётчик обещал бы
+  // работу, которой в списке нет, и экран противоречил бы сам себе.
+  const findings = readiness.state === "blocked" ? allFindings.filter((f) => !isUnassignedFinding(f)) : allFindings;
+
   const labels = await getSubjectLabels(
     orgId,
     findings.map((f) => f.vehicle_id).filter((id): id is string => Boolean(id)),
@@ -163,6 +185,19 @@ export default async function FuelAuditPage({
           ))}
         </nav>
       </div>
+
+      {/* Готовность — над всем разбором: «можно ли этот период разбирать» идёт раньше
+          вопроса «что разбирать». Ссылки внутри — только тем, кто этим правом и закрывает
+          пробел: реестр карт, передачи и обход одометра гардит «Топливо», закрепление
+          машины — «Кадры» или «Автопарк». */}
+      <AuditReadinessGate
+        readiness={readiness}
+        locale={locale}
+        from={day(period.from)}
+        to={day(period.to)}
+        canFixFuel={canEdit}
+        canFixEmployee={canEditModule(session, "hr") || canEditModule(session, "fleet")}
+      />
 
       <section className="grid grid-cols-3 gap-2">
         <div className="rounded-2xl bg-card p-3 text-center shadow-sm">

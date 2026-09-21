@@ -10,6 +10,7 @@ import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { addDays } from "./period";
 import type { Period } from "./period";
 import type { ResolveContext } from "./resolve";
+import type { ReadinessTx } from "./readiness";
 import { toNum, toNumOrNull } from "./recompute-diff";
 import type { FuelInvoice, FuelPrice, FuelStation, FuelStatement, FuelTransaction } from "@/types/database";
 
@@ -103,6 +104,34 @@ export async function getTransactionsWith(db: FuelDb, orgId: string, period: Per
 /** Заправки за период сессией пользователя — обычный путь экранов (RLS). */
 export async function getTransactions(orgId: string, period: Period): Promise<TransactionListRow[]> {
   return getTransactionsWith(await createClient(), orgId, period);
+}
+
+/**
+ * Привязки заправок периода — вход готовности аудита (`readiness.ts`). Пять полей вместо
+ * двадцати: рамке «период разобрать нельзя» нужны только причина непривязки и имя объекта,
+ * за которым её чинят. Полный `getTransactions` здесь был бы лишним весом в payload
+ * страницы аудита, где заправок как таковых не показывают.
+ *
+ * Аннулированные строки не берём — их не видит и движок находок («этой строки не было»,
+ * решение 15), иначе рамка считала бы пробелы, которых в находках нет.
+ */
+export async function getResolutionRows(orgId: string, period: Period): Promise<ReadinessTx[]> {
+  const supabase = await createClient();
+  const { data, error } = await readAll<ReadinessTx>((from, to) =>
+    supabase
+      .from("fuel_transactions")
+      .select("resolution, card_number_raw, card_id, employee_id, employee:employees!fuel_transactions_employee_id_fkey(full_name)")
+      .eq("organization_id", orgId)
+      .is("voided_at", null)
+      .gte("occurred_local", `${period.from}T00:00`)
+      .lt("occurred_local", `${addDays(period.to, 1)}T00:00`)
+      .order("occurred_at")
+      .order("id")
+      .range(from, to)
+      .overrideTypes<ReadinessTx[], { merge: false }>(),
+  );
+  failed("resolutions", error);
+  return data;
 }
 
 export type TransactionCardRow = TransactionListRow &

@@ -269,8 +269,17 @@ describe("verifyInvoiceDoc: счёт, которого в опоре нет", ()
 
   it("нетто и брутто товарной группы сверяются со своими строками", () => {
     const whole = docOf([blockOf("482682", [row(DIESEL_20)])]);
+    // Нетто группы сверяется с ДОПУСКОМ в два цента (Hoyer печатает его как
+    // округление точной суммы, см. ниже), поэтому смещение должно выйти за
+    // допуск — цент теперь законен. Сверку «сумма групп против итога
+    // документа» цент по-прежнему ловит: она без допуска, обе её стороны
+    // печатные.
+    const centOnly = clone(whole);
+    centOnly.groups[0].net += 10_000n;
+    expect(verifyInvoiceDoc(centOnly).map((i) => i.code)).toContain("groupsNetTotal");
+
     const badNet = clone(whole);
-    badNet.groups[0].net += 10_000n;
+    badNet.groups[0].net += 30_000n;
     const netCodes = verifyInvoiceDoc(badNet).map((i) => i.code);
     expect(netCodes).toContain("groupNet");
     expect(netCodes).toContain("groupsNetTotal");
@@ -288,6 +297,56 @@ describe("verifyInvoiceDoc: счёт, которого в опоре нет", ()
     shifted.totals.net! += 20_000n; // два цента — в допуске пересчёта, но не в тождестве
     const issues = verifyInvoiceDoc(shifted);
     expect(issues.some((i) => i.level === 4 && i.code === "totalsIdentity")).toBe(true);
+  });
+
+  // ── Нетто группы: округление ТОЧНОЙ суммы ─────────────────────────────────
+  // Измерено на настоящем счёте D926382: `Warengruppensummen` печатает по
+  // DIESEL нетто 11 119,84, а сумма напечатанных построчных нетто — 11 119,82.
+  // Оба числа верны: Hoyer считает нетто группы так же, как `Warenwert` —
+  // округлением ТОЧНОЙ суммы «литры × цена». Самого счёта в репозитории нет, и
+  // опора эту форму не выражает: в ней построчные суммы сходятся до цента.
+  // Поэтому форма собрана минимально — четыре строки по 1,00 л × 1,0050 €/л:
+  // точное произведение строки 1,005 €, его округление 1,01 €, а напечатано
+  // 1,00 € (цент — допуск строки, оговорка Hoyer о kaufmännische Rundung).
+  // Сумма построчных нетто 4,00 €, округление точной суммы 4,02 € — ровно тот
+  // зазор в два цента, из-за которого правильный счёт отклонялся.
+  const exactSumDoc = (groupNet = 4_020_000n): InvoiceDoc => {
+    const rows = [1_200_000n, 1_200_000n, 1_190_000n, 1_190_000n].map((gross, i) =>
+      row({ time: `1${i}:00`, liters: 1_000_000n, price: 1_005_000n, net: 1_000_000n, gross }),
+    );
+    return {
+      invoiceNo: "D926382", partnerNo: "925131", invoiceDate: "2026-09-15",
+      docPeriodFrom: "2026-09-03", docPeriodTo: "2026-09-03",
+      blocks: [blockOf("482682", rows)], carries: [], unreadable: [],
+      // Брутто группы — сумма НАПЕЧАТАННЫХ построчных брутто, до цента: на
+      // настоящем счёте 13 232,61 равно ей точно, поэтому допуска брутто не даём.
+      groups: [{ code: "3", nameRaw: "DIESEL", liters: 4_000_000n, net: groupNet, gross: 4_780_000n }],
+      totals: { net: 4_020_000n, vat: 760_000n, gross: 4_780_000n },
+      pages: 1,
+    };
+  };
+
+  it("нетто группы — округление точной суммы, а не сумма округлённых строк", () => {
+    const d = exactSumDoc();
+    // Форма зафиксирована: между суммой построчных нетто и нетто группы два цента.
+    expect(sumB(d.blocks[0].rows.map((r) => r.net))).toBe(4_000_000n);
+    expect(d.groups[0].net).toBe(4_020_000n);
+    expect(verifyInvoiceDoc(d)).toEqual([]);
+  });
+
+  it("нетто группы мимо округления точной суммы: два цента — допуск, три и четыре — отказ", () => {
+    // Отклонение считается от ОЖИДАНИЯ (округления точной суммы, 4,02 €), а
+    // не от суммы построчных: допуск тот же, что у итога документа.
+    expect(verifyInvoiceDoc(exactSumDoc(4_040_000n)).some((i) => i.code === "groupNet")).toBe(false);
+    expect(verifyInvoiceDoc(exactSumDoc(4_050_000n)).some((i) => i.code === "groupNet")).toBe(true);
+    expect(verifyInvoiceDoc(exactSumDoc(4_060_000n)).some((i) => i.code === "groupNet")).toBe(true);
+    expect(verifyInvoiceDoc(exactSumDoc(3_980_000n)).some((i) => i.code === "groupNet")).toBe(true);
+  });
+
+  it("брутто группы допуска не имеет: цент мимо суммы построчных — отказ", () => {
+    const d = exactSumDoc();
+    d.groups[0].gross += 10_000n;
+    expect(verifyInvoiceDoc(d).some((i) => i.level === 4 && i.code === "groupGross")).toBe(true);
   });
 
   it("у сбора своя арифметика: нетто, своя ставка, брутто", () => {

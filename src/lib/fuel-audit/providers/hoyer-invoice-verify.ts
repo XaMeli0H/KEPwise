@@ -166,14 +166,26 @@ export function verifyInvoiceDoc(doc: InvoiceDoc): VerifyIssue[] {
     const rows = allRows.filter((r) => normProduct(r.productRaw) === normProduct(g.nameRaw));
     const liters = sum(rows.map((r) => r.liters));
     if (off(liters, g.liters)) add(4, "groupLiters", `${g.nameRaw}`, g.liters, liters);
-    const net = sum(rows.map((r) => r.net));
+    // НЕТТО группы Hoyer считает ТАК ЖЕ, КАК ИТОГ ДОКУМЕНТА: округлением
+    // ТОЧНОЙ суммы «литры × цена», а не сложением уже округлённых строк.
+    // Измерено на настоящем счёте D926382: напечатано 11 119,84, сумма
+    // построчных нетто 11 119,82. Оба числа верны, и сравнение с суммой
+    // округлённых строк отклоняло правильный счёт. Допуск — те же два цента,
+    // что у итога документа, и по той же причине (округление у эмитента).
+    const exactNet = toCents(sum(rows.map((r) => mulMicro(r.liters, r.netPrice))));
+    if (off(exactNet, g.net, TOTAL_NET_TOLERANCE)) add(4, "groupNet", `${g.nameRaw}`, g.net, exactNet);
+    // БРУТТО — без допуска: на настоящем счёте напечатанное брутто группы
+    // (13 232,61) до цента равно сумме напечатанных брутто строк.
     const gross = sum(rows.map((r) => r.gross));
-    if (off(net, g.net)) add(4, "groupNet", `${g.nameRaw}`, g.net, net);
     if (off(gross, g.gross)) add(4, "groupGross", `${g.nameRaw}`, g.gross, gross);
   }
   if (doc.groups.length) {
     // Сборы не принадлежат ни одной товарной группе, поэтому из итога
     // документа их вычитаем: на настоящем счёте нетто групп идёт БЕЗ сборов.
+    // ОБЕ СТОРОНЫ здесь — НАПЕЧАТАННЫЕ величины (сумма нетто/брутто групп
+    // против `Warenwert`/`Rechnungsbetrag` минус сборы), а не пересчёт по
+    // строкам. Обе получены эмитентом одинаково — округлением точной суммы, —
+    // поэтому сверяются ТОЧНО, без допуска.
     const groupsNet = sum(doc.groups.map((g) => g.net));
     const groupsGross = sum(doc.groups.map((g) => g.gross));
     if (doc.totals.net !== null && off(groupsNet, doc.totals.net - feesNet)) {

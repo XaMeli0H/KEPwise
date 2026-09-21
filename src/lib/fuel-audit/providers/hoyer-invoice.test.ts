@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { INVOICE_FIXTURE } from "./__fixtures__/path";
-import { InvoiceVerifyError, parseHoyerInvoicePdf } from "./hoyer-invoice";
+import { parseHoyerInvoicePdf } from "./hoyer-invoice";
 import { sourceKindOf } from "./index";
 
 describe("parseHoyerInvoicePdf", () => {
