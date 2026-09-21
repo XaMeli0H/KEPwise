@@ -109,7 +109,6 @@ export function cardValues(
   holderId?: string,
 ): Values {
   const out: Values = { organization_id: orgId, card_number: cardNumber };
-  put(out, "label", r.label);
   put(out, "provider", r.provider);
   put(out, "fuel_type", r.fuel_type);
   put(out, "valid_until", r.valid_until);

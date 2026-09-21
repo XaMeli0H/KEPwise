@@ -44,7 +44,7 @@ export function MonthSwitcher({
   return (
     <div className="flex items-center gap-2">
       {older ? (
-        <Link href={href(older)} aria-label={t("prevMonth")} className={arrow}>
+        <Link replace href={href(older)} aria-label={t("prevMonth")} className={arrow}>
           ‹
         </Link>
       ) : (
@@ -56,7 +56,7 @@ export function MonthSwitcher({
       <div className="relative min-w-0 flex-1">
         <select
           value={current}
-          onChange={(e) => router.push(href(e.target.value))}
+          onChange={(e) => router.replace(href(e.target.value))}
           aria-label={t("periodMonth")}
           className="h-9 w-full appearance-none rounded-full border border-border bg-card px-3 text-center text-sm font-medium capitalize"
         >
@@ -69,7 +69,7 @@ export function MonthSwitcher({
       </div>
 
       {newer ? (
-        <Link href={href(newer)} aria-label={t("nextMonth")} className={arrow}>
+        <Link replace href={href(newer)} aria-label={t("nextMonth")} className={arrow}>
           ›
         </Link>
       ) : (

@@ -33,12 +33,16 @@ export const TEMPLATE_LOCALES: TemplateLocale[] = ["de", "ru", "en", "ro"];
 export function variantForJobRole(role: JobRole): BriefingTemplateVariant {
   switch (role) {
     case "driver":
+    // Vorarbeiter работает в зале и на рампе вместе с водителями — его годовой
+    // материал тот же, что у доставки (167).
+    case "foreman":
       return "driver";
     case "mechanic":
     case "warehouse":
       return "workshop";
     case "dispatcher":
     case "fleet_manager":
+    case "transport_manager":
     case "accountant":
     case "hr":
     case "office":
@@ -95,7 +99,7 @@ export interface LibraryTopic {
 }
 
 const EVERYONE: JobRole[] = [
-  "driver", "dispatcher", "fleet_manager", "mechanic", "warehouse",
+  "driver", "foreman", "dispatcher", "fleet_manager", "transport_manager", "mechanic", "warehouse",
   "accountant", "hr", "office", "management", "other",
 ];
 
@@ -106,7 +110,7 @@ export const LIBRARY_TOPICS: LibraryTopic[] = [
     titleKey: "briefingLibGesamtDriver",
     lawNote: "§ 12 ArbSchG · § 4 DGUV Vorschrift 1 · § 35 DGUV V 70 · § 22 StVO · ASR A2.2 · § 10 ArbSchG",
     recurrence: "annual",
-    audience: ["driver"],
+    audience: ["driver", "foreman"],
   },
   {
     category: "gesamtunterweisung",
@@ -122,7 +126,7 @@ export const LIBRARY_TOPICS: LibraryTopic[] = [
     titleKey: "briefingLibGesamtOffice",
     lawNote: "§ 12 ArbSchG · ArbStättV Anhang 6 · § 4 DGUV Vorschrift 1",
     recurrence: "annual",
-    audience: ["dispatcher", "fleet_manager", "accountant", "hr", "office", "management"],
+    audience: ["dispatcher", "fleet_manager", "transport_manager", "accountant", "hr", "office", "management"],
   },
   {
     category: "datenschutz",

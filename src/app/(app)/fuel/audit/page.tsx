@@ -136,31 +136,22 @@ export default async function FuelAuditPage({
         {canEdit && <AuditRecomputeButton />}
       </div>
 
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <Link href="/fuel/transactions" className="font-medium text-accent underline">
-          {t(locale, "fuelTransactionsTitle")}
-        </Link>
-        <Link href="/fuel/settings" className="font-medium text-accent underline">
-          {t(locale, "auditSettingsTitle")}
-        </Link>
-      </div>
-
       {/* Период — обычные ссылки: работает без JS, ссылкой делятся, «назад» возвращает туда же. */}
       <div className="space-y-2">
         <div className="flex items-center gap-2">
-          <Link href={auditHref(previousPeriod(period), tab, kind)} aria-label={t(locale, "fuelPeriodPrev")} className={arrow} scroll={false}>
+          <Link replace href={auditHref(previousPeriod(period), tab, kind)} aria-label={t(locale, "fuelPeriodPrev")} className={arrow} scroll={false}>
             ‹
           </Link>
           <p className="min-w-0 flex-1 text-center text-sm font-medium tabular-nums">
             {day(period.from)} – {day(period.to)}
           </p>
-          <Link href={auditHref(nextPeriod(period), tab, kind)} aria-label={t(locale, "fuelPeriodNext")} className={arrow} scroll={false}>
+          <Link replace href={auditHref(nextPeriod(period), tab, kind)} aria-label={t(locale, "fuelPeriodNext")} className={arrow} scroll={false}>
             ›
           </Link>
         </div>
         <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "fuelFilters")}>
           {PRESETS.map(({ preset, key }) => (
-            <Link
+            <Link replace
               key={preset}
               href={auditHref(resolvePeriod(preset, period.from), tab, kind)}
               scroll={false}
@@ -192,7 +183,7 @@ export default async function FuelAuditPage({
         {AUDIT_TABS.map((value) => {
           const count = findings.filter((f) => matchesTab(f, value)).length;
           return (
-            <Link
+            <Link replace
               key={value}
               href={auditHref(period, value)}
               scroll={false}
@@ -208,11 +199,11 @@ export default async function FuelAuditPage({
 
       {kinds.size > 1 && (
         <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "auditFilterKind")}>
-          <Link href={auditHref(period, tab)} scroll={false} className={chipClass(kind === null)}>
+          <Link replace href={auditHref(period, tab)} scroll={false} className={chipClass(kind === null)}>
             {t(locale, "all")}
           </Link>
           {[...kinds.entries()].map(([key, count]) => (
-            <Link key={key} href={auditHref(period, tab, key)} scroll={false} className={chipClass(kind === key)}>
+            <Link replace key={key} href={auditHref(period, tab, key)} scroll={false} className={chipClass(kind === key)}>
               {t(locale, key)}
               <span className="ml-1 tabular-nums">{count}</span>
             </Link>

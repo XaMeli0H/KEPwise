@@ -1,6 +1,6 @@
 // Группировка заправок по карте — как в счёте Hoyer.
 //
-// Счёт провайдера читается так: заголовок «Karte: 482682  KURIER 2», под ним
+// Счёт провайдера читается так: заголовок «Karte: 482682», под ним
 // заправки этой карты за период по возрастанию даты, затем подытог. Человек
 // сверяет наш экран со счётом строка в строку, и плоский список, где карты
 // вперемешку, заставляет его водить пальцем по бумаге.
@@ -14,7 +14,6 @@ import type { FuelProduct } from "@/types/database";
 /** Минимум, который нужен группировке; настоящая строка списка шире. */
 export interface CardGroupRow {
   card_number_raw: string;
-  card_label_raw: string;
   card_id: string | null;
   occurred_at: string;
   employee?: { full_name: string } | null;
@@ -25,8 +24,6 @@ export interface CardGroupRow {
 export interface CardGroup<T extends CardGroupRow> {
   /** Номер как в выписке — его человек и сверяет со счётом. */
   number: string;
-  /** Метка («KURIER 2») — пояснение рядом с номером, а не замена ему. */
-  label: string;
   /** Связь с реестром, если карта в нём есть. */
   cardId: string | null;
   /** Держатель и машина на момент заправок — из самих строк, без второго запроса. */
@@ -57,15 +54,14 @@ export function groupByCard<T extends CardGroupRow>(rows: T[]): CardGroup<T>[] {
     const k = key(row.card_number_raw);
     const group = groups.get(k) ?? {
       number: row.card_number_raw,
-      label: "",
       cardId: null,
       holder: null,
       vehicle: null,
       rows: [] as T[],
     };
-    // Метка и связь могут быть пустыми в части строк — берём первую непустую,
-    // иначе заголовок карты зависел бы от того, какая строка попалась первой.
-    if (!group.label && row.card_label_raw) group.label = row.card_label_raw;
+    // Связь, держатель и машина могут быть пустыми в части строк — берём
+    // первую непустую, иначе заголовок зависел бы от того, какая строка
+    // попалась первой.
     if (!group.cardId && row.card_id) group.cardId = row.card_id;
     if (!group.holder && row.employee?.full_name) group.holder = row.employee.full_name;
     if (!group.vehicle && row.vehicle?.plate_number) group.vehicle = row.vehicle.plate_number;

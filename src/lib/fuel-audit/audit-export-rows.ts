@@ -52,7 +52,7 @@ export function findingSheet(rows: readonly FindingExportRow[], l: FindingExport
   return {
     headers: [
       l.t("rptPeriod"), l.t("fuelExportColSeverity"), l.t("fuelExportColRule"), l.t("fuelExportColFinding"),
-      l.t("fuelExportColDetail"), l.t("vehicle"), l.t("fcNumber"), l.t("fcLabel"), l.t("driver"),
+      l.t("fuelExportColDetail"), l.t("vehicle"), l.t("fcNumber"), l.t("driver"),
       l.t("fuelExportColStatus"), l.t("note"), l.t("fuelExportColFirstSeen"), l.t("fuelExportColReviewedAt"),
     ],
     rows: rows.map(({ finding: f, vehicle, card, driver }) => {
@@ -67,7 +67,6 @@ export function findingSheet(rows: readonly FindingExportRow[], l: FindingExport
         text.extra ? l.tf(text.extra.key, text.extra.values) : "",
         vehicle ? `${vehicle.fleet_number} · ${vehicle.plate_number}` : "",
         card?.card_number ?? "",
-        card?.label ?? "",
         driver,
         l.t(statusKey(f)),
         f.note ?? "",

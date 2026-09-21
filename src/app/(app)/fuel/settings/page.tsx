@@ -11,7 +11,6 @@
 //
 // Право «просмотр» видит те же числа без формы: находку объясняет порог, и человеку,
 // который её разбирает, числа нужны ровно так же, как тому, кто их правит.
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
@@ -55,15 +54,6 @@ export default async function FuelAuditSettingsPage() {
         <p className="mt-1 text-sm leading-snug text-muted-foreground">
           {tFormat(locale, "auditSettingsScope", { org: session.organization.name })}
         </p>
-      </div>
-
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <Link href="/fuel/audit" className="font-medium text-accent underline">
-          {t(locale, "auditTitle")}
-        </Link>
-        <Link href="/fuel/transactions" className="font-medium text-accent underline">
-          {t(locale, "fuelTransactionsTitle")}
-        </Link>
       </div>
 
       {!saved && (

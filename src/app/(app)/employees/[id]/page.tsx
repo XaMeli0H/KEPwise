@@ -1067,6 +1067,7 @@ export default async function EmployeeDetailPage({
 
       <OnboardingChecklist
         employeeId={id}
+        jobRole={e.job_role}
         onboarding={e.onboarding}
         items={onboardingItems}
         canEdit={canEdit}

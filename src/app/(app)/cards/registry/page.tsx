@@ -102,16 +102,16 @@ export default async function CardsRegistryPage({
       <MonthSwitcher months={months} current={month} filter={filter} locale={locale} />
 
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-        <Link href={href("all")} className={chip(filter === "all")}>
+        <Link replace href={href("all")} className={chip(filter === "all")}>
           {t(locale, "all")}
         </Link>
-        <Link href={href("overspend")} className={chip(filter === "overspend")}>
+        <Link replace href={href("overspend")} className={chip(filter === "overspend")}>
           {t(locale, "fcFilterOverspend")}
         </Link>
-        <Link href={href("expiring")} className={chip(filter === "expiring")}>
+        <Link replace href={href("expiring")} className={chip(filter === "expiring")}>
           {t(locale, "fcFilterExpiring")}
         </Link>
-        <Link href={href("blocked")} className={chip(filter === "blocked")}>
+        <Link replace href={href("blocked")} className={chip(filter === "blocked")}>
           {t(locale, "fcFilterBlocked")}
         </Link>
       </div>

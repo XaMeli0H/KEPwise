@@ -11,6 +11,8 @@
 // 12.09: должности, ответственные, сроки и выключение из настройки убраны по
 // решению пользователя — «просто конфигуратор чек-листов». Остались: добавить,
 // переименовать (свои), перенести в другую колонку, выше/ниже, удалить.
+// 21.09: должности вернулись (`setOnboardingItemRoles`) — бухгалтеру не нужен
+// сканер. Ответственных и сроков по-прежнему нет.
 
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
@@ -18,6 +20,8 @@ import { createClient } from "@/lib/supabase/server";
 import { assertCanWrite, canEditModule, getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { explainDbError } from "./explain-error";
 import type { OnboardingGroup } from "@/lib/personnel/onboarding-items";
+import { isJobRole } from "@/lib/personnel/job-roles";
+import type { JobRole } from "@/types/database";
 
 // Гард раздела (B2, прогон 14.09): админ ИЛИ право «Чек-лист приёма: изменять». Раньше тут
 // стоял только админ, а страница уже пускала по праву — человек получал отказ
@@ -129,6 +133,26 @@ export async function moveOnboardingItem(input: { id: string; group: OnboardingG
   const { data, error } = await supabase
     .from("onboarding_items")
     .update({ item_group: cleanGroup(input.group) })
+    .eq("id", input.id)
+    .eq("organization_id", session.organization!.id)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+  revalidatePath("/settings/onboarding");
+}
+
+/**
+ * Кому положен пункт. Пустой список — всем (так заводятся и пункты шаблона).
+ * Значения вне списка должностей молча отбрасываются: они никому не
+ * соответствовали бы и только прятали бы пункт от всех.
+ */
+export async function setOnboardingItemRoles(input: { id: string; roles: JobRole[] }) {
+  const session = await requireAdmin();
+  const roles = Array.from(new Set(input.roles.filter(isJobRole)));
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("onboarding_items")
+    .update({ roles })
     .eq("id", input.id)
     .eq("organization_id", session.organization!.id)
     .select("id");

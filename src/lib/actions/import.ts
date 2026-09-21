@@ -817,7 +817,6 @@ async function importCardsSection(
       const clearsHolder = !!returnNoteKey && !!heldBefore;
       const err = await updateRow(supabase, "fuel_cards", orgId, r.record_id, {
         card_number: number,
-        label: r.label,
         provider: r.provider,
         valid_until: r.valid_until,
         status: r.status,

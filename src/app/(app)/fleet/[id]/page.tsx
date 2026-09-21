@@ -378,10 +378,10 @@ export default async function VehicleDetailPage({
       )}
 
       <div className="mb-4 flex gap-2">
-        <Link href={`/fleet/${id}`} scroll={false} className={tabCls(tab === "vehicle")}>
+        <Link replace href={`/fleet/${id}`} scroll={false} className={tabCls(tab === "vehicle")}>
           {t(locale, "vehicleTab")}
         </Link>
-        <Link href={`/fleet/${id}?tab=repairs`} scroll={false} className={tabCls(tab === "repairs")}>
+        <Link replace href={`/fleet/${id}?tab=repairs`} scroll={false} className={tabCls(tab === "repairs")}>
           {t(locale, "maintenance")}
         </Link>
       </div>
@@ -389,10 +389,10 @@ export default async function VehicleDetailPage({
       {tab === "repairs" ? (
         <div className="space-y-4">
           <div className="flex gap-2">
-            <Link href={`/fleet/${id}?tab=repairs`} scroll={false} className={tabCls(rtab === "log")}>
+            <Link replace href={`/fleet/${id}?tab=repairs`} scroll={false} className={tabCls(rtab === "log")}>
               {t(locale, "fuelLog")}
             </Link>
-            <Link href={`/fleet/${id}?tab=repairs&rtab=stats`} scroll={false} className={tabCls(rtab === "stats")}>
+            <Link replace href={`/fleet/${id}?tab=repairs&rtab=stats`} scroll={false} className={tabCls(rtab === "stats")}>
               {t(locale, "statistics")}
             </Link>
           </div>
@@ -422,7 +422,7 @@ export default async function VehicleDetailPage({
                       ? `/fleet/${id}?tab=repairs&rtab=stats`
                       : `/fleet/${id}?tab=repairs&rtab=stats&period=${p}`;
                   return (
-                    <Link
+                    <Link replace
                       key={p}
                       href={href}
                       scroll={false}
@@ -440,7 +440,7 @@ export default async function VehicleDetailPage({
 
               {period === "all" && repairYear != null && (
                 <div className="flex items-center justify-center gap-6">
-                  <Link
+                  <Link replace
                     href={`/fleet/${id}?tab=repairs&rtab=stats&period=all&year=${repairYear - 1}`}
                     scroll={false}
                     aria-label="‹"
@@ -449,7 +449,7 @@ export default async function VehicleDetailPage({
                     ‹
                   </Link>
                   <span className="min-w-12 text-center text-sm font-bold tabular-nums">{repairYear}</span>
-                  <Link
+                  <Link replace
                     href={`/fleet/${id}?tab=repairs&rtab=stats&period=all&year=${repairYear + 1}`}
                     scroll={false}
                     aria-label="›"

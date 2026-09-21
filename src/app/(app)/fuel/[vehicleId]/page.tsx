@@ -98,10 +98,10 @@ export default async function VehicleFuelPage({
       </div>
 
       <div className="flex gap-2">
-        <Link href={`/fuel/${vehicleId}`} scroll={false} className={tabCls(tab === "log")}>
+        <Link replace href={`/fuel/${vehicleId}`} scroll={false} className={tabCls(tab === "log")}>
           {t(locale, "fuelLog")}
         </Link>
-        <Link href={`/fuel/${vehicleId}?tab=stats`} scroll={false} className={tabCls(tab === "stats")}>
+        <Link replace href={`/fuel/${vehicleId}?tab=stats`} scroll={false} className={tabCls(tab === "stats")}>
           {t(locale, "statistics")}
         </Link>
       </div>
@@ -176,7 +176,7 @@ export default async function VehicleFuelPage({
                   : `/fuel/${vehicleId}?tab=stats&period=${p}`;
               const active = period === p;
               return (
-                <Link
+                <Link replace
                   key={p}
                   href={href}
                   scroll={false}
@@ -194,7 +194,7 @@ export default async function VehicleFuelPage({
 
           {period === "all" && year != null && (
             <div className="flex items-center justify-center gap-6">
-              <Link
+              <Link replace
                 href={`/fuel/${vehicleId}?tab=stats&period=all&year=${year - 1}`}
                 scroll={false}
                 aria-label="‹"
@@ -203,7 +203,7 @@ export default async function VehicleFuelPage({
                 ‹
               </Link>
               <span className="min-w-12 text-center text-sm font-bold tabular-nums">{year}</span>
-              <Link
+              <Link replace
                 href={`/fuel/${vehicleId}?tab=stats&period=all&year=${year + 1}`}
                 scroll={false}
                 aria-label="›"

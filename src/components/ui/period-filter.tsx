@@ -28,7 +28,7 @@ export function PeriodFilter({
         const href = p === DEFAULT_PERIOD ? basePath : `${basePath}?period=${p}`;
         const active = current === p;
         return (
-          <Link
+          <Link replace
             key={p}
             href={href}
             scroll={false}

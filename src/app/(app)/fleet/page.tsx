@@ -236,7 +236,7 @@ export default async function FleetPage({
         {VEHICLE_STAGE_FILTERS.map((stage) => {
           const active = stageFilter === stage;
           return (
-            <Link
+            <Link replace
               key={stage}
               href={buildHref({ stage: active ? null : stage })}
               aria-pressed={active}
@@ -251,7 +251,7 @@ export default async function FleetPage({
             </Link>
           );
         })}
-        <Link
+        <Link replace
           href={buildHref({ fuel: electricOnly ? null : "electric" })}
           aria-pressed={electricOnly}
           className={`rounded-xl p-2 shadow-sm ${

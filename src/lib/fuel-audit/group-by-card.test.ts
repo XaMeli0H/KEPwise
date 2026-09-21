@@ -6,7 +6,6 @@ import { groupByCard, type CardGroupRow } from "./group-by-card";
 
 const row = (over: Partial<CardGroupRow> = {}): CardGroupRow => ({
   card_number_raw: "482682",
-  card_label_raw: "KURIER 2",
   card_id: "c1",
   occurred_at: "2026-08-17T09:01:00Z",
   employee: { full_name: "Ion Popescu" },
@@ -47,27 +46,25 @@ describe("groupByCard", () => {
     expect(groups[0].rows).toHaveLength(2);
   });
 
-  it("карта без метки и без связи с реестром остаётся своей группой", () => {
+  it("карта без связи с реестром остаётся своей группой", () => {
     // Незнакомая карта — самый интересный случай для проверки: по ней заправили,
     // а в реестре её нет. Схлопнуть такие строки в одну кучу значит спрятать их.
     const groups = groupByCard([
       row({ card_number_raw: "482682" }),
-      row({ card_number_raw: "999111", card_label_raw: "", card_id: null, employee: null, vehicle: null }),
+      row({ card_number_raw: "999111", card_id: null, employee: null, vehicle: null }),
     ]);
     expect(groups.map((g) => g.number)).toEqual(["482682", "999111"]);
-    expect(groups[1].label).toBe("");
     expect(groups[1].cardId).toBeNull();
     expect(groups[1].holder).toBeNull();
   });
 
-  it("метку и держателя берёт из первой строки, где они известны", () => {
-    // Часть строк приходит без метки; заголовок карты не должен зависеть от
-    // того, какая строка попалась первой.
+  it("держателя берёт из первой строки, где он известен", () => {
+    // Часть строк приходит без держателя; заголовок карты не должен зависеть
+    // от того, какая строка попалась первой.
     const groups = groupByCard([
-      row({ card_label_raw: "", card_id: null, employee: null, occurred_at: "2026-08-01T08:00:00Z" }),
-      row({ card_label_raw: "KURIER 2", card_id: "c1", occurred_at: "2026-08-02T08:00:00Z" }),
+      row({ card_id: null, employee: null, occurred_at: "2026-08-01T08:00:00Z" }),
+      row({ card_id: "c1", occurred_at: "2026-08-02T08:00:00Z" }),
     ]);
-    expect(groups[0].label).toBe("KURIER 2");
     expect(groups[0].cardId).toBe("c1");
     expect(groups[0].holder).toBe("Ion Popescu");
   });

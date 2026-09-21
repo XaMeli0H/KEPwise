@@ -22,16 +22,15 @@ export function CardForm({
   const router = useRouter();
   const params = useSearchParams();
   const [pending, start] = useGuardedSubmit();
-  // Вход с предпросмотра выписки: «Завести карту» приносит из файла номер и метку
-  // («KURIER 7»), чтобы человек не переписывал их руками и не ошибся в цифре. Только для
-  // новой карты — у правки значения берутся из самой карты. Держателя адрес не несёт:
-  // карту выдают мастером передачи, под подпись.
+  // Вход с предпросмотра выписки: «Завести карту» приносит из файла номер, чтобы человек
+  // не переписывал его руками и не ошибся в цифре. Только для новой карты — у правки
+  // значения берутся из самой карты. Держателя адрес не несёт: карту выдают мастером
+  // передачи, под подпись.
   const prefill = card ? null : params;
   const [provider, setProvider] = useState(card?.provider ?? "Hoyer");
   const [fuelType, setFuelType] = useState<FuelCardFuelType>(card?.fuel_type ?? "diesel");
   const unit = cardUnitKeys(fuelType);
   const [cardNumber, setCardNumber] = useState(card?.card_number ?? prefill?.get("number") ?? "");
-  const [label, setLabel] = useState(card?.label ?? prefill?.get("label") ?? "");
   const [validUntil, setValidUntil] = useState(card?.valid_until ?? "");
   const [norm, setNorm] = useState(card?.consumption_norm != null ? String(card.consumption_norm) : "");
   const [limit, setLimit] = useState(
@@ -50,7 +49,6 @@ export function CardForm({
       provider,
       fuelType,
       cardNumber,
-      label,
       validUntil: validUntil || null,
       consumptionNorm: norm === "" ? null : Number(norm),
       monthlyLimitLiters: limit === "" ? null : Number(limit),
@@ -69,7 +67,6 @@ export function CardForm({
       router.refresh();
       if (!card) {
         setCardNumber("");
-        setLabel("");
         setValidUntil("");
         setNorm("");
         setLimit("");
@@ -96,12 +93,6 @@ export function CardForm({
           <input value={provider} onChange={(e) => setProvider(e.target.value)} className={field} />
         </label>
       </div>
-      {/* Метка «KURIER N» — место карты в маршрутном листе; по ней карту узнают в выписке
-          провайдера. Уникальна среди неархивных карт, поэтому пустая — это нормально. */}
-      <label className="block space-y-1 text-xs text-muted-foreground">
-        {t("fcLabel")}
-        <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} className={field} />
-      </label>
       <label className="block space-y-1 text-xs text-muted-foreground">
         {t("fuelType")}
         <select value={fuelType} onChange={(e) => setFuelType(e.target.value as FuelCardFuelType)} className={field}>

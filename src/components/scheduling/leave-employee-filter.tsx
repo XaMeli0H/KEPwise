@@ -21,7 +21,7 @@ export function LeaveEmployeeFilter({
       defaultValue={current}
       onChange={(e) => {
         const id = e.target.value;
-        router.push(id ? `/scheduling?emp=${id}` : "/scheduling", { scroll: false });
+        router.replace(id ? `/scheduling?emp=${id}` : "/scheduling", { scroll: false });
       }}
     >
       <option value="">{t("allEmployees")}</option>

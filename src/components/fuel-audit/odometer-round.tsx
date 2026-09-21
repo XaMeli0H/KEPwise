@@ -117,7 +117,7 @@ export function OdometerRound({
     <div className="space-y-3">
       <div className="rounded-2xl bg-card p-3 shadow-sm">
         <div className="flex items-center gap-2">
-          <Link href={`${BASE_PATH}?m=${prev}`} aria-label={t("fuelPeriodPrev")} className={arrow} scroll={false}>
+          <Link replace href={`${BASE_PATH}?m=${prev}`} aria-label={t("fuelPeriodPrev")} className={arrow} scroll={false}>
             ‹
           </Link>
           <div className="min-w-0 flex-1 text-center">
@@ -129,7 +129,7 @@ export function OdometerRound({
           {/* Будущий месяц не предлагаем вовсе: действие его отвергает, и пустой октябрь
               с отказом при сохранении обманул бы дважды. */}
           {next <= maxMonth ? (
-            <Link href={`${BASE_PATH}?m=${next}`} aria-label={t("fuelPeriodNext")} className={arrow} scroll={false}>
+            <Link replace href={`${BASE_PATH}?m=${next}`} aria-label={t("fuelPeriodNext")} className={arrow} scroll={false}>
               ›
             </Link>
           ) : (
@@ -147,7 +147,7 @@ export function OdometerRound({
             max={maxMonth}
             onChange={(e) => {
               const m = e.target.value;
-              if (m && m <= maxMonth) router.push(`${BASE_PATH}?m=${m}`, { scroll: false });
+              if (m && m <= maxMonth) router.replace(`${BASE_PATH}?m=${m}`, { scroll: false });
             }}
           />
         </div>

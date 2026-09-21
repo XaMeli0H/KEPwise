@@ -8,8 +8,15 @@
 // из 97 расходятся с точным произведением ровно на цент, и Hoyer это
 // оговаривает («Rechnungsdifferenzen … kaufmännischer Rundung»). Точность
 // держат уровни 2–5, они сходятся без допуска.
+//
+// Правило шлагбаума: проверку ведёт НАПЕЧАТАННОЕ, а не то, что мы сумели
+// прочитать. Поэтому каждая печатная величина документа (подытог по каждому
+// продукту, каждая товарная группа, тождество нетто + налог = брутто) имеет
+// свою сверку, а строка, которую разбор не прочитал, сама становится
+// расхождением. Пропущенная сверка — это молчаливое «счёт в порядке» на счёте,
+// в котором потерялась страница.
 import { MICRO, fmtDe, mulMicro, toCents } from "../money";
-import type { InvoiceDoc } from "./hoyer-invoice-doc";
+import type { InvoiceDoc, InvoiceFee, InvoiceRow } from "./hoyer-invoice-doc";
 
 export const ROW_CENT_TOLERANCE = 10_000n;
 export const TOTAL_NET_TOLERANCE = 20_000n;
@@ -25,6 +32,24 @@ export type VerifyIssue = {
 const off = (a: bigint, b: bigint, tol = 0n) => (a > b ? a - b : b - a) > tol;
 const sum = (xs: bigint[]) => xs.reduce((s, x) => s + x, 0n);
 
+/**
+ * Название продукта для сравнения. Подытог печатается «DIESEL», строка —
+ * «Diesel»: сравнение с учётом регистра давало три ложных расхождения на
+ * правильном счёте. Нормализуем ОДИНАКОВО на всех уровнях.
+ */
+const normProduct = (s: string) => s.trim().replace(/\s+/g, " ").toUpperCase();
+
+/** Ожидаемый налог строки или сбора от её собственной нетто-суммы. */
+const grossOf = (net: bigint, vatRate: bigint) => toCents(mulMicro(net, MICRO + vatRate / 100n));
+
+/** Уровень, на котором расхождение показывают: где строка должна была сработать. */
+const UNREADABLE_LEVEL: Record<string, VerifyIssue["level"]> = {
+  row: 1, subtotal: 2, carry: 3, group: 4,
+};
+const UNREADABLE_CODE: Record<string, string> = {
+  row: "rowUnreadable", subtotal: "subUnreadable", carry: "carryUnreadable", group: "groupUnreadable",
+};
+
 export function verifyInvoiceDoc(doc: InvoiceDoc): VerifyIssue[] {
   const issues: VerifyIssue[] = [];
   const add = (level: VerifyIssue["level"], code: string, where: string, expected: bigint | string, got: bigint | string) =>
@@ -38,31 +63,46 @@ export function verifyInvoiceDoc(doc: InvoiceDoc): VerifyIssue[] {
   for (const b of doc.blocks) {
     for (const r of b.rows) {
       const where = `${r.card} · ${r.date} ${r.time}`;
-      const expNet = toCents(mulMicro(r.liters, r.netPrice));
-      const expGross = toCents(mulMicro(mulMicro(r.liters, r.netPrice), MICRO + r.vatRate / 100n));
+      const exact = mulMicro(r.liters, r.netPrice);
+      const expNet = toCents(exact);
+      const expGross = toCents(mulMicro(exact, MICRO + r.vatRate / 100n));
       if (off(expNet, r.net, ROW_CENT_TOLERANCE)) add(1, "rowNet", where, expNet, r.net);
       if (off(expGross, r.gross, ROW_CENT_TOLERANCE)) add(1, "rowGross", where, expGross, r.gross);
     }
+    // Сбор — тоже строка счёта: литров у него нет, но своя арифметика есть.
+    for (const f of b.fees) {
+      const expGross = grossOf(f.net, f.vatRate);
+      if (off(expGross, f.gross, ROW_CENT_TOLERANCE)) {
+        add(1, "feeGross", `${f.card} · ${f.labelRaw}`.trim(), expGross, f.gross);
+      }
+    }
+  }
+
+  // ── Строки, которые разбор узнал, но не прочитал ────────────────────────────
+  for (const u of doc.unreadable) {
+    add(UNREADABLE_LEVEL[u.kind] ?? 1, UNREADABLE_CODE[u.kind] ?? "unreadable", u.where, "число", u.raw);
   }
 
   // ── Уровень 2: блок карты ──────────────────────────────────────────────────
   for (const b of doc.blocks) {
-    const byProduct = new Map<string, bigint[]>();
-    for (const r of b.rows) {
-      const list = byProduct.get(r.productRaw) ?? [];
-      list.push(r.liters);
-      byProduct.set(r.productRaw, list);
-    }
+    const rowsOf = (product: string) => b.rows.filter((r) => normProduct(r.productRaw) === normProduct(product));
     for (const st of b.subtotals) {
-      const liters = sum(byProduct.get(st.productRaw) ?? []);
+      const rows = rowsOf(st.productRaw);
+      const liters = sum(rows.map((r) => r.liters));
       if (off(liters, st.liters)) add(2, "subLiters", `${b.card} · ${st.productRaw}`, st.liters, liters);
-      const rows = b.rows.filter((r) => r.productRaw === st.productRaw);
       const net = sum(rows.map((r) => r.net));
       const gross = sum(rows.map((r) => r.gross));
       if (off(net, st.net)) add(2, "subNet", `${b.card} · ${st.productRaw}`, st.net, net);
       if (off(gross, st.gross)) add(2, "subGross", `${b.card} · ${st.productRaw}`, st.gross, gross);
     }
     if (b.subtotals.length === 0) add(2, "subMissing", b.card, "Zw.-Summe", "—");
+    // У КАЖДОГО продукта блока свой «Zw.-Summe». Проверка «хоть один подытог
+    // есть» пропускала блок с двумя продуктами, где потерялся один подытог:
+    // вместе с ним исчезала и сверка его строк.
+    const covered = new Set(b.subtotals.map((st) => normProduct(st.productRaw)));
+    for (const product of new Set(b.rows.map((r) => normProduct(r.productRaw)))) {
+      if (!covered.has(product)) add(2, "subMissingProduct", `${b.card} · ${product}`, "Zw.-Summe", "—");
+    }
     // Итог карты включает сборы.
     const cardNet = sum([...b.rows.map((r) => r.net), ...b.fees.map((f) => f.net)]);
     const cardGross = sum([...b.rows.map((r) => r.gross), ...b.fees.map((f) => f.gross)]);
@@ -73,19 +113,29 @@ export function verifyInvoiceDoc(doc: InvoiceDoc): VerifyIssue[] {
     }
   }
 
+  const allRows: InvoiceRow[] = doc.blocks.flatMap((b) => b.rows);
+  const allFees: InvoiceFee[] = doc.blocks.flatMap((b) => b.fees);
+
   // ── Уровень 3: переносы страниц ────────────────────────────────────────────
   for (const carry of doc.carries) {
-    const before = doc.blocks.filter((b) => b.page < carry.page);
-    const net = sum(before.map((b) => b.cardTotal?.net ?? 0n));
-    const gross = sum(before.map((b) => b.cardTotal?.gross ?? 0n));
+    // Считаем ПО СТРАНИЦЕ САМОЙ СТРОКИ, а не блока: блок карты переезжает через
+    // разрыв страницы, и «страница блока» тогда врёт про половину его строк.
+    const net = sum([
+      ...allRows.filter((r) => r.page < carry.page).map((r) => r.net),
+      ...allFees.filter((f) => f.page < carry.page).map((f) => f.net),
+    ]);
+    const gross = sum([
+      ...allRows.filter((r) => r.page < carry.page).map((r) => r.gross),
+      ...allFees.filter((f) => f.page < carry.page).map((f) => f.gross),
+    ]);
     if (off(net, carry.net)) add(3, "carryNet", `стр. ${carry.page}`, carry.net, net);
     if (off(gross, carry.gross)) add(3, "carryGross", `стр. ${carry.page}`, carry.gross, gross);
   }
 
   // ── Уровень 4: итоги документа ─────────────────────────────────────────────
-  const allRows = doc.blocks.flatMap((b) => b.rows);
-  const allFees = doc.blocks.flatMap((b) => b.fees);
-  const exactNet = toCents(sum(allRows.map((r) => mulMicro(r.liters, r.netPrice)))) + sum(allFees.map((f) => f.net));
+  const feesNet = sum(allFees.map((f) => f.net));
+  const feesGross = sum(allFees.map((f) => f.gross));
+  const exactNet = toCents(sum(allRows.map((r) => mulMicro(r.liters, r.netPrice)))) + feesNet;
   const printedGross = sum([...allRows.map((r) => r.gross), ...allFees.map((f) => f.gross)]);
 
   if (doc.totals.net === null) add(4, "totalNetMissing", "Warenwert (netto)", "число", "—");
@@ -94,21 +144,58 @@ export function verifyInvoiceDoc(doc: InvoiceDoc): VerifyIssue[] {
   if (doc.totals.gross === null) add(4, "totalGrossMissing", "Rechnungsbetrag", "число", "—");
   else if (off(printedGross, doc.totals.gross)) add(4, "totalGross", "Rechnungsbetrag", doc.totals.gross, printedGross);
 
+  // Печатные итоги сверяются и МЕЖДУ СОБОЙ: без этого два цента, приписанные к
+  // нетто, не ловил никто — ни один из уровней не сравнивал их друг с другом.
+  if (doc.totals.net !== null && doc.totals.vat !== null && doc.totals.gross !== null) {
+    const identity = doc.totals.net + doc.totals.vat;
+    if (off(identity, doc.totals.gross)) {
+      add(4, "totalsIdentity", "Warenwert + Umsatzsteuer = Rechnungsbetrag", doc.totals.gross, identity);
+    }
+  }
+
   if (doc.groups.length === 0) add(4, "groupsMissing", "Warengruppensummen", "строки", "—");
+  const groupNames = new Set(doc.groups.map((g) => normProduct(g.nameRaw)));
+  // Продукт есть в строках, а товарной группы у него нет: раньше пропавшую
+  // группу не проверял никто — обход шёл по списку групп, а не по продуктам.
+  for (const product of new Set(allRows.map((r) => normProduct(r.productRaw)))) {
+    if (!groupNames.has(product)) add(4, "groupForProductMissing", product, "Warengruppe", "—");
+  }
   for (const g of doc.groups) {
     // Товарная группа сверяется с литрами ПО СВОЕМУ продукту: дизель и AdBlue
     // не складываются (решение 1 фазы 1).
-    const liters = sum(allRows.filter((r) => r.productRaw.toUpperCase() === g.nameRaw.toUpperCase()).map((r) => r.liters));
+    const rows = allRows.filter((r) => normProduct(r.productRaw) === normProduct(g.nameRaw));
+    const liters = sum(rows.map((r) => r.liters));
     if (off(liters, g.liters)) add(4, "groupLiters", `${g.nameRaw}`, g.liters, liters);
+    const net = sum(rows.map((r) => r.net));
+    const gross = sum(rows.map((r) => r.gross));
+    if (off(net, g.net)) add(4, "groupNet", `${g.nameRaw}`, g.net, net);
+    if (off(gross, g.gross)) add(4, "groupGross", `${g.nameRaw}`, g.gross, gross);
+  }
+  if (doc.groups.length) {
+    // Сборы не принадлежат ни одной товарной группе, поэтому из итога
+    // документа их вычитаем: на настоящем счёте нетто групп идёт БЕЗ сборов.
+    const groupsNet = sum(doc.groups.map((g) => g.net));
+    const groupsGross = sum(doc.groups.map((g) => g.gross));
+    if (doc.totals.net !== null && off(groupsNet, doc.totals.net - feesNet)) {
+      add(4, "groupsNetTotal", "Warengruppensummen (netto)", doc.totals.net - feesNet, groupsNet);
+    }
+    if (doc.totals.gross !== null && off(groupsGross, doc.totals.gross - feesGross)) {
+      add(4, "groupsGrossTotal", "Warengruppensummen (brutto)", doc.totals.gross - feesGross, groupsGross);
+    }
   }
 
   // ── Уровень 5: НДС ─────────────────────────────────────────────────────────
-  const rate = allRows[0]?.vatRate ?? allFees[0]?.vatRate ?? null;
+  // Ставка НЕ ОДНА на документ: заправка за границей идёт под 20 или 23 %, а
+  // Maut и мелочь под 7 %. Налог ждём как сумму по ставкам, каждая от своего
+  // нетто; ставка первой строки, наложенная на весь документ, отклоняла бы
+  // правильный счёт со смешанными ставками.
+  const netByRate = new Map<bigint, bigint>();
+  for (const r of allRows) netByRate.set(r.vatRate, (netByRate.get(r.vatRate) ?? 0n) + r.net);
+  for (const f of allFees) netByRate.set(f.vatRate, (netByRate.get(f.vatRate) ?? 0n) + f.net);
+  const expVat = sum([...netByRate.entries()].map(([rate, net]) => toCents(mulMicro(net, rate / 100n))));
+
   if (doc.totals.vat === null) add(5, "vatMissing", "Umsatzsteuer", "число", "—");
-  else if (doc.totals.net !== null && rate !== null) {
-    const expVat = toCents(mulMicro(doc.totals.net, rate / 100n));
-    if (off(expVat, doc.totals.vat)) add(5, "vat", "Umsatzsteuer", doc.totals.vat, expVat);
-  }
+  else if (netByRate.size && off(expVat, doc.totals.vat)) add(5, "vat", "Umsatzsteuer", doc.totals.vat, expVat);
 
   return issues;
 }

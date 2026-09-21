@@ -18,17 +18,21 @@ import { applicableItems, progressFor } from "@/lib/personnel/onboarding-config"
 import { ONBOARDING_GROUPS, ONBOARDING_GROUP_KEY, onboardingItemLabel, type OnboardingItemRow } from "@/lib/personnel/onboarding-items";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
+import type { JobRole } from "@/types/database";
 
 export function OnboardingChecklist({
   employeeId,
+  jobRole,
   onboarding,
   items,
   canEdit = true,
   markLabels = {},
 }: {
   employeeId: string;
+  /** Должность человека — по ней отбираются пункты с ограничением (21.09). */
+  jobRole: JobRole;
   onboarding: Record<string, unknown>;
-  /** Пункты компании целиком; каждый положен каждому (12.09). */
+  /** Пункты компании целиком; какие положены этому человеку, решает `applicableItems`. */
   items: OnboardingItemRow[];
   canEdit?: boolean;
   /** Под галочкой: «кто · когда» (сервер уже подобрал имя и формат даты). */
@@ -45,7 +49,7 @@ export function OnboardingChecklist({
     (state, patch: { key: string; done: boolean }) => ({ ...state, [patch.key]: patch.done }),
   );
 
-  const mine = applicableItems(items);
+  const mine = applicableItems(items, jobRole);
   const progress = progressFor(optimistic, mine);
   // Ноль пунктов — не «оформлен», а «оформлять нечего». Расчёт это предвидел
   // (`total === 0`), интерфейс — нет: рисовал «0/0 · 100% ✓».

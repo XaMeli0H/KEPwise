@@ -22,7 +22,6 @@ import { groupPricesByPeriod } from "@/lib/fuel-audit/prices";
 import { getPrices, getStations } from "@/lib/fuel-audit/query";
 import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
 import { PriceDeleteButton, PriceForm } from "@/components/fuel-audit/price-form";
-import { StationShortNames } from "@/components/fuel-audit/station-names";
 
 /** Пока провайдер выписок один; экран заведомо готов ко второму (фаза 2). */
 const PROVIDER = "hoyer";
@@ -74,15 +73,6 @@ export default async function FuelPricesPage({
 
       {/* Экран не должен быть доступен только по адресу: отсюда видно и заправки, и журнал
           выписок (ссылки хаба — своя задача). */}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <Link href="/fuel/transactions" className="font-medium text-accent underline">
-          {t(locale, "fuelTransactionsTitle")}
-        </Link>
-        <Link href="/fuel/transactions/statements" className="font-medium text-accent underline">
-          {t(locale, "fuelStatementsTitle")}
-        </Link>
-      </div>
-
       {groups.length === 0 ? (
         <div className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="text-sm text-muted-foreground">{t(locale, "fuelEmptyPrices")}</p>
@@ -142,7 +132,7 @@ export default async function FuelPricesPage({
                     </p>
                     {canEdit && (
                       <div className="flex shrink-0 items-center gap-1">
-                        <Link
+                        <Link replace
                           href={`${BASE_PATH}?edit=${p.id}`}
                           scroll={false}
                           className="inline-flex min-h-11 items-center px-2 text-xs font-medium text-accent underline"
@@ -174,25 +164,6 @@ export default async function FuelPricesPage({
           basePath={BASE_PATH}
         />
       )}
-
-      <section className="rounded-2xl bg-card p-4 shadow-sm">
-        <h2 className="text-sm font-semibold">{t(locale, "fuelStationsTitle")}</h2>
-        <p className="mt-1 mb-3 text-xs leading-snug text-muted-foreground">{t(locale, "fuelStationsHint")}</p>
-        {stations.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t(locale, "fuelStationsEmpty")}</p>
-        ) : canEdit ? (
-          <StationShortNames stations={stations} />
-        ) : (
-          <ul className="space-y-2">
-            {stations.map((s) => (
-              <li key={s.id} className="text-sm">
-                <p className="font-medium">{s.short_name || s.name_raw}</p>
-                {s.short_name && <p className="text-xs leading-snug text-muted-foreground">{s.name_raw}</p>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </div>
   );
 }

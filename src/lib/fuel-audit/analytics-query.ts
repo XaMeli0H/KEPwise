@@ -22,7 +22,6 @@ import { readAll } from "@/lib/supabase/paged";
 import { median } from "@/lib/stats/quantiles";
 import { dateIn } from "@/lib/i18n/datetime";
 import { parseAuditSettings } from "./audit-settings";
-import { byStation, type StationTotals } from "./by-station";
 import { buildIntervals, consumptionForPeriod, type FuelRow, type OdoPoint } from "./consumption";
 import { effectiveDriverId, groupKeyOf, buildGroups, type GroupMember } from "./groups";
 import { localToUtcIso } from "./normalize";
@@ -130,7 +129,6 @@ export type Analytics = {
   vehicles: AnalyticsVehicle[];
   current: PeriodStats;
   comparison: PeriodStats;
-  stations: StationTotals[];
   series: HalfPoint[];
   gaps: AnalyticsGaps;
 };
@@ -503,7 +501,6 @@ export async function getAnalytics(
       medianConsumption: medianOf(consumptionCompare, doubtCompare),
       hasData: totalsCompare.count > 0,
     },
-    stations: byStation(txCurrent),
     series: series.map((h) => {
       const acc = byHalf.get(h.from);
       return { from: h.from, to: h.to, netAmount: (acc?.net ?? 0) / 100, liters: (acc?.liters ?? 0) / 100 };

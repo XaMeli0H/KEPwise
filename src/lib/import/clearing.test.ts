@@ -140,7 +140,7 @@ describe("имена колонок патча — из базы, а не из �
         "avg_kwh_consumption", "avg_adblue_consumption",
         "postal_code",
       ],
-      cards: ["label", "valid_until", "consumption_norm", "monthly_limit_liters", "note"],
+      cards: ["valid_until", "consumption_norm", "monthly_limit_liters", "note"],
     };
     for (const sheet of ["employees", "vehicles", "cards"] as const) {
       const patch = clearPatch(sheet, clearableColumns(sheet));

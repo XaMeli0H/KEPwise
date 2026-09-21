@@ -63,10 +63,10 @@ export default async function ComplaintsPage({
       </div>
 
       <div className="flex gap-2">
-        <Link href="/complaints" scroll={false} className={tabCls(tab === "log")}>
+        <Link replace href="/complaints" scroll={false} className={tabCls(tab === "log")}>
           {t(locale, "claims")}
         </Link>
-        <Link href="/complaints?tab=stats" scroll={false} className={tabCls(tab === "stats")}>
+        <Link replace href="/complaints?tab=stats" scroll={false} className={tabCls(tab === "stats")}>
           {t(locale, "statistics")}
         </Link>
       </div>
@@ -201,7 +201,7 @@ function StatsTab({
           const href = `/complaints?tab=stats${p === DEFAULT_PERIOD ? "" : `&period=${p}`}${driverQS}`;
           const active = period === p;
           return (
-            <Link
+            <Link replace
               key={p}
               href={href}
               scroll={false}
@@ -219,7 +219,7 @@ function StatsTab({
 
       {period === "all" && year != null && (
         <div className="flex items-center justify-center gap-6">
-          <Link
+          <Link replace
             href={`/complaints?tab=stats&period=all&year=${year - 1}${driverQS}`}
             scroll={false}
             aria-label="‹"
@@ -228,7 +228,7 @@ function StatsTab({
             ‹
           </Link>
           <span className="min-w-12 text-center text-sm font-bold tabular-nums">{year}</span>
-          <Link
+          <Link replace
             href={`/complaints?tab=stats&period=all&year=${year + 1}${driverQS}`}
             scroll={false}
             aria-label="›"
@@ -304,7 +304,7 @@ function PeriodPills({
         const href = p === DEFAULT_PERIOD ? basePath : `${basePath}?period=${p}`;
         const active = period === p;
         return (
-          <Link
+          <Link replace
             key={p}
             href={href}
             scroll={false}

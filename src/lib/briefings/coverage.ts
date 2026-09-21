@@ -31,7 +31,8 @@ export type CoverageBucket = "driver" | "workshop" | "office";
 export const COVERAGE_BUCKET_ORDER: CoverageBucket[] = ["driver", "workshop", "office"];
 
 export function bucketOf(role: JobRole): CoverageBucket {
-  if (role === "driver") return "driver";
+  // Vorarbeiter — с водителями: тот же годовой материал (template-library).
+  if (role === "driver" || role === "foreman") return "driver";
   if (role === "mechanic" || role === "warehouse") return "workshop";
   return "office";
 }

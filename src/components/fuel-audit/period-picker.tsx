@@ -48,7 +48,7 @@ export function PeriodPicker({
   // Календарная дата («2026-09-01») без времени: полдень UTC, иначе пояс сдвинет её на сутки.
   const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, tz, locale);
   const href = (p: Period) => transactionsHref(p, filter, "/fuel/transactions", query);
-  const go = (p: Period) => router.push(href(p));
+  const go = (p: Period) => router.replace(href(p));
 
   /** Клик по чипу: тот же якорь, другой пресет. «Свой» стартует с текущего диапазона. */
   const presetPeriod = (preset: PeriodPreset): Period =>
@@ -74,13 +74,13 @@ export function PeriodPicker({
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
-        <Link href={href(previousPeriod(period))} aria-label={t("fuelPeriodPrev")} className={arrow} scroll={false}>
+        <Link replace href={href(previousPeriod(period))} aria-label={t("fuelPeriodPrev")} className={arrow} scroll={false}>
           ‹
         </Link>
         <p className="min-w-0 flex-1 text-center text-sm font-medium tabular-nums">
           {day(period.from)} – {day(period.to)}
         </p>
-        <Link href={href(nextPeriod(period))} aria-label={t("fuelPeriodNext")} className={arrow} scroll={false}>
+        <Link replace href={href(nextPeriod(period))} aria-label={t("fuelPeriodNext")} className={arrow} scroll={false}>
           ›
         </Link>
       </div>
@@ -89,7 +89,7 @@ export function PeriodPicker({
           обрезаются на любом экране, и половину выбора человек просто не видит. */}
       <div className="flex flex-wrap gap-1.5">
         {PRESETS.map(({ preset, key }) => (
-          <Link key={preset} href={href(presetPeriod(preset))} scroll={false} className={chip(period.preset === preset)}>
+          <Link replace key={preset} href={href(presetPeriod(preset))} scroll={false} className={chip(period.preset === preset)}>
             {t(key)}
           </Link>
         ))}

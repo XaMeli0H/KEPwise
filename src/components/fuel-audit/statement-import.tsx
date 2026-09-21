@@ -27,7 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { AppIcon } from "@/components/ui/app-icon";
 
-/** Карта в предпросмотре: номер, метка из файла, сколько её строк. */
+/** Карта в предпросмотре: номер и сколько её строк. */
 type PlanCard = PreviewPlan["unknownCards"][number];
 
 export function StatementImport({
@@ -122,8 +122,9 @@ export function StatementImport({
     });
   };
 
+  // Метку из файла в форму больше не несём (21.09): поле убрано из card-form.tsx.
   const cardHref = (c: PlanCard) =>
-    `${cardFormPath}?${new URLSearchParams({ new: "1", number: c.cardNumber, label: c.label })}`;
+    `${cardFormPath}?${new URLSearchParams({ new: "1", number: c.cardNumber })}`;
 
   return (
     <div className="space-y-3">
@@ -322,12 +323,11 @@ export function StatementImport({
   }
 }
 
-/** Номер карты, метка из файла и сколько её строк. Вне компонента: замыкание ей не нужно. */
+/** Номер карты и сколько её строк. Метка из файла не показывается (21.09). */
 function CardLabel({ card }: { card: PlanCard }) {
   return (
     <span className="min-w-0">
       <span className="font-medium tabular-nums">{card.cardNumber}</span>
-      {card.label && <span className="text-muted-foreground"> · {card.label}</span>}
       <span className="text-muted-foreground"> · </span>
       <span className="tabular-nums text-muted-foreground">{card.count}</span>
     </span>

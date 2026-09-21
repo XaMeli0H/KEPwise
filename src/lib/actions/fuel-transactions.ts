@@ -1,5 +1,5 @@
 // src/lib/actions/fuel-transactions.ts — точечные правки заправки: ручная привязка к машине
-// (решение 10), аннулирование строки (решение 15), короткое имя станции.
+// (решение 10), аннулирование строки (решение 15).
 // Гард: модуль 'fuel', запись. Второй слой — RLS и страж update 151 (строка выписки неизменна,
 // аннулирование не снимается). Клиенту — i18n-коды; сырой текст БД — в лог сервера.
 //
@@ -20,7 +20,6 @@ import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { isUuid } from "@/lib/fuel-audit/validate";
 
-const SHORT_NAME_MAX = 40;
 const NOTE_MAX = 300;
 
 async function requireFuelEdit() {
@@ -28,26 +27,6 @@ async function requireFuelEdit() {
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   if (!canEditModule(session, "fuel")) throw new ActionError("Forbidden");
   return session;
-}
-
-export async function setStationShortName(id: string, shortName: string): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireFuelEdit();
-  if (!isUuid(id)) return { ok: false, error: "notFound" };
-  const supabase = await createClient();
-  const { data, error } = await supabase.from("fuel_stations")
-    .update({ short_name: typeof shortName === "string" ? shortName.trim().slice(0, SHORT_NAME_MAX) : "" })
-    .eq("id", id).eq("organization_id", session.organization.id).select("id");
-  if (error) {
-    console.error("[fuel-transactions] station short name:", error.message);
-    return { ok: false, error: "error" };
-  }
-  if (!data?.length) {
-    await trackAction(session, "setFuelStationShortName", errorResult("notFound"));
-    return { ok: false, error: "notFound" };
-  }
-  await trackAction(session, "setFuelStationShortName", "ok");
-  revalidatePath("/fuel", "layout");
-  return { ok: true };
 }
 
 export async function overrideVehicle(

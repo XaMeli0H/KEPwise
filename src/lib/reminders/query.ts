@@ -4,6 +4,7 @@
 // signals from modules they can access.
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { applicableItems } from "@/lib/personnel/onboarding-config";
 import { readAll } from "@/lib/supabase/paged";
 import { dueFor, itemAppliesTo } from "@/lib/workshop/service-plan";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
@@ -1104,14 +1105,19 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // «оформить человека» и «поменять масло» — разговоры к разным людям и с
   // разной ценой промедления.
   const newcomers = staff;
-  // Пункты положены каждому, ответственных и сроков нет (12.09): напоминание —
-  // одно на новичка, «не закрыто N», уходит владельцу компании.
+  // Ответственных и сроков нет (12.09): напоминание — одно на новичка,
+  // «не закрыто N», уходит владельцу компании. Пункт с ограничением по
+  // должностям (21.09) считается только людям этих должностей — как в карточке.
   const { data: obItems } = await supabase
     .from("onboarding_items")
-    .select("key")
+    .select("key, roles")
     .eq("organization_id", orgId)
     .eq("is_active", true);
-  const itemKeys = (obItems ?? []).map((i) => i.key as string);
+  const obDefs = (obItems ?? []).map((i) => ({
+    key: i.key as string,
+    active: true,
+    roles: (i.roles as string[] | null) ?? [],
+  }));
 
   for (const e of newcomers ?? []) {
     const id = e.id as string;
@@ -1132,7 +1138,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     if (until && until < today) continue;
 
     const state = (e.onboarding as Record<string, unknown>) ?? {};
-    const open = itemKeys.filter((key) => !state[key]).length;
+    const open = applicableItems(obDefs, (e.job_role as string | null) ?? null).filter((d) => !state[d.key]).length;
     if (!open) continue;
     out.push({
       key: `onboarding-open-${id}`,

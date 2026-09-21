@@ -144,7 +144,7 @@ export default async function FinesByDriverPage({
       <div className="space-y-2">
         <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "rptPeriod")}>
           {(Object.keys(PERIOD_KEY) as FinePeriodPreset[]).map((preset) => (
-            <Link
+            <Link replace
               key={preset}
               href={href(preset)}
               scroll={false}
@@ -202,6 +202,7 @@ export default async function FinesByDriverPage({
         <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground shadow-sm">
           {t(locale, "fineByDriverEmpty")}{" "}
           <Link
+            replace
             href={href(period.preset === "months12" ? "year" : "months12")}
             className="font-medium text-accent underline"
           >

@@ -73,13 +73,13 @@ export default async function TourenplanungPage({
 
       {/* Неделя: стрелки, подпись, «Сегодня». */}
       <div className="flex items-center gap-2">
-        <Link href={href({ week: addDays(week, -7) })} aria-label="‹" className="flex size-9 items-center justify-center rounded-full bg-card shadow-sm">‹</Link>
+        <Link replace href={href({ week: addDays(week, -7) })} aria-label="‹" className="flex size-9 items-center justify-center rounded-full bg-card shadow-sm">‹</Link>
         <p className="min-w-0 flex-1 truncate text-sm font-medium">
           {tFormat(locale, "tpWeekLabel", { n: kw, from: dayNum(days[0], locale), to: dayNum(days[days.length - 1], locale) })}
         </p>
-        <Link href={href({ week: addDays(week, 7) })} aria-label="›" className="flex size-9 items-center justify-center rounded-full bg-card shadow-sm">›</Link>
+        <Link replace href={href({ week: addDays(week, 7) })} aria-label="›" className="flex size-9 items-center justify-center rounded-full bg-card shadow-sm">›</Link>
         {!isCurrentWeek && (
-          <Link href={href({ week: defaultWeek(today, vacationWeek), view: "day", date: today })} className="rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm">
+          <Link replace href={href({ week: defaultWeek(today, vacationWeek), view: "day", date: today })} className="rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm">
             {t(locale, "tpToday")}
           </Link>
         )}
@@ -89,6 +89,7 @@ export default async function TourenplanungPage({
       <div className="flex rounded-full bg-card p-1 shadow-sm">
         {VIEWS.map((v) => (
           <Link
+            replace
             key={v}
             href={href({ view: v })}
             className={`flex-1 rounded-full py-1.5 text-center text-xs font-medium ${v === view ? "bg-accent text-accent-foreground" : "text-muted-foreground"}`}
@@ -103,6 +104,7 @@ export default async function TourenplanungPage({
         <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
           {board.counters.map((c) => (
             <Link
+              replace
               key={c.date}
               href={href({ view: "day", date: c.date })}
               className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium ${

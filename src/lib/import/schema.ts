@@ -140,7 +140,6 @@ export type EmployeeCandidate = Dup & {
 
 export type FuelCardCandidate = Dup & {
   card_number?: string;
-  label?: string; // метка «KURIER N», уникальна среди неархивных карт (151)
   provider?: string;
   fuel_type?: "diesel" | "petrol" | "electric" | "adblue";
   valid_until?: string; // YYYY-MM-DD

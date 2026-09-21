@@ -35,7 +35,6 @@ import {
   type GroupTab,
 } from "@/lib/fuel-audit/analytics-query";
 import { AnalyticsGroups } from "@/components/fuel-audit/analytics-groups";
-import { AnalyticsStations } from "@/components/fuel-audit/analytics-stations";
 import { AnalyticsTrend } from "@/components/fuel-audit/analytics-trend";
 
 const PRESETS: { preset: PeriodPreset; key: string }[] = [
@@ -122,19 +121,10 @@ export default async function FuelAnalyticsPage({
         </p>
       </div>
 
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <Link href="/fuel/transactions" className="font-medium text-accent underline">
-          {t(locale, "fuelTransactionsTitle")}
-        </Link>
-        <Link href="/fuel/audit" className="font-medium text-accent underline">
-          {t(locale, "auditTitle")}
-        </Link>
-      </div>
-
       {/* Период — обычные ссылки: работает без JS, ссылкой делятся, «назад» возвращает туда же. */}
       <div className="space-y-2">
         <div className="flex items-center gap-2">
-          <Link
+          <Link replace
             href={analyticsHref(previousPeriod(period), tab, cmp)}
             aria-label={t(locale, "fuelPeriodPrev")}
             className={arrow}
@@ -145,7 +135,7 @@ export default async function FuelAnalyticsPage({
           <p className="min-w-0 flex-1 text-center text-sm font-medium tabular-nums">
             {day(period.from)} – {day(period.to)}
           </p>
-          <Link
+          <Link replace
             href={analyticsHref(nextPeriod(period), tab, cmp)}
             aria-label={t(locale, "fuelPeriodNext")}
             className={arrow}
@@ -156,7 +146,7 @@ export default async function FuelAnalyticsPage({
         </div>
         <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "fuelFilters")}>
           {PRESETS.map(({ preset, key }) => (
-            <Link
+            <Link replace
               key={preset}
               href={analyticsHref(resolvePeriod(preset, period.from), tab, cmp)}
               scroll={false}
@@ -172,7 +162,7 @@ export default async function FuelAnalyticsPage({
       <nav className="flex flex-wrap items-center gap-1.5" aria-label={t(locale, "fuelAnalyticsCompare")}>
         <span className="text-xs text-muted-foreground">{t(locale, "fuelAnalyticsCompare")}:</span>
         {(Object.keys(COMPARE_KEY) as CompareMode[]).map((mode) => (
-          <Link
+          <Link replace
             key={mode}
             href={analyticsHref(period, tab, mode)}
             scroll={false}
@@ -233,7 +223,7 @@ export default async function FuelAnalyticsPage({
         <h2 className="text-sm font-semibold">{t(locale, "fuelAnalyticsGroupsTitle")}</h2>
         <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "fuelAnalyticsGroupsTitle")}>
           {GROUP_TABS.map((value) => (
-            <Link
+            <Link replace
               key={value}
               href={analyticsHref(period, value, cmp)}
               scroll={false}
@@ -276,24 +266,6 @@ export default async function FuelAnalyticsPage({
           empty={
             <>
               {t(locale, "fuelAnalyticsEmptyTrend")}{" "}
-              {canEdit && (
-                <Link href="/fuel/transactions/import" className="font-medium text-accent underline">
-                  {t(locale, "fuelStatementUpload")}
-                </Link>
-              )}
-            </>
-          }
-        />
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold">{t(locale, "fuelStationsTitle")}</h2>
-        <AnalyticsStations
-          stations={data.stations}
-          locale={locale}
-          empty={
-            <>
-              {t(locale, "fuelStationsEmpty")}{" "}
               {canEdit && (
                 <Link href="/fuel/transactions/import" className="font-medium text-accent underline">
                   {t(locale, "fuelStatementUpload")}

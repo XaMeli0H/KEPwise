@@ -127,6 +127,9 @@ export default async function FuelTransactionsPage({
           {/* Выгрузка — по праву чтения, поэтому вне ветки canEdit: право «Отчёты» и
               «Топливо: просмотр» дают файл, но не запись. Адрес несёт ТОТ период, что
               открыт на экране — иначе человек скачает не то, что видит. */}
+          {/* «Загруженные выписки» живёт здесь: строку-ссылку под шапкой убрали
+              21.09 (решение владельца — портит вид, ей не пользуются), а других
+              входов на этот экран нет, и без него не откатить загрузку. */}
           <SectionMenu
             items={[
               {
@@ -134,6 +137,7 @@ export default async function FuelTransactionsPage({
                 href: transactionsHref(period, "all", "/api/fuel/transactions/export"),
                 icon: "chart",
               },
+              { label: t(locale, "fuelStatementsTitle"), href: "/fuel/transactions/statements", icon: "list" },
             ]}
           />
         </div>
@@ -142,15 +146,6 @@ export default async function FuelTransactionsPage({
       {/* Цены и журнал выписок — рядом с заправками, а не только по адресу: «почему нетто
           пустое» и «откуда эти строки» спрашивают, глядя именно на этот список. Ссылки
           хаба — своя задача. */}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <Link href="/fuel/prices" className="font-medium text-accent underline">
-          {t(locale, "fuelPricesTitle")}
-        </Link>
-        <Link href="/fuel/transactions/statements" className="font-medium text-accent underline">
-          {t(locale, "fuelStatementsTitle")}
-        </Link>
-      </div>
-
       <PeriodPicker period={period} filter={filter} tz={tz} query={query} />
 
       {rows.length === 0 ? (
@@ -201,6 +196,7 @@ export default async function FuelTransactionsPage({
               )}
               {totals.unresolved > 0 && (
                 <Link
+                  replace
                   href={transactionsHref(period, "unresolved")}
                   className="rounded-full bg-warning/15 px-2.5 py-1 text-xs font-medium tabular-nums text-warning"
                 >
@@ -221,14 +217,10 @@ export default async function FuelTransactionsPage({
             </p>
           )}
 
-          <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-border pt-3">
+          <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-border pt-3">
             <div>
               <dt className="text-xs text-muted-foreground">{t(locale, "fuelTotalCount")}</dt>
               <dd className="text-sm font-medium tabular-nums">{totals.count}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">{t(locale, "fuelTotalStations")}</dt>
-              <dd className="text-sm font-medium tabular-nums">{totals.stations}</dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">{t(locale, "fuelTotalGrossPump")}</dt>
@@ -352,7 +344,7 @@ export default async function FuelTransactionsPage({
                 })}
               </span>
               {" · "}
-              <Link href={transactionsHref(period, filter)} className="font-medium text-accent underline">
+              <Link replace href={transactionsHref(period, filter)} className="font-medium text-accent underline">
                 {t(locale, "fuelSearchClear")}
               </Link>
             </p>
@@ -365,7 +357,7 @@ export default async function FuelTransactionsPage({
           {chips.length > 1 && (
             <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "fuelFilters")}>
               {chips.map((c) => (
-                <Link
+                <Link replace
                   key={c.value}
                   href={transactionsHref(period, c.value, "/fuel/transactions", query)}
                   scroll={false}

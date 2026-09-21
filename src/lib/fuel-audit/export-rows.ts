@@ -34,7 +34,7 @@ function personName(r: TransactionListRow, l: ExportLabels): string {
 export function transactionSheet(rows: TransactionListRow[], l: ExportLabels): Sheet {
   return {
     headers: [
-      l.t("fuelExportColDateTime"), l.t("fcNumber"), l.t("fcLabel"), l.t("driver"), l.t("vehicle"),
+      l.t("fuelExportColDateTime"), l.t("fcNumber"), l.t("driver"), l.t("vehicle"),
       l.t("fuelStation"), l.t("fuelPriceProduct"), l.t("fuelExportColQuantity"), l.t("fuelExportColUnit"),
       l.t("fuelTotalGrossPump"), l.t("fuelExportColNetPrice"), l.t("fuelTotalNet"), l.t("fuelExportColStatus"),
       l.t("fuelExportColVoided"),
@@ -44,7 +44,6 @@ export function transactionSheet(rows: TransactionListRow[], l: ExportLabels): S
       return [
         l.formatDateTime(r.occurred_at),
         r.card_number_raw,
-        r.card_label_raw,
         personName(r, l),
         r.vehicle ? `${r.vehicle.fleet_number} · ${r.vehicle.plate_number}` : "",
         // Короткое имя станции — то же, что во всех списках; длинная строка из файла

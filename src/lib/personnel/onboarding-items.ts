@@ -4,6 +4,7 @@
 // подпись берут из словаря по ключу. Пункты, заведённые компанией, хранят свой
 // текст — переводить его нам нечем, и подменять на ключ нельзя: человек не
 // найдёт в списке строку, которую сам же написал.
+import type { JobRole } from "@/types/database";
 import type { OnboardingItemDef } from "./onboarding-config";
 
 /**
@@ -34,6 +35,8 @@ export interface OnboardingItemRow extends OnboardingItemDef {
   title: string;
   sortOrder: number;
   isDefault: boolean;
+  /** Должности, которым положен пункт; пусто — всем (21.09). */
+  roles: JobRole[];
   /** Колонка чек-листа: `field` — «Административные» (Ausweis, сканер, тур; переименована 13.09), `office` — «Операционные». */
   group: OnboardingGroup;
 }

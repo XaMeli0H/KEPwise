@@ -94,7 +94,7 @@ export default async function StatsPeoplePage({
         <div className="flex flex-wrap items-center gap-2">
           <p className={section}>{t(locale, "statsAccounts")}</p>
           {[7, 30].map((d) => (
-            <Link key={d} href={`/platform/stats?days=${d}&day=${day}`} className={`min-h-8 rounded-full px-3 py-1 text-xs ${days === d ? "bg-accent text-accent-foreground" : "border border-border"}`}>
+            <Link replace key={d} href={`/platform/stats?days=${d}&day=${day}`} className={`min-h-8 rounded-full px-3 py-1 text-xs ${days === d ? "bg-accent text-accent-foreground" : "border border-border"}`}>
               {t(locale, d === 7 ? "statsPeriod7" : "statsPeriod30")}
             </Link>
           ))}

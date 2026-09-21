@@ -182,6 +182,9 @@ export default async function BriefingsPage() {
   const nameOf = new Map(names.data.map((e) => [e.id, e.full_name]));
 
   const { never, overdue, dueSoon, uncoveredRoles } = coverage.gaps;
+  // Один человек может дать пробел сразу в нескольких обязательных темах — считаем
+  // людей, а не строк, иначе цифра на свёрнутом заголовке разойдётся с долгами выше.
+  const gapCount = new Set([...never, ...overdue, ...dueSoon]).size;
   const map = coverageMap(coverage.employees, coverage.rows, today);
   const groups = COVERAGE_BUCKET_ORDER.map(
     (bucket) => [bucket, map.rows.filter((r) => r.bucket === bucket)] as const,
@@ -235,11 +238,17 @@ export default async function BriefingsPage() {
 
       {/* Карта покрытия: строки — работающие сотрудники по группам должностей,
           колонки — четыре обязательные темы. На телефоне таблица из пяти колонок
-          нечитаема, поэтому там те же данные идут карточками. */}
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          {t(locale, "briefingCoverageTitle")}
-        </p>
+          нечитаема, поэтому там те же данные идут карточками. Свёрнута по умолчанию
+          (решение владельца 21.09): с порога пугает размером, а долги — уже выше,
+          в отдельном блоке. Свёрнутый заголовок всё равно называет число людей с
+          пробелом, чтобы «свёрнуто» не значило «неизвестно». */}
+      <details className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <span>{t(locale, "briefingCoverageTitle")}</span>
+          <span className="normal-case tabular-nums text-muted-foreground">
+            {tFormat(locale, "briefingCoverageGapsCount", { n: gapCount })}
+          </span>
+        </summary>
 
         {map.rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t(locale, "briefingCoverageEmpty")}</p>
@@ -326,7 +335,7 @@ export default async function BriefingsPage() {
             </div>
           </>
         )}
-      </section>
+      </details>
 
       {/* Два действия и тихая третья ссылка — ровно то, что человек может
           сделать дальше. Приём на работу начинается в карточке человека (там

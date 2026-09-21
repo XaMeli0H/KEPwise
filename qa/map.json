@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-20T21:53:45.535Z",
+  "generatedAt": "2026-09-21T20:36:10.685Z",
   "routes": [
     {
       "route": "/cards",
@@ -3057,6 +3057,18 @@
       "helper": false
     },
     {
+      "name": "setOnboardingItemRoles",
+      "file": "onboarding.ts",
+      "tables": [
+        "onboarding_items"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
       "name": "setOrgAiLimit",
       "file": "platform.ts",
       "tables": [
@@ -3278,18 +3290,6 @@
         "update"
       ],
       "guard": "requireSickLeaveAccess",
-      "helper": false
-    },
-    {
-      "name": "setStationShortName",
-      "file": "fuel-transactions.ts",
-      "tables": [
-        "fuel_stations"
-      ],
-      "ops": [
-        "update"
-      ],
-      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -4787,10 +4787,6 @@
       "tested": true
     },
     {
-      "file": "src/lib/fuel-audit/by-station.ts",
-      "tested": true
-    },
-    {
       "file": "src/lib/fuel-audit/consumption.ts",
       "tested": true
     },
@@ -4851,6 +4847,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/fuel-audit/money.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fuel-audit/normalize.ts",
       "tested": true
     },
@@ -4868,6 +4868,26 @@
     },
     {
       "file": "src/lib/fuel-audit/prices.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/providers/__fixtures__/path.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/providers/hoyer-invoice-doc.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/providers/hoyer-invoice-text.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/providers/hoyer-invoice-verify.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/providers/hoyer-invoice.ts",
       "tested": true
     },
     {
@@ -5819,6 +5839,7 @@
       "src/lib/fuel-audit/export-request.ts",
       "src/lib/fuel-audit/groups-export-server.ts",
       "src/lib/fuel-audit/odometer-query.ts",
+      "src/lib/fuel-audit/providers/__fixtures__/path.ts",
       "src/lib/fuel-audit/providers/index.ts",
       "src/lib/fuel-audit/query.ts",
       "src/lib/fuel-audit/recompute-server.ts",

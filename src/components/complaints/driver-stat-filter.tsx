@@ -26,7 +26,7 @@ export function DriverStatFilter({
         params.set("tab", "stats");
         if (period) params.set("period", period);
         if (d) params.set("driver", d);
-        router.push(`/complaints?${params.toString()}`, { scroll: false });
+        router.replace(`/complaints?${params.toString()}`, { scroll: false });
       }}
       className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm"
     >

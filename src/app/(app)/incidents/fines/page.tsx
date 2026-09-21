@@ -261,7 +261,7 @@ export default async function FinesPage({
               {t(locale, "fineFilterDriver")}: {nameOf.get(driverId) ?? "—"}
             </span>
           )}
-          <Link href="/incidents/fines" className="hover:underline">
+          <Link replace href="/incidents/fines" className="hover:underline">
             {t(locale, "fineFilterClear")}
           </Link>
         </p>
@@ -287,7 +287,7 @@ export default async function FinesPage({
         {chips.map((c) => {
           const isActive = stateFilter === c.key;
           return (
-            <Link
+            <Link replace
               key={c.key ?? "all"}
               href={hrefWith(isActive ? null : c.key)}
               aria-pressed={isActive}

@@ -133,7 +133,6 @@ export default async function FuelTransactionCardPage({
         <dl className="space-y-1.5 text-sm">
           <Pair label={t(locale, "fcNumber")}>
             <span className="tabular-nums">{tx.card_number_raw}</span>
-            {tx.card_label_raw && <span className="text-muted-foreground"> · {tx.card_label_raw}</span>}
           </Pair>
           <Pair label={t(locale, "driver")}>{tx.employee?.full_name ?? "—"}</Pair>
           <Pair label={t(locale, "vehicle")}>

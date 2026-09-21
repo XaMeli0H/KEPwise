@@ -111,7 +111,7 @@ export default async function InspectionPage({
         {chips.map((c) => {
           const isActive = stateFilter === c.key;
           return (
-            <Link
+            <Link replace
               key={c.key ?? "all"}
               href={hrefWith({ state: isActive ? null : c.key })}
               aria-pressed={isActive}
@@ -126,7 +126,7 @@ export default async function InspectionPage({
         })}
       </div>
 
-      <Link
+      <Link replace
         href={hrefWith({ sort: worstFirst ? null : "worst" })}
         aria-pressed={worstFirst}
         className={`inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium shadow-sm ${

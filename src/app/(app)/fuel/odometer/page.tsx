@@ -10,7 +10,6 @@
 //
 // Месяц живёт в адресе (`?m=2026-08`): ссылка на обход конкретного месяца делится и
 // открывается повторно, а возврат браузером ведёт туда же.
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
@@ -51,15 +50,6 @@ export default async function FuelOdometerPage({
       </div>
 
       {/* Экран не должен быть доступен только по адресу: рядом лежат заправки и цены. */}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <Link href="/fuel/transactions" className="font-medium text-accent underline">
-          {t(locale, "fuelTransactionsTitle")}
-        </Link>
-        <Link href="/fuel/prices" className="font-medium text-accent underline">
-          {t(locale, "fuelPricesTitle")}
-        </Link>
-      </div>
-
       <OdometerRound
         // key по месяцу: при переходе на соседний месяц форма монтируется заново и не
         // держит показания, набранные для прошлого — иначе они ушли бы в чужой обход.

@@ -81,7 +81,6 @@ const CLEARS: Record<TemplateSheetKey, Record<string, ClearValue>> = {
     postal_code: null,
   },
   cards: {
-    label: "",
     valid_until: null,
     consumption_norm: null,
     monthly_limit_liters: null,

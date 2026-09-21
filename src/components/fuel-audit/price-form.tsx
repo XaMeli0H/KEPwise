@@ -285,6 +285,7 @@ export function PriceForm({
       <div className="flex flex-wrap gap-2">
         {price && (
           <Link
+            replace
             href={basePath}
             className="inline-flex min-h-11 shrink-0 items-center rounded-xl bg-muted px-4 text-sm font-medium"
           >

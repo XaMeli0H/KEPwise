@@ -66,7 +66,6 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   saveFuelPrice: "actSaveFuelPrice",
   deleteFuelPrice: "actDeleteFuelPrice",
   saveFuelInvoice: "actSaveFuelInvoice",
-  setFuelStationShortName: "actSetFuelStationShortName",
   overrideFuelVehicle: "actOverrideFuelVehicle",
   voidFuelTransaction: "actVoidFuelTransaction",
   // Штрафы (162). Сторож двусторонний — подпись без вызова он тоже не пропустит,

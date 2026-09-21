@@ -22,7 +22,7 @@ export function ModelFilter({
       value={value}
       onChange={(e) => {
         const v = e.target.value;
-        router.push(
+        router.replace(
           v ? `/workshop/stock?model=${encodeURIComponent(v)}` : "/workshop/stock",
           { scroll: false },
         );

@@ -114,6 +114,7 @@ export default async function WorkshopStockPage({
       {archivedItems.length > 0 && (
         <p className="text-center">
           <Link
+            replace
             href={showArchived ? "/workshop/stock" : "/workshop/stock?archived=1"}
             className="text-xs text-muted-foreground underline"
           >

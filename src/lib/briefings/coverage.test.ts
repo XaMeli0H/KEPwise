@@ -116,6 +116,8 @@ describe("coverageMap", () => {
 
   it("должности сведены в три группы: водители, мастерская, офис", () => {
     expect(bucketOf("driver")).toBe("driver");
+    expect(bucketOf("foreman")).toBe("driver");
+    expect(bucketOf("transport_manager")).toBe("office");
     expect(bucketOf("mechanic")).toBe("workshop");
     expect(bucketOf("warehouse")).toBe("workshop");
     expect(bucketOf("dispatcher")).toBe("office");

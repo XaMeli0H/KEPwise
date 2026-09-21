@@ -32,6 +32,8 @@ function tpl(over: Partial<BriefingTemplate>): BriefingTemplate {
 describe("variantForJobRole", () => {
   it("водитель, мастерская и офис учатся по-разному", () => {
     expect(variantForJobRole("driver")).toBe("driver");
+    expect(variantForJobRole("foreman")).toBe("driver");
+    expect(variantForJobRole("transport_manager")).toBe("office");
     expect(variantForJobRole("mechanic")).toBe("workshop");
     expect(variantForJobRole("warehouse")).toBe("workshop");
     expect(variantForJobRole("dispatcher")).toBe("office");

@@ -6,7 +6,9 @@
 // ответственным и сроком) отвечали на вопросы, которых компания не задаёт.
 // Решение пользователя 12.09: «просто конфигуратор чек-листов, без прочих
 // усложнений». Осталось ровно то, что делают с бумажным листом: вписать
-// пункт, вычеркнуть, переставить, перенести в другую колонку.
+// пункт, вычеркнуть, переставить, перенести в другую колонку. 21.09 вернулись
+// должности: у пункта можно отметить, кому он положен (пусто — всем), и
+// бухгалтер не видит в карточке сканер и тур.
 //
 // Строка пункта — одна строка; действия спрятаны за «⋯» и раскрываются только
 // для того пункта, который правят.
@@ -26,6 +28,8 @@ import {
   type OnboardingGroup,
   type OnboardingItemRow,
 } from "@/lib/personnel/onboarding-items";
+import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
+import type { JobRole } from "@/types/database";
 import {
   addOnboardingItem,
   countOnboardingItemUsage,
@@ -34,6 +38,7 @@ import {
   renameOnboardingItem,
   reorderOnboardingItem,
   restoreDefaultOnboardingItems,
+  setOnboardingItemRoles,
 } from "@/lib/actions/onboarding";
 
 export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
@@ -43,6 +48,8 @@ export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
   const [error, setError] = useState<string | null>(null);
   const [menuId, setMenuId] = useState<string | null>(null);
   const [renameId, setRenameId] = useState<string | null>(null);
+  // Пункт, у которого сейчас открыт выбор должностей.
+  const [rolesId, setRolesId] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState<Record<OnboardingGroup, string>>({ field: "", office: "" });
   // Подсчёт «в скольких карточках отмечен пункт» идёт к серверу и занимает
   // заметное время. Без индикации человек жмёт «Удалить» второй раз.
@@ -87,6 +94,13 @@ export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
       await addOnboardingItem({ title, group });
       setNewTitle((prev) => ({ ...prev, [group]: "" }));
     });
+  };
+
+  const toggleRole = (item: OnboardingItemRow, role: JobRole) => {
+    const next = item.roles.includes(role)
+      ? item.roles.filter((r) => r !== role)
+      : [...item.roles, role];
+    run(() => setOnboardingItemRoles({ id: item.id, roles: next }));
   };
 
   const menuItem = (
@@ -154,7 +168,16 @@ export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
                           }}
                         />
                       ) : (
-                        <p className="min-w-0 flex-1 truncate text-sm">{onboardingItemLabel(item, t)}</p>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm">{onboardingItemLabel(item, t)}</p>
+                          {/* Ограничение по должностям видно в строке, без раскрытия:
+                              иначе «почему у бухгалтера нет сканера» ищут по всем меню. */}
+                          {item.roles.length > 0 && (
+                            <p className="truncate text-[11px] text-muted-foreground">
+                              {item.roles.map((r) => t(JOB_ROLE_KEY[r])).join(" · ")}
+                            </p>
+                          )}
+                        </div>
                       )}
 
                       <button
@@ -175,10 +198,51 @@ export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
                     {/* Меню раскрывается ВНУТРИ строки, а не всплывает над ней:
                         стеклянный фон карточек (backdrop-filter) в Chromium режет
                         всё, что вылезает за их границы. */}
+                    {rolesId === item.id && (
+                      <div className="mb-2 rounded-xl border border-border p-2">
+                        <p className="mb-1.5 text-[11px] text-muted-foreground">
+                          {item.roles.length === 0 ? t("onboardingRolesHint") : t("onboardingItemRoles")}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {JOB_ROLE_ORDER.map((role) => {
+                            const on = item.roles.includes(role);
+                            return (
+                              <button
+                                key={role}
+                                type="button"
+                                disabled={pending}
+                                aria-pressed={on}
+                                onClick={() => toggleRole(item, role)}
+                                className={`min-h-8 rounded-full border px-2.5 text-xs font-medium disabled:opacity-50 ${
+                                  on ? "border-primary bg-primary/12 text-primary" : "border-border text-muted-foreground hover:bg-muted"
+                                }`}
+                              >
+                                {t(JOB_ROLE_KEY[role])}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {item.roles.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={pending}
+                            className="mt-2 text-xs font-medium text-primary disabled:opacity-50"
+                            onClick={() => run(() => setOnboardingItemRoles({ id: item.id, roles: [] }))}
+                          >
+                            {t("onboardingRolesAll")}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     {menuId === item.id && (
                       <div role="menu" className="mb-1 rounded-xl border border-border p-1">
                         {menuItem(t("onboardingItemRename"), "pencil", () => {
                           setRenameId(item.id);
+                          setMenuId(null);
+                        })}
+                        {menuItem(t("onboardingItemRoles"), "users", () => {
+                          setRolesId((id) => (id === item.id ? null : item.id));
                           setMenuId(null);
                         })}
                         {menuItem(t("moveUp"), "chevron", () => {

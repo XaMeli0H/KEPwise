@@ -8,6 +8,12 @@
 // правому краю, их X плавает на несколько единиц в зависимости от количества
 // цифр, а в строке переноса стоит левее. Поэтому ячейка относится к той
 // колонке, чей центр к ней ближе, в пределах допуска.
+//
+// Разбор НИЧЕГО НЕ ТЕРЯЕТ МОЛЧА. Строка, которую мы узнали по признаку
+// (дата, «Zw.-Summe», «Übertrag», код товарной группы), но не смогли прочитать
+// числами, уезжает в `unreadable` — шлагбаум превратит её в расхождение с
+// именем строки. Иначе отказ звучит «итог карты не сходится» вместо «вот эта
+// строка не прочиталась», и человек ищет ошибку не там.
 import { parseDe } from "../money";
 import type { TextPage } from "./hoyer-invoice-text";
 
@@ -33,26 +39,42 @@ export type InvoiceBlock = {
 };
 export type InvoiceCarry = { page: number; net: bigint; gross: bigint };
 export type InvoiceGroup = { code: string; nameRaw: string; liters: bigint; net: bigint; gross: bigint };
+/** Строка узнана по признаку, но не прочитана числами. Это расхождение, не мусор. */
+export type InvoiceUnreadableKind = "row" | "subtotal" | "carry" | "group";
+export type InvoiceUnreadable = { page: number; kind: InvoiceUnreadableKind; where: string; raw: string };
 export type InvoiceDoc = {
   invoiceNo: string; partnerNo: string; invoiceDate: string;
   docPeriodFrom: string; docPeriodTo: string;
   blocks: InvoiceBlock[]; carries: InvoiceCarry[]; groups: InvoiceGroup[];
+  unreadable: InvoiceUnreadable[];
   totals: { net: bigint | null; vat: bigint | null; gross: bigint | null };
   pages: number;
 };
 
-/** Шапка не та — читать нечем. Перечень колонок уходит человеку в отказ. */
+/**
+ * Шапка не та — читать нечем. Перечень колонок уходит человеку в отказ.
+ *
+ * Поля объявлены явно, а не через `constructor(public readonly …)`: Node в
+ * режиме снятия типов такой синтаксис отклоняет (ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX),
+ * а скрипт сверки счёта запускается простым `node` без сборки.
+ */
 export class InvoiceLayoutError extends Error {
-  constructor(public readonly expected: string[], public readonly got: string[]) {
+  readonly expected: string[];
+  readonly got: string[];
+  constructor(expected: string[], got: string[]) {
     super("invoice_layout");
     this.name = "InvoiceLayoutError";
+    this.expected = expected;
+    this.got = got;
   }
 }
 /** Storno и Gutschrift: отрицательных строк модель не держит (см. спек). */
 export class CreditNoteError extends Error {
-  constructor(public readonly kindRaw: string) {
+  readonly kindRaw: string;
+  constructor(kindRaw: string) {
     super("credit_note");
     this.name = "CreditNoteError";
+    this.kindRaw = kindRaw;
   }
 }
 
@@ -65,6 +87,14 @@ const HEADER_TO_COLUMN: Record<string, Column> = {
   Menge: "menge", "EP-netto": "epnet", "EP-brutto": "epgross",
   Mwst: "vat", Netto: "net", Brutto: "gross",
 };
+
+/**
+ * Высота шапки первой страницы, в которой ищем слово «Storno»/«Gutschrift».
+ * Это область названия документа и реквизитов счёта — до таблицы. По всему
+ * файлу искать нельзя: в подвале настоящего счёта условия оплаты упоминают
+ * Gutschriften, и правильный счёт отклонялся бы как корректировочный.
+ */
+const CREDIT_HEAD_HEIGHT = 150;
 
 /** «03.09.26» → «2026-09-03». Век у Hoyer двузначный, всегда 20xx. */
 function dateOf(raw: string): string | null {
@@ -100,7 +130,15 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
   const flat = pages.flatMap((p) => p.rows.flatMap((r) => r.cells.map((c) => c.s)));
   const head = flat.join(" ");
 
-  const credit = /\b(Stornorechnung|Storno|Gutschrift|Korrekturrechnung)\b/i.exec(head);
+  // Только шапка первой страницы: см. CREDIT_HEAD_HEIGHT. Строки страницы
+  // отсортированы сверху вниз, поэтому rows[0] — самая верхняя.
+  const firstPage = pages[0];
+  const topY = firstPage?.rows[0]?.y ?? 0;
+  const titleArea = (firstPage?.rows ?? [])
+    .filter((r) => r.y >= topY - CREDIT_HEAD_HEIGHT)
+    .flatMap((r) => r.cells.map((c) => c.s))
+    .join(" ");
+  const credit = /\b(Stornorechnung|Storno|Gutschrift|Korrekturrechnung)\b/i.exec(titleArea);
   if (credit) throw new CreditNoteError(credit[1]);
 
   const invoiceNo = /Rechnungs-Nr\.\s*(\S+)/.exec(head)?.[1] ?? "";
@@ -132,21 +170,63 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
   const blocks: InvoiceBlock[] = [];
   const carries: InvoiceCarry[] = [];
   const groups: InvoiceGroup[] = [];
+  const unreadable: InvoiceUnreadable[] = [];
   const totals: InvoiceDoc["totals"] = { net: null, vat: null, gross: null };
   let block: InvoiceBlock | null = null;
   let inGroups = false;
 
   for (const page of pages) {
+    // Раздел товарных групп живёт на своей странице: на границе закрываем его,
+    // чтобы цифровая строка подвала следующей страницы не стала «группой».
+    inGroups = false;
+
     for (const row of page.rows) {
       const lead = row.cells[0]?.s ?? "";
       const cols = assign(row.cells, anchors);
       const one = (c: Column) => cols.get(c)?.[0] ?? "";
+      const raw = row.cells.map((c) => c.s).join(" ");
+      /** Первое читаемое число строки — запасной путь, когда колонка не опознана. */
+      const firstNumber = (): bigint | null => {
+        for (const cell of row.cells) {
+          const v = parseDe(cell.s);
+          if (v !== null) return v;
+        }
+        return null;
+      };
 
       if (/^Warengruppensummen$/i.test(lead.replace(/\s+/g, ""))) { inGroups = true; continue; }
 
+      // ── Раздел товарных групп ───────────────────────────────────────────────
+      // Кончается ДЕТЕРМИНИРОВАННО: на границе страницы (выше) и на первой
+      // строке, которая не шапка раздела и не строка группы. Без этого любая
+      // цифровая строка подвала (номер клиента, номер страницы) с четырьмя
+      // числами становилась поддельной товарной группой.
+      if (inGroups) {
+        if (/^Warengruppe/i.test(lead)) continue; // шапка раздела
+        if (/^\d+$/.test(lead)) {
+          const nameRaw = row.cells[1]?.s ?? "";
+          const looksLikeGroup = nameRaw !== "" && parseDe(nameRaw) === null;
+          if (looksLikeGroup) {
+            const nums = row.cells.map((c) => parseDe(c.s)).filter((v): v is bigint => v !== null);
+            // Первое число — код группы, дальше литры, нетто, брутто.
+            if (nums.length >= 4) groups.push({ code: lead, nameRaw, liters: nums[1], net: nums[2], gross: nums[3] });
+            else unreadable.push({ page: page.page, kind: "group", where: `Warengruppe ${lead} ${nameRaw}`.trim(), raw });
+            continue;
+          }
+        }
+        inGroups = false; // раздел закрыт, строка разбирается обычными правилами
+      }
+
       const cardStart = /^Karte:\s*(\S+)/.exec(lead);
       if (cardStart) {
-        block = { page: page.page, card: cardStart[1], rows: [], fees: [], subtotals: [], cardTotal: null };
+        const card = cardStart[1];
+        const last = blocks[blocks.length - 1];
+        // Hoyer ПЕРЕПЕЧАТЫВАЕТ «Karte: …» после разрыва страницы. Это тот же
+        // блок: подытоги и «Summe Karte» напечатаны один раз, в конце. Новый
+        // блок начинаем, только если предыдущий уже закрыт своей «Summe» —
+        // иначе половина строк осталась бы без подытога (уровни 2 и 3).
+        if (last && last.card === card && last.cardTotal === null) { block = last; continue; }
+        block = { page: page.page, card, rows: [], fees: [], subtotals: [], cardTotal: null };
         blocks.push(block);
         continue;
       }
@@ -158,7 +238,20 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
         const net = parseDe(one("net"));
         const gross = parseDe(one("gross"));
         const vatRate = parseDe(one("vat"));
-        if (net === null || gross === null || vatRate === null) continue;
+        if (net === null || gross === null || vatRate === null) {
+          // Дата прочиталась, деньги — нет. Раньше строка исчезала, и отказ
+          // говорил «итог карты не сходится»; теперь называет саму строку.
+          // Голая дата без чисел — это не заправка (подвал, дата поставки),
+          // её пропускаем молча.
+          const hasNumbers = row.cells.slice(1).some((c) => parseDe(c.s) !== null);
+          if (hasNumbers) {
+            unreadable.push({
+              page: page.page, kind: "row",
+              where: `${block.card} · ${asDate} ${one("time")}`.trim(), raw,
+            });
+          }
+          continue;
+        }
         if (liters === null || netPrice === null) {
           // Сбор (Servicegebühr, Kartengebühr, Maut): без литров и без цены.
           block.fees.push({ page: page.page, card: block.card, labelRaw: one("station") || one("product"), net, gross, vatRate });
@@ -178,6 +271,9 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
         const gross = parseDe(one("gross"));
         if (liters !== null && net !== null && gross !== null) {
           block.subtotals.push({ productRaw: one("product"), liters, net, gross });
+        } else {
+          // Потерянный подытог забирает с собой и проверку, которую он ведёт.
+          unreadable.push({ page: page.page, kind: "subtotal", where: `${block.card} · ${one("product")}`.trim(), raw });
         }
         continue;
       }
@@ -194,30 +290,27 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
         const net = parseDe(one("net"));
         const gross = parseDe(one("gross"));
         if (net !== null && gross !== null) carries.push({ page: page.page, net, gross });
+        else unreadable.push({ page: page.page, kind: "carry", where: `стр. ${page.page}`, raw });
         continue;
       }
 
+      // Итоги документа берём ПО КАЛИБРОВАННОЙ КОЛОНКЕ, а не по номеру ячейки:
+      // второй текстовой ячейки в строке («netto», «EUR») достаточно, чтобы
+      // cells[1] перестал быть числом и правильный счёт был отклонён.
       if (/^Warenwert/.test(lead)) {
-        totals.net = parseDe(row.cells[1]?.s ?? "");
+        totals.net = parseDe(one("net")) ?? firstNumber();
         continue;
       }
       if (/^Umsatzsteuer/.test(lead)) {
         const nums = row.cells.map((c) => parseDe(c.s)).filter((v): v is bigint => v !== null);
-        totals.vat = nums.length ? nums[nums.length - 1] : null;
+        // Счёт со смешанными ставками печатает ПО СТРОКЕ НА СТАВКУ — складываем,
+        // а не перезаписываем: иначе в итоге остаётся налог последней ставки.
+        if (nums.length) totals.vat = (totals.vat ?? 0n) + nums[nums.length - 1];
         continue;
       }
       if (/^Rechnungsbetrag/.test(lead)) {
-        totals.gross = parseDe(row.cells[1]?.s ?? "");
+        totals.gross = parseDe(one("gross")) ?? firstNumber();
         continue;
-      }
-
-      if (inGroups && /^\d+$/.test(lead)) {
-        const nums = row.cells.map((c) => parseDe(c.s)).filter((v): v is bigint => v !== null);
-        const nameRaw = row.cells[1]?.s ?? "";
-        // Первое число — код группы, дальше литры, нетто, брутто.
-        if (nums.length >= 4) {
-          groups.push({ code: lead, nameRaw, liters: nums[1], net: nums[2], gross: nums[3] });
-        }
       }
     }
   }
@@ -226,6 +319,6 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
   return {
     invoiceNo, partnerNo, invoiceDate,
     docPeriodFrom: dates[0] ?? "", docPeriodTo: dates[dates.length - 1] ?? "",
-    blocks, carries, groups, totals, pages: pages.length,
+    blocks, carries, groups, unreadable, totals, pages: pages.length,
   };
 }

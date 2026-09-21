@@ -254,7 +254,7 @@ export default async function AccidentsPage({
           <span className="rounded-full bg-muted px-2 py-0.5">
             {t(locale, "fineFilterVehicle")}: {plateOf.get(vehicleId) ?? "—"}
           </span>
-          <Link href="/incidents/accidents" className="hover:underline">
+          <Link replace href="/incidents/accidents" className="hover:underline">
             {t(locale, "fineFilterClear")}
           </Link>
         </p>
@@ -272,7 +272,7 @@ export default async function AccidentsPage({
         {chips.map((c) => {
           const isActive = stateFilter === c.key;
           return (
-            <Link
+            <Link replace
               key={c.key ?? "all"}
               href={hrefWith(isActive ? null : c.key)}
               aria-pressed={isActive}

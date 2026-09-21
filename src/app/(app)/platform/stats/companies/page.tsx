@@ -61,7 +61,7 @@ export default async function StatsCompaniesPage({
                 return (
                   <tr key={r.company_id} className={`border-t border-border ${company?.company_id === r.company_id ? "bg-muted/40" : ""}`}>
                     <td className="p-3 font-medium">
-                      <Link href={link(days, r.company_id)} className="underline-offset-2 hover:underline">{r.company_name}</Link>
+                      <Link replace href={link(days, r.company_id)} className="underline-offset-2 hover:underline">{r.company_name}</Link>
                     </td>
                     <td className="p-3 text-right tabular-nums">{r.active_users}</td>
                     <td className="p-3 text-right tabular-nums">{r7?.active_users ?? 0}</td>
@@ -83,12 +83,12 @@ export default async function StatsCompaniesPage({
         <div className="flex flex-wrap items-center gap-2">
           <p className={section}>{t(locale, "statsButtons")}</p>
           {[7, 30].map((d) => (
-            <Link key={d} href={link(d, company?.company_id ?? null)} className={chip(days === d)}>
+            <Link replace key={d} href={link(d, company?.company_id ?? null)} className={chip(days === d)}>
               {t(locale, d === 7 ? "statsPeriod7" : "statsPeriod30")}
             </Link>
           ))}
           <span className="text-muted-foreground">·</span>
-          <Link href={link(days, null)} className={chip(!company)}>{t(locale, "statsAllCompanies")}</Link>
+          <Link replace href={link(days, null)} className={chip(!company)}>{t(locale, "statsAllCompanies")}</Link>
           {company && <span className="text-xs text-muted-foreground">{company.company_name}</span>}
         </div>
         {names.length === 0 ? (
