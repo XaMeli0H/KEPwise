@@ -66,6 +66,10 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   saveFuelPrice: "actSaveFuelPrice",
   deleteFuelPrice: "actDeleteFuelPrice",
   saveFuelInvoice: "actSaveFuelInvoice",
+  // Счёт Hoyer (168) — отдельно от выписки: у владельца в статистике должно быть
+  // видно, документ загрузили или портальный экспорт.
+  importFuelInvoice: "actImportFuelInvoice",
+  deleteFuelInvoice: "actDeleteFuelInvoice",
   overrideFuelVehicle: "actOverrideFuelVehicle",
   voidFuelTransaction: "actVoidFuelTransaction",
   // Штрафы (162). Сторож двусторонний — подпись без вызова он тоже не пропустит,
