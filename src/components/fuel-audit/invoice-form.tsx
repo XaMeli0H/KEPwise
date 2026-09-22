@@ -19,10 +19,11 @@ import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
-import { saveInvoice } from "@/lib/actions/fuel-prices";
+import { clearInvoice, saveInvoice } from "@/lib/actions/fuel-prices";
 import { parseInvoiceTotal } from "@/lib/fuel-audit/validate";
 import type { InvoiceRow } from "@/lib/fuel-audit/query";
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input, Label } from "@/components/ui/input";
 
 /** Значение в поле: у немецкой локали дробь запятой, у английской точкой. */
@@ -47,6 +48,7 @@ export function InvoiceForm({
   const uid = useId();
   const [pending, run] = useGuardedSubmit();
   const [error, setError] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirm();
 
   const [net, setNet] = useState(() => decimalText(invoice?.net_total, locale));
   const [gross, setGross] = useState(() => decimalText(invoice?.gross_total, locale));
@@ -145,9 +147,43 @@ export function InvoiceForm({
           {error}
         </p>
       )}
-      <Button type="submit" loading={pending} disabled={pending} className="w-full sm:w-auto">
-        {t("save")}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" loading={pending} disabled={pending} className="w-full sm:w-auto">
+          {t("save")}
+        </Button>
+        {/* Убрать итог было НЕЧЕМ: нетто у счёта строго больше нуля, поэтому стереть
+            суммы через поле не выходило. Откат ошибочно загруженного файла оставлял
+            период в вечном красном расхождении — строк нет, а итог вычитается из
+            пустоты (прод, 22.09). Кнопка появляется, только когда итог есть. */}
+        {savedNet !== null && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={async () => {
+              if (!(await confirm(t("fuelInvoiceClearConfirm")))) return;
+              run(async () => {
+                try {
+                  const r = await clearInvoice({ provider, periodFrom, periodTo });
+                  if (!r.ok) {
+                    setError(tError(r.error));
+                    return;
+                  }
+                  setNet("");
+                  setGross("");
+                  setInvoiceNo("");
+                  router.refresh();
+                } catch (err) {
+                  setError(tError(errorCode(err)));
+                }
+              });
+            }}
+            className="min-h-11 px-1 text-sm font-medium text-danger disabled:opacity-50"
+          >
+            {t("fuelInvoiceClear")}
+          </button>
+        )}
+      </div>
+      {dialog}
     </form>
   );
 }

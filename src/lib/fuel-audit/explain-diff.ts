@@ -21,6 +21,8 @@ const CENT_PER_ROW = 0.005;
  */
 
 export type DiffCauseCode =
+  /** Строк за период нет вовсе, а итог счёта введён (22.09). */
+  | "no_rows"
   /** Разница укладывается в округление построчных сумм. */
   | "rounding"
   /** Есть заправки без договорной цены — наше нетто заведомо занижено. */
@@ -41,6 +43,7 @@ export type DiffCauseCode =
  * «fuelDiffUnpriced» вместо фразы. Здесь карту сверяет колокейт-тест.
  */
 export const DIFF_CAUSE_KEY: Record<DiffCauseCode, string> = {
+  no_rows: "fuelDiffNoRows",
   rounding: "fuelDiffRounding",
   unpriced: "fuelDiffUnpriced",
   prices: "fuelDiffPrices",
@@ -78,6 +81,13 @@ export function explainDiff(input: ExplainInput): DiffCause[] {
   if (totals.docRows > 0 && rec.netDiff === 0 && rec.grossDiff === 0) return [];
 
   const causes: DiffCause[] = [];
+
+  // Строк за период НЕТ ВОВСЕ, а итог счёта введён. Формально это «не хватает
+  // строк», но на пустом периоде такая подсказка звучит как «доберите немного»,
+  // хотя добирать нужно всё. Прод, 22.09: после отката ошибочно загруженного файла
+  // владелец увидел красный минус во весь счёт и не понял, что именно сломалось.
+  if (totals.count === 0) return [{ code: "no_rows", values: { diff: Math.abs(rec.netDiff) } }];
+
   const tolerance = CENT_PER_ROW * totals.count;
 
   // Округление проверяем первым: если разница в его пределах, всё остальное —

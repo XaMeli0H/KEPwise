@@ -65,6 +65,7 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   saveFuelPrice: "actSaveFuelPrice",
   deleteFuelPrice: "actDeleteFuelPrice",
   saveFuelInvoice: "actSaveFuelInvoice",
+  clearFuelInvoice: "actClearFuelInvoice",
   // Счёт Hoyer (168) — отдельно от выписки: у владельца в статистике должно быть
   // видно, документ загрузили или портальный экспорт.
   importFuelInvoice: "actImportFuelInvoice",

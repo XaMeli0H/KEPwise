@@ -140,3 +140,18 @@ describe("explainDiff", () => {
     expect(out.map((c) => c.code)).toEqual(["unpriced"]);
   });
 });
+
+describe("пустой период со счётом", () => {
+  it("говорит «строк нет вовсе», а не «не хватает строк»", () => {
+    // Прод, 22.09: файл откатили, итог счёта остался — карточка показывала
+    // красный минус во весь счёт и советовала «добрать строки».
+    const totals = { count: 0, netAmount: 0, grossPump: 0, unpriced: 0, voided: 0, docRows: 0 } as never;
+    const causes = explainDiff({
+      totals,
+      rec: { netDiff: -11119.84, grossDiff: -13232.61, unpricedCount: 0 },
+      invoiceGross: 13232.61,
+    });
+    expect(causes.map((c) => c.code)).toEqual(["no_rows"]);
+    expect(causes[0].values.diff).toBe(11119.84);
+  });
+});

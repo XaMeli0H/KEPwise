@@ -51,6 +51,11 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelDiffNoRows: "Für diesen Zeitraum gibt es bei uns keine einzige Betankung, die Rechnungssumme steht aber ({diff} €). Lade die Datei für den Zeitraum hoch oder entferne die Summe.",
+    fuelInvoiceClearConfirm: "Rechnungssumme für diesen Zeitraum entfernen? Die Betankungen bleiben — es geht nur um die Summe aus dem Dokument.",
+    fuelInvoiceClear: "Rechnungssumme entfernen",
+    actClearFuelInvoice: "Rechnungssumme entfernt",
+    fuelReconcileGrossDiff: "Brutto: Unterschied",
     obParenthoodProof: "Nachweis der Elterneigenschaft",
     obAccommodationDocs: "Unterkunftunterlagen",
     obBriefings: "Unterweisungen",
@@ -3204,6 +3209,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fuelDiffNoRows: "За этот период у нас нет ни одной заправки, а сумма счёта стоит ({diff} €). Загрузи файл за период или убери сумму.",
+    fuelInvoiceClearConfirm: "Убрать сумму счёта за этот период? Заправки останутся — речь только про итог из документа.",
+    fuelInvoiceClear: "Убрать сумму счёта",
+    actClearFuelInvoice: "Убрали сумму счёта",
+    fuelReconcileGrossDiff: "Брутто: разница",
     obParenthoodProof: "Подтверждение родительства (Nachweis der Elterneigenschaft)",
     obAccommodationDocs: "Документы по жилью (Unterkunftunterlagen)",
     obBriefings: "Инструктажи (Unterweisungen)",
@@ -6357,6 +6367,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fuelDiffNoRows: "Pentru această perioadă nu avem nicio alimentare, dar suma facturii este introdusă ({diff} €). Încarcă fișierul pe perioadă sau șterge suma.",
+    fuelInvoiceClearConfirm: "Ștergem suma facturii pentru această perioadă? Alimentările rămân — e vorba doar de totalul din document.",
+    fuelInvoiceClear: "Șterge suma facturii",
+    actClearFuelInvoice: "Au șters suma facturii",
+    fuelReconcileGrossDiff: "Brut: diferența",
     obParenthoodProof: "Dovada calității de părinte (Nachweis der Elterneigenschaft)",
     obAccommodationDocs: "Documente de cazare (Unterkunftunterlagen)",
     obBriefings: "Instructaje (Unterweisungen)",
@@ -9510,6 +9525,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fuelDiffNoRows: "We have no fuel-ups at all for this period, yet the invoice total is set ({diff} €). Upload the file for the period or remove the total.",
+    fuelInvoiceClearConfirm: "Remove the invoice total for this period? The fuel-ups stay — this is only the total from the document.",
+    fuelInvoiceClear: "Remove the invoice total",
+    actClearFuelInvoice: "Cleared the invoice total",
+    fuelReconcileGrossDiff: "Gross: difference",
     obParenthoodProof: "Proof of parenthood (Nachweis der Elterneigenschaft)",
     obAccommodationDocs: "Accommodation documents (Unterkunftunterlagen)",
     obBriefings: "Briefings (Unterweisungen)",
@@ -12663,6 +12683,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fuelDiffNoRows: "Bu dönem için hiç yakıt alımımız yok ama fatura tutarı girili ({diff} €). Döneme ait dosyayı yükle ya da tutarı kaldır.",
+    fuelInvoiceClearConfirm: "Bu dönemin fatura tutarı kaldırılsın mı? Yakıt alımları kalır — konu yalnızca belgedeki toplam.",
+    fuelInvoiceClear: "Fatura tutarını kaldır",
+    actClearFuelInvoice: "Fatura tutarı kaldırıldı",
+    fuelReconcileGrossDiff: "Brüt: fark",
     obParenthoodProof: "Ebeveynlik belgesi (Nachweis der Elterneigenschaft)",
     obAccommodationDocs: "Konaklama belgeleri (Unterkunftunterlagen)",
     obBriefings: "Bilgilendirmeler (Unterweisungen)",
@@ -15816,6 +15841,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fuelDiffNoRows: "Za ten okres nie mamy żadnego tankowania, a kwota faktury jest wpisana ({diff} €). Wgraj plik za okres albo usuń kwotę.",
+    fuelInvoiceClearConfirm: "Usunąć kwotę faktury za ten okres? Tankowania zostają — chodzi tylko o sumę z dokumentu.",
+    fuelInvoiceClear: "Usuń kwotę faktury",
+    actClearFuelInvoice: "Usunięto kwotę faktury",
+    fuelReconcileGrossDiff: "Brutto: różnica",
     obParenthoodProof: "Potwierdzenie rodzicielstwa (Nachweis der Elterneigenschaft)",
     obAccommodationDocs: "Dokumenty zakwaterowania (Unterkunftunterlagen)",
     obBriefings: "Instruktaże (Unterweisungen)",

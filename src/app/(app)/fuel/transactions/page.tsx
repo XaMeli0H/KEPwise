@@ -265,9 +265,13 @@ export default async function FuelTransactionsPage({
                   ))}
                 </ul>
               )}
+              {/* Это РАЗНИЦА по брутто, а не брутто наших строк: под подписью
+                  «Брутто по колонке» (она же стоит у суммы выше) число со знаком
+                  минус читалось как «у нас минус тринадцать тысяч» — владелец так
+                  его и прочитал, 22.09. Подпись теперь своя. */}
               {rec.grossDiff !== null && (
                 <p className="text-xs tabular-nums text-muted-foreground">
-                  {t(locale, "fuelTotalGrossPump")}: {rec.grossDiff > 0 ? "+" : ""}
+                  {t(locale, "fuelReconcileGrossDiff")}: {rec.grossDiff > 0 ? "+" : ""}
                   {formatNumber(rec.grossDiff, locale, 2)} €
                 </p>
               )}

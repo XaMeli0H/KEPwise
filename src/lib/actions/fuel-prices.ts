@@ -241,3 +241,57 @@ export async function saveInvoice(input: InvoiceInput): Promise<Result> {
   revalidatePath("/fuel", "layout");
   return { ok: true };
 }
+
+/**
+ * Убрать суммы счёта за период.
+ *
+ * Зачем отдельное действие: нетто у счёта строго больше нуля (иначе «ноль» не
+ * отличить от «счёта нет»), поэтому стереть суммы через форму было НЕЧЕМ. Из-за
+ * этого откат ошибочно загруженного файла оставлял период в вечном красном
+ * расхождении: строк уже нет, а итог счёта остался и вычитается из пустоты
+ * (прод, 22.09).
+ *
+ * Строки заправок не трогаем: это итог документа, а не сами заправки. Удаление
+ * пишем в денежный журнал — по нему видно, кто и когда убрал итог.
+ */
+export async function clearInvoice(input: {
+  provider: string;
+  periodFrom: string;
+  periodTo: string;
+}): Promise<Result> {
+  const session = await requireFuelEdit();
+  if (!isIsoDate(input.periodFrom) || !isIsoDate(input.periodTo) || input.periodFrom > input.periodTo) {
+    return { ok: false, error: "fuelPriceBadPeriod" };
+  }
+  const supabase = await createClient();
+  const orgId = session.organization.id;
+  const provider = cleanProvider(input.provider);
+
+  const { data: old, error: oldErr } = await supabase.from("fuel_invoices").select(INVOICE_COLUMNS)
+    .eq("organization_id", orgId).eq("provider", provider)
+    .eq("period_from", input.periodFrom).eq("period_to", input.periodTo).maybeSingle();
+  if (oldErr) {
+    console.error("[fuel-prices] invoice before clear:", oldErr.message);
+    return { ok: false, error: "error" };
+  }
+  // Убирать нечего — это не ошибка: человек мог нажать дважды.
+  if (!old) return { ok: true };
+
+  // `.select()` обязателен: отказ политики — ноль строк без ошибки, и «убрано» без
+  // проверки означало бы, что итог остался, а карточка обещала обратное.
+  const { data, error } = await supabase.from("fuel_invoices").delete()
+    .eq("organization_id", orgId).eq("provider", provider)
+    .eq("period_from", input.periodFrom).eq("period_to", input.periodTo)
+    .select("id");
+  if (error) {
+    console.error("[fuel-prices] invoice clear:", error.message);
+    await trackAction(session, "clearFuelInvoice", errorResult(error.code));
+    return { ok: false, error: "error" };
+  }
+  if (!data?.length) return { ok: false, error: "errNoRightsHere" };
+
+  await auditMoney(session, "fuel_invoice", data[0].id as string, "invoice_cleared", { before: old, after: null });
+  await trackAction(session, "clearFuelInvoice", "ok");
+  revalidatePath("/fuel", "layout");
+  return { ok: true };
+}
