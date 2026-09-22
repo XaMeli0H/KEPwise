@@ -148,7 +148,12 @@ function candidates(sql) {
   // create policy с тем же именем): по нему различаем версии — см. plan().
   const tokens = (text) => {
     const set = new Set();
-    for (const t of text.matchAll(/'((?:[^']|'')+)'/g)) set.add(`'${t[1]}`);
+    // Пустой литерал `''` — часть пары, а не начало строки: иначе разбор сбивается на
+    // один апостроф и дальше «строкой» становится код между литералами. Так в 170
+    // токеном стал кусок тела, которого в базе нет ни в одной версии функции, и
+    // применённая миграция читалась как «не применена» (сверено локально 22.09:
+    // `''` стоит в `current_setting('request.jwt.claims', true), ''`).
+    for (const t of text.matchAll(/'((?:[^']|'')*)'/g)) if (t[1]) set.add(`'${t[1]}`);
     for (const t of text.matchAll(/\b[a-z_][a-z0-9_]{3,}\b/g)) set.add(t[0]);
     return set;
   };
