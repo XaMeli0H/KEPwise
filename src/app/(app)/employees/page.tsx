@@ -10,7 +10,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
 import { applicableItems, progressFor } from "@/lib/personnel/onboarding-config";
-import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
+import { getOnboardingGroupRoles, getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { isIntern } from "@/lib/personnel/internship";
 import { dueForArchive, isLeaving } from "@/lib/personnel/leaving";
 import { anniversaryPeople, birthdayPeople, todayIso, yearsLabel } from "@/lib/personnel/celebrations";
@@ -63,6 +63,7 @@ export default async function EmployeesPage({
     { data: sick },
     { data: vehicles },
     onboardingItems,
+    onboardingGroupRoles,
   ] = await Promise.all([
     supabase.from("employees").select("*").eq("organization_id", orgId).order("full_name"),
     readAll((from, to) =>
@@ -92,6 +93,7 @@ export default async function EmployeesPage({
     supabase.from("vehicles").select("fleet_number, assigned_employee_id").eq("organization_id", orgId),
     // Пункты приёма не зависят от списка — в ту же волну (правило «волнами, не ступенями»).
     getOnboardingItems(orgId),
+    getOnboardingGroupRoles(orgId),
   ]);
 
   const locale = resolveLocale(session.profile?.locale);
@@ -155,7 +157,7 @@ export default async function EmployeesPage({
   // иначе список пугал «онбординг не завершён» у бухгалтера, которому положены
   // два пункта, и у фирмы, выключившей чек-лист вовсе. Ноль пунктов — не долг.
   const onboardingOf = (e: Employee) =>
-    progressFor(e.onboarding, applicableItems(onboardingItems, e.job_role));
+    progressFor(e.onboarding, applicableItems(onboardingItems, e.job_role, onboardingGroupRoles));
   const obList = active.filter((e) => {
     const p = onboardingOf(e);
     return p.total > 0 && p.percent < 100;

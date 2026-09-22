@@ -5,7 +5,7 @@
 import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
 import { getSessionContext, isAdmin, canWrite, canEditModule, hasModuleAccess } from "@/lib/auth/session";
-import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
+import { getOnboardingGroupRoles, getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { OnboardingItemsForm } from "@/components/personnel/onboarding-items-form";
 
@@ -21,7 +21,11 @@ export default async function OnboardingSettingsPage() {
   const canEdit = !readOnly && canEditModule(session, "onboarding");
 
   const locale = resolveLocale(session.profile?.locale);
-  const items = await getOnboardingItems(session.organization.id);
+  // Одной волной: пункты и то, кому положена каждая колонка (171).
+  const [items, groupRoles] = await Promise.all([
+    getOnboardingItems(session.organization.id),
+    getOnboardingGroupRoles(session.organization.id),
+  ]);
 
   return (
     <div>
@@ -36,7 +40,7 @@ export default async function OnboardingSettingsPage() {
         <p className="mb-3 text-sm text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
       )}
       <fieldset disabled={!canEdit} className="contents">
-        <OnboardingItemsForm items={items} />
+        <OnboardingItemsForm items={items} groupRoles={groupRoles} />
       </fieldset>
     </div>
   );

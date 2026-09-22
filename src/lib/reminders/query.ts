@@ -5,6 +5,8 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { applicableItems } from "@/lib/personnel/onboarding-config";
+import { isJobRole } from "@/lib/personnel/job-roles";
+import type { OnboardingGroup, OnboardingGroupRoles } from "@/lib/personnel/onboarding-items";
 import { readAll } from "@/lib/supabase/paged";
 import { dueFor, itemAppliesTo } from "@/lib/workshop/service-plan";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
@@ -1106,18 +1108,27 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // разной ценой промедления.
   const newcomers = staff;
   // Ответственных и сроков нет (12.09): напоминание — одно на новичка,
-  // «не закрыто N», уходит владельцу компании. Пункт с ограничением по
-  // должностям (21.09) считается только людям этих должностей — как в карточке.
-  const { data: obItems } = await supabase
-    .from("onboarding_items")
-    .select("key, roles")
-    .eq("organization_id", orgId)
-    .eq("is_active", true);
+  // «не закрыто N», уходит владельцу компании. Колонка, ограниченная
+  // должностями (171), считается только людям этих должностей — как в карточке:
+  // иначе бухгалтеру капало бы «не закрыто 7» по списку, которого он не видит.
+  const [{ data: obItems }, { data: obGroups }] = await Promise.all([
+    supabase
+      .from("onboarding_items")
+      .select("key, item_group")
+      .eq("organization_id", orgId)
+      .eq("is_active", true),
+    supabase.from("onboarding_group_roles").select("item_group, roles").eq("organization_id", orgId),
+  ]);
   const obDefs = (obItems ?? []).map((i) => ({
     key: i.key as string,
     active: true,
-    roles: (i.roles as string[] | null) ?? [],
+    group: (i.item_group === "office" ? "office" : "field") as OnboardingGroup,
   }));
+  const obGroupRoles: OnboardingGroupRoles = { field: [], office: [] };
+  for (const row of obGroups ?? []) {
+    const group = (row.item_group === "office" ? "office" : "field") as OnboardingGroup;
+    obGroupRoles[group] = ((row.roles as string[] | null) ?? []).filter(isJobRole);
+  }
 
   for (const e of newcomers ?? []) {
     const id = e.id as string;
@@ -1138,7 +1149,9 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     if (until && until < today) continue;
 
     const state = (e.onboarding as Record<string, unknown>) ?? {};
-    const open = applicableItems(obDefs, (e.job_role as string | null) ?? null).filter((d) => !state[d.key]).length;
+    const open = applicableItems(obDefs, (e.job_role as string | null) ?? null, obGroupRoles).filter(
+      (d) => !state[d.key],
+    ).length;
     if (!open) continue;
     out.push({
       key: `onboarding-open-${id}`,

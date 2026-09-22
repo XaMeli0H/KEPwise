@@ -11,8 +11,10 @@
 // 12.09: должности, ответственные, сроки и выключение из настройки убраны по
 // решению пользователя — «просто конфигуратор чек-листов». Остались: добавить,
 // переименовать (свои), перенести в другую колонку, выше/ниже, удалить.
-// 21.09: должности вернулись (`setOnboardingItemRoles`) — бухгалтеру не нужен
-// сканер. Ответственных и сроков по-прежнему нет.
+// 21.09 должности вернулись, но на отдельном пункте; 22.09 владелец перенёс их
+// на КОЛОНКУ (`setOnboardingGroupRoles`, миграция 171): на приёме думают
+// списками — «бухгалтеру операционный лист не нужен вовсе». Точечное
+// ограничение пункта убрано совсем. Ответственных и сроков по-прежнему нет.
 
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
@@ -142,23 +144,34 @@ export async function moveOnboardingItem(input: { id: string; group: OnboardingG
 }
 
 /**
- * Кому положен пункт. Пустой список — всем (так заводятся и пункты шаблона).
+ * Кому положена КОЛОНКА. Пустой список — всем, как было до всякой настройки.
+ *
  * Значения вне списка должностей молча отбрасываются: они никому не
- * соответствовали бы и только прятали бы пункт от всех.
+ * соответствовали бы и только прятали бы колонку от всех.
+ *
+ * Запись проверяем `.select()`: политика 171 отдаёт ноль строк без ошибки, и
+ * «сохранено» без проверки означало бы, что у человека без права настройка
+ * выглядит применённой, а в базе её нет.
  */
-export async function setOnboardingItemRoles(input: { id: string; roles: JobRole[] }) {
+export async function setOnboardingGroupRoles(input: { group: OnboardingGroup; roles: JobRole[] }) {
   const session = await requireAdmin();
   const roles = Array.from(new Set(input.roles.filter(isJobRole)));
+  const group = cleanGroup(input.group);
   const supabase = await createClient();
   const { data, error } = await supabase
-    .from("onboarding_items")
-    .update({ roles })
-    .eq("id", input.id)
-    .eq("organization_id", session.organization!.id)
-    .select("id");
+    .from("onboarding_group_roles")
+    .upsert(
+      { organization_id: session.organization!.id, item_group: group, roles },
+      { onConflict: "organization_id,item_group" },
+    )
+    .select("item_group");
   if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("errNoRightsHere");
   revalidatePath("/settings/onboarding");
+  // Карточка сотрудника и список считают прогресс от применимых пунктов —
+  // выключенная колонка меняет знаменатель у всех людей этой должности.
+  revalidatePath("/employees", "layout");
+  revalidatePath("/reminders");
 }
 
 /**

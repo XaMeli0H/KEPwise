@@ -35,13 +35,23 @@ export interface OnboardingItemRow extends OnboardingItemDef {
   title: string;
   sortOrder: number;
   isDefault: boolean;
-  /** Должности, которым положен пункт; пусто — всем (21.09). */
-  roles: JobRole[];
   /** Колонка чек-листа: `field` — «Административные» (Ausweis, сканер, тур; переименована 13.09), `office` — «Операционные». */
   group: OnboardingGroup;
 }
 
 export type OnboardingGroup = "field" | "office";
+
+/**
+ * Кому положена каждая колонка (171). Пустой список — всем.
+ *
+ * С 21.09 по 22.09 ограничение жило на ОТДЕЛЬНОМ пункте; владелец перенёс его на
+ * колонку: на приёме думают списками, а не пунктами («бухгалтеру операционный
+ * лист не нужен вовсе»).
+ */
+export type OnboardingGroupRoles = Record<OnboardingGroup, JobRole[]>;
+
+/** Ни одна колонка не ограничена — состояние новой компании. */
+export const NO_GROUP_ROLES: OnboardingGroupRoles = { field: [], office: [] };
 export const ONBOARDING_GROUPS: OnboardingGroup[] = ["field", "office"];
 export const ONBOARDING_GROUP_KEY: Record<OnboardingGroup, string> = {
   field: "obGroupField",

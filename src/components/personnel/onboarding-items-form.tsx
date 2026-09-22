@@ -26,6 +26,7 @@ import {
   onboardingItemLabel,
   otherGroup,
   type OnboardingGroup,
+  type OnboardingGroupRoles,
   type OnboardingItemRow,
 } from "@/lib/personnel/onboarding-items";
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
@@ -38,18 +39,26 @@ import {
   renameOnboardingItem,
   reorderOnboardingItem,
   restoreDefaultOnboardingItems,
-  setOnboardingItemRoles,
+  setOnboardingGroupRoles,
 } from "@/lib/actions/onboarding";
 
-export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
+export function OnboardingItemsForm({
+  items,
+  groupRoles,
+}: {
+  items: OnboardingItemRow[];
+  /** Кому положена каждая колонка (171); пусто — всем. */
+  groupRoles: OnboardingGroupRoles;
+}) {
   const { t, tError } = useI18n();
   const { confirm, dialog } = useConfirm();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [menuId, setMenuId] = useState<string | null>(null);
+  /** Раскрытая настройка должностей: колонка, а не пункт (171). */
+  const [rolesGroup, setRolesGroup] = useState<OnboardingGroup | null>(null);
   const [renameId, setRenameId] = useState<string | null>(null);
   // Пункт, у которого сейчас открыт выбор должностей.
-  const [rolesId, setRolesId] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState<Record<OnboardingGroup, string>>({ field: "", office: "" });
   // Подсчёт «в скольких карточках отмечен пункт» идёт к серверу и занимает
   // заметное время. Без индикации человек жмёт «Удалить» второй раз.
@@ -96,11 +105,10 @@ export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
     });
   };
 
-  const toggleRole = (item: OnboardingItemRow, role: JobRole) => {
-    const next = item.roles.includes(role)
-      ? item.roles.filter((r) => r !== role)
-      : [...item.roles, role];
-    run(() => setOnboardingItemRoles({ id: item.id, roles: next }));
+  const toggleRole = (group: OnboardingGroup, role: JobRole) => {
+    const current = groupRoles[group] ?? [];
+    const next = current.includes(role) ? current.filter((r: JobRole) => r !== role) : [...current, role];
+    run(() => setOnboardingGroupRoles({ group, roles: next }));
   };
 
   const menuItem = (
@@ -137,8 +145,60 @@ export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
             <section key={group} className="min-w-0 rounded-2xl bg-card p-3 shadow-sm">
               <div className="mb-2 flex items-center justify-between gap-2 px-1">
                 <p className="text-sm font-semibold">{t(ONBOARDING_GROUP_KEY[group])}</p>
-                <span className="text-xs text-muted-foreground">{rows.length}</span>
+                <div className="flex items-center gap-2">
+                  {/* Кому положена колонка — видно, не раскрывая: «почему у бухгалтера
+                      нет этого списка» иначе ищут по всем меню. */}
+                  <button
+                    type="button"
+                    disabled={pending}
+                    aria-expanded={rolesGroup === group}
+                    onClick={() => setRolesGroup((g) => (g === group ? null : group))}
+                    className="rounded-full border border-border px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground disabled:opacity-50"
+                  >
+                    {(groupRoles[group] ?? []).length === 0
+                      ? t("onboardingGroupAllRoles")
+                      : (groupRoles[group] ?? []).map((r: JobRole) => t(JOB_ROLE_KEY[r])).join(" · ")}
+                  </button>
+                  <span className="text-xs text-muted-foreground">{rows.length}</span>
+                </div>
               </div>
+
+              {rolesGroup === group && (
+                <div className="mb-2 rounded-xl border border-border p-2">
+                  <p className="mb-1.5 text-[11px] leading-snug text-muted-foreground">
+                    {t("onboardingGroupRolesHint")}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {JOB_ROLE_ORDER.map((role) => {
+                      const on = (groupRoles[group] ?? []).includes(role);
+                      return (
+                        <button
+                          key={role}
+                          type="button"
+                          disabled={pending}
+                          aria-pressed={on}
+                          onClick={() => toggleRole(group, role)}
+                          className={`min-h-8 rounded-full border px-2.5 text-xs font-medium disabled:opacity-50 ${
+                            on ? "border-primary bg-primary/12 text-primary" : "border-border text-muted-foreground hover:bg-muted"
+                          }`}
+                        >
+                          {t(JOB_ROLE_KEY[role])}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {(groupRoles[group] ?? []).length > 0 && (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      className="mt-2 text-xs font-medium text-primary disabled:opacity-50"
+                      onClick={() => run(() => setOnboardingGroupRoles({ group, roles: [] }))}
+                    >
+                      {t("onboardingRolesAll")}
+                    </button>
+                  )}
+                </div>
+              )}
 
               {rows.length === 0 && (
                 <p className="px-1 pb-2 text-xs text-muted-foreground">{t("onboardingNoItems")}</p>
@@ -179,13 +239,6 @@ export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
                               `break-words` — на случай слова длиннее строки (немецкие
                               составные как раз такие). */}
                           <p className="text-sm leading-snug break-words">{onboardingItemLabel(item, t)}</p>
-                          {/* Ограничение по должностям видно в строке, без раскрытия:
-                              иначе «почему у бухгалтера нет сканера» ищут по всем меню. */}
-                          {item.roles.length > 0 && (
-                            <p className="mt-0.5 text-[11px] leading-snug break-words text-muted-foreground">
-                              {item.roles.map((r) => t(JOB_ROLE_KEY[r])).join(" · ")}
-                            </p>
-                          )}
                         </div>
                       )}
 
@@ -207,51 +260,10 @@ export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
                     {/* Меню раскрывается ВНУТРИ строки, а не всплывает над ней:
                         стеклянный фон карточек (backdrop-filter) в Chromium режет
                         всё, что вылезает за их границы. */}
-                    {rolesId === item.id && (
-                      <div className="mb-2 rounded-xl border border-border p-2">
-                        <p className="mb-1.5 text-[11px] text-muted-foreground">
-                          {item.roles.length === 0 ? t("onboardingRolesHint") : t("onboardingItemRoles")}
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {JOB_ROLE_ORDER.map((role) => {
-                            const on = item.roles.includes(role);
-                            return (
-                              <button
-                                key={role}
-                                type="button"
-                                disabled={pending}
-                                aria-pressed={on}
-                                onClick={() => toggleRole(item, role)}
-                                className={`min-h-8 rounded-full border px-2.5 text-xs font-medium disabled:opacity-50 ${
-                                  on ? "border-primary bg-primary/12 text-primary" : "border-border text-muted-foreground hover:bg-muted"
-                                }`}
-                              >
-                                {t(JOB_ROLE_KEY[role])}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        {item.roles.length > 0 && (
-                          <button
-                            type="button"
-                            disabled={pending}
-                            className="mt-2 text-xs font-medium text-primary disabled:opacity-50"
-                            onClick={() => run(() => setOnboardingItemRoles({ id: item.id, roles: [] }))}
-                          >
-                            {t("onboardingRolesAll")}
-                          </button>
-                        )}
-                      </div>
-                    )}
-
                     {menuId === item.id && (
                       <div role="menu" className="mb-1 rounded-xl border border-border p-1">
                         {menuItem(t("onboardingItemRename"), "pencil", () => {
                           setRenameId(item.id);
-                          setMenuId(null);
-                        })}
-                        {menuItem(t("onboardingItemRoles"), "users", () => {
-                          setRolesId((id) => (id === item.id ? null : item.id));
                           setMenuId(null);
                         })}
                         {menuItem(t("moveUp"), "chevron", () => {

@@ -18,7 +18,7 @@ import { ageYears, tenure, vacationBase } from "@/lib/personnel/internship";
 // Подпись документа в выборе договора к периоду. Тот же словарь, что в разделе
 // документов; держать его здесь дешевле, чем экспортировать из клиентского
 // компонента в серверный.
-import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
+import { getOnboardingGroupRoles, getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { readAll } from "@/lib/supabase/paged";
 import { getEmployeeBriefings, getLastClosedTexts, type EmployeeBriefingRow } from "@/lib/briefings/query";
 import { EmployeeBriefingsSection } from "@/components/personnel/employee-briefings-section";
@@ -176,6 +176,7 @@ export default async function EmployeeDetailPage({
     // Пункты приёма настраивает компания: чек-лист карточки строится по ним,
     // а не по нашему списку из восьми.
     onboardingItems,
+    onboardingGroupRoles,
     briefingRows,
     briefingTexts,
     instructorNameRows,
@@ -207,6 +208,7 @@ export default async function EmployeeDetailPage({
         .eq("employee_id", id)
         .eq("organization_id", orgId),
       getOnboardingItems(orgId),
+      getOnboardingGroupRoles(orgId),
       // Инструктажи спрашиваем ТОЛЬКО при праве на модуль. Без права RLS
       // вернёт ноль строк без ошибки, и раздел нарисовал бы «не проведено» у
       // человека, которому всё провели вчера, — кадровик пошёл бы проводить
@@ -1070,6 +1072,7 @@ export default async function EmployeeDetailPage({
         jobRole={e.job_role}
         onboarding={e.onboarding}
         items={onboardingItems}
+        groupRoles={onboardingGroupRoles}
         canEdit={canEdit}
         markLabels={markLabels}
       />

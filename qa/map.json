@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-22T06:17:05.982Z",
+  "generatedAt": "2026-09-22T15:51:39.108Z",
   "routes": [
     {
       "route": "/cards",
@@ -3064,6 +3064,16 @@
       "helper": false
     },
     {
+      "name": "setOnboardingGroupRoles",
+      "file": "onboarding.ts",
+      "tables": [
+        "onboarding_group_roles"
+      ],
+      "ops": [],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
       "name": "setOnboardingItem",
       "file": "personnel.ts",
       "tables": [
@@ -3074,18 +3084,6 @@
         "update"
       ],
       "guard": "requirePersonnelAccess",
-      "helper": false
-    },
-    {
-      "name": "setOnboardingItemRoles",
-      "file": "onboarding.ts",
-      "tables": [
-        "onboarding_items"
-      ],
-      "ops": [
-        "update"
-      ],
-      "guard": "requireAdmin",
       "helper": false
     },
     {
@@ -4047,6 +4045,11 @@
     {
       "name": "notifications",
       "migration": "20250607160300_005_notifications_and_health.sql",
+      "rls": true
+    },
+    {
+      "name": "onboarding_group_roles",
+      "migration": "20260922120000_171_onboarding_group_roles.sql",
       "rls": true
     },
     {

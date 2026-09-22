@@ -6,12 +6,13 @@
 // «не оформлен», и по такому счётчику решают, кого ещё дооформлять.
 //
 // 12.09: должности, ответственные и сроки из настройки убраны по решению
-// пользователя («просто конфигуратор чек-листов»). 21.09 должности вернулись
-// по его же решению: бухгалтеру не нужны сканер и тур, и пункт можно
-// ограничить списком должностей (`roles`); пустой список — пункт положен всем.
-// Ответственных и сроков по-прежнему нет.
+// пользователя («просто конфигуратор чек-листов»). 21.09 должности вернулись, но
+// на ОТДЕЛЬНОМ пункте, и 22.09 владелец перенёс их на КОЛОНКУ: на приёме думают
+// списками, а не пунктами — «бухгалтеру операционный лист не нужен вовсе».
+// Точечное ограничение пункта убрано совсем. Ответственных и сроков нет.
 //
 // Без I/O: те же правила нужны карточке сотрудника, списку и напоминаниям.
+import { NO_GROUP_ROLES, type OnboardingGroup, type OnboardingGroupRoles } from "./onboarding-items";
 import type { OnboardingProgress } from "./onboarding";
 
 export interface OnboardingItemDef {
@@ -19,12 +20,8 @@ export interface OnboardingItemDef {
   key: string;
   /** Выключенный пункт не применим никому, но отметки по нему сохраняются. */
   active: boolean;
-  /**
-   * Должности, которым положен пункт (`employees.job_role`). Пусто или не
-   * задано — всем. Отметки по пункту у человека другой должности остаются в
-   * базе, как и при удалении пункта.
-   */
-  roles?: readonly string[];
+  /** Колонка чек-листа: от неё зависит, положен ли пункт этой должности. */
+  group?: OnboardingGroup;
 }
 
 /**
@@ -38,13 +35,16 @@ export interface OnboardingItemDef {
 export function applicableItems<T extends OnboardingItemDef>(
   defs: T[],
   jobRole: string | null,
+  groupRoles: OnboardingGroupRoles = NO_GROUP_ROLES,
 ): T[] {
   return defs.filter((def) => {
     if (!def.active) return false;
-    if (!def.roles || def.roles.length === 0) return true;
-    // Должность неизвестна (null) — ограниченный пункт не приписываем: лучше
-    // недосчитать пункт, чем требовать сканер от того, кому он не положен.
-    return jobRole !== null && def.roles.includes(jobRole);
+    const roles = groupRoles[def.group ?? "field"] ?? [];
+    // Колонка никому не ограничена — положена всем, как было до настройки.
+    if (roles.length === 0) return true;
+    // Должность неизвестна (null) — ограниченную колонку не приписываем: лучше
+    // недосчитать пункты, чем требовать сканер от того, кому он не положен.
+    return jobRole !== null && (roles as readonly string[]).includes(jobRole);
   });
 }
 
