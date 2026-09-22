@@ -65,15 +65,6 @@ export default async function FuelStatementsPage() {
         )}
       </div>
 
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <Link href="/fuel/transactions" className="font-medium text-accent underline">
-          {t(locale, "fuelTransactionsTitle")}
-        </Link>
-        <Link href="/fuel/prices" className="font-medium text-accent underline">
-          {t(locale, "fuelPricesTitle")}
-        </Link>
-      </div>
-
       {/* Подсказка про 30 дней — про ВЫПИСКУ: у счёта окно другое, и своё обещание он
           несёт у своей кнопки. Показываем её только когда выписки в журнале есть. */}
       {canEdit && view.some((s) => s.sourceKind !== "invoice_pdf") && (
