@@ -144,20 +144,41 @@ export function OnboardingItemsForm({
             // искать прокруткой).
             <section key={group} className="min-w-0 rounded-2xl bg-card p-3 shadow-sm">
               <div className="mb-2 flex items-center justify-between gap-2 px-1">
-                <p className="text-sm font-semibold">{t(ONBOARDING_GROUP_KEY[group])}</p>
-                <div className="flex items-center gap-2">
+                <p className="min-w-0 flex-1 truncate text-sm font-semibold">{t(ONBOARDING_GROUP_KEY[group])}</p>
+                <div className="flex shrink-0 items-center gap-2">
                   {/* Кому положена колонка — видно, не раскрывая: «почему у бухгалтера
-                      нет этого списка» иначе ищут по всем меню. */}
+                      нет этого списка» иначе ищут по всем меню.
+                      ПОДПИСЬ КОРОТКАЯ НАРОЧНО. Перечисление должностей росло с их
+                      числом и вылезало за край колонки («Водитель · Бригадир
+                      (Vorarbeiter)» уже не влезало, 22.09). Одна должность — её имя,
+                      несколько — значок и число; кто именно, видно в раскрытом списке
+                      прямо под шапкой. `max-w` с обрезкой — страховка на случай
+                      длинного имени в другом языке. */}
                   <button
                     type="button"
                     disabled={pending}
                     aria-expanded={rolesGroup === group}
                     onClick={() => setRolesGroup((g) => (g === group ? null : group))}
-                    className="rounded-full border border-border px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground disabled:opacity-50"
+                    className="flex max-w-[9.5rem] items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground disabled:opacity-50"
                   >
-                    {(groupRoles[group] ?? []).length === 0
-                      ? t("onboardingGroupAllRoles")
-                      : (groupRoles[group] ?? []).map((r: JobRole) => t(JOB_ROLE_KEY[r])).join(" · ")}
+                    {(() => {
+                      const picked = groupRoles[group] ?? [];
+                      if (picked.length === 0) return <span className="truncate">{t("onboardingGroupAllRoles")}</span>;
+                      if (picked.length === 1) {
+                        return (
+                          <>
+                            <AppIcon name="users" className="size-3.5 shrink-0" />
+                            <span className="truncate">{t(JOB_ROLE_KEY[picked[0]])}</span>
+                          </>
+                        );
+                      }
+                      return (
+                        <>
+                          <AppIcon name="users" className="size-3.5 shrink-0" />
+                          <span className="tabular-nums">{picked.length}</span>
+                        </>
+                      );
+                    })()}
                   </button>
                   <span className="text-xs text-muted-foreground">{rows.length}</span>
                 </div>
