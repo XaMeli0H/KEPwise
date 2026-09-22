@@ -823,6 +823,14 @@ ArbSchG), программа доказывает только факт пров
   N» тоже; старые отметки при этом сохраняются в базе и вернутся, если
   ограничение снять. Типичный пример владельца: операционный список выключают
   бухгалтеру, у водителя он остаётся.
+  СТАНДАРТНЫЙ НАБОР — девятнадцать пунктов (редакция 22.09): в «Административных»
+  Praktikumsvertrag, изменение к нему, Arbeitsvertrag, изменение к нему,
+  Personalfragebogen, Unterweisungen, Unterkunftunterlagen и Nachweis der
+  Elterneigenschaft; в «Операционных» Ausweis (Post), сканер, тур,
+  Mitarbeiterunterlagen, Schulungen/Betriebsanweisungen, Untermietvertrag,
+  Dienstfahrzeug, Tankkarte, Fahrzeugausstattung, Imagebekleidung и
+  Arbeitszeitennachweis/Kontrollbuch. Его получает НОВАЯ фирма и кнопка «Вернуть
+  исходный набор»; у фирмы, которая уже ведёт свой список, ничего не меняется.
   С 14.09 право есть у КАЖДОГО раздела, не только у рабочих: «Команда и права»,
   «Ответственные», «Локации», «Телематика», «Чек-лист приёма», «Подписка и счёт»
   и «Настройки компании» выдаются по отдельности. Раньше все они были закрыты

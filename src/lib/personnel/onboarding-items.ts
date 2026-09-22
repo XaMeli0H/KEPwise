@@ -8,18 +8,33 @@ import type { JobRole } from "@/types/database";
 import type { OnboardingItemDef } from "./onboarding-config";
 
 /**
- * Ключ пункта шаблона → ключ словаря. Шаблон 125 — бумажный лист компании;
- * ключи прежней восьмёрки (в том числе `training`) сохранены, чтобы отметки у
- * заведённых людей не пропали, подписи у них новые.
+ * Ключ пункта шаблона → ключ словаря.
+ *
+ * Шаблон 172 — лист компании ровно в том виде, в каком его ведут на проде:
+ * восемь административных пунктов (договоры, анкета, инструктажи, жильё,
+ * родительство) и одиннадцать операционных (пропуск, сканер, тур, документы,
+ * обучение, субаренда, авто, карта, оснащение, одежда, учёт времени).
+ *
+ * Ключи прежних пунктов сохранены (в том числе `training` и `contract`), чтобы
+ * отметки у заведённых людей не пропали: в `employees.onboarding` галочка лежит
+ * по ключу. Меняются подпись и колонка, ключ — никогда.
  */
 export const DEFAULT_ITEM_LABEL_KEY: Record<string, string> = {
+  // Административные (field): договоры и кадровые бумаги.
+  internship_contract: "obInternshipContract",
+  internship_contract_change: "obInternshipContractChange",
+  contract: "obContract",
+  contract_change: "obContractChange",
+  personnel_questionnaire: "obPersonnelQuestionnaire",
+  briefings: "obBriefings",
+  accommodation_docs: "obAccommodationDocs",
+  parenthood_proof: "obParenthoodProof",
+  // Операционные (office): пропуск, снаряжение, машина, карта, время.
   id: "obId",
   scanner: "obScanner",
   tour: "obTour",
   docs: "obDocs",
-  internship_contract: "obInternshipContract",
   training: "obTrainingInstructions",
-  contract: "obContract",
   sublease: "obSublease",
   vehicle: "obVehicle",
   card: "obCard",
