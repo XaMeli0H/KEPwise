@@ -130,7 +130,11 @@ export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
         {ONBOARDING_GROUPS.map((group) => {
           const rows = items.filter((item) => item.group === group);
           return (
-            <section key={group} className="rounded-2xl bg-card p-3 shadow-sm">
+            // `min-w-0` обязателен: элемент сетки по умолчанию `min-width: auto`, и
+            // колонка растягивается под самый длинный пункт (22.09 на телефоне карточка
+            // была 493 px при экране 360 — страница ехала боком, и название приходилось
+            // искать прокруткой).
+            <section key={group} className="min-w-0 rounded-2xl bg-card p-3 shadow-sm">
               <div className="mb-2 flex items-center justify-between gap-2 px-1">
                 <p className="text-sm font-semibold">{t(ONBOARDING_GROUP_KEY[group])}</p>
                 <span className="text-xs text-muted-foreground">{rows.length}</span>
@@ -143,7 +147,7 @@ export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
               <ul>
                 {rows.map((item, index) => (
                   <li key={item.id} className="border-b border-border last:border-0">
-                    <div className="flex min-h-11 items-center gap-2 px-1">
+                    <div className="flex min-h-11 items-start gap-2 px-1">
                       {renameId === item.id ? (
                         <Input
                           autoFocus
@@ -151,7 +155,7 @@ export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
                           // целиком значит вернуть словарную на шести языках.
                           defaultValue={item.title || onboardingItemLabel(item, t)}
                           disabled={pending}
-                          className="min-h-9 flex-1 text-sm"
+                          className="min-h-9 w-full min-w-0 flex-1 text-sm"
                           onKeyDown={(e) => {
                             if (e.key === "Escape") setRenameId(null);
                             if (e.key === "Enter") {
@@ -168,12 +172,17 @@ export function OnboardingItemsForm({ items }: { items: OnboardingItemRow[] }) {
                           }}
                         />
                       ) : (
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm">{onboardingItemLabel(item, t)}</p>
+                        <div className="min-w-0 flex-1 py-1.5">
+                          {/* Название ПЕРЕНОСИТСЯ, а не обрезается: «Arbeitszeitennachweis /
+                              Anweisung zum Kontrollgerät» в одну строку телефона не входит
+                              никогда, и обрезанное название не отвечает, что это за пункт.
+                              `break-words` — на случай слова длиннее строки (немецкие
+                              составные как раз такие). */}
+                          <p className="text-sm leading-snug break-words">{onboardingItemLabel(item, t)}</p>
                           {/* Ограничение по должностям видно в строке, без раскрытия:
                               иначе «почему у бухгалтера нет сканера» ищут по всем меню. */}
                           {item.roles.length > 0 && (
-                            <p className="truncate text-[11px] text-muted-foreground">
+                            <p className="mt-0.5 text-[11px] leading-snug break-words text-muted-foreground">
                               {item.roles.map((r) => t(JOB_ROLE_KEY[r])).join(" · ")}
                             </p>
                           )}
