@@ -14,6 +14,7 @@ import {
   syncRepairServicePoint,
   type RepairPointRow,
 } from "@/lib/workshop/service-point-server";
+import { syncLastServiceOdometer } from "@/lib/maintenance/service-counter-server";
 
 async function requireMaintenanceAccess() {
   const session = await getSessionContext();
@@ -136,13 +137,30 @@ export async function updateRepair(input: { id: string } & Partial<RepairInput>)
     });
   }
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("repairs")
     .update(patch)
     .eq("id", input.id)
-    .eq("organization_id", session.organization!.id);
+    .eq("organization_id", session.organization!.id)
+    .select("vehicle_id, is_service")
+    .maybeSingle();
   if (error) throw new Error(error.message);
+
+  // Счётчик «До ТО» — производная от закрытых ТО, поэтому пересчитываем после
+  // ЛЮБОЙ правки, которая могла на него повлиять: пробег, дата, стадия, снятая
+  // галочка «плановое ТО». Без этого поправленный пробег ТО оставался бы в
+  // счётчике старым числом, и человек не понимал бы, почему «до ТО» не сошлось.
+  if (
+    updated &&
+    (input.odometer !== undefined ||
+      input.occurredOn !== undefined ||
+      input.status !== undefined ||
+      input.isService !== undefined)
+  ) {
+    await syncLastServiceOdometer(supabase, session.organization!.id, updated.vehicle_id as string);
+  }
   revalidatePath("/maintenance", "layout");
+  if (updated) revalidatePath(`/fleet/${updated.vehicle_id as string}`);
 }
 
 /**
@@ -231,21 +249,12 @@ export async function completeRepair(input: { id: string; laborCost?: number }) 
 
   const vehicleId = repair.vehicle_id as string;
 
-  // Плановое ТО → обнуляем счётчик «До ТО»: last_service_odometer = текущий пробег.
+  // Плановое ТО → счётчик «До ТО» считаем от ПОСЛЕДНЕГО закрытого ТО, а не от
+  // текущего пробега машины: ТО, занесённое задним числом (сделали на 25 000,
+  // записали на 40 000), иначе дарило машине разницу. Подробности — в шапке
+  // `service-counter-server.ts`.
   if (repair.is_service) {
-    const { data: vo } = await supabase
-      .from("vehicles")
-      .select("current_odometer")
-      .eq("id", vehicleId)
-      .eq("organization_id", orgId)
-      .single();
-    if (vo) {
-      await supabase
-        .from("vehicles")
-        .update({ last_service_odometer: vo.current_odometer })
-        .eq("id", vehicleId)
-        .eq("organization_id", orgId);
-    }
+    await syncLastServiceOdometer(supabase, orgId, vehicleId);
   }
   // Остались ли ещё незакрытые ремонты у этой машины?
   const { data: pending } = await supabase
@@ -456,6 +465,13 @@ export async function saveRepair(input: {
     }
   }
 
+  // Снятая галочка «плановое ТО» тоже меняет счётчик, а `completeRepair` в этом
+  // случае его не пересчитывает (он смотрит на галочку САМОЙ записи). Зовём сами,
+  // если запись была или стала плановым ТО; повтор безопасен — пересчёт идемпотентен.
+  if (input.isService || before?.is_service) {
+    await syncLastServiceOdometer(supabase, orgId, vehicleId);
+  }
+
   await trackAction(session, "saveRepair", "ok");
   revalidatePath("/maintenance", "layout");
   revalidatePath(`/fleet/${vehicleId}`);
@@ -492,8 +508,11 @@ export async function deleteRepair(id: string) {
     .select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new ActionError("errNoRightsHere");
+  // Удалённое ТО больше не считается: счётчик возвращается к предыдущему закрытому.
+  await syncLastServiceOdometer(supabase, orgId, before.vehicle_id);
   revalidatePath("/maintenance", "layout");
   revalidatePath(`/fleet/${before.vehicle_id}`);
+  revalidatePath("/fleet");
   revalidatePath("/workshop/service-plan");
 }
 

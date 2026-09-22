@@ -19,14 +19,20 @@ import type { ServicePointSnapshot, VehicleServicePoint } from "@/types/database
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
-/** Колонки ремонта, которые нужны точке отсчёта. */
+/**
+ * Колонки ремонта, которые нужны точке отсчёта. `is_service` сама точка не
+ * использует, но её читают из этой же строки: снятая галочка «плановое ТО» меняет
+ * счётчик «До ТО» у машины, и второй запрос за тем же ремонтом был бы лишним.
+ */
 export const REPAIR_POINT_COLUMNS =
-  "id, vehicle_id, status, service_item_id, odometer, occurred_on, service_point_before";
+  "id, vehicle_id, status, service_item_id, odometer, occurred_on, service_point_before, is_service";
 
 export interface RepairPointRow extends RepairPointState {
   id: string;
   vehicle_id: string;
   service_point_before: ServicePointSnapshot | null;
+  /** Необязательное: объекты `after` в экшенах собираются без него. */
+  is_service?: boolean;
 }
 
 async function readPoint(

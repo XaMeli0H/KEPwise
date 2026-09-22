@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-22T03:28:00.274Z",
+  "generatedAt": "2026-09-22T06:17:05.982Z",
   "routes": [
     {
       "route": "/cards",
@@ -5195,6 +5195,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/maintenance/service-counter-server.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/marktzugang/calc.ts",
       "tested": true
     },
@@ -5896,6 +5900,7 @@
       "src/lib/landing/shots-version.ts",
       "src/lib/maintenance/labels.ts",
       "src/lib/maintenance/query.ts",
+      "src/lib/maintenance/service-counter-server.ts",
       "src/lib/marktzugang/query.ts",
       "src/lib/members/query.ts",
       "src/lib/org/carriers.ts",
