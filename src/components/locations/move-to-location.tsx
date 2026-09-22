@@ -57,7 +57,7 @@ export function MoveToLocation({
 
   if (!mounted) return null;
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60" onClick={close} role="dialog" aria-modal="true">
+    <div className="fixed inset-0 h-[100dvh] z-[70] flex items-end justify-center bg-black/60" onClick={close} role="dialog" aria-modal="true">
       <div
         className="w-full max-w-lg rounded-t-3xl border border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,.6)]"
         style={{ background: "var(--card)" }}

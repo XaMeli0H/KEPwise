@@ -447,7 +447,7 @@ function PlanSheet({
   // Портал в body: оболочка анимирует вкладки transform'ом и создаёт свой
   // stacking context, из-за чего панель уходила под плавающую кнопку ассистента.
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60" onClick={onClose} role="dialog" aria-modal="true">
+    <div className="fixed inset-0 h-[100dvh] z-[70] flex items-end justify-center bg-black/60" onClick={onClose} role="dialog" aria-modal="true">
       {/* Не bg-card: в стеклянном стиле карточки полупрозрачные, а панель поверх доски должна быть глухой. */}
       <div
         className="max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl border border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,.6)]"

@@ -25,11 +25,18 @@ export interface GlossaryAnchor {
  * те, которыми называют процесс. Проверяются по всему немецкому блоку.
  */
 export interface GlossaryBanned {
-  /** Слово целиком, сравнение без учёта регистра. */
+  /** Слово целиком; по умолчанию сравнение без учёта регистра. */
   word: string;
   /** Чем заменять. */
   instead: string;
   why: string;
+  /**
+   * Сравнивать С УЧЁТОМ регистра. Нужно там, где запрещена именно заглавная
+   * форма: `Ihre` — вежливое «ваше», а `ihre` со строчной — обычное «их», и
+   * запрещать его нельзя (22.09 сторож завалил честную немецкую фразу
+   * «ihre Knöpfe», потому что регулярка стояла с флагом `i`).
+   */
+  exactCase?: boolean;
 }
 
 export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
@@ -120,21 +127,25 @@ export const GLOSSARY_BANNED: GlossaryBanned[] = [
   // притяжательные бывают только вежливой формой: «ihre» со строчной — «их».
   {
     word: "Ihnen",
+    exactCase: true,
     instead: "dir",
     why: "Немецкий в приложении на «ты». Вежливая форма осталась в 29 строках и делала тон рваным.",
   },
   {
     word: "Ihre",
+    exactCase: true,
     instead: "deine",
     why: "То же: вежливая форма вперемешку с «ты».",
   },
   {
     word: "Ihrer",
+    exactCase: true,
     instead: "deiner",
     why: "То же.",
   },
   {
     word: "Ihren",
+    exactCase: true,
     instead: "deinen",
     why: "То же.",
   },

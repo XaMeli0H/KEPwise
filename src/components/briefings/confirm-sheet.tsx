@@ -56,7 +56,7 @@ export function ConfirmSheet({
   // content-visibility и становится точкой отсчёта для fixed — лист подписи
   // иначе сжимается внутрь строки (тот же случай, что у общего подтверждения).
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/50 p-3 sm:items-center">
+    <div className="fixed inset-0 h-[100dvh] z-[80] flex items-end justify-center bg-black/50 p-3 sm:items-center">
       <div className="w-full max-w-md space-y-3 rounded-2xl border border-border bg-card p-4 shadow-lg pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">

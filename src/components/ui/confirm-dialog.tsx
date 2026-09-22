@@ -40,14 +40,26 @@ export function useConfirm() {
   // клика на клиенте — серверному рендеру портал не достаётся.
   const dialog = pending ? (
     createPortal(
+    // Окно ПО ЦЕНТРУ на всех размерах и высота в `dvh`, а не «прижать к низу».
+    //
+    // 22.09, прод: «удалить аккаунт» на телефоне выглядело зависшим экраном. На iOS
+    // `position: fixed` считается от ЛАЙАУТ-вьюпорта, он выше видимого на высоту
+    // панели браузера, поэтому прижатое к низу окно уезжало под неё: затемнение
+    // накрывало страницу (касания по ней больше не работали), а «Подтвердить» и
+    // «Отмена» оставались за кадром. Касание по самому окну гасится
+    // `stopPropagation`, так что и закрыть его тычком было нельзя — тупик.
+    //
+    // `h-[100dvh]` — динамическая высота: она равна видимой части, а не лайаут-
+    // вьюпорту. Центр остаётся на экране при любой панели. `inset-0` оставлен
+    // подложкой на случай браузера без `dvh`.
     <div
-      className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 p-3 sm:items-center"
+      className="fixed inset-0 z-[80] flex h-[100dvh] items-center justify-center bg-black/40 p-4"
       onClick={() => settle(false)}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="w-full max-w-sm rounded-2xl border border-border bg-card p-4 shadow-lg pb-[max(1rem,env(safe-area-inset-bottom))]"
+        className="max-h-[80dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-border bg-card p-4 shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
         <p className="text-sm text-foreground">{pending.message}</p>

@@ -76,7 +76,7 @@ export function StockQuickSheet({
   if (typeof document === "undefined") return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50" onClick={onClose}>
+    <div className="fixed inset-0 h-[100dvh] z-[90] flex items-end justify-center bg-black/50" onClick={onClose}>
       <div
         className="w-full max-w-lg rounded-t-3xl bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-lg"
         onClick={(e) => e.stopPropagation()}

@@ -26,7 +26,9 @@ describe("отраслевые термины в немецком", () => {
     const found: string[] = [];
     for (const banned of GLOSSARY_BANNED) {
       // Границы слова: «Rundgang» не должен ловиться внутри других слов.
-      const re = new RegExp(`(^|[^\\p{L}])${banned.word}([^\\p{L}]|$)`, "iu");
+      // Регистр учитываем там, где запрещена именно заглавная форма (`Ihre` —
+      // вежливое «ваше», `ihre` — «их»): иначе сторож валит честные фразы.
+      const re = new RegExp(`(^|[^\\p{L}])${banned.word}([^\\p{L}]|$)`, banned.exactCase ? "u" : "iu");
       for (const [key, value] of Object.entries(messages.de)) {
         if (re.test(value)) {
           found.push(`${key}: «${banned.word}» → «${banned.instead}». ${banned.why}`);

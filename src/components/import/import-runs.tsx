@@ -226,7 +226,7 @@ function RollbackDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 p-3 sm:items-center"
+      className="fixed inset-0 h-[100dvh] z-[70] flex items-end justify-center bg-black/40 p-3 sm:items-center"
       onClick={onCancel}
       role="dialog"
       aria-modal="true"

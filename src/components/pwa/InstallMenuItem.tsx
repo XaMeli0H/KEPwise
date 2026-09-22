@@ -82,7 +82,7 @@ export function InstallMenuItem({ closeSheet }: { closeSheet: () => void }) {
         // для fixed — модалка иначе сжималась в неё же.
         createPortal(
           <div
-            className={`fixed inset-0 z-[70] flex items-end justify-center bg-black/40 p-3 transition-opacity duration-300 sm:items-center ${
+            className={`fixed inset-0 h-[100dvh] z-[70] flex items-end justify-center bg-black/40 p-3 transition-opacity duration-300 sm:items-center ${
               modalPhase === "closing" ? "opacity-0" : ""
             }`}
             role="dialog"
