@@ -83,7 +83,9 @@ export const DATASETS: Dataset[] = [
       "Аннулированных показаний здесь нет: они невидимы для расчётов и отчётов.",
     columns:
       "plate_number text, odometer int, recorded_on date, " +
-      "source text (manual|telematics|handover|monthly_round — месячный обход одометра)",
+      "source text (manual — назвал человек, в том числе на обходе машины; telematics; " +
+      "handover — акт передачи; monthly_round — закрытый с 21.09 экран месячного обхода, " +
+      "встречается только у старых записей)",
   },
   // ── Топливо ───────────────────────────────────────────────────────────
   {

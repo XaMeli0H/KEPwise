@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n/context";
+import { interpolate } from "@/lib/i18n/interpolate";
+import { formatNumber } from "@/lib/i18n/datetime";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { addInspection } from "@/lib/actions/inspection";
 import { INSPECTION_EQUIPMENT, type InspectionEquipmentKey } from "@/types/database";
@@ -27,12 +29,20 @@ function todayISO() {
 
 export function InspectionForm({
   vehicleId,
-  defaultOdometer,
+  suggestedOdometer,
 }: {
   vehicleId: string;
-  defaultOdometer: number;
+  /**
+   * Счётчик из карточки машины, когда живого показания в журнале нет вовсе; иначе null.
+   * Поле НЕ заполняется им само (решение 30 и правило журнала): подтверждённое человеком
+   * число — показание, подставленное программой — выдумка, а пробег машины поднимается
+   * навсегда (триггер 157 берёт максимум живых точек). Но и молчать нельзя: без первой
+   * точки расход у фирмы не начинает считаться никогда, а набирать шесть цифр по памяти
+   * на стоянке человек не станет.
+   */
+  suggestedOdometer: number | null;
 }) {
-  const { t, tError } = useI18n();
+  const { t, tError, locale } = useI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
   // Запись прошла — кнопку больше не открываем. Переход на список стоит ВНУТРИ
@@ -44,7 +54,11 @@ export function InspectionForm({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [date, setDate] = useState(todayISO());
-  const [odometer, setOdometer] = useState(String(defaultOdometer || ""));
+  // Поле пустое, а не с пробегом из карточки: до 21.09 оно подставлялось само, и
+  // сохранённый без правки обход заводил в журнал точку, равную прошлой, — «ноль
+  // километров за месяц» готовой находкой аудита. Число вписывает человек, глядя на
+  // одометр.
+  const [odometer, setOdometer] = useState("");
   const [condition, setCondition] = useState<number | null>(null);
   const [equip, setEquip] = useState<Partial<Record<InspectionEquipmentKey, boolean>>>({});
   const [notes, setNotes] = useState("");
@@ -97,6 +111,22 @@ export function InspectionForm({
           />
         </div>
       </div>
+
+      {/* Подсказка из карточки машины — одним касанием, и только пока поле пустое:
+          подпись говорит, ОТКУДА число, чтобы его сверили с одометром, а не приняли
+          на веру. Сама программа его не подставляет. */}
+      {suggestedOdometer != null && odometer.trim() === "" && (
+        <div className="space-y-0.5">
+          <button
+            type="button"
+            onClick={() => setOdometer(String(suggestedOdometer))}
+            className="min-h-11 text-xs font-medium text-accent underline tabular-nums"
+          >
+            {interpolate(t("odoRoundUseCard"), { v: formatNumber(suggestedOdometer, locale, 0) })}
+          </button>
+          <p className="text-[11px] text-muted-foreground">{t("odoRoundCardHint")}</p>
+        </div>
+      )}
 
       {/* Состояние авто 0–10 */}
       <div>

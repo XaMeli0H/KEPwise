@@ -1,0 +1,178 @@
+"use client";
+
+// Последние показания одометра машины на карточке обхода — и единственный способ убрать
+// неверное.
+//
+// Почему этот список живёт здесь. С 21.09 показание снимают на обходе (решение
+// владельца: отдельного экрана «Обход одометра» больше нет), и человек, ошибшийся
+// цифрой, приходит чинить её туда же, где ошибся. Опечатка «999 999 км» поднимает пробег
+// машины НАВСЕГДА (триггер 157 держит `current_odometer` равным максимуму живых точек),
+// и других путей назад у неё нет: журнал append-only, удаление у таблицы отозвано.
+//
+// Аннулирование, а не правка: на точках держится расчёт расхода и история пробега, и
+// «исправленное» число задним числом сделало бы прошлые отчёты невоспроизводимыми.
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { formatDate, formatNumber } from "@/lib/i18n/datetime";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { voidOdometerEntry } from "@/lib/actions/fuel-odometer";
+import { sourceLabelKey } from "@/lib/fuel-audit/odometer-journal";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { OdometerJournalEntry } from "@/lib/inspection/odometer";
+
+export function OdometerJournal({
+  entries,
+  canVoid,
+  tz,
+}: {
+  entries: OdometerJournalEntry[];
+  /**
+   * Право аннулировать: запись в «Топливе» ИЛИ в «Автопарке» — ровно то, что пускает
+   * update-политика 157. У человека с одним правом «Обходы» кнопки нет: она бы отказала,
+   * а кнопка, которая отказывает, хуже её отсутствия.
+   */
+  canVoid: boolean;
+  tz: string;
+}) {
+  const { t } = useI18n();
+
+  if (entries.length === 0) return null;
+
+  return (
+    <div className="rounded-xl border border-border p-2">
+      <p className="mb-1 text-[11px] font-medium text-muted-foreground">{t("odoRecentReadings")}</p>
+      <ul className="space-y-1.5">
+        {entries.map((e) => (
+          <li key={e.id}>
+            <EntryLine entry={e} canVoid={canVoid} tz={tz} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function EntryLine({ entry, canVoid, tz }: { entry: OdometerJournalEntry; canVoid: boolean; tz: string }) {
+  const { t, locale } = useI18n();
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+        <p className={`text-xs tabular-nums ${entry.voidedAt ? "text-muted-foreground line-through" : ""}`}>
+          {formatNumber(entry.odometer, locale, 0)} km · {formatDate(entry.recordedAt, tz, locale)}
+        </p>
+        <p className="text-[11px] text-muted-foreground">
+          {t(sourceLabelKey(entry.source))}
+          {entry.authorName ? ` · ${entry.authorName}` : ""}
+        </p>
+      </div>
+
+      {entry.voidedAt ? (
+        <p className="text-[11px] text-muted-foreground">
+          {t("fuelTxVoided")}
+          {entry.voidReason ? `: ${entry.voidReason}` : ""}
+        </p>
+      ) : canVoid && entry.canVoid ? (
+        open ? (
+          <VoidEntryForm id={entry.id} onClose={() => setOpen(false)} />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="min-h-11 text-[11px] font-medium text-danger underline"
+          >
+            {t("fuelTxVoid")}
+          </button>
+        )
+      ) : canVoid ? (
+        // Причина видна СРАЗУ, а не отказом после нажатия: показание из акта передачи
+        // или от телематики — доказательство (решение 31), и человек должен понимать
+        // это до того, как начнёт искать пропавшую кнопку.
+        <p className="text-[11px] text-muted-foreground">{t("odoNotVoidable")}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function VoidEntryForm({ id, onClose }: { id: string; onClose: () => void }) {
+  const { t, tError } = useI18n();
+  const router = useRouter();
+  const { confirm, dialog } = useConfirm();
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [pending, run] = useGuardedSubmit();
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reason.trim()) {
+      setError(t("fuelVoidReasonRequired"));
+      return;
+    }
+    if (pending || confirming) return;
+    setError(null);
+    // Подтверждение — ДО перехода: окно внутри `run` попадает в тот же переход, а переход
+    // ждёт ответа из окна, и кнопка крутится вечно (поймано на аннулировании заправки).
+    setConfirming(true);
+    let confirmed = false;
+    try {
+      confirmed = await confirm(t("fuelTxVoidHint"));
+    } finally {
+      setConfirming(false);
+    }
+    if (!confirmed) return;
+    run(async () => {
+      try {
+        const r = await voidOdometerEntry(id, reason);
+        if (!r.ok) {
+          setError(tError(r.error));
+          return;
+        }
+        onClose();
+        router.refresh();
+      } catch (err) {
+        setError(tError(errorCode(err)));
+      }
+    });
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-2 rounded-xl border border-danger/40 p-2">
+      <p className="text-[11px] leading-snug text-muted-foreground">{t("fuelTxVoidHint")}</p>
+      <Input
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        maxLength={300}
+        placeholder={t("reasonLabel")}
+        aria-label={t("reasonLabel")}
+        autoFocus
+        required
+      />
+      {error && (
+        <p role="alert" className="text-xs text-danger">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={onClose}
+          disabled={pending || confirming}
+          className="shrink-0"
+        >
+          {t("cancel")}
+        </Button>
+        <Button type="submit" variant="danger" loading={pending} disabled={pending || confirming} className="flex-1">
+          {t("fuelTxVoid")}
+        </Button>
+      </div>
+      {dialog}
+    </form>
+  );
+}

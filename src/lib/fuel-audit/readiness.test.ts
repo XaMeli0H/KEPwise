@@ -93,9 +93,13 @@ describe("auditReadiness", () => {
     });
     expect(byKind.no_odometer.count).toBe(6);
     expect(byKind.no_odometer.total).toBe(6);
-    expect(byKind.no_odometer.href).toBe("/fuel/odometer");
-    // Право на починку у карточки сотрудника другое, чем у карт и одометра.
+    // Показание снимают на обходе машины: отдельного экрана обхода одометра нет с
+    // 21.09, и ссылка, ведущая в «Топливо», отправила бы человека туда, где поля уже нет.
+    expect(byKind.no_odometer.href).toBe("/inspection");
+    // Право на починку у каждого пробела своё: карточку сотрудника гардят «Кадры» или
+    // «Автопарк», обход машины — «Обходы» или «Автопарк», карты — «Топливо».
     expect(byKind.no_vehicle.right).toBe("employee");
+    expect(byKind.no_odometer.right).toBe("walkaround");
     expect(byKind.no_card.right).toBe("fuel");
   });
 

@@ -161,6 +161,7 @@ export default async function FuelPricesPage({
           // молча перевесить цену на Hoyer, когда появится второй провайдер (фаза 2).
           provider={editing?.provider ?? PROVIDER}
           periods={periods}
+          tz={tz}
           basePath={BASE_PATH}
         />
       )}

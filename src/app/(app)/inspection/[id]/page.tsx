@@ -10,6 +10,8 @@ import { InspectionForm } from "@/components/inspection/inspection-form";
 import { DamageMarksEditor } from "@/components/fleet/van-damage-inspector";
 import { getOpenVehicleDamageMarks } from "@/lib/fleet/damage-view";
 import { getVehicleInspections } from "@/lib/inspection/query";
+import { getVehicleOdometerState } from "@/lib/inspection/odometer";
+import { OdometerJournal } from "@/components/inspection/odometer-journal";
 import {
   INSPECTION_EQUIPMENT,
   type InspectionEquipmentKey,
@@ -41,16 +43,27 @@ export default async function InspectionRecordPage({
   const orgId = session.organization.id;
   const supabase = await createClient();
 
-  const [{ data: vehicle }, history, openMarks] = await Promise.all([
+  const [{ data: vehicle }, history, openMarks, odo] = await Promise.all([
     supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).single(),
     getVehicleInspections(orgId, id, session.organization.timezone),
     // Открытые повреждения машины — та же схема кузова, что в замене авто.
     getOpenVehicleDamageMarks(orgId, id).catch(() => []),
+    // Пробег — одной волной со всем остальным, не ступенькой: показание снимают в том
+    // же проходе, что и обход, и ждать его отдельно значит задержать первый байт.
+    getVehicleOdometerState(orgId, id, session.organization.timezone),
   ]);
   if (!vehicle) notFound();
   const v = vehicle as Vehicle;
   const locale = resolveLocale(session.profile?.locale);
   const tz = session.organization.timezone;
+  const canEditInspection = canEditModule(session, "inspection") || canEditModule(session, "fleet");
+  // Аннулировать может тот, кого пускает update-политика 157: «Топливо» или «Автопарк».
+  // Гард действия проверяет то же самое — кнопка, которая откажет, хуже её отсутствия.
+  const canVoidReading = canEditModule(session, "fuel") || canEditModule(session, "fleet");
+  // Подсказку из карточки предлагаем только там, где сравнивать не с чем: живое
+  // показание уже есть — карточка лишь повторяет его же число.
+  const suggestedOdometer =
+    canEditInspection && !odo.last && v.current_odometer > 0 ? v.current_odometer : null;
 
   return (
     <div className="space-y-4">
@@ -61,9 +74,28 @@ export default async function InspectionRecordPage({
         </p>
       </div>
 
-      {(canEditModule(session, "inspection") || canEditModule(session, "fleet")) && (
-        <InspectionForm vehicleId={id} defaultOdometer={v.current_odometer} />
-      )}
+      {/* Пробег — ПЕРЕД формой: человек, подошедший к машине, должен увидеть прошлое
+          показание и «за этот месяц ещё нет» до того, как начнёт набирать цифры. С
+          21.09 отдельного «Обхода одометра» нет, и это единственное место, где
+          показание видно вместе с тем, кто его внёс, и где неверное аннулируют. */}
+      <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+          <p className="text-sm font-semibold">{t(locale, "odometer")}</p>
+          {!odo.thisMonth && (
+            <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">
+              {t(locale, "inspNoKmThisMonth")}
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {odo.last
+            ? `${t(locale, "odoRoundLast")}: ${odo.last.odometer.toLocaleString(locale)} km · ${formatDate(odo.last.recordedAt, tz, locale)}`
+            : t(locale, "odoRoundNoLast")}
+        </p>
+        <OdometerJournal entries={odo.recent} canVoid={canVoidReading} tz={tz} />
+      </section>
+
+      {canEditInspection && <InspectionForm vehicleId={id} suggestedOdometer={suggestedOdometer} />}
 
       {/* Повреждения в Auto Check-up (12.09): открытые отметки только для чтения,
           новые — тем же потоком, что в быстрой замене авто (свои подписи и отчёт),
@@ -71,7 +103,7 @@ export default async function InspectionRecordPage({
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between gap-2">
           <p className="text-sm font-semibold">{t(locale, "inspDamagesTitle")}</p>
-          {(canEditModule(session, "inspection") || canEditModule(session, "fleet")) && (
+          {canEditInspection && (
             <Link href={`/fleet/${id}/damage`} className="text-sm font-medium text-accent hover:underline">
               ＋ {t(locale, "inspAddDamage")}
             </Link>

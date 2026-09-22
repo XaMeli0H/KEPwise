@@ -7,8 +7,17 @@ import { formatDate } from "@/lib/i18n/datetime";
 import { getInspectionOverview, type InspectionRow } from "@/lib/inspection/query";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
 
-/** Какие машины показывать. `due` — те, у кого обход просрочен или его не было. */
-type StateFilter = "due" | "ok";
+/**
+ * Какие машины показывать. `due` — те, у кого обход просрочен или его не было;
+ * `no_km` — те, у кого за текущий месяц нет показания одометра.
+ *
+ * `no_km` стоит рядом с «нужен обход», а не отдельным экраном, потому что это одна и та
+ * же работа: с 21.09 показание снимают на обходе (решение владельца — отдельного экрана
+ * «Обход одометра» больше нет), и список обходов обязан отвечать на вопрос «к какой
+ * машине идти». Он не делит парк пополам вместе с `due`/`ok`, а пересекается с обоими:
+ * машина может быть проверена месяц назад и всё равно ждать показания этого месяца.
+ */
+type StateFilter = "due" | "ok" | "no_km";
 
 export default async function InspectionPage({
   searchParams,
@@ -23,14 +32,18 @@ export default async function InspectionPage({
   const locale = resolveLocale(session.profile?.locale);
   const rows = await getInspectionOverview(session.organization.id, session.organization.timezone);
   const dueCount = rows.filter((r) => r.due).length;
+  const noKmCount = rows.filter((r) => !r.mileageThisMonth).length;
 
   const sp = await searchParams;
-  const stateFilter: StateFilter | null = sp.state === "due" || sp.state === "ok" ? sp.state : null;
+  const stateFilter: StateFilter | null =
+    sp.state === "due" || sp.state === "ok" || sp.state === "no_km" ? sp.state : null;
   // Сортировка «сначала худшие» — отдельный переключатель, а не третий фильтр:
   // человек хочет увидеть проблемные машины, не теряя из виду остальные.
   const worstFirst = sp.sort === "worst";
 
-  const filtered = stateFilter ? rows.filter((r) => (stateFilter === "due" ? r.due : !r.due)) : rows;
+  const matches = (r: InspectionRow, f: StateFilter) =>
+    f === "due" ? r.due : f === "ok" ? !r.due : !r.mileageThisMonth;
+  const filtered = stateFilter ? rows.filter((r) => matches(r, stateFilter)) : rows;
   const shown = worstFirst ? sortWorstFirst(filtered) : filtered;
 
   // Чип ведёт на себя же без параметра — повторное нажатие снимает фильтр, как в
@@ -48,6 +61,10 @@ export default async function InspectionPage({
     { key: null, label: t(locale, "all"), n: rows.length, cls: "" },
     { key: "due", label: t(locale, "inspectionDueShort"), n: dueCount, cls: "text-danger" },
     { key: "ok", label: t(locale, "inspectionOk"), n: rows.length - dueCount, cls: "text-success" },
+    // Четвёртый чип, а не строка под списком: пробел по пробегу закрывают тем же
+    // проходом по стоянке, и число «сколько осталось» должно стоять рядом с числом
+    // «сколько обходов» — иначе за машиной идут дважды.
+    { key: "no_km", label: t(locale, "inspNoKm"), n: noKmCount, cls: noKmCount ? "text-warning" : "" },
   ];
 
   const cards: FleetCard[] = shown.map((r) => ({
@@ -76,10 +93,18 @@ export default async function InspectionPage({
               : ` · ${t(locale, "inspectionNever")}`}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2 text-xs">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 text-xs">
           {r.condition != null && (
             <span className="rounded-full bg-muted px-2 py-0.5 font-semibold text-muted-foreground">
               {r.condition}/10
+            </span>
+          )}
+          {/* Плашка на карточке, а не только счётчик сверху: человек листает список и
+              решает, к какой машине идти, — под фильтром «все» без плашки он этого не
+              видит вовсе. */}
+          {!r.mileageThisMonth && (
+            <span className="rounded-full bg-warning/15 px-2 py-0.5 font-medium text-warning">
+              {t(locale, "inspNoKm")}
             </span>
           )}
           <span
@@ -107,7 +132,12 @@ export default async function InspectionPage({
         {tFormat(locale, "inspectionHint", { months: session.organization.inspection_interval_months ?? 2 })}
       </p>
 
-      <div className="grid grid-cols-3 gap-2">
+      {/* Где теперь снимают пробег — сказано на самом экране: отдельного «Обхода
+          одометра» больше нет, и человек, искавший его в «Топливе», должен узнать
+          это здесь, а не догадаться. */}
+      <p className="text-xs leading-snug text-muted-foreground">{t(locale, "inspNoKmHint")}</p>
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {chips.map((c) => {
           const isActive = stateFilter === c.key;
           return (

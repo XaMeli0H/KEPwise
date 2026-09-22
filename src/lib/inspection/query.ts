@@ -9,6 +9,7 @@ import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { addDays } from "@/lib/fuel-audit/period";
 import type { VehicleInspection } from "@/types/database";
 import { isInspectionDue, nextInspectionDue, INSPECTION_INTERVAL_MONTHS } from "./calc";
+import { vehiclesWithReadingThisMonth } from "./odometer";
 
 /**
  * Запись истории обходов. Два человека, и это разные роли: `authorName` внёс
@@ -31,6 +32,13 @@ export type InspectionRow = {
   nextDue: string | null;
   // Дней до обхода: null = осмотров не было (нужен сейчас); ≤0 = просрочен.
   daysUntil: number | null;
+  /**
+   * Есть ли за ТЕКУЩИЙ месяц живое показание одометра. С 21.09 показание снимают на
+   * обходе (решение владельца: отдельного экрана «Обход одометра» больше нет), и
+   * «за этот месяц пробега ещё нет» — такое же «требует внимания», как просроченный
+   * обход: без второго показания расход по машине не считается вовсе.
+   */
+  mileageThisMonth: boolean;
 };
 
 function daysBetween(from: string, to: string): number {
@@ -45,7 +53,7 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
   // это была строка в списке, теперь — отдельный фильтр и число наверху.
   const today = todayIn(tz);
 
-  const [{ data: vehicles }, { data: inspections }, { data: employees }, { data: org }] =
+  const [{ data: vehicles }, { data: inspections }, { data: employees }, { data: org }, withMileage] =
     await Promise.all([
       supabase
         .from("vehicles")
@@ -64,6 +72,10 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
         .select("inspection_interval_months")
         .eq("id", orgId)
         .maybeSingle(),
+      // Одной волной со всем остальным, а не ступенькой после: пробег — такой же
+      // признак «требует внимания», как просроченный обход, и ждать его отдельно
+      // значит платить лишним обращением к базе за каждое открытие списка.
+      vehiclesWithReadingThisMonth(orgId, tz),
     ]);
   const interval = org?.inspection_interval_months ?? INSPECTION_INTERVAL_MONTHS;
   // Номера теперь числовые (миграция 063) — сортируем численно, не по алфавиту.
@@ -99,6 +111,7 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
       due: isInspectionDue(last, today, interval),
       nextDue,
       daysUntil: nextDue ? daysBetween(today, nextDue) : null,
+      mileageThisMonth: withMileage.has(v.id),
     };
   });
 }

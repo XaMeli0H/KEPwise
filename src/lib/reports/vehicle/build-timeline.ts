@@ -5,7 +5,7 @@
 import { eventInPeriod } from "@/lib/reports/period";
 import type { ImageRef, ReportSection, TimelineItem } from "@/lib/reports/document";
 import { FAULT_KEY, HANDOVER_REASON_KEY, insuranceKindKey } from "@/lib/reports/labels";
-import { sourceLabelKey } from "@/lib/fuel-audit/odometer-round";
+import { sourceLabelKey } from "@/lib/fuel-audit/odometer-journal";
 import { emptyBlock, emptyReason, kmText, sectionShell, type BuildContext } from "./context";
 import { conditionText } from "./build-checks";
 import { inspectionMoment } from "./build-damage";

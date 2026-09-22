@@ -17,7 +17,7 @@ import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { parseAuditSettings } from "@/lib/fuel-audit/audit-settings";
-import { shiftMonth } from "@/lib/fuel-audit/odometer-round";
+import { shiftMonth } from "@/lib/fuel-audit/odometer-journal";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { DEFAULT_TIMEZONE, dateIn } from "@/lib/i18n/datetime";
 import { isElectric } from "./units";

@@ -43,7 +43,7 @@ import {
   type AuditTab,
 } from "@/lib/fuel-audit/findings-query";
 import { getResolutionRows } from "@/lib/fuel-audit/query";
-import { auditReadiness, isUnassignedFinding } from "@/lib/fuel-audit/readiness";
+import { auditReadiness, isUnassignedFinding, ODOMETER_WALKAROUND_HREF } from "@/lib/fuel-audit/readiness";
 import { FindingList } from "@/components/fuel-audit/finding-list";
 import { AuditReadinessGate } from "@/components/fuel-audit/readiness-gate";
 import { AuditRecomputeButton } from "@/components/fuel-audit/audit-recompute";
@@ -188,8 +188,9 @@ export default async function FuelAuditPage({
 
       {/* Готовность — над всем разбором: «можно ли этот период разбирать» идёт раньше
           вопроса «что разбирать». Ссылки внутри — только тем, кто этим правом и закрывает
-          пробел: реестр карт, передачи и обход одометра гардит «Топливо», закрепление
-          машины — «Кадры» или «Автопарк». */}
+          пробел: реестр карт и передачи гардит «Топливо», закрепление машины — «Кадры»
+          или «Автопарк», показание одометра снимают на обходе машины — «Обходы» или
+          «Автопарк». */}
       <AuditReadinessGate
         readiness={readiness}
         locale={locale}
@@ -197,6 +198,7 @@ export default async function FuelAuditPage({
         to={day(period.to)}
         canFixFuel={canEdit}
         canFixEmployee={canEditModule(session, "hr") || canEditModule(session, "fleet")}
+        canFixWalkaround={canEditModule(session, "inspection") || canEditModule(session, "fleet")}
       />
 
       <section className="grid grid-cols-3 gap-2">
@@ -271,10 +273,18 @@ export default async function FuelAuditPage({
             </p>
           )}
           <p className="mt-2 text-xs leading-snug text-muted-foreground">
-            {t(locale, "auditWhyFixHint")}{" "}
-            <Link href="/fuel/odometer" className="font-medium text-accent underline">
-              {t(locale, "auditWhyOpenOdometer")}
-            </Link>
+            {t(locale, "auditWhyFixHint")}
+            {/* Ссылка — только тому, у кого есть право на обходы: /inspection гардит
+                «Обходы» или «Автопарк», и человеку с одним «Топливом» ссылка отдала бы
+                редирект на его домашний раздел вместо экрана. */}
+            {(canEditModule(session, "inspection") || canEditModule(session, "fleet")) && (
+              <>
+                {" "}
+                <Link href={ODOMETER_WALKAROUND_HREF} className="font-medium text-accent underline">
+                  {t(locale, "auditWhyOpenOdometer")}
+                </Link>
+              </>
+            )}
           </p>
         </section>
       )}

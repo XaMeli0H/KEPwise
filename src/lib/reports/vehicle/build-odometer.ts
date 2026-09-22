@@ -2,7 +2,7 @@
 // месяца (иначе ~1500 строк за пять лет), ручные и передачи — все; в Excel — все.
 import type { ReportSection } from "@/lib/reports/document";
 import { eventInPeriod } from "@/lib/reports/period";
-import { sourceLabelKey } from "@/lib/fuel-audit/odometer-round";
+import { sourceLabelKey } from "@/lib/fuel-audit/odometer-journal";
 import { emptyBlock, emptyReason, kmCell, sectionShell, type BuildContext } from "./context";
 import type { OdometerRow, VehicleDossierData } from "./data";
 import type { DossierParams } from "./params";

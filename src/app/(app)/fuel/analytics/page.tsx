@@ -34,6 +34,7 @@ import {
   type CompareMode,
   type GroupTab,
 } from "@/lib/fuel-audit/analytics-query";
+import { ODOMETER_WALKAROUND_HREF } from "@/lib/fuel-audit/readiness";
 import { AnalyticsGroups } from "@/components/fuel-audit/analytics-groups";
 import { AnalyticsTrend } from "@/components/fuel-audit/analytics-trend";
 
@@ -68,6 +69,9 @@ export default async function FuelAnalyticsPage({
   const locale = resolveLocale(session.profile?.locale);
   const tz = session.organization.timezone;
   const canEdit = canEditModule(session, "fuel");
+  // Право на обход машины: показание одометра снимают там, и ссылку на пустом месте
+  // показываем только тому, кого /inspection пустит (гард «Обходы» или «Автопарк»).
+  const canFixWalkaround = canEditModule(session, "inspection") || canEditModule(session, "fleet");
   const sp = await searchParams;
   // «Сегодня» — в поясе организации: в UTC до двух ночи по Берлину это вчера, и период
   // по умолчанию оказался бы прошлой половиной месяца.
@@ -244,10 +248,18 @@ export default async function FuelAnalyticsPage({
           groupMinSize={data.gaps.groupMinSize}
           empty={
             <>
-              {t(locale, "fuelAnalyticsEmptyGroups")}{" "}
-              <Link href="/fuel/odometer" className="font-medium text-accent underline">
-                {t(locale, "cardsOdometer")}
-              </Link>
+              {t(locale, "fuelAnalyticsEmptyGroups")}
+              {/* Показание снимают на обходе машины (с 21.09 отдельного «Обхода
+                  одометра» нет), и ссылка идёт туда — но только тому, у кого право на
+                  обходы есть: иначе /inspection отдало бы редирект вместо экрана. */}
+              {canFixWalkaround && (
+                <>
+                  {" "}
+                  <Link href={ODOMETER_WALKAROUND_HREF} className="font-medium text-accent underline">
+                    {t(locale, "auditWhyOpenOdometer")}
+                  </Link>
+                </>
+              )}
             </>
           }
         />

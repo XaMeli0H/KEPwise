@@ -50,12 +50,13 @@ export type ReadinessInput = {
 export type ReadinessGapKind = "no_card" | "no_holder" | "no_vehicle" | "no_odometer";
 
 /**
- * Право, без которого ссылку на починку показывать нельзя. `fuel` — реестр карт, журнал
- * передач и обход одометра (все три экрана гардит модуль «Топливо»), `employee` —
- * карточка сотрудника (там гард по «Кадрам» или «Автопарку»). Само право модуль не
- * проверяет: сессии он не видит, решает страница.
+ * Право, без которого ссылку на починку показывать нельзя. `fuel` — реестр карт и журнал
+ * передач (оба экрана гардит модуль «Топливо»), `employee` — карточка сотрудника (гард
+ * по «Кадрам» или «Автопарку»), `walkaround` — обход машины, где снимают показание
+ * одометра (гард по «Обходам» или «Автопарку»). Само право модуль не проверяет: сессии
+ * он не видит, решает страница.
  */
-export type ReadinessRight = "fuel" | "employee";
+export type ReadinessRight = "fuel" | "employee" | "walkaround";
 
 export type ReadinessTarget = { id: string; label: string; href: string };
 
@@ -128,8 +129,12 @@ export function employeeHref(employeeId: string): string {
   return `/employees/${employeeId}`;
 }
 
-/** Обход одометра: один экран на весь парк, поимённых ссылок у пробела нет. */
-export const ODOMETER_ROUND_HREF = "/fuel/odometer";
+/**
+ * Обход машины (Fahrzeugkontrolle): показание одометра снимают там с 21.09 — отдельного
+ * экрана «Обход одометра» больше нет. Один экран на весь парк, поимённых ссылок у
+ * пробела нет: список обходов сам показывает, у каких машин пробега за месяц не хватает.
+ */
+export const ODOMETER_WALKAROUND_HREF = "/inspection";
 
 type Bucket = { rows: number; targets: Map<string, string> };
 
@@ -219,9 +224,12 @@ export function auditReadiness(input: ReadinessInput): AuditReadiness {
       textKey: "auditReadyGapOdometer",
       count: input.noSecondPoint,
       total: input.vehicles,
-      right: "fuel",
+      // Право другое, чем у остальных пробелов: показание снимают на обходе машины, а
+      // его гардит «Обходы» или «Автопарк». Оставить здесь `fuel` значило бы показать
+      // ссылку человеку с одним «Топливом» — и увести его редиректом с чужого экрана.
+      right: "walkaround",
       fixLabelKey: "auditWhyOpenOdometer",
-      href: ODOMETER_ROUND_HREF,
+      href: ODOMETER_WALKAROUND_HREF,
       targets: [],
       more: 0,
     });

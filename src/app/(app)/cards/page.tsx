@@ -54,12 +54,10 @@ export default async function CardsPage() {
             title={t(locale, "fuelAnalyticsTitle")}
             desc={t(locale, "fuelAnalyticsDesc")}
           />
-          <HubLink
-            href="/fuel/odometer"
-            icon="gauge"
-            title={t(locale, "cardsOdometer")}
-            desc={t(locale, "cardsOdometerDesc")}
-          />
+          {/* Плитки «Обход одометра» здесь больше нет (решение владельца 21.09):
+              показание снимают на обходе машины — «Авто Check-up» (/inspection), где
+              человек раз в месяц и так стоит рядом с машиной. Отдельный экран в хабе
+              «Топливо» звал ко второму проходу по той же стоянке. */}
           <HubLink
             href="/fuel/prices"
             icon="list"

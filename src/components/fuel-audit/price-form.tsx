@@ -23,7 +23,9 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { deletePrice, savePrice } from "@/lib/actions/fuel-prices";
 import { parseNetPrice } from "@/lib/fuel-audit/validate";
+import { invoicePeriodFor, nextPeriod, previousPeriod, type Period } from "@/lib/fuel-audit/period";
 import type { invoicePeriodChoices } from "@/lib/fuel-audit/period";
+import { formatDate } from "@/lib/i18n/datetime";
 import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -65,6 +67,7 @@ export function PriceForm({
   stations,
   provider,
   periods,
+  tz,
   basePath,
 }: {
   /** null — новая цена; строка — правим её. */
@@ -73,6 +76,8 @@ export function PriceForm({
   provider: string;
   /** Половинки счёта, посчитанные на сервере в поясе фирмы. */
   periods: InvoicePeriods;
+  /** Пояс организации: период показываем в нём, а не в поясе браузера. */
+  tz: string;
   /** Адрес экрана без `?edit` — куда уйти после сохранения правки и по «Отмене». */
   basePath: string;
 }) {
@@ -168,20 +173,25 @@ export function PriceForm({
     });
   };
 
-  const halfButton = (key: string, half: { from: string; to: string }) => (
-    <Button
-      type="button"
-      variant={from === half.from && to === half.to ? "primary" : "secondary"}
-      onClick={() => {
-        setFrom(half.from);
-        setTo(half.to);
-      }}
-      disabled={pending}
-      className="flex-1 px-3 text-xs"
-    >
-      {t(key)}
-    </Button>
-  );
+  // Период задаётся шаговым календарём, как на «Аудите»: половина счёта — это
+  // единица, которой человек думает («цена за 16–30»), и три кнопки «прошлая,
+  // эта, следующая» упирались в потолок, когда счёт приходил через месяц.
+  //
+  // Шаг считается от той половины, в которую попадает текущее «с»: если даты
+  // правили руками и период стал своим, стрелка возвращает его к половинам, а
+  // не ломается.
+  const half = (): Period => {
+    const base = invoicePeriodFor(from);
+    return { ...base, preset: base.from.endsWith("-01") ? "invoice_1_15" : "invoice_16_end" };
+  };
+  const step = (dir: -1 | 1) => {
+    const p = dir === -1 ? previousPeriod(half()) : nextPeriod(half());
+    setFrom(p.from);
+    setTo(p.to);
+  };
+  const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, tz, locale);
+  const arrow =
+    "flex size-9 shrink-0 items-center justify-center rounded-full border border-border text-lg leading-none text-muted-foreground disabled:opacity-40";
 
   return (
     <form onSubmit={submit} className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
@@ -216,12 +226,18 @@ export function PriceForm({
       </div>
 
       <div>
-        {/* Предыдущая половина — первой: счёт за 1–15 приходит уже после 16-го,
-            и до этой кнопки цену по нему вводили обеими датами вручную. */}
-        <div className="mb-1.5 flex gap-2">
-          {halfButton("fuelPricePrevHalf", periods.previous)}
-          {halfButton("fuelPriceThisHalf", periods.current)}
-          {halfButton("fuelPriceNextHalf", periods.next)}
+        {/* Стрелки ходят по половинам счёта; поля дат ниже остаются для своего
+            отрезка, который в половину не укладывается. */}
+        <div className="mb-1.5 flex items-center gap-2">
+          <button type="button" onClick={() => step(-1)} disabled={pending} aria-label={t("fuelPeriodPrev")} className={arrow}>
+            ‹
+          </button>
+          <p className="min-w-0 flex-1 text-center text-sm font-medium tabular-nums">
+            {day(from)} – {day(to)}
+          </p>
+          <button type="button" onClick={() => step(1)} disabled={pending} aria-label={t("fuelPeriodNext")} className={arrow}>
+            ›
+          </button>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div>

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-21T23:25:09.326Z",
+  "generatedAt": "2026-09-22T03:28:00.274Z",
   "routes": [
     {
       "route": "/cards",
@@ -318,7 +318,9 @@
       "file": "src/app/(app)/fuel/analytics/page.tsx",
       "params": [],
       "modules": [
-        "fuel"
+        "fuel",
+        "inspection",
+        "fleet"
       ],
       "redirects": true
     },
@@ -329,16 +331,8 @@
       "modules": [
         "fuel",
         "hr",
-        "fleet"
-      ],
-      "redirects": true
-    },
-    {
-      "route": "/fuel/odometer",
-      "file": "src/app/(app)/fuel/odometer/page.tsx",
-      "params": [],
-      "modules": [
-        "fuel"
+        "fleet",
+        "inspection"
       ],
       "redirects": true
     },
@@ -518,7 +512,8 @@
       "params": [],
       "modules": [
         "inspection",
-        "fleet"
+        "fleet",
+        "fuel"
       ],
       "redirects": true
     },
@@ -2727,19 +2722,6 @@
       "helper": false
     },
     {
-      "name": "saveOdometerRound",
-      "file": "fuel-odometer.ts",
-      "tables": [
-        "vehicles",
-        "vehicle_odometer_entries"
-      ],
-      "ops": [
-        "insert"
-      ],
-      "guard": "requireFuelEdit",
-      "helper": false
-    },
-    {
       "name": "saveOrgSettings",
       "file": "platform.ts",
       "tables": [
@@ -3842,7 +3824,7 @@
       "ops": [
         "update"
       ],
-      "guard": "requireFuelEdit",
+      "guard": "requireOdometerEdit",
       "helper": false
     },
     {
@@ -4897,11 +4879,7 @@
       "tested": true
     },
     {
-      "file": "src/lib/fuel-audit/odometer-query.ts",
-      "tested": false
-    },
-    {
-      "file": "src/lib/fuel-audit/odometer-round.ts",
+      "file": "src/lib/fuel-audit/odometer-journal.ts",
       "tested": true
     },
     {
@@ -5171,6 +5149,10 @@
     {
       "file": "src/lib/inspection/calc.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/inspection/odometer.ts",
+      "tested": false
     },
     {
       "file": "src/lib/inspection/query.ts",
@@ -5888,7 +5870,6 @@
       "src/lib/fuel-audit/audit-export-server.ts",
       "src/lib/fuel-audit/export-request.ts",
       "src/lib/fuel-audit/groups-export-server.ts",
-      "src/lib/fuel-audit/odometer-query.ts",
       "src/lib/fuel-audit/providers/__fixtures__/path.ts",
       "src/lib/fuel-audit/providers/index.ts",
       "src/lib/fuel-audit/query.ts",
@@ -5909,6 +5890,7 @@
       "src/lib/incidents/fine-labels.ts",
       "src/lib/incidents/form-input.ts",
       "src/lib/incidents/lookup-server.ts",
+      "src/lib/inspection/odometer.ts",
       "src/lib/inspection/query.ts",
       "src/lib/landing/copy.ts",
       "src/lib/landing/shots-version.ts",
@@ -6016,7 +5998,6 @@
       "tour_plan_entries",
       "vehicle_damage_repair_items",
       "vehicle_damage_repairs",
-      "vehicle_odometer_entries",
       "workshop_equipment",
       "workshop_equipment_checks",
       "workshop_items",

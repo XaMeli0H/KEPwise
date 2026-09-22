@@ -47,7 +47,6 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   recordOdometer: "actRecordOdometer",
   // Аудит топлива, фазы 2–3: обход одометра и разбор находок. Сторож двусторонний —
   // подпись без вызова он тоже не пропустит, поэтому здесь ровно пять живых действий.
-  saveOdometerRound: "actSaveOdometerRound",
   voidOdometerEntry: "actVoidOdometerEntry",
   setFuelFindingStatus: "actSetFuelFindingStatus",
   saveFuelAuditSettings: "actSaveFuelAuditSettings",

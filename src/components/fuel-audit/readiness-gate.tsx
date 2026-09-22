@@ -16,16 +16,22 @@ export function AuditReadinessGate({
   to,
   canFixFuel,
   canFixEmployee,
+  canFixWalkaround,
 }: {
   readiness: AuditReadiness;
   locale: Locale;
   /** Границы периода уже словами пользователя: рамка называет период, а не «сейчас». */
   from: string;
   to: string;
-  /** Право записи в «Топливе»: реестр карт, журнал передач и обход одометра. */
+  /** Право записи в «Топливе»: реестр карт и журнал передач. */
   canFixFuel: boolean;
   /** Право записи в «Кадрах» или «Автопарке»: закрепление машины живёт в карточке человека. */
   canFixEmployee: boolean;
+  /**
+   * Право записи в «Обходах» или «Автопарке»: показание одометра снимают на обходе
+   * машины (/inspection) — с 21.09 отдельного экрана обхода одометра нет.
+   */
+  canFixWalkaround: boolean;
 }) {
   if (readiness.state === "reserved") {
     // Оговорка одной строкой: список находок остаётся полным, поэтому тут нет ни ссылок,
@@ -48,7 +54,8 @@ export function AuditReadinessGate({
 
   if (readiness.state !== "blocked") return null;
 
-  const allowed = (gap: ReadinessGap) => (gap.right === "employee" ? canFixEmployee : canFixFuel);
+  const allowed = (gap: ReadinessGap) =>
+    gap.right === "employee" ? canFixEmployee : gap.right === "walkaround" ? canFixWalkaround : canFixFuel;
 
   return (
     <section className="rounded-2xl border border-warning/40 bg-warning/10 p-4">
