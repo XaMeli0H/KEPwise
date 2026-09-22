@@ -133,6 +133,21 @@ html[data-inapp-browser] [data-landing-header] {
   contain-intrinsic-size: auto 110px;
 }
 
+/* ...НО НЕ В ОКНАХ ПОВЕРХ СТРАНИЦЫ. Экономия выше означает «не рисуй, пока не
+   видно», а решает это браузер по своим правилам. Карточку внутри слоя
+   `position: fixed` iOS считает невидимой и не рисует ВООБЩЕ: на месте окна
+   остаётся пустой прямоугольник ровно в `contain-intrinsic-size` — 110 точек
+   заглушки. Именно это пришло с прода 22.09 дважды: «Удалить окончательно?» и
+   «Удалить пункт?» открывались пустой плашкой без текста и без кнопок, нажать
+   было нечего, а страница под затемнением уже не отвечала — выглядело как
+   зависший телефон. Экономия нужна длинным спискам, а в окне карточка одна:
+   выключаем её всюду, где карточка лежит в фиксированном слое. */
+[data-style^="liquid"] .fixed .bg-card,
+[data-style^="liquid"] .bg-card.fixed {
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}
+
 /* Chrome (header, bottom nav, sheet) a touch more opaque for legibility as
    content moves underneath. */
 [data-style^="liquid"] .app-header,
