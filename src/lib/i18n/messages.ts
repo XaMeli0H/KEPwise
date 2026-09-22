@@ -51,6 +51,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelPricesEmptyHalf: "Für diesen Zeitraum ist kein Preis hinterlegt. Mit den Pfeilen blätterst du durch die Rechnungshälften.",
     odoRecentReadings: "Letzte Kilometerstände",
     inspNoKmThisMonth: "Für diesen Monat fehlt der Kilometerstand noch",
     inspNoKmHint: "Den Kilometerstand erfasst du bei der Fahrzeugkontrolle — einmal im Monat je Fahrzeug. Daraus rechnet das Programm Strecke und Verbrauch.",
@@ -1919,7 +1920,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     whatsNew1: "Die Hoyer-Rechnung (PDF) ist jetzt die erste Quelle für Betankungen. Du lädst sie dort hoch, wo bisher nur die Umsatzliste lag — welche Art Datei es ist, erkennt das Programm selbst. Die Rechnung ist genauer als die Umsatzliste: sie hat einen eigenen Abrechnungszeitraum, und in jeder Zeile steht der Vertragspreis.",
     whatsNew2: "Eine Rechnung wird nur GANZ übernommen. Geprüft werden fünf Stufen: jede Zeile, die Summe jeder Karte, der Übertrag jeder Seite, die Rechnungssumme und die Umsatzsteuer. Stimmt eine Stelle nicht, kommt keine einzige Zeile in die Daten — und die Absage nennt die Stelle mit Soll und Ist und sagt dir den Weg drumherum: für diesen Zeitraum die Umsatzliste (Excel) hochladen.",
     whatsNew3: "Die Rechnung hängt nichts um. Betankungen aus der Umsatzliste bleiben bei der Umsatzliste, die Rechnung ergänzt dort nur die Beträge aus dem Dokument. Zurücknehmen kannst du eine Rechnung bis zum Ende des nächsten Quartals — die Buchhaltung prüft beim Quartalsabschluss —, und die Zeilen der Umsatzliste bleiben dabei stehen. Die Rechnungsdatei selbst wird nicht mehr nach 90 Tagen gelöscht.",
-    whatsNew4: "Ein Zeitraum, den eine Rechnung schließt, geht genau auf 0,00 € auf: Netto und Brutto trägst du nicht mehr von Hand ein, und unter der Null steht keine Liste von Vermutungen mehr, woran es liegen könnte. In den Vertragspreisen wählst du den Zeitraum jetzt mit denselben Monatshälften wie im Audit: mit Pfeilen, nicht durch Eintippen von Datumsangaben.",
+    whatsNew4: "Ein Zeitraum, den eine Rechnung schließt, geht genau auf 0,00 € auf: Netto und Brutto trägst du nicht mehr von Hand ein, und unter der Null steht keine Liste von Vermutungen mehr, woran es liegen könnte. Und in den Vertragspreisen steht jetzt ein Kalender über der Liste: mit den Pfeilen blätterst du durch die Rechnungshälften und siehst, welcher Preis in dem Zeitraum galt.",
     whatsNew5: "Das Audit sagt dir zuerst, ob es überhaupt zu machen ist. Ist ein Drittel der Betankungen ohne Zuordnung, oder hat kein einziges Fahrzeug zwei Kilometerstände, siehst du statt hundert gleicher Befunde eine kurze Liste der Lücken — mit Links dorthin, wo du sie schließt. Verloren geht dabei nichts: Lücke zu, und die Befunde stehen von selbst wieder in der Liste.",
     whatsNew6: "Der Nachweis der Unterweisung kommt jetzt als Teilnehmerliste auf dem Formular, das ihr auf Papier benutzt: Nr. · Name, Vorname · Datum · Unterschrift, die Unterschrift als Bild in der Zelle, sortiert nach Nachname. Wer nicht unterschrieben hat, steht mit Grund da («Nicht anwesend · krank»), und unten zählt eine Zeile mit: «Unterschrieben: 5 von 6».",
     whatsNewTitle: "Was ist neu",
@@ -3197,6 +3198,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fuelPricesEmptyHalf: "За этот период цены нет. Стрелками листаешь половины счёта.",
     odoRecentReadings: "Последние показания",
     inspNoKmThisMonth: "За этот месяц показания ещё нет",
     inspNoKmHint: "Пробег снимают на обходе — раз в месяц по каждой машине. Из него считаются километры и расход.",
@@ -5065,7 +5067,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     whatsNew1: "Счёт Hoyer (Rechnung, PDF) стал первым источником заправок. Грузишь его там же, где раньше грузил только выписку, — что это за файл, программа понимает сама. Счёт правдивее выписки: у него свой расчётный период, и в каждой строке стоит договорная цена.",
     whatsNew2: "Счёт принимается ТОЛЬКО ЦЕЛИКОМ. Проверяются пять уровней: каждая строка, итог каждой карты, перенос каждой страницы, итог счёта и НДС. Не сошлось в одном месте — в данные не попадает ни одной строки, а отказ называет это место с ожидаемым и полученным числом и говорит, как быть: загрузи за этот период выписку (Excel).",
     whatsNew3: "Счёт ничего не перевешивает. Заправки из выписки остаются за выпиской, счёт только дописывает им свои суммы. Откатить счёт можно до конца следующего квартала — бухгалтер сверяет при закрытии, — и строки выписки откат не трогает. Сам файл счёта больше не удаляется через 90 дней.",
-    whatsNew4: "Период, закрытый счётом, сходится ровно в 0,00 €: нетто и брутто больше не вписываешь руками, и под нулём не висит список догадок, из-за чего могло разойтись. В «Договорных ценах» период теперь выбираешь теми же половинами месяца, что в аудите: стрелками, а не вводом дат.",
+    whatsNew4: "Период, закрытый счётом, сходится ровно в 0,00 €: нетто и брутто больше не вписываешь руками, и под нулём не висит список догадок, из-за чего могло разойтись. А в «Договорных ценах» над списком появился календарь: стрелками листаешь половины счёта и видишь, какая цена действовала в тот период.",
     whatsNew5: "Аудит сначала говорит, можно ли его вообще проводить. Если заправок без привязки треть и больше или ни у одной машины нет двух показаний одометра — вместо сотни одинаковых находок увидишь короткий список пробелов со ссылками, где их закрыть. Ничего при этом не теряется: закрыл пробел — находки сами вернулись в список.",
     whatsNew6: "Nachweis инструктажа выгружается теперь как Teilnehmerliste по тому бланку, которым вы пользуетесь на бумаге: Nr. · Name, Vorname · Datum · Unterschrift, подпись картинкой прямо в клетке, порядок по фамилии. Кто не подписал — виден с причиной («Nicht anwesend · krank»), а внизу строка считает: «Unterschrieben: 5 von 6».",
     whatsNewTitle: "Что нового",
@@ -6343,6 +6345,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fuelPricesEmptyHalf: "Pentru această perioadă nu e niciun preț. Cu săgețile răsfoiești jumătățile de factură.",
     odoRecentReadings: "Ultimele kilometraje",
     inspNoKmThisMonth: "Pentru luna aceasta kilometrajul lipsește încă",
     inspNoKmHint: "Kilometrajul se citește la Auto Check-up — o dată pe lună pentru fiecare vehicul. De aici se calculează rulajul și consumul.",
@@ -8211,7 +8214,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     whatsNew1: "Factura Hoyer (Rechnung, PDF) a devenit prima sursă pentru alimentări. O încarci în același loc unde până acum încărcai doar extrasul — ce fel de fișier este, programul recunoaște singur. Factura este mai exactă decât extrasul: are propria perioadă de decontare, iar în fiecare rând stă prețul contractual.",
     whatsNew2: "Factura se preia DOAR ÎN ÎNTREGIME. Se verifică cinci niveluri: fiecare rând, totalul fiecărui card, reportul fiecărei pagini, totalul facturii și TVA-ul. Nu se potrivește un loc — nu intră niciun rând în date, iar refuzul numește locul cu valoarea așteptată și cea găsită și îți spune ocolul: încarcă pentru perioada asta extrasul (Excel).",
     whatsNew3: "Factura nu mută nimic. Alimentările venite din extras rămân la extras, factura doar le adaugă sumele ei. O factură o poți retrage până la sfârșitul trimestrului următor — contabilitatea verifică la închiderea trimestrului — iar rândurile extrasului rămân pe loc. Fișierul facturii nu se mai șterge după 90 de zile.",
-    whatsNew4: "O perioadă închisă de factură iese fix pe 0,00 €: netul și brutul nu le mai scrii de mână, iar sub zero nu mai stă o listă de presupuneri despre ce ar fi putut să nu se potrivească. În prețurile contractuale alegi perioada acum cu aceleași jumătăți de lună ca în audit: cu săgeți, nu scriind datele.",
+    whatsNew4: "O perioadă închisă de factură iese fix pe 0,00 €: netul și brutul nu le mai scrii de mână, iar sub zero nu mai stă o listă de presupuneri despre ce ar fi putut să nu se potrivească. Iar în prețurile contractuale a apărut un calendar deasupra listei: cu săgețile răsfoiești jumătățile de factură și vezi ce preț a fost valabil în perioada aceea.",
     whatsNew5: "Auditul îți spune mai întâi dacă poate fi făcut. Dacă o treime din alimentări sunt fără legătură sau niciun vehicul nu are două citiri de kilometraj, vezi în loc de o sută de constatări identice o listă scurtă cu golurile — cu linkuri acolo unde le închizi. Nu se pierde nimic: ai închis golul, constatările revin singure în listă.",
     whatsNew6: "Nachweis-ul instruirii se descarcă acum ca Teilnehmerliste, după formularul pe care îl folosiți pe hârtie: Nr. · Name, Vorname · Datum · Unterschrift, semnătura ca imagine chiar în celulă, ordinea după nume de familie. Cine nu a semnat se vede cu motiv («Nicht anwesend · krank»), iar jos un rând numără: «Unterschrieben: 5 von 6».",
     whatsNewTitle: "Ce e nou",
@@ -9489,6 +9492,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fuelPricesEmptyHalf: "No price for this period. The arrows page through the invoice halves.",
     odoRecentReadings: "Latest readings",
     inspNoKmThisMonth: "No reading for this month yet",
     inspNoKmHint: "You take the mileage during the walkaround — once a month per vehicle. Distance and consumption are counted from it.",
@@ -11357,7 +11361,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     whatsNew1: "The Hoyer invoice (Rechnung, PDF) is now the first source of refuelings. You upload it in the same place where only the statement used to go — the app works out which kind of file it is. The invoice is truer than the statement: it has its own billing period, and every line carries the contract price.",
     whatsNew2: "An invoice is accepted ONLY AS A WHOLE. Five levels are checked: every line, every card total, every page carry-over, the invoice total and the VAT. One place off, and not a single line goes into the data — the refusal names the place with the expected and the actual figure and tells you the way around it: upload the statement (Excel) for that period.",
     whatsNew3: "The invoice re-hangs nothing. Refuelings that came from a statement stay with it; the invoice only adds its own amounts to them. You can roll an invoice back until the end of the next quarter — accounting checks at quarter close — and the statement's rows stay where they are. The invoice file itself is no longer deleted after 90 days.",
-    whatsNew4: "A period closed by an invoice comes out at exactly 0,00 €: you no longer type net and gross by hand, and there is no list of guesses under the zero about what might have gone wrong. In contract prices you now pick the period with the same half-months as in the audit: with arrows, not by typing dates.",
+    whatsNew4: "A period closed by an invoice comes out at exactly 0,00 €: you no longer type net and gross by hand, and there is no list of guesses under the zero about what might have gone wrong. And contract prices now have a calendar above the list: the arrows page through the invoice halves and show which price applied in that period.",
     whatsNew5: "The audit first tells you whether it can be done at all. If a third of the refuelings have no link, or not one vehicle has two odometer readings, instead of a hundred identical findings you get a short list of the gaps — with links to where you close them. Nothing is lost: close a gap and the findings come back into the list by themselves.",
     whatsNew6: "The briefing Nachweis now comes out as a Teilnehmerliste on the paper form you actually use: Nr. · Name, Vorname · Datum · Unterschrift, the signature as an image right in its cell, sorted by surname. Whoever did not sign is visible with a reason («Nicht anwesend · krank»), and a line at the bottom counts: «Unterschrieben: 5 von 6».",
     whatsNewTitle: "What's new",
@@ -12635,6 +12639,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fuelPricesEmptyHalf: "Bu dönem için fiyat yok. Oklarla fatura yarımları arasında geziniyorsun.",
     odoRecentReadings: "Son kilometre okumaları",
     inspNoKmThisMonth: "Bu ay için kilometre henüz yok",
     inspNoKmHint: "Kilometreyi Auto Check-up sırasında alırsın — ayda bir, her araç için. Mesafe ve tüketim buradan hesaplanır.",
@@ -14503,7 +14508,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     whatsNew1: "Hoyer faturası (Rechnung, PDF) artık yakıt alımlarının ilk kaynağı. Onu, daha önce yalnızca ekstreyi yüklediğin yere yüklüyorsun — dosyanın hangi tür olduğunu program kendisi anlıyor. Fatura ekstreden daha doğru: kendi hesap dönemi var ve her satırında sözleşme fiyatı yazıyor.",
     whatsNew2: "Fatura SADECE BÜTÜN OLARAK alınır. Beş düzey kontrol edilir: her satır, her kartın toplamı, her sayfanın devri, fatura toplamı ve KDV. Bir yer tutmazsa verilere tek bir satır bile girmez — ret, o yeri beklenen ve bulunan rakamla birlikte söyler ve sana yolu gösterir: bu dönem için ekstreyi (Excel) yükle.",
     whatsNew3: "Fatura hiçbir şeyi devretmez. Ekstreden gelen yakıt alımları ekstrede kalır, fatura onlara yalnızca kendi tutarlarını ekler. Bir faturayı sonraki çeyreğin sonuna kadar geri alabilirsin — muhasebe çeyrek kapanışında kontrol eder — ve ekstrenin satırlarına dokunulmaz. Fatura dosyasının kendisi artık 90 gün sonra silinmiyor.",
-    whatsNew4: "Faturayla kapanan dönem tam 0,00 € çıkar: net ve brüt tutarları artık elle yazmıyorsun ve sıfırın altında neyin tutmamış olabileceğine dair tahmin listesi durmuyor. Sözleşme fiyatlarında dönemi artık denetimdeki gibi ay yarımlarıyla seçiyorsun: tarih yazarak değil, oklarla.",
+    whatsNew4: "Faturayla kapanan dönem tam 0,00 € çıkar: net ve brüt tutarları artık elle yazmıyorsun ve sıfırın altında neyin tutmamış olabileceğine dair tahmin listesi durmuyor. Sözleşme fiyatlarında ise listenin üstünde artık bir takvim var: oklarla fatura yarımlarını geziyor ve o dönemde hangi fiyatın geçerli olduğunu görüyorsun.",
     whatsNew5: "Denetim önce sana yapılabilir olup olmadığını söyler. Yakıt alımlarının üçte biri bağlantısızsa ya da hiçbir araçta iki kilometre okuması yoksa, yüz tane aynı bulgu yerine kısa bir eksikler listesi görürsün — onları kapatacağın yerlere bağlantılarla. Hiçbir şey kaybolmaz: eksiği kapattın, bulgular listeye kendiliğinden döner.",
     whatsNew6: "Eğitimin Nachweis belgesi artık kâğıtta kullandığınız forma göre Teilnehmerliste olarak çıkıyor: Nr. · Name, Vorname · Datum · Unterschrift, imza doğrudan hücrede resim olarak, sıralama soyadına göre. İmzalamayan kişi gerekçesiyle görünür («Nicht anwesend · krank»), en altta bir satır da sayar: «Unterschrieben: 5 von 6».",
     whatsNewTitle: "Neler yeni",
@@ -15781,6 +15786,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fuelPricesEmptyHalf: "Na ten okres nie ma ceny. Strzałkami przewijasz połówki faktury.",
     odoRecentReadings: "Ostatnie odczyty",
     inspNoKmThisMonth: "Za ten miesiąc brak jeszcze odczytu",
     inspNoKmHint: "Przebieg odczytujesz przy obchodzie — raz w miesiącu dla każdego pojazdu. Z tego liczony jest dystans i zużycie.",
@@ -17649,7 +17655,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     whatsNew1: "Faktura Hoyer (Rechnung, PDF) jest teraz pierwszym źródłem tankowań. Wgrywasz ją tam, gdzie dotąd trafiał tylko wyciąg — co to za plik, program rozpoznaje sam. Faktura jest wierniejsza niż wyciąg: ma własny okres rozliczeniowy, a w każdym wierszu stoi cena umowna.",
     whatsNew2: "Fakturę przyjmujemy TYLKO W CAŁOŚCI. Sprawdzanych jest pięć poziomów: każdy wiersz, suma każdej karty, przeniesienie każdej strony, suma faktury i VAT. Nie zgadza się jedno miejsce — do danych nie trafia ani jeden wiersz, a odmowa nazywa to miejsce z wartością oczekiwaną i otrzymaną i mówi, jak to obejść: wgraj za ten okres wyciąg (Excel).",
     whatsNew3: "Faktura niczego nie przewiesza. Tankowania z wyciągu zostają przy wyciągu, faktura dopisuje im tylko swoje kwoty. Fakturę możesz wycofać do końca następnego kwartału — księgowość sprawdza przy zamknięciu kwartału — a wiersze wyciągu zostają na miejscu. Sam plik faktury nie jest już kasowany po 90 dniach.",
-    whatsNew4: "Okres zamknięty fakturą wychodzi dokładnie na 0,00 €: netto i brutto nie wpisujesz już ręcznie, a pod zerem nie wisi lista domysłów, przez co mogło się rozejść. W cenach umownych okres wybierasz teraz tymi samymi połówkami miesiąca co w audycie: strzałkami, a nie wpisywaniem dat.",
+    whatsNew4: "Okres zamknięty fakturą wychodzi dokładnie na 0,00 €: netto i brutto nie wpisujesz już ręcznie, a pod zerem nie wisi lista domysłów, przez co mogło się rozejść. A w cenach umownych nad listą pojawił się kalendarz: strzałkami przewijasz połówki faktury i widzisz, jaka cena obowiązywała w tym okresie.",
     whatsNew5: "Audyt najpierw mówi, czy w ogóle da się go zrobić. Jeśli trzecia część tankowań jest bez powiązania albo żaden pojazd nie ma dwóch odczytów przebiegu, zamiast stu takich samych ustaleń zobaczysz krótką listę braków — z linkami tam, gdzie je zamkniesz. Nic przy tym nie ginie: zamknąłeś brak, ustalenia same wracają na listę.",
     whatsNew6: "Nachweis instruktażu pobiera się teraz jako Teilnehmerliste według formularza, którego używacie na papierze: Nr. · Name, Vorname · Datum · Unterschrift, podpis jako obrazek wprost w komórce, kolejność po nazwisku. Kto nie podpisał, widać z powodem («Nicht anwesend · krank»), a na dole wiersz liczy: «Unterschrieben: 5 von 6».",
     whatsNewTitle: "Co nowego",

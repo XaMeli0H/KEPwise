@@ -6,9 +6,11 @@
 // заплатили». Поэтому форма стоит рядом с таблицей действующих цен, а не на отдельном
 // экране: человек видит, что уже заведено, и дописывает рядом.
 //
-// Период вводится кнопками, а не календарём: счёт Hoyer приходит половинками месяца, и
-// ровные границы 1–15 / 16–конец набирать руками — лишний шанс ошибиться на день. Даты
-// половинок считает сервер в поясе фирмы (в браузере может быть другой день).
+// Период приходит из календаря над списком (решение владельца 22.09: календарь листает
+// ИСТОРИЮ цен, а не задаёт даты). Открытая половина подставляется в поля как умолчание —
+// «смотрю 16–30, туда и завожу цену», — а править их можно как обычно: цену иногда
+// заводят своим отрезком, который в половину счёта не укладывается. Даты половинки
+// считает сервер в поясе фирмы: в браузере может быть другой день.
 //
 // Поле цены текстовое, а не number: в немецкой раскладке дробь вводится запятой, а
 // <input type="number"> такое значение в части браузеров молча отбрасывает. Разбор —
@@ -23,9 +25,6 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { deletePrice, savePrice } from "@/lib/actions/fuel-prices";
 import { parseNetPrice } from "@/lib/fuel-audit/validate";
-import { invoicePeriodFor, nextPeriod, previousPeriod, type Period } from "@/lib/fuel-audit/period";
-import type { invoicePeriodChoices } from "@/lib/fuel-audit/period";
-import { formatDate } from "@/lib/i18n/datetime";
 import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -49,12 +48,6 @@ export type EditablePrice = {
 };
 
 export type StationOption = { id: string; provider: string; short_name: string; name_raw: string };
-/**
- * Выводим из самого расчёта, а не описываем руками: объявленный отдельно тип
- * уже однажды отстал — в расчёте появилась предыдущая половина, а форма о ней
- * не знала.
- */
-export type InvoicePeriods = ReturnType<typeof invoicePeriodChoices>;
 
 /** Значение в поле: у немецкой локали дробь запятой, у английской точкой. */
 function decimalText(n: number | null | undefined, locale: string): string {
@@ -66,18 +59,15 @@ export function PriceForm({
   price,
   stations,
   provider,
-  periods,
-  tz,
+  period,
   basePath,
 }: {
   /** null — новая цена; строка — правим её. */
   price: EditablePrice | null;
   stations: StationOption[];
   provider: string;
-  /** Половинки счёта, посчитанные на сервере в поясе фирмы. */
-  periods: InvoicePeriods;
-  /** Пояс организации: период показываем в нём, а не в поясе браузера. */
-  tz: string;
+  /** Открытая половина счёта (календарь истории) — умолчание для новой цены. */
+  period: { from: string; to: string };
   /** Адрес экрана без `?edit` — куда уйти после сохранения правки и по «Отмене». */
   basePath: string;
 }) {
@@ -90,8 +80,8 @@ export function PriceForm({
 
   const [product, setProduct] = useState<FuelProduct>(price?.product ?? "diesel");
   const [stationId, setStationId] = useState(price?.station_id ?? "");
-  const [from, setFrom] = useState(price?.valid_from ?? periods.current.from);
-  const [to, setTo] = useState(price?.valid_to ?? periods.current.to);
+  const [from, setFrom] = useState(price?.valid_from ?? period.from);
+  const [to, setTo] = useState(price?.valid_to ?? period.to);
   const [net, setNet] = useState(() => decimalText(price?.net_price, locale));
   const [note, setNote] = useState(price?.note ?? "");
 
@@ -104,16 +94,18 @@ export function PriceForm({
   // не выполняются — в полях остались бы значения прошлой цены, и «Сохранить» записал бы их
   // в другую строку. Страница монтирует форму заново через key, и форма сама сверяется с
   // пропами: экран не должен зависеть от того, помнит ли вызывающий про key.
+  // Открытая половина входит в токен: пролистнул календарь — пустая форма подставляет
+  // новый период, иначе она предлагала бы даты того периода, с которого человек ушёл.
   const token = price
     ? `${price.id}|${price.product}|${price.valid_from}|${price.valid_to}|${price.station_id ?? ""}|${price.net_price}|${price.note}`
-    : "new";
+    : `new|${period.from}|${period.to}`;
   const [shownToken, setShownToken] = useState(token);
   if (shownToken !== token) {
     setShownToken(token);
     setProduct(price?.product ?? "diesel");
     setStationId(price?.station_id ?? "");
-    setFrom(price?.valid_from ?? periods.current.from);
-    setTo(price?.valid_to ?? periods.current.to);
+    setFrom(price?.valid_from ?? period.from);
+    setTo(price?.valid_to ?? period.to);
     setNet(decimalText(price?.net_price, locale));
     setNote(price?.note ?? "");
     setError(null);
@@ -173,26 +165,6 @@ export function PriceForm({
     });
   };
 
-  // Период задаётся шаговым календарём, как на «Аудите»: половина счёта — это
-  // единица, которой человек думает («цена за 16–30»), и три кнопки «прошлая,
-  // эта, следующая» упирались в потолок, когда счёт приходил через месяц.
-  //
-  // Шаг считается от той половины, в которую попадает текущее «с»: если даты
-  // правили руками и период стал своим, стрелка возвращает его к половинам, а
-  // не ломается.
-  const half = (): Period => {
-    const base = invoicePeriodFor(from);
-    return { ...base, preset: base.from.endsWith("-01") ? "invoice_1_15" : "invoice_16_end" };
-  };
-  const step = (dir: -1 | 1) => {
-    const p = dir === -1 ? previousPeriod(half()) : nextPeriod(half());
-    setFrom(p.from);
-    setTo(p.to);
-  };
-  const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, tz, locale);
-  const arrow =
-    "flex size-9 shrink-0 items-center justify-center rounded-full border border-border text-lg leading-none text-muted-foreground disabled:opacity-40";
-
   return (
     <form onSubmit={submit} className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
       <h2 className="text-sm font-semibold">{price ? t("edit") : t("fuelPriceAdd")}</h2>
@@ -226,19 +198,8 @@ export function PriceForm({
       </div>
 
       <div>
-        {/* Стрелки ходят по половинам счёта; поля дат ниже остаются для своего
-            отрезка, который в половину не укладывается. */}
-        <div className="mb-1.5 flex items-center gap-2">
-          <button type="button" onClick={() => step(-1)} disabled={pending} aria-label={t("fuelPeriodPrev")} className={arrow}>
-            ‹
-          </button>
-          <p className="min-w-0 flex-1 text-center text-sm font-medium tabular-nums">
-            {day(from)} – {day(to)}
-          </p>
-          <button type="button" onClick={() => step(1)} disabled={pending} aria-label={t("fuelPeriodNext")} className={arrow}>
-            ›
-          </button>
-        </div>
+        {/* Даты приходят из открытой половины (календарь истории над списком), но остаются
+            обычными полями: свой отрезок заводят руками. */}
         <div className="grid grid-cols-2 gap-2">
           <div>
             <Label htmlFor={`${uid}-from`}>{t("fuelPriceFrom")}</Label>

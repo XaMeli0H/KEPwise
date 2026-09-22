@@ -1,9 +1,19 @@
 // Экран «Цены» (спек § 7, экран 5): договорная цена нетто по периодам счёта.
 //
-// Первый вопрос экрана — «что действует сейчас» (спек § 8), поэтому сверху идут периоды
-// сверху вниз от свежего, а внутри периода первой стоит базовая цена: она точка отсчёта,
-// а строки станций — исключения из неё. Форма — ниже таблицы: сначала видно, что уже
-// заведено, потом дописывают рядом.
+// Первый вопрос экрана — «что действует сейчас» (спек § 8), поэтому открыт он на текущей
+// половине счёта, а внутри периода первой стоит базовая цена: она точка отсчёта, а строки
+// станций — исключения из неё. Форма — ниже таблицы: сначала видно, что уже заведено,
+// потом дописывают рядом.
+//
+// КАЛЕНДАРЬ ЛИСТАЕТ ИСТОРИЮ (решение владельца 22.09). Стрелки ходят по половинам счёта
+// (1–15 → 16–конец), и список показывает цены, которые действовали в открытой половине, —
+// вопрос «а сколько было в июле» задают чаще, чем заводят новую цену. Раньше здесь лежал
+// весь список сверху вниз, и за прошлым месяцем надо было скроллить.
+//
+// Половина живёт в адресе (`?from=`): работает без JS, делится ссылкой, возврат браузером
+// ведёт в тот же период. Период пересекается со строкой, а не совпадает с ней: цену можно
+// завести любым отрезком, и период 07–20 обязан быть виден в обеих половинах сентября —
+// он в обеих и действовал.
 //
 // Без цены нетто заправки остаётся пустым (спек § 4.1) — это и написано в пустом
 // состоянии, вместе с самой формой как единственным действием.
@@ -17,7 +27,7 @@ import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/li
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
-import { invoiceHalfKey, invoicePeriodChoices } from "@/lib/fuel-audit/period";
+import { invoiceHalfKey, invoicePeriodFor, isIsoDate, nextPeriod, previousPeriod, type Period } from "@/lib/fuel-audit/period";
 import { groupPricesByPeriod } from "@/lib/fuel-audit/prices";
 import { getPrices, getStations } from "@/lib/fuel-audit/query";
 import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
@@ -30,7 +40,7 @@ const BASE_PATH = "/fuel/prices";
 export default async function FuelPricesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ edit?: string }>;
+  searchParams: Promise<{ edit?: string; from?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -46,23 +56,38 @@ export default async function FuelPricesPage({
     getStations(session.organization.id),
   ]);
 
-  // Половинки счёта считаем в поясе фирмы: в браузере человека может быть другой день,
-  // и кнопка «этот период счёта» тогда предложила бы чужую половину месяца.
-  // Сегодня в поясе фирмы: по нему и половинки для формы, и пометка «действует
-  // сейчас» у периода в списке. UTC-полночь показала бы вчерашний день до двух
-  // ночи по Берлину и пометила бы не тот период.
+  // Сегодня в поясе фирмы: по нему и половина по умолчанию, и пометка «действует сейчас»
+  // у периода в списке. UTC-полночь показала бы вчерашний день до двух ночи по Берлину и
+  // открыла бы не ту половину.
   const today = todayIn(tz);
-  const periods = invoicePeriodChoices(today);
+  // Якорь из адреса: мусор и чужой формат просто игнорируем — экран открывается на
+  // сегодняшней половине, а не падает и не показывает пустоту без объяснения.
+  const anchor = sp.from && isIsoDate(sp.from) ? sp.from : today;
+  const period = invoicePeriodFor(anchor);
+  const half: Period = {
+    ...period,
+    preset: period.from.endsWith("-01") ? "invoice_1_15" : "invoice_16_end",
+  };
+  const prev = previousPeriod(half);
+  const next = nextPeriod(half);
+  const periodHalfKey = invoiceHalfKey(period.from, period.to);
   // Подпись половины счёта считаем здесь, рядом с группировкой: цену можно завести
   // любым диапазоном, и у такого периода имени половины просто нет — разметка тогда
   // молчит, а не подписывает его наугад.
-  const groups = groupPricesByPeriod(prices).map((g) => ({ ...g, half: invoiceHalfKey(g.from, g.to) }));
+  // Пересечение с открытой половиной, а не равенство: см. шапку файла.
+  const groups = groupPricesByPeriod(prices)
+    .filter((g) => g.from <= period.to && period.from <= g.to)
+    .map((g) => ({ ...g, half: invoiceHalfKey(g.from, g.to) }));
   // Правим только свою строку и только с правом записи: чужой id из адреса — просто
   // форма добавления, а не ошибка на весь экран.
   const editing = canEdit && sp.edit ? (prices.find((p) => p.id === sp.edit) ?? null) : null;
 
   /** Календарная дата периода — без пояса: пояс сдвинул бы её на сутки. */
   const day = (iso: string) => formatDate(iso, null, locale);
+  /** Ссылка на другую половину. `edit` не переносим: правка чужого периода — не то, куда шли. */
+  const periodHref = (from: string) => `${BASE_PATH}?from=${from}`;
+  const arrow =
+    "flex size-9 shrink-0 items-center justify-center rounded-full border border-border text-lg leading-none text-muted-foreground";
 
   return (
     <div className="space-y-3">
@@ -71,9 +96,33 @@ export default async function FuelPricesPage({
         <p className="mt-1 text-sm leading-snug text-muted-foreground">{t(locale, "fuelPricesHint")}</p>
       </div>
 
+      {/* Календарь истории: стрелки ходят половинами счёта, подпись называет открытую
+          половину словами, «Сегодня» возвращает из прошлого одним касанием. */}
+      <div>
+        <div className="flex items-center gap-2">
+          <Link replace href={periodHref(prev.from)} scroll={false} aria-label={t(locale, "fuelPeriodPrev")} className={arrow}>
+            ‹
+          </Link>
+          <p className="min-w-0 flex-1 text-center text-sm font-medium tabular-nums">
+            {day(period.from)} – {day(period.to)}
+          </p>
+          <Link replace href={periodHref(next.from)} scroll={false} aria-label={t(locale, "fuelPeriodNext")} className={arrow}>
+            ›
+          </Link>
+        </div>
+        <div className="mt-1 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+          {periodHalfKey && <span>{t(locale, periodHalfKey)}</span>}
+          {!(period.from <= today && today <= period.to) && (
+            <Link replace href={BASE_PATH} scroll={false} className="font-medium text-accent underline">
+              {t(locale, "today")}
+            </Link>
+          )}
+        </div>
+      </div>
+
       {/* Экран не должен быть доступен только по адресу: отсюда видно и заправки, и журнал
           выписок (ссылки хаба — своя задача). */}
-      {groups.length === 0 ? (
+      {prices.length === 0 ? (
         <div className="rounded-2xl bg-card p-4 shadow-sm">
           <p className="text-sm text-muted-foreground">{t(locale, "fuelEmptyPrices")}</p>
           {!canEdit && (
@@ -85,6 +134,12 @@ export default async function FuelPricesPage({
             </Link>
           )}
         </div>
+      ) : groups.length === 0 ? (
+        // Цены в фирме есть, а в этой половине нет: разные сообщения, иначе человек решит,
+        // что цены пропали, и заведёт их второй раз.
+        <p className="rounded-2xl bg-card p-4 text-sm leading-snug text-muted-foreground">
+          {t(locale, "fuelPricesEmptyHalf")}
+        </p>
       ) : (
         <ul className="space-y-2">
           {groups.map((g) => (
@@ -160,8 +215,7 @@ export default async function FuelPricesPage({
           // Правка сохраняет провайдера своей строки: подставить провайдера экрана значило бы
           // молча перевесить цену на Hoyer, когда появится второй провайдер (фаза 2).
           provider={editing?.provider ?? PROVIDER}
-          periods={periods}
-          tz={tz}
+          period={period}
           basePath={BASE_PATH}
         />
       )}
