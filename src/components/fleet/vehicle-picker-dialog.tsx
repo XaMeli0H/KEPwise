@@ -56,7 +56,7 @@ export function VehiclePickerDialog({
       </Button>
       {open &&
         createPortal(
-          <div className="fixed inset-0 z-[100] flex flex-col bg-black/60" onClick={close}>
+          <div className="fixed inset-0 h-[100dvh] z-[100] flex flex-col bg-black/60" onClick={close}>
             <div
               className="mx-auto mt-auto flex max-h-[85%] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-card shadow-lg sm:my-auto sm:rounded-2xl"
               onClick={(e) => e.stopPropagation()}

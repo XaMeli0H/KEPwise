@@ -23,6 +23,8 @@ import {
   type OnboardingItemRow,
 } from "@/lib/personnel/onboarding-items";
 import { errorCode } from "@/lib/i18n/action-errors";
+import { interpolate } from "@/lib/i18n/interpolate";
+import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import { useI18n } from "@/lib/i18n/context";
 import type { JobRole } from "@/types/database";
 
@@ -136,8 +138,16 @@ export function OnboardingChecklist({
           );
         })}
       </div>
+      {/* Пусто по двум разным причинам, и путать их нельзя: у фирмы нет пунктов вовсе —
+          или пункты есть, но обе колонки отданы другим должностям (171). Раньше обе
+          рисовались одним текстом «Пунктов нет», и кадровик шёл в настройки, видел там
+          девятнадцать пунктов и решал, что программа их потеряла. */}
       {mine.length === 0 && (
-        <p className="px-2 text-sm text-muted-foreground">{t("onboardingNoItems")}</p>
+        <p className="px-2 text-sm text-muted-foreground">
+          {items.some((i) => i.active)
+            ? interpolate(t("onboardingNotForRole"), { role: t(JOB_ROLE_KEY[jobRole]) })
+            : t("onboardingNoItems")}
+        </p>
       )}
       {error && <p className="mt-2 px-2 text-xs text-danger">{error}</p>}
     </>

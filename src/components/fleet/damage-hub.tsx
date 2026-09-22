@@ -94,7 +94,7 @@ function ReportLink({ vehicleId, sessionId }: { vehicleId: string; sessionId: st
       </button>
       {open &&
         createPortal(
-          <div className="fixed inset-0 z-[100] flex flex-col bg-black/60" onClick={() => setOpen(false)}>
+          <div className="fixed inset-0 h-[100dvh] z-[100] flex flex-col bg-black/60" onClick={() => setOpen(false)}>
             <div
               className="mx-auto flex h-full w-full max-w-3xl flex-col overflow-hidden bg-white sm:my-4 sm:h-[calc(100%-2rem)] sm:rounded-2xl"
               onClick={(e) => e.stopPropagation()}

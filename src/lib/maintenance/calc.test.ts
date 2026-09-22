@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { repairTotal, isUnderWarranty, lastServiceOdometer } from "./calc";
+import { repairTotal, isUnderWarranty, lastServiceOdometer, hasServiceBase } from "./calc";
 
 describe("repairTotal", () => {
   it("labour plus parts", () => {
@@ -72,5 +72,18 @@ describe("lastServiceOdometer", () => {
       { occurred_on: "2026-05-10", odometer: 25_000 },
     ];
     expect(lastServiceOdometer(rows, 40_000)).toBe(25_000);
+  });
+});
+
+describe("hasServiceBase", () => {
+  it("без первого ТО счётчика нет", () => {
+    // Машина из импорта: пробега последнего ТО нет, и «до ТО» посчиталось бы от нуля.
+    expect(hasServiceBase(0)).toBe(false);
+    expect(hasServiceBase(null)).toBe(false);
+    expect(hasServiceBase(undefined)).toBe(false);
+  });
+
+  it("первое ТО внесено — счётчик показываем", () => {
+    expect(hasServiceBase(25_000)).toBe(true);
   });
 });

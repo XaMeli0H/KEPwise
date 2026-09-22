@@ -5,6 +5,7 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { applicableItems } from "@/lib/personnel/onboarding-config";
+import { hasServiceBase } from "@/lib/maintenance/calc";
 import { isJobRole } from "@/lib/personnel/job-roles";
 import type { OnboardingGroup, OnboardingGroupRoles } from "@/lib/personnel/onboarding-items";
 import { readAll } from "@/lib/supabase/paged";
@@ -330,6 +331,10 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     .eq("organization_id", orgId)
     .eq("is_archived", false);
   for (const v of vehicles ?? []) {
+    // Без первого ТО напоминания нет: счётчик считался бы от нулевого пробега последнего
+    // ТО, и у каждой машины из импорта в ленте висело бы «скоро ТО» на пустом месте
+    // (решение владельца 22.09).
+    if (!hasServiceBase(v.last_service_odometer)) continue;
     const kmUntil = v.last_service_odometer + v.service_interval_km - v.current_odometer;
     if (kmUntil <= SERVICE_SOON) {
       out.push({
@@ -1111,7 +1116,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // «не закрыто N», уходит владельцу компании. Колонка, ограниченная
   // должностями (171), считается только людям этих должностей — как в карточке:
   // иначе бухгалтеру капало бы «не закрыто 7» по списку, которого он не видит.
-  const [{ data: obItems }, { data: obGroups }] = await Promise.all([
+  const [{ data: obItems, error: obItemsErr }, { data: obGroups, error: obGroupsErr }] = await Promise.all([
     supabase
       .from("onboarding_items")
       .select("key, item_group")
@@ -1119,6 +1124,15 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
       .eq("is_active", true),
     supabase.from("onboarding_group_roles").select("item_group, roles").eq("organization_id", orgId),
   ]);
+  // Отказ любой из двух выборок — молчим про приём целиком, а не считаем по половине
+  // данных. Пустая настройка колонок значит «положено всем», и на сбое чтения лента
+  // насчитала бы бухгалтеру «не закрыто 7» по списку, которого в его карточке нет:
+  // карточка на том же сбое честно падает (`onboarding-query.ts`), а лента врала бы
+  // уверенным числом. Разошедшиеся экраны на одних данных — отдельный урок 14.09.
+  const obReadable = !obItemsErr && !obGroupsErr;
+  if (!obReadable) {
+    console.error("[reminders] onboarding read:", obItemsErr?.message ?? obGroupsErr?.message);
+  }
   const obDefs = (obItems ?? []).map((i) => ({
     key: i.key as string,
     active: true,
@@ -1130,7 +1144,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     obGroupRoles[group] = ((row.roles as string[] | null) ?? []).filter(isJobRole);
   }
 
-  for (const e of newcomers ?? []) {
+  for (const e of obReadable ? (newcomers ?? []) : []) {
     const id = e.id as string;
     const name = e.full_name as string;
     // Незакрытые пункты — только по НОВИЧКАМ. У компании, которая завела

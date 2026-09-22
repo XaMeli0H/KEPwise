@@ -508,8 +508,10 @@ export async function deleteRepair(id: string) {
     .select("id");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new ActionError("errNoRightsHere");
-  // Удалённое ТО больше не считается: счётчик возвращается к предыдущему закрытому.
-  await syncLastServiceOdometer(supabase, orgId, before.vehicle_id);
+  // Удалённое ТО больше не считается: счётчик возвращается к предыдущему закрытому, а
+  // если закрытых не осталось — сбрасывается в ноль, но только когда в нём стоял пробег
+  // именно этой записи (иначе затёрли бы значение из карточки машины).
+  await syncLastServiceOdometer(supabase, orgId, before.vehicle_id, before.odometer);
   revalidatePath("/maintenance", "layout");
   revalidatePath(`/fleet/${before.vehicle_id}`);
   revalidatePath("/fleet");

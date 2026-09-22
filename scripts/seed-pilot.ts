@@ -595,7 +595,7 @@ async function main() {
         .insert(docs);
       if (docError) throw docError;
 
-      // First three drivers: partial onboarding (5 of 13 items done).
+      // First three drivers: partial onboarding (5 of the 19 standard items done, 172).
       // employment_type для всех сотрудников уже задан блоком Marktzugang выше —
       // здесь его не трогаем, чтобы не затирать разнообразие категорий.
       for (const e of allEmployees.slice(0, 3)) {
@@ -613,6 +613,15 @@ async function main() {
           .eq("id", e.id);
         if (updateError) throw updateError;
       }
+
+      // Ограничение колонки по должностям (171): операционный список — только водителям.
+      // Без этой строки все прогоны и ревьюеры видели бы единственное состояние «положено
+      // всем», и случай «у бухгалтера колонки нет» в проверках не появлялся бы никогда.
+      const { error: groupRolesError } = await supabase.from("onboarding_group_roles").upsert(
+        { organization_id: orgId, item_group: "office", roles: ["driver"] },
+        { onConflict: "organization_id,item_group" },
+      );
+      if (groupRolesError) throw groupRolesError;
 
       // One closed sick leave on the first employee.
       const { error: sickError } = await supabase.from("sick_leaves").insert({

@@ -42,7 +42,10 @@ function cleanText(value: unknown, max: number): string {
 
 /** Колонки цены для журнала: событие должно показывать, что именно поменяли в деньгах. */
 const PRICE_COLUMNS = "id, provider, product, valid_from, valid_to, station_id, net_price, note";
-const INVOICE_COLUMNS = "id, provider, period_from, period_to, invoice_no, net_total, gross_total, note, created_by";
+// `source`, `statement_id`, сбор и литры по продуктам — в снимок журнала: они есть только
+// у итога из документа, и без них удалённую строку не восстановить даже руками.
+const INVOICE_COLUMNS =
+  "id, provider, period_from, period_to, invoice_no, net_total, gross_total, note, created_by, source, statement_id, fee_total, liters_by_product";
 
 /**
  * Событие в audit_log. Цена и итог счёта влияют на деньги, поэтому «кто и на что поменял» должно
@@ -276,6 +279,15 @@ export async function clearInvoice(input: {
   }
   // Убирать нечего — это не ошибка: человек мог нажать дважды.
   if (!old) return { ok: true };
+
+  // Итог, который принёс ЗАГРУЖЕННЫЙ счёт, этой кнопкой не убираем. У документа свой
+  // откат (`delete_fuel_invoice`, 168): он уносит и строки заправок, и ссылку на файл, и
+  // знает про своё окно. Здесь бы ушла только строка итога — файл остался бы в журнале,
+  // его строки держали бы деньги документа, а сверка писала бы «счёта нет». Вернуть было
+  // бы нечем: тот же PDF повторно не принимается ни по отпечатку, ни по номеру.
+  if ((old as { source?: string }).source === "invoice_pdf") {
+    return { ok: false, error: "fuelInvoiceClearIsDoc" };
+  }
 
   // `.select()` обязателен: отказ политики — ноль строк без ошибки, и «убрано» без
   // проверки означало бы, что итог остался, а карточка обещала обратное.

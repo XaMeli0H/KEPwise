@@ -52,6 +52,15 @@ export async function syncLastServiceOdometer(
   supabase: Supabase,
   orgId: string,
   vehicleId: string,
+  /**
+   * Пробег ТО, которое только что удалили. Нужен для случая «удалили ЕДИНСТВЕННОЕ
+   * закрытое ТО»: закрытых не осталось, пересчитывать не из чего, и счётчик иначе
+   * застывал на пробеге удалённой записи — «до ТО» оставалось отрицательным навсегда,
+   * а механик со своим правом «Мастерская» карточку машины не правит. Сбрасываем в ноль
+   * (= «первого ТО нет», счётчик тогда не показывается) ТОЛЬКО если в счётчике стоит
+   * ровно это число: значение из карточки или из импорта не трогаем.
+   */
+  removedOdometer?: number | null,
 ): Promise<void> {
   const { data: rows, error } = await supabase
     .from("repairs")
@@ -66,7 +75,10 @@ export async function syncLastServiceOdometer(
     console.error("[service-counter] repairs read:", error.message);
     return;
   }
-  if (!rows?.length) return;
+  if (!rows?.length) {
+    if (removedOdometer != null) await clearIfSetByRemoved(supabase, orgId, vehicleId, removedOdometer);
+    return;
+  }
 
   const { data: v, error: vErr } = await supabase
     .from("vehicles")
@@ -103,4 +115,42 @@ export async function syncLastServiceOdometer(
     return;
   }
   if (!data?.length) console.error("[service-counter] счётчик не обновлён (0 строк):", vehicleId);
+}
+
+/**
+ * Сбросить счётчик, если в нём стоит пробег только что удалённого ТО.
+ *
+ * Молча оставить чужое число нельзя, но и затирать значение из карточки машины (или из
+ * импорта) нечем: сравниваем ровно с тем, что ушло.
+ */
+async function clearIfSetByRemoved(
+  supabase: Supabase,
+  orgId: string,
+  vehicleId: string,
+  removedOdometer: number,
+): Promise<void> {
+  const { data: v, error } = await supabase
+    .from("vehicles")
+    .select("last_service_odometer")
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (error) {
+    console.error("[service-counter] vehicle read (clear):", error.message);
+    return;
+  }
+  if (!v || (v.last_service_odometer as number) !== removedOdometer) return;
+
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    admin = supabase;
+  }
+  const { error: upErr } = await admin
+    .from("vehicles")
+    .update({ last_service_odometer: 0 })
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId);
+  if (upErr) console.error("[service-counter] vehicle clear:", upErr.message);
 }

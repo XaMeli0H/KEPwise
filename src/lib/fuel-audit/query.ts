@@ -67,8 +67,10 @@ const PRICE_COLUMNS =
 export type PriceWithStation = Pick<FuelPrice, "id" | "provider" | "product" | "valid_from" | "valid_to" | "station_id" | "net_price" | "note">
   & { station: { short_name: string; name_raw: string } | null };
 
-const INVOICE_COLUMNS = "id, provider, period_from, period_to, invoice_no, net_total, gross_total, note";
-export type InvoiceRow = Pick<FuelInvoice, "id" | "provider" | "period_from" | "period_to" | "invoice_no" | "net_total" | "gross_total" | "note">;
+// `source` обязателен: итог из ЗАГРУЖЕННОГО счёта и итог, вписанный руками, — разные
+// вещи, и убирать их надо по-разному (первый — только откатом документа, 168).
+const INVOICE_COLUMNS = "id, provider, period_from, period_to, invoice_no, net_total, gross_total, note, source";
+export type InvoiceRow = Pick<FuelInvoice, "id" | "provider" | "period_from" | "period_to" | "invoice_no" | "net_total" | "gross_total" | "note" | "source">;
 
 /** numeric из PostgREST приходит числом, но защищаемся от строки: суммы не должны склеиваться. */
 function normalizeTx(row: TransactionListRow): TransactionListRow {

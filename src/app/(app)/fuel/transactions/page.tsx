@@ -230,7 +230,11 @@ export default async function FuelTransactionsPage({
         </section>
       )}
 
-      {isInvoicePreset && (rows.length > 0 || invoice) && (
+      {/* Блок держится и на пустом периоде, если человек может править: иначе он
+          исчезал вместе с суммой сразу после «Убрать сумму счёта» — вместе с полями,
+          в которые только что печатали, — и у фирмы, получившей счёт раньше выписки,
+          вписать итог было негде вовсе. */}
+      {isInvoicePreset && (rows.length > 0 || invoice || canEdit) && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <h2 className="text-sm font-semibold">{t(locale, "fuelReconcileTitle")}</h2>
           {rec.netDiff === null ? (

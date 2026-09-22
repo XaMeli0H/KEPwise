@@ -5,6 +5,7 @@ import { VehicleImage } from "@/components/fleet/vehicle-image";
 import { MakeLogo } from "@/components/fleet/make-logo";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
 import { t, type Locale } from "@/lib/i18n/messages";
+import { hasServiceBase } from "@/lib/maintenance/calc";
 
 function initials(name: string): string {
   const p = name.trim().split(/\s+/);
@@ -25,7 +26,10 @@ export function VehicleCard({
   locale: Locale;
 }) {
   const brand = vehicle.make?.toUpperCase() || vehicle.fleet_number;
-  const showService = health && Number.isFinite(health.km_until_service);
+  // Пока первое ТО не внесено, счётчика нет вовсе (решение владельца 22.09): иначе
+  // машина из импорта показывала бы «до ТО», посчитанное от нулевого пробега.
+  const showService =
+    health && Number.isFinite(health.km_until_service) && hasServiceBase(vehicle.last_service_odometer);
   const serviceLow = health ? health.km_until_service <= 2000 : false;
 
   return (

@@ -33,6 +33,7 @@ import { BarChart } from "@/components/ui/bar-chart";
 import { StatTable } from "@/components/ui/stat-table";
 import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, monthLabel, type Period } from "@/lib/period";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
+import { hasServiceBase } from "@/lib/maintenance/calc";
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import type { InsurancePolicy, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
@@ -246,13 +247,16 @@ export default async function VehicleDetailPage({
       ),
     },
     { label: t(locale, "odometer"), value: `${v.current_odometer.toLocaleString(locale)} km` },
-    ...(h && Number.isFinite(h.km_until_service)
+    // «До ТО» показываем, только когда первое ТО внесено (решение владельца 22.09):
+    // до этого число считалось бы от нулевого пробега последнего ТО и ничего не значило.
+    // Вместо него — прямая подсказка, что делать, чтобы счётчик появился.
+    ...(h && Number.isFinite(h.km_until_service) && hasServiceBase(v.last_service_odometer)
       ? [{
           label: t(locale, "untilService"),
           value: `${h.km_until_service.toLocaleString(locale)} km`,
           accent: h.km_until_service <= 2000 ? "text-warning" : undefined,
         }]
-      : []),
+      : [{ label: t(locale, "untilService"), value: t(locale, "serviceNoBase") }]),
     ...(driverTourLabel ? [{ label: t(locale, "tour"), value: driverTourLabel }] : []),
     // Больше о машине в чтении (12.09): VIN, класс, топливо, бак, первая
     // регистрация из Zulassung, сервисный интервал.

@@ -154,12 +154,22 @@ export function OnboardingItemsForm({
                       несколько — значок и число; кто именно, видно в раскрытом списке
                       прямо под шапкой. `max-w` с обрезкой — страховка на случай
                       длинного имени в другом языке. */}
-                  <button
-                    type="button"
-                    disabled={pending}
+                  {/* НЕ `<button>`: страница оборачивает форму в `<fieldset disabled>` у
+                      того, кому дали только «просмотр», и кнопка гаснет вместе с формой —
+                      человек не может даже ПОСМОТРЕТЬ, кому положена колонка. Обычная
+                      ссылка-переключатель fieldset'ом не гасится: чтение остаётся. */}
+                  <span
+                    role="button"
+                    tabIndex={0}
                     aria-expanded={rolesGroup === group}
                     onClick={() => setRolesGroup((g) => (g === group ? null : group))}
-                    className="flex max-w-[9.5rem] items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground disabled:opacity-50"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setRolesGroup((g) => (g === group ? null : group));
+                      }
+                    }}
+                    className="flex max-w-[9.5rem] cursor-pointer items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
                   >
                     {(() => {
                       const picked = groupRoles[group] ?? [];
@@ -179,7 +189,7 @@ export function OnboardingItemsForm({
                         </>
                       );
                     })()}
-                  </button>
+                  </span>
                   <span className="text-xs text-muted-foreground">{rows.length}</span>
                 </div>
               </div>
@@ -346,7 +356,14 @@ export function OnboardingItemsForm({
         <Button
           variant="secondary"
           disabled={pending}
-          onClick={() => run(() => restoreDefaultOnboardingItems())}
+          onClick={async () => {
+            // Спрашиваем: с 172 в шаблоне девятнадцать пунктов, и у фирмы, которая
+            // завела такие же своими строками, они встанут рядом дублями — знаменатель
+            // прогресса вырастет у каждого новичка. Отмены у восстановления нет,
+            // убирать придётся по одному.
+            if (!(await confirm(t("onboardingRestoreConfirm")))) return;
+            run(() => restoreDefaultOnboardingItems());
+          }}
           className="mt-2 min-h-9 px-3"
         >
           {t("onboardingRestore")}
