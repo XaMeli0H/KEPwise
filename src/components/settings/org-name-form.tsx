@@ -6,6 +6,7 @@
 import { useState, useTransition } from "react";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { setOrgName } from "@/lib/actions/organization";
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n/context";
 
 export function OrgNameForm({ value }: { value: string }) {
@@ -30,7 +31,7 @@ export function OrgNameForm({ value }: { value: string }) {
           }
         });
       }}
-      className="flex flex-wrap items-center gap-2"
+      className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center"
     >
       {error && <p className="w-full text-sm text-danger">{error}</p>}
       <input
@@ -38,15 +39,19 @@ export function OrgNameForm({ value }: { value: string }) {
         onChange={(e) => setName(e.target.value)}
         maxLength={120}
         required
-        className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-card px-3 text-sm"
+        className="min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm sm:flex-1"
       />
-      <button
+      {/* Кнопка спокойная, пока менять нечего: на экране настроек таких форм три
+          подряд, и три ярко-синие кнопки в столбец выглядели стеной. Как только
+          значение изменили — она становится обычной синей. */}
+      <Button
         type="submit"
+        variant={!name.trim() || name.trim() === value ? "secondary" : "primary"}
         disabled={pending || !name.trim() || name.trim() === value}
-        className="min-h-11 shrink-0 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+        className="w-full sm:w-auto sm:shrink-0"
       >
         {t("save")}
-      </button>
+      </Button>
       {saved && <span className="text-sm text-success">✓</span>}
       <p className="w-full text-xs text-muted-foreground">{t("orgNameHint")}</p>
     </form>

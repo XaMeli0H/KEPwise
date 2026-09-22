@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { setOrgTimezone } from "@/lib/actions/organization";
 import { europeTimezoneOptions } from "@/lib/i18n/datetime";
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n/context";
 
 export function TimezoneForm({ value }: { value: string }) {
@@ -33,13 +34,13 @@ export function TimezoneForm({ value }: { value: string }) {
           }
         });
       }}
-      className="flex flex-wrap items-center gap-2"
+      className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center"
     >
       {error && <p className="w-full text-sm text-danger">{error}</p>}
       <select
         value={tz}
         onChange={(e) => setTz(e.target.value)}
-        className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-card px-3 text-sm"
+        className="min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 text-sm sm:flex-1"
       >
         {options.map((z) => (
           <option key={z.value} value={z.value}>
@@ -47,13 +48,17 @@ export function TimezoneForm({ value }: { value: string }) {
           </option>
         ))}
       </select>
-      <button
+      {/* Кнопка спокойная, пока менять нечего: на экране настроек таких форм три
+          подряд, и три ярко-синие кнопки в столбец выглядели стеной. Как только
+          значение изменили — она становится обычной синей. */}
+      <Button
         type="submit"
-        disabled={pending}
-        className="min-h-11 shrink-0 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+        variant={tz === value ? "secondary" : "primary"}
+        disabled={pending || tz === value}
+        className="w-full sm:w-auto sm:shrink-0"
       >
         {t("save")}
-      </button>
+      </Button>
       {saved && <span className="text-sm text-success">✓</span>}
     </form>
   );

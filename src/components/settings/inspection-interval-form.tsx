@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { setInspectionInterval } from "@/lib/actions/organization";
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n/context";
 
 export function InspectionIntervalForm({ value }: { value: number }) {
@@ -41,13 +42,17 @@ export function InspectionIntervalForm({ value }: { value: number }) {
         onChange={(e) => setMonths(e.target.value)}
         className="min-h-11 w-24 rounded-xl border border-border bg-card px-3 text-sm"
       />
-      <button
+      {/* Кнопка спокойная, пока менять нечего: на экране настроек таких форм три
+          подряд, и три ярко-синие кнопки в столбец выглядели стеной. Как только
+          значение изменили — она становится обычной синей. */}
+      <Button
         type="submit"
-        disabled={pending}
-        className="min-h-11 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+        variant={months === String(value) ? "secondary" : "primary"}
+        disabled={pending || months === String(value)}
+        className="shrink-0"
       >
         {t("save")}
-      </button>
+      </Button>
       {saved && <span className="text-sm text-success">✓</span>}
     </form>
   );
