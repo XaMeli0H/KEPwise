@@ -180,7 +180,7 @@ Compliance, страховки, Marktzugang, учёт рабочего врем�
 
 ═══ ОСТАЛЬНЫЕ РАЗДЕЛЫ ═══
 
-ОПЕРАЦИИ (/daily) — ежедневное: Туры, Tourenplanung, Fahrzeugkontrolle, Claims, UHB.
+ОПЕРАЦИИ (/daily) — ежедневное: Туры, Tourenplanung, Fahrzeugkontrolle, Claims, Warenschaden.
 
 ТУРЫ (/daily/tours) — список туров фирмы: номер, зона (индекс), ответственный
 водитель и норма километров. Здесь тур заводят (номер + зона), убирают в архив

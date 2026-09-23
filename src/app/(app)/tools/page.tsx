@@ -13,7 +13,7 @@ import { ToolsInstallItem } from "@/components/tools/install-item";
 import { showReportsHub } from "@/lib/reports/registry";
 
 // Пятая вкладка — «Инструменты». Плоский список без секций (решение 12.09):
-// инвентаризация, календарь, Tagesgeschäft (Claims + UHB + Auto Check-up одним
+// инвентаризация, календарь, Tagesgeschäft (Claims + Warenschaden + Auto Check-up одним
 // входом, 13.09), Compliance requirements (Datenschutz + Jahresunterweisung, 13.09), инструктажи, страховки, Marktzugang, «Arbeitszeit & Lohn» (учёт
 // времени + Mindestlohn одним входом). Внизу — «Система»: настройки, команда,
 // ответственные, импорт, платформа, установка, выход.

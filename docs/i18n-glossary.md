@@ -51,6 +51,7 @@ Fuhrparkleiter, Disponent, Kraftfahrer, Werkstattmeister — узнаёт про
 | Номер кузова | **FIN** | В Fahrzeugschein поле E называется Fahrzeug-Identifizierungsnummer. `VIN` немец в своих документах не увидит. |
 | Пропуск курьера | **KEP-Ausweis** | Пропуск от GLS или DPD. Голое `Ausweis` читается как Personalausweis — а он в том же модуле упоминается отдельно. |
 | Гарантия на работы | **Gewährleistung** | Законная ответственность мастерской (§ 634a BGB). `Garantie` — добровольная и на деталь. |
+| Повреждение груза | **Warenschaden** | Решение владельца 23.09: так это называет Auftraggeber в своих отчётах. Прежде раздел звался `UHB` — аббревиатура, которую вне GLS не читают. В остальных языках имя раздела остаётся немецким (как Tourenplanung и Claims), смысл — в подписи. |
 | Заказчик | **Auftraggeber** | Для субподрядчика GLS или DPD — это заказчик. `Transportdienst` не отраслевое слово. |
 | Вывод из парка | **Ausflotten** | Einflottung/Ausflottung — отраслевые глаголы. |
 | Приход и расход на складе | **Einbuchen / Ausbuchen** | `Abbuchen` — списание с банковского счёта. |
