@@ -403,6 +403,37 @@ export async function moveImpactPreview(
   };
 }
 
+/**
+ * Сменить ФИРМУ (23.09). Один человек работает в двух фирмах одним аккаунтом, и
+ * до сих пор попасть во вторую можно было только выйдя и войдя заново: и
+ * `switchDepot`, и переключатель знали лишь локации ТЕКУЩЕЙ компании.
+ *
+ * Права в каждой фирме свои, поэтому после смены уводим в домашний раздел новой
+ * фирмы, а не оставляем на текущем экране: на него права могло и не быть, и
+ * человек упёрся бы в отказ сразу после переключения.
+ */
+export async function switchCompany(orgId: string) {
+  const session = await getSessionContext();
+  if (!session) throw new ActionError("Forbidden");
+  // Членство проверяем по СПИСКУ ФИРМ сессии: он собран из собственных членств
+  // человека, поэтому cookie от чужой фирмы сюда не пройдёт.
+  if (!session.companies.some((c) => c.id === orgId)) throw new ActionError("Forbidden");
+  const store = await cookies();
+  store.set(ACTIVE_ORG_COOKIE, orgId, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 400,
+  });
+  revalidatePath("/", "layout");
+  // Домашний раздел новой фирмы отсюда не вычислить: `getSessionContext`
+  // обёрнут в `cache()` и в этом же запросе вернёт СТАРУЮ фирму со старыми
+  // правами. Уводим в «Инструменты» — раздел, открытый всем (тот же запасной
+  // выход, что у `homePath`), и там же виден переключатель: человек сразу
+  // убеждается, куда попал.
+  redirect("/tools");
+}
+
 export async function switchDepot(orgId: string) {
   const session = await getSessionContext();
   if (!session?.organization) throw new ActionError("Forbidden");

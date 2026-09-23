@@ -1,6 +1,7 @@
 "use client";
 
 import { DepotSwitcher } from "@/components/layout/depot-switcher";
+import { CompanySheet } from "@/components/layout/company-switcher";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
 import Link, { useLinkStatus } from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -65,6 +66,7 @@ export function AppShell({
   bell = null,
   depots = [],
   companyName = null,
+  companies = [],
 }: {
   children: React.ReactNode;
   canEmployees?: boolean;
@@ -86,6 +88,8 @@ export function AppShell({
   depots?: DepotInfo[];
   /** Название компании над переключателем локаций (в «Инструментах»). */
   companyName?: string | null;
+  /** Фирмы человека (23.09): две и больше — название в шапке становится кнопкой. */
+  companies?: { id: string; name: string }[];
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -209,6 +213,10 @@ export function AppShell({
   // с одной подпись «Основная» ничего не говорит). В кабинете без компании — нет.
   const activeDepot = depots.find((d) => d.id === activeOrgId) ?? null;
   const headerCompany = cabinetOnly ? null : companyName;
+  // Переключение фирм — по названию в шапке (просьба владельца 23.09): там
+  // человек и так смотрит, где он сейчас.
+  const canSwitchCompany = Boolean(headerCompany) && companies.length > 1;
+  const [companyOpen, setCompanyOpen] = useState(false);
   const headerLocation = depots.length > 1 && activeDepot ? depotLabel(activeDepot, t("depotHead")) : null;
 
   const tabBase =
@@ -265,7 +273,21 @@ export function AppShell({
           {headerCompany && (
             <div className="min-w-0 text-center">
               {/* Название всегда целиком: по месту — крупнее, где тесно — мельче и в две строки, а не обрезается (решение 13.09). */}
-              <FitText text={headerCompany} max={17} min={11} className="font-semibold leading-tight text-foreground" />
+              {canSwitchCompany ? (
+                <button
+                  type="button"
+                  onClick={() => setCompanyOpen(true)}
+                  aria-label={t("companySwitch")}
+                  className="w-full rounded-lg px-1 hover:bg-muted"
+                >
+                  <FitText text={headerCompany} max={17} min={11} className="font-semibold leading-tight text-foreground" />
+                  {/* Стрелка снизу — единственный знак, что название нажимается;
+                      без неё кнопку не находят. */}
+                  <span className="ml-1 text-[10px] text-muted-foreground">▾</span>
+                </button>
+              ) : (
+                <FitText text={headerCompany} max={17} min={11} className="font-semibold leading-tight text-foreground" />
+              )}
               {headerLocation && (
                 <p className="mt-0.5 truncate text-xs leading-tight text-muted-foreground">{headerLocation}</p>
               )}
@@ -276,6 +298,13 @@ export function AppShell({
           <div className={headerCompany ? "flex justify-end" : "contents"}>{bell}</div>
         </div>
       </header>
+
+      <CompanySheet
+        companies={companies}
+        activeId={activeOrgId}
+        open={companyOpen}
+        onClose={() => setCompanyOpen(false)}
+      />
 
       {/* Переключатель локаций — только в «Инструментах» (просьба владельца 13.09). */}
       {pathname === "/tools" && activeOrgId && depots.length > 1 && (

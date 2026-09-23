@@ -89,7 +89,7 @@ describe("reportOrgIdsForUser — локации с правом", () => {
     const { db, from } = fakeDb([]);
     expect(await reportOrgIdsForUser(db, session({ membership: null, isPlatformAdmin: true, observerMode: true }))).toEqual([]);
     expect(await reportOrgIdsForUser(db, session({ membership: null }))).toEqual([]);
-    expect(await reportOrgIdsForUser(db, session({ depots: [] }))).toEqual([]);
+    expect(await reportOrgIdsForUser(db, session({ depots: [], companies: [] }))).toEqual([]);
     expect(from).not.toHaveBeenCalled();
   });
 

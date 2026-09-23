@@ -29,6 +29,9 @@ export function AddAccountForm({
   const [access, setAccess] = useState<ModuleAccess>({});
   const [error, setError] = useState("");
   const [sentTo, setSentTo] = useState("");
+  // Существующий аккаунт добавлен членством, письма не было (23.09): сказать
+  // «приглашение отправлено» тут значило бы отправить человека ждать письма.
+  const [linkedTo, setLinkedTo] = useState("");
 
   function setLevel(key: string, value: "" | ModuleLevel) {
     const next: ModuleAccess = { ...access };
@@ -52,6 +55,7 @@ export function AddAccountForm({
       // Письмо могло уйти и при последующем сбое (например, вставки членства) —
       // не врём, что ничего не произошло, иначе админ заведёт второй аккаунт.
       if (res.invited) setSentTo(invitedEmail);
+      if (res.ok && !res.invited) setLinkedTo(invitedEmail);
       if (!res.ok) {
         setError(t(reportActionError(res.error)));
         return;
@@ -79,6 +83,11 @@ export function AddAccountForm({
         {sentTo && (
           <p className="rounded-xl bg-accent/10 px-3 py-2 text-xs text-foreground">
             {t("inviteSent").replace("{email}", sentTo)}
+          </p>
+        )}
+        {linkedTo && (
+          <p className="rounded-xl bg-accent/10 px-3 py-2 text-xs text-foreground">
+            {t("accountLinkedExisting").replace("{email}", linkedTo)}
           </p>
         )}
       </div>
@@ -133,6 +142,11 @@ export function AddAccountForm({
         )}
       </div>
 
+      {linkedTo && (
+        <p className="rounded-xl bg-accent/10 px-3 py-2 text-xs text-foreground">
+          {t("accountLinkedExisting").replace("{email}", linkedTo)}
+        </p>
+      )}
       {sentTo && (
         <p className="rounded-xl bg-accent/10 px-3 py-2 text-xs text-foreground">
           {t("inviteSent").replace("{email}", sentTo)}

@@ -5,6 +5,7 @@ import { cabinetHref, requestHost } from "@/lib/auth/admin-host";
 import { getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { signOut } from "@/lib/actions/auth";
+import { CompanySwitchButton } from "@/components/layout/company-switcher";
 import { AppIcon } from "@/components/ui/app-icon";
 import { HubLink } from "@/components/ui/hub-link";
 import { ComingSoonItem } from "@/components/ui/coming-soon-item";
@@ -78,6 +79,15 @@ export default async function ToolsPage() {
           <HubRow href={cabinetHref(requestHost(await headers()))} icon="globe" label={t(locale, "platform")} />
         )}
         <ToolsInstallItem />
+        {/* Сменить фирму и выйти из аккаунта — РАЗНЫЕ действия, и стоят рядом
+            (решение владельца 23.09): человек, работающий в двух фирмах, раньше
+            выходил из аккаунта только чтобы попасть во вторую. Кнопки нет, когда
+            фирма одна. */}
+        {session.companies.length > 1 && (
+          <div className="px-3 py-1">
+            <CompanySwitchButton companies={session.companies} activeId={session.organization?.id ?? null} />
+          </div>
+        )}
         <form action={signOut}>
           <button
             type="submit"

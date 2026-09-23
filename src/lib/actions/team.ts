@@ -10,7 +10,7 @@ import { getSessionContext, isAdmin, isOwner, canEditModule, assertCanWrite } fr
 import { checkGrant, checkTarget, grantRefusalKey } from "@/lib/team/grant-limits";
 import { normalizeViewOnly } from "@/lib/team/module-access";
 import { authErrorKey } from "@/lib/auth/auth-errors";
-import { probeEmailRegistered } from "@/lib/auth/admin-users";
+import { findUserIdByEmail, probeEmailRegistered } from "@/lib/auth/admin-users";
 import type { ModuleAccess, SessionContext } from "@/types/database";
 
 async function requireAdmin() {
@@ -269,7 +269,28 @@ async function inviteToOrg(
     // Адрес уже в команде этой компании (в другом депо) — не второй аккаунт, а
     // галочка депо в «Команде и правах».
     const inCompany = await isEmailInCompany(admin, email, company.depotIds);
-    return { ok: false, error: inCompany ? "errAlreadyInCompany" : "emailExists" };
+    if (inCompany) return { ok: false, error: "errAlreadyInCompany" };
+    // 23.09: человек работает в двух фирмах ОДНИМ аккаунтом. Письма нет —
+    // аккаунт у него уже есть, войдёт прежним паролем и выберет фирму в шапке.
+    // Пускать или нет, решает база (175): добавить существующий аккаунт может
+    // только тот, кто админ КАЖДОЙ фирмы, где этот аккаунт уже состоит. Здесь
+    // не дублируем правило, чтобы оно не разошлось с тем, что реально стоит.
+    const userId = await findUserIdByEmail(email);
+    if (!userId) return { ok: false, error: "emailExists" };
+    const supabase = await createClient();
+    const { error: attachErr } = await supabase.rpc("company_set_member_access", {
+      p_company: company.id,
+      p_user: userId,
+      p_access: access,
+      p_depots: input.depotIds ?? company.depotIds.slice(0, 1),
+    });
+    if (attachErr) {
+      console.error("[team/inviteToOrg] attach existing failed:", attachErr.message);
+      return { ok: false, error: explainDbError(attachErr, "emailExists") };
+    }
+    revalidatePath("/settings/team");
+    // invited:false — письма не было, и экран обязан сказать именно это.
+    return { ok: true, invited: false, userId };
   }
   if (probe === "unknown") return { ok: false, error: "error" };
 

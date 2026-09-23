@@ -132,6 +132,33 @@ export const getSessionContext = cache(
         : depotsFor(rows, rows.map((r) => ({ organization_id: r.id, created_at: "" })), companyId);
     }
 
+    // Фирмы человека (23.09). Членства могут лежать и в депо, и в разных
+    // фирмах сразу: один человек работает в двух фирмах одним аккаунтом, права
+    // в каждой свои. Шапке нужен список ФИРМ, а не локаций, поэтому каждое
+    // членство сводим к его головной организации и схлопываем повторы.
+    let companies: { id: string; name: string }[] = [];
+    if (memberships.length) {
+      const { data: memberOrgs } = await supabase
+        .from("organizations")
+        .select("id, name, parent_id")
+        .in("id", memberships.map((m) => m.organization_id));
+      const heads = new Map<string, string>();
+      const missing: string[] = [];
+      for (const o of (memberOrgs ?? []) as { id: string; name: string; parent_id: string | null }[]) {
+        if (o.parent_id) missing.push(o.parent_id);
+        else heads.set(o.id, o.name);
+      }
+      // Членство в депо: имя фирмы лежит на родителе, его дочитываем отдельно.
+      if (missing.length) {
+        const { data: parents } = await supabase
+          .from("organizations")
+          .select("id, name")
+          .in("id", [...new Set(missing)]);
+        for (const p of (parents ?? []) as { id: string; name: string }[]) heads.set(p.id, p.name);
+      }
+      companies = [...heads.entries()].map(([id, name]) => ({ id, name }));
+    }
+
     // Наблюдатель: платформенный админ в чужой орг (без членства) — только чтение.
     // Запись открывает активная сессия поддержки (platform_support_sessions).
     const observerMode = isPlatformAdmin && activeOrgId !== null && !effectiveMembership;
@@ -197,6 +224,7 @@ export const getSessionContext = cache(
       billing,
       company,
       depots,
+      companies,
     };
   },
 );

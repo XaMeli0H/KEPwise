@@ -16,14 +16,19 @@
 
 export type EmailProbe = "exists" | "absent" | "unknown";
 
-type AdminUser = { email?: string | null };
+type AdminUser = { id?: string; email?: string | null };
 
 // GoTrue-фильтр ищет по ПОДСТРОКЕ: по `bob@x.com` вернётся и `bobby@x.com`,
 // и `bob@x.com.br`. Поэтому сверяем точное совпадение без учёта регистра.
 export function hasExactEmail(users: AdminUser[], email: string): boolean {
+  return exactUser(users, email) !== null;
+}
+
+/** Тот же точный поиск, но с id: нужен, чтобы добавить существующий аккаунт во вторую фирму (23.09). */
+export function exactUser(users: AdminUser[], email: string): AdminUser | null {
   const needle = email.trim().toLowerCase();
-  if (!needle) return false;
-  return users.some((u) => (u.email ?? "").trim().toLowerCase() === needle);
+  if (!needle) return null;
+  return users.find((u) => (u.email ?? "").trim().toLowerCase() === needle) ?? null;
 }
 
 // "unknown" — проверить не удалось (нет ключа, сеть, нечитаемый ответ).
@@ -51,5 +56,29 @@ export async function probeEmailRegistered(email: string): Promise<EmailProbe> {
     return hasExactEmail(body.users, email) ? "exists" : "absent";
   } catch {
     return "unknown";
+  }
+}
+
+/**
+ * Найти id аккаунта по адресу. Человек работает в двух фирмах одним аккаунтом:
+ * вторая фирма не создаёт ему новый, а добавляет членство к существующему
+ * (23.09). Возвращаем null, если адрес свободен ИЛИ проверить не удалось —
+ * вызывающий обязан трактовать null как «нельзя», а не «свободен».
+ */
+export async function findUserIdByEmail(email: string): Promise<string | null> {
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!serviceKey || !url) return null;
+  try {
+    const res = await fetch(
+      `${url}/auth/v1/admin/users?filter=${encodeURIComponent(email.trim())}&per_page=200`,
+      { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }, cache: "no-store" },
+    );
+    if (!res.ok) return null;
+    const body = (await res.json()) as { users?: AdminUser[] };
+    if (!Array.isArray(body.users)) return null;
+    return exactUser(body.users, email)?.id ?? null;
+  } catch {
+    return null;
   }
 }

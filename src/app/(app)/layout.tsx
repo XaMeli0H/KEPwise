@@ -176,6 +176,7 @@ export default async function AppLayout({
         supportReasonPrefill={lastEnterReason}
         depots={session.depots}
         companyName={session.company?.name ?? session.organization?.name ?? null}
+        companies={session.companies}
         feedbackCount={feedbackCount}
         bell={
           // Ожидающий запрос доступа — это уведомление: +1 к бейджу, чтобы
