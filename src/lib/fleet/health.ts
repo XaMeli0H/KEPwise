@@ -13,6 +13,11 @@ export function calcHealthStatus(
   lastServiceOdometer: number,
   serviceIntervalKm: number,
 ): HealthStatus {
+  // Пока первое ТО не внесено (пробег последнего ТО нулевой), сигнала нет:
+  // иначе `0 + интервал − пробег` даёт огромный минус и красный статус у машины,
+  // про сервис которой ничего не известно. Та же правка сделана в базе (173),
+  // и эти два правила обязаны совпадать.
+  if ((lastServiceOdometer ?? 0) <= 0) return "green";
   const km = calcKmUntilService(
     currentOdometer,
     lastServiceOdometer,

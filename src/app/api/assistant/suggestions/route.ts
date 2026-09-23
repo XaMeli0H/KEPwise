@@ -58,8 +58,14 @@ export async function POST() {
           .eq("status", "in_maintenance"),
         supabase
           .from("vehicle_health")
+          // Машина без внесённого первого ТО: `km_until_service` у неё считается
+          // от нуля и уходит в минус на сотню тысяч, поэтому она занимала оба
+          // места в подсказке — «просрочил ТО на 134 441 км» у машины, про
+          // сервис которой мы ничего не знаем (прод, 23.09). Правило то же, что
+          // у статуса и ленты напоминаний: нет базы — нет сигнала.
           .select("fleet_number, km_until_service")
           .eq("organization_id", orgId)
+          .gt("last_service_odometer", 0)
           .lte("km_until_service", 2000)
           .order("km_until_service")
           .limit(2),
