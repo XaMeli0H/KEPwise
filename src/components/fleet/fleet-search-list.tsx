@@ -4,7 +4,6 @@ import { useState, type ReactNode } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-select";
 import { BulkMoveBar } from "@/components/locations/bulk-move-bar";
-import { useI18n } from "@/lib/i18n/context";
 import type { DepotInfo } from "@/lib/auth/active-org";
 
 export type FleetCard = { key: string; haystack: string; node: ReactNode };
@@ -30,7 +29,6 @@ export function FleetSearchList({
   /** Массовый перевод: только когда у компании есть куда переводить и есть право. */
   bulk?: { labels: Record<string, string>; locations: DepotInfo[]; currentId: string };
 }) {
-  const { t } = useI18n();
   const sel = useBulkSelection("vehicle");
   const [q, setQ] = useState("");
   const query = q.trim().toLowerCase();
@@ -53,17 +51,6 @@ export function FleetSearchList({
           className="min-h-11 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-sm outline-none ring-blue-500 focus:ring-2"
         />
       </div>
-      {/* Вход в режим выбора. Кнопки нет вовсе, когда переводить некуда или
-          нет права: пустая кнопка хуже отсутствующей. */}
-      {bulk && !sel.active && cards.length > 0 && (
-        <button
-          type="button"
-          onClick={sel.enter}
-          className="mb-3 min-h-10 rounded-full border border-border px-3 text-xs text-muted-foreground"
-        >
-          {t("bulkSelect")}
-        </button>
-      )}
       {/* Отступ снизу в режиме выбора: нижняя панель не должна накрывать
           последнюю карточку — до неё человек не долистает. */}
       {bulk && sel.active && (
