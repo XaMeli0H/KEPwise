@@ -110,7 +110,11 @@ export function BulkMoveBar({
 
   return (
     <>
-      <div className="fixed inset-x-0 bottom-0 z-[60] flex items-center gap-2 border-t border-border bg-card/95 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] backdrop-blur">
+      {/* Панель выбора — СВЕРХУ списка и липкая (просьба владельца 23.09): внизу
+          она садилась на нижнюю навигацию, и до кнопок приходилось тянуться
+          мимо вкладок. `top-0` здесь — верх прокручиваемой области под шапкой
+          приложения, поэтому счётчик и кнопки видны на любой прокрутке. */}
+      <div className="sticky -top-4 z-30 -mx-4 mb-3 flex items-center gap-2 border-b border-border bg-card px-4 py-2.5 shadow-sm">
         <span className="text-sm font-medium">{fill(t("bulkSelected"), { n: ids.length })}</span>
         {ids.length >= BULK_MOVE_MAX && (
           <span className="text-xs text-muted-foreground">{fill(t("bulkLimitReached"), { n: BULK_MOVE_MAX })}</span>

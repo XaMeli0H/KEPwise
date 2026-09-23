@@ -66,7 +66,18 @@ export function FleetSearchList({
       )}
       {/* Отступ снизу в режиме выбора: нижняя панель не должна накрывать
           последнюю карточку — до неё человек не долистает. */}
-      <div className={`stagger space-y-3 ${sel.active ? "pb-24" : ""}`}>
+      {bulk && sel.active && (
+        <BulkMoveBar
+          kind="vehicle"
+          ids={sel.ids}
+          labels={bulk.labels}
+          locations={bulk.locations}
+          currentId={bulk.currentId}
+          onCancel={sel.exit}
+          onDone={sel.exit}
+        />
+      )}
+      <div className="stagger space-y-3">
         {shown.length ? (
           shown.map((c) =>
             bulk && sel.active ? (
@@ -88,17 +99,6 @@ export function FleetSearchList({
           </p>
         )}
       </div>
-      {bulk && sel.active && (
-        <BulkMoveBar
-          kind="vehicle"
-          ids={sel.ids}
-          labels={bulk.labels}
-          locations={bulk.locations}
-          currentId={bulk.currentId}
-          onCancel={sel.exit}
-          onDone={sel.exit}
-        />
-      )}
     </div>
   );
 }

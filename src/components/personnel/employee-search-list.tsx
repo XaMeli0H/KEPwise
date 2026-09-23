@@ -58,7 +58,18 @@ export function EmployeeSearchList({
           {t("bulkSelect")}
         </button>
       )}
-      <div className={`stagger space-y-2 ${sel.active ? "pb-24" : ""}`}>
+      {bulk && sel.active && (
+        <BulkMoveBar
+          kind="employee"
+          ids={sel.ids}
+          labels={bulk.labels}
+          locations={bulk.locations}
+          currentId={bulk.currentId}
+          onCancel={sel.exit}
+          onDone={sel.exit}
+        />
+      )}
+      <div className="stagger space-y-2">
         {shown.length ? (
           shown.map((c) =>
             bulk && sel.active ? (
@@ -80,17 +91,6 @@ export function EmployeeSearchList({
           </p>
         )}
       </div>
-      {bulk && sel.active && (
-        <BulkMoveBar
-          kind="employee"
-          ids={sel.ids}
-          labels={bulk.labels}
-          locations={bulk.locations}
-          currentId={bulk.currentId}
-          onCancel={sel.exit}
-          onDone={sel.exit}
-        />
-      )}
     </div>
   );
 }
