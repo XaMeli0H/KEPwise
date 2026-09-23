@@ -238,8 +238,16 @@ describe("verifyInvoiceDoc: счёт, которого в опоре нет", ()
     const whole = docOf([block], [{ page: 2, net: 20_000_000n, gross: 23_800_000n }]);
     expect(verifyInvoiceDoc(whole)).toEqual([]);
 
+    // Копейка переноса — округление, а не ошибка: перенос у Hoyer считается от
+    // точных величин, а мы складываем напечатанные строки (прод, 23.09: счёт
+    // отклонялся целиком из-за 599,39 против 599,40).
+    const rounded = clone(whole);
+    rounded.carries[0].net += 10_000n;
+    expect(verifyInvoiceDoc(rounded)).toEqual([]);
+
+    // Потерянная страница — другое дело: это сотни евро, и шлагбаум держит.
     const broken = clone(whole);
-    broken.carries[0].net += 10_000n;
+    broken.carries[0].net += 100_000_000n;
     expect(verifyInvoiceDoc(broken).some((i) => i.level === 3 && i.code === "carryNet")).toBe(true);
   });
 

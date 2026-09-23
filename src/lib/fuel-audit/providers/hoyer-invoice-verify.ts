@@ -20,6 +20,17 @@ import type { InvoiceDoc, InvoiceFee, InvoiceRow } from "./hoyer-invoice-doc";
 
 export const ROW_CENT_TOLERANCE = 10_000n;
 export const TOTAL_NET_TOLERANCE = 20_000n;
+/**
+ * Перенос страницы (Übertrag) сверялся БЕЗ допуска, и настоящий счёт клиента
+ * отклонился целиком из-за одной копейки: ждали 599,39, напечатано 599,40
+ * (прод, 23.09). Перенос у Hoyer считается от точных величин, а мы складываем
+ * НАПЕЧАТАННЫЕ строки, уже округлённые до цента, — расхождение в пару копеек
+ * тут нормально, и тот же документ его оговаривает («kaufmännische Rundung»).
+ *
+ * Пять копеек — не послабление: перенос ловит ПОТЕРЯННУЮ СТРАНИЦУ, а это сотни
+ * евро, в тысячи раз больше допуска. Точность денег держат уровни 1, 2 и 5.
+ */
+export const CARRY_CENT_TOLERANCE = 50_000n;
 
 export type VerifyIssue = {
   level: 1 | 2 | 3 | 4 | 5;
@@ -128,8 +139,8 @@ export function verifyInvoiceDoc(doc: InvoiceDoc): VerifyIssue[] {
       ...allRows.filter((r) => r.page < carry.page).map((r) => r.gross),
       ...allFees.filter((f) => f.page < carry.page).map((f) => f.gross),
     ]);
-    if (off(net, carry.net)) add(3, "carryNet", `стр. ${carry.page}`, carry.net, net);
-    if (off(gross, carry.gross)) add(3, "carryGross", `стр. ${carry.page}`, carry.gross, gross);
+    if (off(net, carry.net, CARRY_CENT_TOLERANCE)) add(3, "carryNet", `стр. ${carry.page}`, carry.net, net);
+    if (off(gross, carry.gross, CARRY_CENT_TOLERANCE)) add(3, "carryGross", `стр. ${carry.page}`, carry.gross, gross);
   }
 
   // ── Уровень 4: итоги документа ─────────────────────────────────────────────
