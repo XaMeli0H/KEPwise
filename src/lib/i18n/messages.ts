@@ -51,6 +51,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    bulkPickSeveral: "Mehrere auswählen",
     accountLinkedExisting: "{email} hat schon ein Konto — es ist jetzt auch in dieser Firma. Kein Brief: die Person meldet sich wie gewohnt an und wählt die Firma oben an.",
     companyCurrent: "aktuell",
     companySwitch: "Firma wechseln",
@@ -3236,6 +3237,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    bulkPickSeveral: "Выбрать несколько",
     accountLinkedExisting: "У {email} уже есть аккаунт — теперь он и в этой фирме. Письма нет: человек входит как обычно и выбирает фирму сверху.",
     companyCurrent: "сейчас здесь",
     companySwitch: "Сменить фирму",
@@ -6421,6 +6423,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    bulkPickSeveral: "Selectează mai multe",
     accountLinkedExisting: "{email} are deja cont — acum e și în această firmă. Fără e-mail: persoana se conectează ca de obicei și alege firma sus.",
     companyCurrent: "acum aici",
     companySwitch: "Schimbă firma",
@@ -9606,6 +9609,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    bulkPickSeveral: "Select several",
     accountLinkedExisting: "{email} already has an account — it now works in this company too. No e-mail: the person signs in as usual and picks the company at the top.",
     companyCurrent: "current",
     companySwitch: "Switch company",
@@ -12791,6 +12795,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    bulkPickSeveral: "Birkaçını seç",
     accountLinkedExisting: "{email} zaten bir hesaba sahip — artık bu firmada da geçerli. E-posta yok: kişi her zamanki gibi giriş yapar ve üstten firmayı seçer.",
     companyCurrent: "şu an burada",
     companySwitch: "Firma değiştir",
@@ -15976,6 +15981,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    bulkPickSeveral: "Wybierz kilka",
     accountLinkedExisting: "{email} ma już konto — teraz działa także w tej firmie. Bez e-maila: osoba loguje się jak zwykle i wybiera firmę u góry.",
     companyCurrent: "teraz tutaj",
     companySwitch: "Zmień firmę",

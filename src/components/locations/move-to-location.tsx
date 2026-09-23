@@ -12,6 +12,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { tFormat } from "@/lib/i18n/messages";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
+import { startBulkSelection } from "@/components/locations/bulk-select";
 
 const subscribeNoop = () => () => {};
 
@@ -85,6 +86,22 @@ export function MoveToLocation({
           <p role="status" className="mt-2 text-sm text-warning">
             {warning}
           </p>
+        )}
+        {/* Отсюда же — переход к выбору нескольких (просьба владельца 23.09):
+            человек уже нажал «Переместить в…», и мысль «их тут не один» приходит
+            именно здесь. Объект, с карточки которого пришли, отмечаем сразу,
+            чтобы не искать его в списке заново. */}
+        {others.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              startBulkSelection(kind, [id]);
+              router.replace(kind === "vehicle" ? "/fleet" : "/employees");
+            }}
+            className="mt-3 min-h-11 w-full rounded-xl border border-border px-3 text-sm text-foreground hover:bg-muted"
+          >
+            {t("bulkPickSeveral")}
+          </button>
         )}
         <div className="mt-3 flex flex-wrap gap-2">
           <select

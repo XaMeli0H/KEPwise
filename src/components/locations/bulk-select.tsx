@@ -65,6 +65,16 @@ function subscribe(cb: () => void) {
   };
 }
 
+/**
+ * Включить режим выбора снаружи — из панели перевода одного объекта (23.09).
+ * Человек нажал «⋯ → Переместить в…», увидел «Выбрать несколько» и ушёл в
+ * список: тот, с чьей карточки он пришёл, уже отмечен — иначе пришлось бы
+ * искать его в списке заново.
+ */
+export function startBulkSelection(kind: BulkKind, ids: string[] = []) {
+  writeRaw(kind, JSON.stringify(ids.slice(0, BULK_MOVE_MAX)));
+}
+
 export function useBulkSelection(kind: BulkKind) {
   const raw = useSyncExternalStore(
     subscribe,
