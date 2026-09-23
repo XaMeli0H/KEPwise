@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+
+/**
+ * Обнуление топлива стирает данные чужой фирмы безвозвратно, поэтому сторож
+ * читает исходник: границы, которые тут проверяются, — решения владельца
+ * (22.09) и уже принятые решения по хранению, а не стиль кода. Приём тот же,
+ * что в fuel-invoices.guard.test.ts.
+ */
+const src = readFileSync("src/lib/actions/platform.ts", "utf8");
+
+/** Тело одной функции: без границы слайс тянет весь остаток файла и проверки врут. */
+function fn(name: string): string {
+  const from = src.indexOf(`export async function ${name}`);
+  expect(from).toBeGreaterThan(0);
+  const next = src.indexOf("\nexport ", from + 1);
+  return next > 0 ? src.slice(from, next) : src.slice(from);
+}
+
+const body = fn("resetFuelData");
+const preview = fn("fuelResetPreview");
+
+describe("обнуление топлива: границы", () => {
+  it("вход закрыт платформенным гардом, и у просмотра тоже", () => {
+    expect(body.slice(0, 300)).toContain("requirePlatform()");
+    expect(preview.slice(0, 300)).toContain("requirePlatform()");
+  });
+
+  it("пишем служебным ключом: RLS чужую организацию иначе молча не тронет", () => {
+    expect(body.slice(0, 500)).toContain("createAdminClient()");
+    expect(body).toContain("serviceKeyMissing");
+  });
+
+  it("счета уходят только по отдельному выбору (хранятся бессрочно, HGB)", () => {
+    expect(body).toContain("opts.withInvoices");
+    // Без галочки в списке шагов нет ни итогов счетов, ни их строк журнала.
+    const elseBranch = body.slice(body.indexOf("} else {"), body.indexOf("steps.push([\"entries\""));
+    expect(elseBranch).not.toContain("fuel_invoices");
+    expect(elseBranch).not.toContain("invoice_pdf");
+  });
+
+  it("цены и станции не трогаем: цена по станции ушла бы каскадом следом", () => {
+    expect(body).not.toContain('"fuel_prices"');
+    expect(body).not.toContain('"fuel_stations"');
+  });
+
+  it("исходные файлы в бакете не трогаем", () => {
+    expect(body).not.toContain("storage");
+  });
+
+  it("одометр не наш: показания снимал человек на обходе", () => {
+    expect(body).not.toContain("vehicle_odometer_entries");
+  });
+
+  it("порядок удаления — от зависимых к главным (внешние ключи restrict)", () => {
+    const order = ["fuel_audit_findings", "fuel_transactions", "fuel_statements", "fuel_entries"];
+    const at = order.map((t) => body.indexOf(`"${t}"`));
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  it("считаем удалённое точным счётчиком, а не строками ответа", () => {
+    // `.select("id")` отдал бы не больше тысячи строк, и отчёт врал бы фирме
+    // с годом заправок.
+    expect(body).toContain('delete({ count: "exact" })');
+  });
+
+  it("отказ на середине не молчит: пишем, что успели снести", () => {
+    expect(body).toContain("reset_fuel_failed");
+    expect(body).toContain("снесено");
+  });
+
+  it("фирма видит причину: событие в её журнале, не только в платформенном", () => {
+    expect(body).toContain("buildAuditEvent");
+    expect(body).toContain('action: "fuel_reset"');
+    expect(body).toContain("platform_access_log");
+  });
+
+  it("просмотр даёт числа и число депо — фирму узнают по ним, а не по названию", () => {
+    expect(preview).toContain("countFuelRows");
+    expect(preview).toContain("parent_id");
+  });
+});

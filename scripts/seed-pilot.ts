@@ -1657,9 +1657,13 @@ async function main() {
           new Date(Date.now() + n * 86400000),
         );
 
-      const { data: stations, error: stationsErr } = await supabase
+      // Станции переживают обнуление топлива (кнопка в кабинете их не трогает:
+      // на них висят договорные цены). Поэтому вставка — upsert по тому же
+      // ключу, что и у разбора выписки: иначе повторный сид на такой базе падал
+      // на `fuel_stations_organization_id_provider_name_raw_key`.
+      const { error: stationsErr } = await supabase
         .from("fuel_stations")
-        .insert([
+        .upsert([
           {
             organization_id: orgId,
             provider: "hoyer",
@@ -1680,9 +1684,15 @@ async function main() {
             city: "Wildau",
             is_partner: true,
           },
-        ])
-        .select("id, short_name");
+        ], { onConflict: "organization_id,provider,name_raw" });
       if (stationsErr) throw stationsErr;
+      // Читаем после записи: upsert по конфликту возвращает не все строки.
+      const { data: stations, error: stationsReadErr } = await supabase
+        .from("fuel_stations")
+        .select("id, short_name")
+        .eq("organization_id", orgId)
+        .eq("provider", "hoyer");
+      if (stationsReadErr) throw stationsReadErr;
       const stationId = (short: string) => (stations ?? []).find((s) => s.short_name === short)!.id as string;
 
       // Период — последние две недели: попадает и в половинку счёта, и в «месяц».
@@ -1690,6 +1700,16 @@ async function main() {
       const periodTo = dayStr(0);
       // База для всех станций плюс исключение по одной — ровно тот случай, который
       // экран цен обещает («база» и строки-исключения).
+      // Цены тоже переживают обнуление (их вводил человек по бумажному договору),
+      // а у таблицы стоит страж пересечения периодов: повторный сид падал на
+      // `fuel_prices_overlap`. Снимаем свои прежние строки за тот же период —
+      // сид описывает состояние базы, а не дописывает историю.
+      const { error: pricesWipeErr } = await supabase
+        .from("fuel_prices")
+        .delete()
+        .eq("organization_id", orgId)
+        .eq("provider", "hoyer");
+      if (pricesWipeErr) throw pricesWipeErr;
       const { data: prices, error: pricesErr } = await supabase
         .from("fuel_prices")
         .insert([

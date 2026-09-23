@@ -8,6 +8,8 @@ import {
   setOrgSecret,
   deleteOrgSecret,
   deleteOrganization,
+  fuelResetPreview,
+  resetFuelData,
   setOwnerEmail,
   resendOwnerInvite,
   saveOrgSettings,
@@ -115,6 +117,13 @@ export function OrgRow({
   const { t, tError } = useI18n();
   const [pending, start] = useTransition();
   const { confirm, dialog: confirmDialog } = useConfirm();
+
+  // Обнуление топлива: галочка про счета и строка отчёта под кнопкой.
+  const [wipeInvoices, setWipeInvoices] = useState(false);
+  const [resetMsg, setResetMsg] = useState<string | null>(null);
+  /** Подстановка в строку словаря: в клиенте tFormat не берём, локаль тут не знаем. */
+  const fill = (s: string, vals: Record<string, string | number>) =>
+    Object.entries(vals).reduce((acc, [k, v]) => acc.replace(`{${k}}`, String(v)), s);
 
   // Единое состояние всех полей-настроек — сохраняются одной кнопкой снизу.
   // Лимита по машинам нет: счёт растёт вместе с парком, а не упирается в потолок.
@@ -610,6 +619,73 @@ export function OrgRow({
 
         {/* Опасная зона */}
         <Category icon="trash" label={t("catDangerZone")} danger>
+          {/* Обнулить данные по топливу — чистый лист для теста «считаем иначе».
+              Числа тянем ПЕРЕД подтверждением: чужую фирму человек узнаёт именно
+              по ним, а название он спишет глазами из той же строки, по которой и
+              ошибся. Счета — отдельной галочкой: «хранятся бессрочно» (21.09,
+              HGB), отменять это молча нельзя. */}
+          <div className="mb-3 flex flex-col gap-2 border-b border-border pb-3">
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={wipeInvoices}
+                disabled={pending}
+                onChange={(e) => setWipeInvoices(e.target.checked)}
+                className="size-3.5"
+              />
+              {t("fuelResetWithInvoices")}
+            </label>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={async () => {
+                const p = await fuelResetPreview(org.id);
+                if (!p.ok) {
+                  alert(tError(p.error));
+                  return;
+                }
+                const c = p.counts;
+                const goes =
+                  c.findings + c.transactions + c.statements + c.entries +
+                  (wipeInvoices ? c.invoices + c.invoiceDocs : 0);
+                // Нечего сносить — говорим об этом вместо пустого подтверждения
+                // и пустой записи в журнале обнулений.
+                if (goes === 0) {
+                  setResetMsg(t("fuelResetEmpty"));
+                  return;
+                }
+                const lines = [
+                  fill(t("fuelResetConfirm"), {
+                    org: p.name, tx: c.transactions, st: c.statements, fi: c.findings, en: c.entries,
+                  }),
+                  fill(t(wipeInvoices ? "fuelResetInvoicesGo" : "fuelResetInvoicesKept"), { n: c.invoices }),
+                ];
+                if (p.depots > 0) lines.push(fill(t("fuelResetDepots"), { n: p.depots }));
+                if (!(await confirm(lines.join(" ")))) return;
+                start(async () => {
+                  // Результат читаем: отказ на середине оставляет фирму
+                  // недочищенной, и человек должен это увидеть, а не гадать.
+                  const r = await resetFuelData(org.id, { withInvoices: wipeInvoices });
+                  if (!r.ok) {
+                    alert(tError(r.error));
+                    return;
+                  }
+                  const d = r.counts;
+                  setResetMsg(
+                    d
+                      ? fill(t("fuelResetDone"), {
+                          tx: d.transactions, st: d.statements, fi: d.findings, en: d.entries,
+                        })
+                      : t("fuelResetDone"),
+                  );
+                });
+              }}
+              className="min-h-9 self-start rounded-lg border border-danger/40 px-3 text-xs text-danger hover:bg-danger/10 disabled:opacity-50"
+            >
+              <AppIcon name="fuel" className="inline size-3.5 -translate-y-px" /> {t("fuelResetBtn")}
+            </button>
+            {resetMsg && <p className="text-xs text-muted-foreground">{resetMsg}</p>}
+          </div>
           <button
             type="button"
             disabled={pending}

@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { buildAuditEvent } from "@/lib/audit/event";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { probeEmailRegistered } from "@/lib/auth/admin-users";
 import { siteUrl } from "@/lib/site";
@@ -506,6 +507,192 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
   revalidatePath("/platform");
   if (authFailed) return { ok: false, error: "error" };
   return { ok: true };
+}
+
+// ── Обнулить данные по топливу ───────────────────────────────────────────────
+//
+// Зачем. Пилотную фирму отдают человеку, который хочет считать топливо СВОИМ
+// способом. Без чистого листа он считает поверх чужих данных, а те же файлы
+// Hoyer повторно не берутся: и отпечаток файла (`organization_id, file_sha256`),
+// и ключ заправки (`organization_id, tx_key`) уникальны внутри организации.
+// Локального `db:reset` у облака нет, и до этой кнопки такой возможности не
+// было вовсе.
+//
+// Границы решены владельцем 22.09, ни одна не вкусовая:
+//   • СЧЕТА уходят только по отдельной галочке. «Счета хранятся бессрочно» —
+//     решение 21.09 (HGB § 257, § 147 AO), и чистка 90 дней их специально
+//     обходит (`retention-server.ts`). Молча отменить это кнопкой нельзя,
+//     поэтому выбор делается при каждом нажатии, а не настройкой раз и навсегда.
+//   • ФАЙЛЫ в бакете `imports` не трогаем. Отпечаток освобождается вместе со
+//     строкой, так что повторной загрузке архив не мешает, а для фирмы это может
+//     быть единственная копия исходника.
+//   • ЦЕНЫ остаются: их вводил бухгалтер руками по бумажному договору, выгрузки
+//     цен в продукте нет — вернуть их было бы нечем. А раз остаются цены, остаются
+//     и СТАНЦИИ: `fuel_prices.station_id` висит на `on delete cascade`, и удаление
+//     станции унесло бы цену по этой станции следом.
+//   • ОДОМЕТР не наш: показания снимал человек на обходе, удаление у таблицы
+//     отозвано (157), и для аудита это вторая половина входа.
+//   • ДЕПО — отдельные организации (127): чистим ровно ту строку, которую видно
+//     в кабинете. Подтверждение называет число депо, чтобы «обнулил, а половина
+//     осталась» не стало открытием.
+//
+// Атомарности здесь нет и быть не может: admin-клиент ходит через PostgREST, это
+// отдельные запросы, а не одна транзакция. Поэтому порядок — от зависимых к
+// главным, и операция повторяема: упало на середине — второе нажатие доделает.
+// Стражи записи (158/168/170) тут не мешают: первой строкой они пропускают
+// служебный ключ, которым кабинет и ходит.
+export type FuelResetCounts = {
+  findings: number;
+  transactions: number;
+  statements: number;
+  invoices: number;
+  invoiceDocs: number;
+  entries: number;
+};
+
+const ZERO_COUNTS: FuelResetCounts = {
+  findings: 0, transactions: 0, statements: 0, invoices: 0, invoiceDocs: 0, entries: 0,
+};
+
+/** Сколько строк у организации сейчас. `head: true` — считаем, не вычитывая. */
+async function countFuelRows(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+): Promise<FuelResetCounts> {
+  const one = async (table: string, extra?: [string, string]) => {
+    let q = admin.from(table).select("id", { count: "exact", head: true }).eq("organization_id", orgId);
+    if (extra) q = q.eq(extra[0], extra[1]);
+    const { count, error } = await q;
+    // Счёт для человека, а не для логики: не прочитали — покажем ноль и скажем
+    // об этом в логе, но нажатие из-за этого не запрещаем.
+    if (error) console.error("[platform/fuelReset] count", table, error.message);
+    return count ?? 0;
+  };
+  const [findings, transactions, statements, invoices, invoiceDocs, entries] = await Promise.all([
+    one("fuel_audit_findings"),
+    one("fuel_transactions"),
+    one("fuel_statements", ["source_kind", "umsatzliste_xlsx"]),
+    one("fuel_invoices"),
+    one("fuel_statements", ["source_kind", "invoice_pdf"]),
+    one("fuel_entries"),
+  ]);
+  return { findings, transactions, statements, invoices, invoiceDocs, entries };
+}
+
+/**
+ * Что исчезнет, ДО нажатия. Числа чужой фирмы человек наизусть не знает — это и
+ * есть настоящая защита от «не та строка списка», сильнее, чем ввод названия,
+ * которое он спишет глазами из той же строки.
+ */
+export async function fuelResetPreview(
+  orgId: string,
+): Promise<{ ok: true; counts: FuelResetCounts; depots: number; name: string } | { ok: false; error: string }> {
+  await requirePlatform();
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { data: org } = await admin.from("organizations").select("name").eq("id", orgId).maybeSingle();
+  if (!org) return { ok: false, error: "error" };
+  const { count: depots } = await admin
+    .from("organizations")
+    .select("id", { count: "exact", head: true })
+    .eq("parent_id", orgId);
+  return {
+    ok: true,
+    counts: await countFuelRows(admin, orgId),
+    depots: depots ?? 0,
+    name: (org.name as string) ?? "",
+  };
+}
+
+export async function resetFuelData(
+  orgId: string,
+  opts: { withInvoices: boolean },
+): Promise<{ ok: boolean; error?: string; counts?: FuelResetCounts }> {
+  const session = await requirePlatform();
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { data: org } = await admin.from("organizations").select("id").eq("id", orgId).maybeSingle();
+  if (!org) return { ok: false, error: "error" };
+
+  const deleted: FuelResetCounts = { ...ZERO_COUNTS };
+  // `count: "exact"` вместо `.select("id")`: PostgREST отдаёт не больше тысячи
+  // строк, и у фирмы с годом заправок отчёт врал бы «удалено 1000».
+  const wipe = async (
+    table: string,
+    extra?: [string, string],
+  ): Promise<{ ok: boolean; n: number; error?: string }> => {
+    let q = admin.from(table).delete({ count: "exact" }).eq("organization_id", orgId);
+    if (extra) q = q.eq(extra[0], extra[1]);
+    const { count, error } = await q;
+    if (error) {
+      console.error("[platform/fuelReset] delete", table, error.message);
+      return { ok: false, n: 0, error: error.message };
+    }
+    return { ok: true, n: count ?? 0 };
+  };
+
+  // Находки ссылаются на заправки, заправки — на выписки (`on delete restrict`).
+  // Отсюда порядок; встречная загрузка файла в этот момент уронит шаг выписок на
+  // внешнем ключе — отказ честный, повтор доделает.
+  const steps: Array<[keyof FuelResetCounts, string, [string, string]?]> = [
+    ["findings", "fuel_audit_findings"],
+    ["transactions", "fuel_transactions"],
+  ];
+  if (opts.withInvoices) {
+    steps.push(["invoices", "fuel_invoices"]);
+    steps.push(["statements", "fuel_statements", ["source_kind", "umsatzliste_xlsx"]]);
+    steps.push(["invoiceDocs", "fuel_statements", ["source_kind", "invoice_pdf"]]);
+  } else {
+    steps.push(["statements", "fuel_statements", ["source_kind", "umsatzliste_xlsx"]]);
+  }
+  steps.push(["entries", "fuel_entries"]);
+
+  for (const [key, table, extra] of steps) {
+    const r = await wipe(table, extra);
+    if (!r.ok) {
+      // Полдороги хуже, чем ничего, только если об этом молчать: пишем в оба
+      // журнала, что успели снести, и называем шаг, на котором встали.
+      await admin.from("platform_access_log").insert({
+        admin_user_id: session.userId,
+        organization_id: orgId,
+        action: "reset_fuel_failed",
+        reason: `${table}: ${r.error ?? "error"} | снесено ${JSON.stringify(deleted)}`,
+      });
+      return { ok: false, error: "error", counts: deleted };
+    }
+    deleted[key] = r.n;
+  }
+
+  // Журнал фирмы: бухгалтер наутро должен видеть причину пустого раздела, а не
+  // решать, что программа потеряла данные. `audit_log` читает любой член фирмы
+  // (116), пишем служебным ключом — платформенный админ фирме не член.
+  const { error: auditErr } = await admin.from("audit_log").insert(
+    buildAuditEvent({
+      organizationId: orgId,
+      actorId: session.userId,
+      entityType: "fuel",
+      action: "fuel_reset",
+      payload: { ...deleted, withInvoices: opts.withInvoices, by: "platform" },
+    }),
+  );
+  if (auditErr) console.error("[platform/fuelReset] audit_log:", auditErr.message);
+
+  await admin.from("platform_access_log").insert({
+    admin_user_id: session.userId,
+    organization_id: orgId,
+    action: "reset_fuel",
+    reason: `заправок ${deleted.transactions}, выписок ${deleted.statements}, находок ${deleted.findings}, записей ${deleted.entries}, счетов ${opts.withInvoices ? deleted.invoices : 0}`,
+  });
+  revalidatePath("/platform");
+  return { ok: true, counts: deleted };
 }
 
 // Хост: сменить email (логин) владельца компании.

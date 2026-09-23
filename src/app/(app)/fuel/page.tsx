@@ -3,8 +3,9 @@ import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { formatNumber } from "@/lib/i18n/datetime";
+import { formatDate, formatNumber } from "@/lib/i18n/datetime";
 import { getFuelOverview, type FuelMonthRow } from "@/lib/fuel/query";
+import { getFuelResetNotice } from "@/lib/fuel/reset-notice";
 import { summarizeFleetFuel, MILEAGE_GAP_KEY } from "@/lib/fuel/calc";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import { SectionMenu } from "@/components/ui/section-menu";
@@ -58,7 +59,12 @@ export default async function FuelPage() {
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const vehicles = await getFuelOverview(session.organization.id);
+  // Одной волной: плашка «обнулено» не зависит от списка машин, а ступенью она
+  // добавила бы экрану целый запрос ожидания (AGENTS.md про оболочку и страницы).
+  const [vehicles, resetAt] = await Promise.all([
+    getFuelOverview(session.organization.id),
+    getFuelResetNotice(session.organization.id),
+  ]);
   const stats = summarizeFleetFuel(
     vehicles.map((v) => ({
       vehicleId: v.vehicleId,
@@ -78,6 +84,17 @@ export default async function FuelPage() {
         <h1 className="text-xl font-semibold">{t(locale, "cardsFuelLog")}</h1>
         <SectionMenu items={[{ label: t(locale, "exportExcel"), href: "/api/fuel/export", icon: "chart" }]} />
       </div>
+
+      {/* Раздел обнулили — причина стоит на экране, а не в чужом кабинете.
+          Пустой список без объяснения читается как «программа потеряла данные». */}
+      {resetAt && (
+        <p className="rounded-xl border border-border bg-muted/50 p-3 text-sm text-muted-foreground">
+          {t(locale, "fuelResetBanner").replace(
+            "{date}",
+            formatDate(resetAt, session.organization.timezone, locale),
+          )}
+        </p>
+      )}
 
       {stats.tracked > 0 && (
         <div className="space-y-2">
