@@ -12,6 +12,7 @@ import { HandoverMenu } from "@/components/fleet/handover-menu";
 import { Button } from "@/components/ui/button";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { hasServiceBase } from "@/lib/maintenance/calc";
 import {
   resolveVehicleStage,
   stageToFilter,
@@ -104,6 +105,7 @@ export default async function FleetPage({
         v.status,
         healthMap.get(v.id)?.health_status ?? "green",
         Boolean(v.assigned_employee_id),
+        hasServiceBase(v.last_service_odometer),
       ),
     );
 

@@ -516,6 +516,7 @@ export default async function VehicleDetailPage({
               status={v.status}
               health={h?.health_status ?? "green"}
               hasDriver={Boolean(v.assigned_employee_id)}
+              hasServiceBase={hasServiceBase(v.last_service_odometer)}
             />
           </div>
         </div>

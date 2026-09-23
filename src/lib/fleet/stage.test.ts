@@ -40,3 +40,25 @@ describe("stageToFilter — две сервисных стадии в один �
     expect(stageToFilter("free")).toBe("free");
   });
 });
+
+describe("первое ТО ещё не внесено", () => {
+  // Прод, 23.09: у машины из импорта пробега `last_service_odometer` = 0, база
+  // считает `0 + интервал − 149 441` и честно отдаёт 'red' — машина, которой ТО
+  // ни разу не делали, стояла в парке «Просрочен сервис». Пока базы нет, про
+  // сервис сказать нечего: то же правило, что у счётчика «до ТО» (22.09).
+  it("красное и жёлтое здоровье не превращаются в сервисную стадию", () => {
+    expect(resolveVehicleStage("active", "red", true, false)).toBe("working");
+    expect(resolveVehicleStage("at_base", "yellow", false, false)).toBe("free");
+  });
+  it("поломка и ремонт важнее — они от ТО не зависят", () => {
+    expect(resolveVehicleStage("out_of_service", "red", true, false)).toBe("broken");
+    expect(resolveVehicleStage("in_maintenance", "red", false, false)).toBe("in_repair");
+  });
+  it("внесли первое ТО — сервисная стадия работает как прежде", () => {
+    expect(resolveVehicleStage("active", "red", true, true)).toBe("service_overdue");
+    expect(resolveVehicleStage("active", "yellow", true, true)).toBe("service_soon");
+  });
+  it("вызов без четвёртого аргумента ведёт себя как раньше", () => {
+    expect(resolveVehicleStage("active", "red", true)).toBe("service_overdue");
+  });
+});

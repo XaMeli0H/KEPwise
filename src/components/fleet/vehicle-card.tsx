@@ -65,6 +65,7 @@ export function VehicleCard({
             status={vehicle.status}
             health={health?.health_status ?? "green"}
             hasDriver={Boolean(vehicle.assigned_employee_id)}
+            hasServiceBase={hasServiceBase(vehicle.last_service_odometer)}
           />
         </div>
       </div>

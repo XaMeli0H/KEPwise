@@ -17,12 +17,24 @@ export function resolveVehicleStage(
   status: VehicleStatus,
   health: HealthStatus,
   hasDriver: boolean,
+  /**
+   * Внесено ли первое ТО. Здоровье считает база от `last_service_odometer`, и у
+   * машины из импорта пробега он нулевой: `0 + интервал − 149 441` даёт огромный
+   * минус, функция честно отдаёт 'red', и машина, которой ТО ни разу не вносили,
+   * стоит в парке «Просрочен сервис» (прод, 23.09). Пока базы нет, сервисного
+   * сигнала нет вовсе — то же правило, что у счётчика «до ТО» (22.09).
+   * Умолчание `true` оставлено намеренно: вызывающий, у которого пробега ТО под
+   * рукой нет, ведёт себя как раньше, а не тихо гасит красный статус всем.
+   */
+  hasServiceBase = true,
 ): VehicleStage {
   if (status === "out_of_service") return "broken";
   if (status === "in_maintenance") return "in_repair";
   // Доступна (не в ремонте / не сломана) — смотрим на сервис.
-  if (health === "red") return "service_overdue";
-  if (health === "yellow") return "service_soon";
+  if (hasServiceBase) {
+    if (health === "red") return "service_overdue";
+    if (health === "yellow") return "service_soon";
+  }
   if (hasDriver) return "working";
   return "free"; // нет закреплённого водителя
 }

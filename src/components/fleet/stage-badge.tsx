@@ -13,13 +13,16 @@ export function StageBadge({
   status,
   health,
   hasDriver,
+  hasServiceBase = true,
 }: {
   status: VehicleStatus;
   health: HealthStatus;
   hasDriver: boolean;
+  /** Внесено ли первое ТО: без него сервисного статуса не показываем (см. stage.ts). */
+  hasServiceBase?: boolean;
 }) {
   const { t } = useI18n();
-  const stage = resolveVehicleStage(status, health, hasDriver);
+  const stage = resolveVehicleStage(status, health, hasDriver, hasServiceBase);
   return (
     <span className="inline-flex items-center gap-2 text-xs font-medium">
       <span className={`size-2.5 rounded-full ${STAGE_COLOR[stage]}`} />
