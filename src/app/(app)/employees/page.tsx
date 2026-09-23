@@ -7,7 +7,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { AppIcon } from "@/components/ui/app-icon";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
 import { applicableItems, progressFor } from "@/lib/personnel/onboarding-config";
 import { getOnboardingGroupRoles, getOnboardingItems } from "@/lib/personnel/onboarding-query";
@@ -358,6 +358,15 @@ export default async function EmployeesPage({
           машине и туру — то есть по тому, что человек видит в самой строке и с
           чем приходит («кто на B-12?», «где Иванов?»). */}
       <EmployeeSearchList
+        bulk={
+          isAdmin(session) && canWrite(session) && session.depots.length > 1
+            ? {
+                labels: Object.fromEntries(shown.map((e) => [e.id, e.full_name])),
+                locations: session.depots,
+                currentId: session.organization!.id,
+              }
+            : undefined
+        }
         cards={shown.map((e) => ({
           key: e.id,
           haystack: [

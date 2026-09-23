@@ -44,3 +44,40 @@ describe("переезд между локациями", () => {
     expect(dialog).toContain("setMoved(true)");
   });
 });
+
+describe("массовый перевод", () => {
+  const many = fn(action, "moveManyToLocation");
+  const preview = fn(action, "moveImpactPreview");
+  const bar = readFileSync("src/components/locations/bulk-move-bar.tsx", "utf8");
+  const select = readFileSync("src/components/locations/bulk-select.tsx", "utf8");
+
+  it("потолок проверяется на сервере, а не только в счётчике панели", () => {
+    expect(many).toContain("BULK_MOVE_MAX");
+    expect(many).toContain("errTooMany");
+  });
+
+  it("падение одного не останавливает остальных, и причина сохраняется поимённо", () => {
+    // Решение владельца 23.09: «в любом случае пишем причину, по которой не
+    // удалось переместить».
+    expect(many).toContain("catch");
+    expect(many).toContain("ok: false");
+    expect(bar).toContain("bulkResultFail");
+    expect(bar).toContain("labels[f.id]");
+  });
+
+  it("везём по одному и по порядку: общий счётчик номеров не терпит гонки", () => {
+    expect(many).toContain("for (const id of ids)");
+    expect(many).not.toContain("Promise.all");
+  });
+
+  it("цена названа ДО подтверждения, включая тех, кто не поедет", () => {
+    expect(preview).toContain("tourBlocked");
+    expect(bar).toContain("bulkImpactCards");
+    expect(bar).toContain("bulkTourBlocked");
+  });
+
+  it("выбор переживает смену фильтра и «назад» выходит из режима", () => {
+    expect(select).toContain("sessionStorage");
+    expect(select).toContain("popstate");
+  });
+});

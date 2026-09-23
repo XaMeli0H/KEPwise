@@ -276,6 +276,17 @@ export default async function FleetPage({
 
       <FleetSearchList
         cards={cards}
+        // Массовый перевод: то же правило, что у одиночного в карточке —
+        // админ компании с правом записи и хотя бы двумя локациями.
+        bulk={
+          isAdmin(session) && canWrite(session) && session.depots.length > 1
+            ? {
+                labels: Object.fromEntries(allVehicles.map((v) => [v.id, v.plate_number])),
+                locations: session.depots,
+                currentId: session.organization!.id,
+              }
+            : undefined
+        }
         placeholder={t(locale, "search")}
         // «Машин пока нет» — только когда их правда нет. Под фильтром список
         // пуст по другой причине, и прежний текст читался как «парк пропал».

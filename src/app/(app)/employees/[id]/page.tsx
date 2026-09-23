@@ -42,6 +42,7 @@ import { FocusScreen } from "@/components/ui/focus-screen";
 import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
 import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
 import { MoveToLocation } from "@/components/locations/move-to-location";
+import { getMoveHistory } from "@/lib/locations/move-history";
 import { getHandoverHistory } from "@/lib/fleet/handover-history";
 import { absenceHistory } from "@/lib/personnel/absence-history";
 import {
@@ -429,6 +430,19 @@ export default async function EmployeeDetailPage({
     locale,
     today,
   );
+  // Переезд между локациями (23.09): лежит в audit_log с самого начала, но в
+  // ленте его не было — на вопрос «когда его перевели и куда делся табельный»
+  // ответить было нечем. Дописываем в ту же ленту и пересортировываем.
+  for (const m of await getMoveHistory(session.organization.id, "employee", id, locale)) {
+    history.push({
+      sort: m.at,
+      date: (m.at ?? "").slice(0, 10),
+      icon: "truck",
+      title: t(locale, "historyMovedLocation"),
+      detail: [m.fromName ? `← ${m.fromName}` : "", m.detail].filter(Boolean).join(" · "),
+    });
+  }
+  history.sort((a, b) => (a.sort < b.sort ? 1 : a.sort > b.sort ? -1 : 0));
   const vacationOpts = {
     week,
     holidays: holidaySet,

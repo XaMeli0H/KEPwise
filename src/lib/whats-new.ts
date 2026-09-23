@@ -17,7 +17,7 @@
 //   3. если пунктов стало больше или меньше — поправить WHATS_NEW_ITEMS.
 
 /** Версия заметки. Совпала с отметкой в профиле — плашку не показываем. */
-export const WHATS_NEW_VERSION = "0.42.2";
+export const WHATS_NEW_VERSION = "0.42.4";
 
 /**
  * Ключи пунктов по порядку. Только про то, что человек увидит в работе.
@@ -34,10 +34,6 @@ export const WHATS_NEW_ITEMS = [
   "whatsNew2",
   "whatsNew3",
   "whatsNew4",
-  "whatsNew5",
-  "whatsNew6",
-  "whatsNew7",
-  "whatsNew8",
 ] as const;
 
 /** Показывать ли заметку человеку с такой отметкой. */

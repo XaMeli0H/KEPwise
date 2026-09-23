@@ -1,0 +1,253 @@
+"use client";
+
+// Нижняя панель режима выбора и сам массовый перевод (23.09).
+//
+// Три вещи, ради которых это не «цикл по одиночному действию»:
+//   1. ЦЕНА ДО ПОДТВЕРЖДЕНИЯ. Выбрал локацию — сразу видно, у скольких сменится
+//      номер парка, у скольких очистится табельный, сколько карт снимется и кто
+//      вообще не поедет из-за занятого номера тура. Обратный перевод ничего из
+//      этого не вернёт (решение 132), поэтому цену называем ДО, а не в отчёте.
+//   2. ПРОГРЕСС. Везём пачками по пять и показываем «7 из 20»: оборвалась связь —
+//      человек видит, где остановилось, а не гадает.
+//   3. ПРИЧИНА У КАЖДОГО. Решение владельца 23.09: кто не поехал — назван по
+//      имени и с причиной, а не «часть не удалась».
+import { useState, useTransition } from "react";
+import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
+import { moveImpactPreview, moveManyToLocation, type MoveImpact } from "@/lib/actions/depots";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { useI18n } from "@/lib/i18n/context";
+import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
+import { BULK_MOVE_MAX, type BulkKind } from "@/lib/locations/bulk";
+
+const CHUNK = 5;
+
+type Row = { id: string; error: string };
+
+export function BulkMoveBar({
+  kind,
+  ids,
+  labels,
+  locations,
+  currentId,
+  onCancel,
+  onDone,
+}: {
+  kind: BulkKind;
+  ids: string[];
+  /** Имя объекта для отчёта: госномер или человек. Отчёт без имён нечитаем. */
+  labels: Record<string, string>;
+  locations: DepotInfo[];
+  currentId: string;
+  onCancel: () => void;
+  onDone: () => void;
+}) {
+  const { t, tError } = useI18n();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState("");
+  const [impact, setImpact] = useState<MoveImpact | null>(null);
+  const [done, setDone] = useState<number | null>(null);
+  const [failed, setFailed] = useState<Row[]>([]);
+  const [moved, setMoved] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const others = locations.filter((l) => l.id !== currentId);
+  const label = (l: DepotInfo) => depotLabel(l, t("depotHead"));
+  const fill = (s: string, vals: Record<string, string | number>) =>
+    Object.entries(vals).reduce((acc, [k, v]) => acc.replace(`{${k}}`, String(v)), s);
+
+  const pickTarget = (id: string) => {
+    setTarget(id);
+    setImpact(null);
+    setError(null);
+    if (!id) return;
+    start(async () => {
+      try {
+        setImpact(await moveImpactPreview(kind, ids, id));
+      } catch (e) {
+        setError(tError(errorCode(e)));
+      }
+    });
+  };
+
+  const run = () => {
+    setError(null);
+    setDone(0);
+    start(async () => {
+      const bad: Row[] = [];
+      let ok = 0;
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        const part = ids.slice(i, i + CHUNK);
+        try {
+          const res = await moveManyToLocation(kind, part, target);
+          for (const r of res) {
+            if (r.ok) ok += 1;
+            else bad.push({ id: r.id, error: r.error });
+          }
+        } catch (e) {
+          // Пачка целиком не дошла (связь, права): остальные не пробуем —
+          // иначе отчёт соврёт, будто их пытались перевезти.
+          setError(tError(errorCode(e)));
+          break;
+        }
+        setDone(Math.min(i + CHUNK, ids.length));
+      }
+      setMoved(ok);
+      setFailed(bad);
+      router.refresh();
+    });
+  };
+
+  const reason = (raw: string) => {
+    // Причина с деталью: `errTourNumberTaken:T-101`.
+    const at = raw.indexOf(":");
+    if (at > 0) return fill(tError(raw.slice(0, at)), { n: raw.slice(at + 1) });
+    return tError(raw);
+  };
+
+  const finished = moved !== null;
+
+  return (
+    <>
+      <div className="fixed inset-x-0 bottom-0 z-[60] flex items-center gap-2 border-t border-border bg-card/95 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] backdrop-blur">
+        <span className="text-sm font-medium">{fill(t("bulkSelected"), { n: ids.length })}</span>
+        {ids.length >= BULK_MOVE_MAX && (
+          <span className="text-xs text-muted-foreground">{fill(t("bulkLimitReached"), { n: BULK_MOVE_MAX })}</span>
+        )}
+        <div className="ml-auto flex gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="min-h-10 rounded-full border border-border px-3 text-sm text-muted-foreground"
+          >
+            {t("cancel")}
+          </button>
+          <button
+            type="button"
+            disabled={!ids.length}
+            onClick={() => setOpen(true)}
+            className="min-h-10 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+          >
+            {t("locMove")}
+          </button>
+        </div>
+      </div>
+
+      {open &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60 p-0"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => !pending && (finished ? (onDone(), setOpen(false)) : setOpen(false))}
+          >
+            <div
+              className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-border bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <p className="mb-2 text-base font-semibold">
+                {fill(t("bulkSelected"), { n: ids.length })}
+              </p>
+
+              {!finished && (
+                <>
+                  <p className="mb-3 text-sm text-muted-foreground">{t(kind === "vehicle" ? "locMoveVehicleHint" : "locMoveEmployeeHint")}</p>
+                  <select
+                    value={target}
+                    disabled={pending}
+                    onChange={(e) => pickTarget(e.target.value)}
+                    className="mb-3 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm"
+                  >
+                    <option value="">{t("locMoveTo")}</option>
+                    {others.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {label(l)}
+                      </option>
+                    ))}
+                  </select>
+
+                  {impact && (
+                    <div className="mb-3 space-y-1 rounded-xl border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+                      {impact.numberChanges > 0 && (
+                        <p>
+                          {fill(t(kind === "vehicle" ? "bulkImpactFleetNumbers" : "bulkImpactCodes"), {
+                            n: impact.numberChanges,
+                          })}
+                        </p>
+                      )}
+                      {impact.cardsReleased > 0 && <p>{fill(t("bulkImpactCards"), { n: impact.cardsReleased })}</p>}
+                      {impact.tourBlocked.map((b) => (
+                        <p key={`${b.name}-${b.tour}`} className="text-danger">
+                          {fill(t("bulkTourBlocked"), { name: b.name, tour: b.tour })}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  {done !== null && pending && (
+                    <p className="mb-2 text-sm">{fill(t("bulkProgress"), { done, total: ids.length })}</p>
+                  )}
+                </>
+              )}
+
+              {finished && (
+                <div className="mb-3 space-y-2 text-sm">
+                  <p>{fill(t("bulkResultOk"), { n: moved ?? 0 })}</p>
+                  {failed.length > 0 && (
+                    <>
+                      <p className="text-danger">{fill(t("bulkResultFail"), { n: failed.length })}</p>
+                      <ul className="space-y-1 text-xs text-muted-foreground">
+                        {failed.map((f) => (
+                          <li key={f.id}>
+                            <span className="font-medium text-foreground">{labels[f.id] ?? f.id}</span> — {reason(f.error)}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {error && <p className="mb-2 text-sm text-danger">{error}</p>}
+
+              <div className="flex justify-end gap-2">
+                {!finished ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => setOpen(false)}
+                      className="min-h-11 rounded-full border border-border px-4 text-sm text-muted-foreground"
+                    >
+                      {t("cancel")}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!target || pending}
+                      onClick={run}
+                      className="min-h-11 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
+                    >
+                      {t("locMove")}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onDone();
+                    }}
+                    className="min-h-11 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground"
+                  >
+                    {t("cancel")}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}

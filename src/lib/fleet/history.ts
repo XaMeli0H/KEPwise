@@ -3,6 +3,7 @@
 // действия. Источник для «кто был за рулём в дату X» (для пересылки штрафов)
 // и общей картины по авто.
 import { createClient } from "@/lib/supabase/server";
+import { getMoveHistory } from "@/lib/locations/move-history";
 import { authorNames } from "@/lib/auth/authors";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { AppIconName } from "@/components/ui/app-icon";
@@ -176,6 +177,19 @@ export async function getVehicleHistory(
   // у каждой машины с водителем есть открытая запись закрепления, поэтому отдельной
   // строки «текущий водитель» больше нет — иначе водитель показывался бы дважды.
   events.push(...assignmentEvents(assignments.data ?? [], nameById, authorOf, locale));
+
+  // Переезд между локациями (23.09): лежит в audit_log с самого начала, но до сих
+  // пор был виден только в досье PDF. «Почему сменился номер в парке» — вопрос,
+  // который задают именно здесь.
+  for (const m of await getMoveHistory(orgId, "vehicle", vehicleId, locale)) {
+    events.push({
+      sort: m.at,
+      date: (m.at ?? "").slice(0, 10),
+      icon: "truck",
+      title: t(locale, "historyMovedLocation"),
+      detail: [m.fromName ? `← ${m.fromName}` : "", m.detail].filter(Boolean).join(" · "),
+    });
+  }
   const currentDriver = vehicle.assigned_employee_id
     ? nameById.get(vehicle.assigned_employee_id as string) ?? null
     : null;

@@ -23,6 +23,7 @@ import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { explainDbError } from "./explain-error";
 import type { SessionContext } from "@/types/database";
+import { BULK_MOVE_MAX } from "@/lib/locations/bulk";
 
 const ACTIVE_ORG_COOKIE = "kepwise-active-org";
 
@@ -50,6 +51,10 @@ function moveErrorCode(message: string): string {
   if (message.includes("other_company")) return "errOtherCompany";
   if (message.includes("not_found")) return "notFound";
   if (message.includes("forbidden")) return "Forbidden";
+  // 174: номер тура занят в целевой локации. Номер несём с собой — без него
+  // человек знает, что «что-то занято», но не знает, что переименовывать.
+  const tour = /tour_number_taken:(.+)$/.exec(message);
+  if (tour) return `errTourNumberTaken:${tour[1].trim()}`;
   return explainDbError({ message } as { message: string });
 }
 
@@ -248,6 +253,154 @@ async function moveTo(
   // «Ошибка».
   revalidatePath("/", "layout");
   return result;
+}
+
+// ── Массовый перевод (галочками в списке) ────────────────────────────────────
+//
+// Зачем: депо открывают и закрывают пачками, а не по одной машине. Двадцать
+// переездов по карточкам — двадцать заходов в «⋯».
+//
+// Почему не одной транзакцией. Переезд одного объекта — это функция базы на
+// 33 таблицы, и PostgREST зовёт её отдельным запросом; общей транзакции поверх
+// двадцати вызовов у нас нет. Значит батч по определению частичный, и решение
+// владельца 23.09 это признаёт: кто может — едет, про остальных говорим ПОИМЕННО
+// и с причиной. Поэтому здесь нет «всё или ничего»: было бы враньём.
+//
+// Потолок 50 стоит и на сервере, а не только в счётчике на панели: цифра, которую
+// проверяет только клиент, — украшение.
+export type BulkMoveOutcome =
+  | { id: string; ok: true; result: MoveResult }
+  | { id: string; ok: false; error: string };
+
+export async function moveManyToLocation(
+  kind: "vehicle" | "employee",
+  ids: string[],
+  targetId: string,
+): Promise<BulkMoveOutcome[]> {
+  if (!ids.length) return [];
+  if (ids.length > BULK_MOVE_MAX) throw new ActionError("errTooMany");
+  const out: BulkMoveOutcome[] = [];
+  // По одному и по порядку: параллель здесь дала бы гонку за номером парка в
+  // целевой локации (счётчик один) и перемешала бы отчёт.
+  for (const id of ids) {
+    try {
+      const result =
+        kind === "vehicle"
+          ? await moveTo("move_vehicle_to_location", "p_vehicle", id, targetId)
+          : await moveTo("move_employee_to_location", "p_employee", id, targetId);
+      out.push({ id, ok: true, result });
+    } catch (e) {
+      // Причина обязана дойти до человека по каждому, кто не поехал (решение
+      // владельца 23.09). Падение одного не останавливает остальных.
+      const message = e instanceof Error ? e.message : "error";
+      out.push({ id, ok: false, error: message || "error" });
+    }
+  }
+  return out;
+}
+
+/**
+ * Что случится, ДО подтверждения. Человек, отметивший двадцать строк, должен
+ * увидеть цену до нажатия, а не в отчёте после: обратный перевод не вернёт ни
+ * номер парка, ни табельный, ни карту (решение 132).
+ *
+ * Занятый номер тура здесь — не предупреждение, а список тех, кто НЕ поедет:
+ * функция базы откажет (174), и лучше сказать это заранее.
+ */
+export type MoveImpact = {
+  /** Сколько объектов из выбранных реально можно двинуть. */
+  movable: number;
+  /** У скольких машин сменится номер парка / у скольких людей очистится табельный. */
+  numberChanges: number;
+  /** Сколько топливных карт снимется с держателей. */
+  cardsReleased: number;
+  /** Кто не поедет из-за занятого номера тура: имя и номер. */
+  tourBlocked: { name: string; tour: string }[];
+};
+
+export async function moveImpactPreview(
+  kind: "vehicle" | "employee",
+  ids: string[],
+  targetId: string,
+): Promise<MoveImpact> {
+  const session = await requireCompanyAdmin();
+  if (!session.depots.some((d) => d.id === targetId)) throw new ActionError("Forbidden");
+  const depotIds = session.depots.map((d) => d.id);
+  const supabase = await createClient();
+  const picked = ids.slice(0, BULK_MOVE_MAX);
+  const empty: MoveImpact = { movable: picked.length, numberChanges: 0, cardsReleased: 0, tourBlocked: [] };
+  if (!picked.length) return empty;
+
+  if (kind === "vehicle") {
+    // Номера выбранных и номера целевой локации: пересечение — это те, кому
+    // номер сменят. Выборки ограничены самим списком (≤50), поэтому страницами
+    // их гонять не нужно.
+    const { data: mine } = await supabase
+      .from("vehicles")
+      .select("id, fleet_number")
+      .in("id", picked)
+      .in("organization_id", depotIds);
+    const numbers = (mine ?? []).map((v) => v.fleet_number as string).filter(Boolean);
+    if (!numbers.length) return empty;
+    const { data: taken } = await supabase
+      .from("vehicles")
+      .select("fleet_number")
+      .eq("organization_id", targetId)
+      .in("fleet_number", numbers);
+    return { ...empty, numberChanges: (taken ?? []).length };
+  }
+
+  const { data: mine } = await supabase
+    .from("employees")
+    .select("id, full_name, employee_code")
+    .in("id", picked)
+    .in("organization_id", depotIds);
+  const rows = mine ?? [];
+  const codes = rows.map((e) => e.employee_code as string | null).filter(Boolean) as string[];
+  let numberChanges = 0;
+  if (codes.length) {
+    const { data: taken } = await supabase
+      .from("employees")
+      .select("employee_code")
+      .eq("organization_id", targetId)
+      .in("employee_code", codes);
+    numberChanges = (taken ?? []).length;
+  }
+  const { count: cards } = await supabase
+    .from("fuel_cards")
+    .select("id", { count: "exact", head: true })
+    .in("current_holder_id", picked)
+    .in("organization_id", depotIds.filter((d) => d !== targetId));
+
+  // Занятый номер тура: сверяем туры выбранных с турами целевой локации.
+  const { data: myTours } = await supabase
+    .from("tours")
+    .select("tour_number, assigned_employee_id")
+    .in("assigned_employee_id", picked)
+    .in("organization_id", depotIds.filter((d) => d !== targetId));
+  const tourNumbers = (myTours ?? []).map((t) => t.tour_number as string).filter(Boolean);
+  const tourBlocked: { name: string; tour: string }[] = [];
+  if (tourNumbers.length) {
+    const { data: clash } = await supabase
+      .from("tours")
+      .select("tour_number")
+      .eq("organization_id", targetId)
+      .in("tour_number", tourNumbers);
+    const busy = new Set((clash ?? []).map((t) => t.tour_number as string));
+    const nameById = new Map(rows.map((e) => [e.id as string, (e.full_name as string) ?? ""]));
+    for (const t of myTours ?? []) {
+      const num = t.tour_number as string;
+      if (!busy.has(num)) continue;
+      const name = nameById.get(t.assigned_employee_id as string) ?? "";
+      if (!tourBlocked.some((b) => b.name === name && b.tour === num)) tourBlocked.push({ name, tour: num });
+    }
+  }
+  return {
+    movable: picked.length - new Set(tourBlocked.map((b) => b.name)).size,
+    numberChanges,
+    cardsReleased: cards ?? 0,
+    tourBlocked,
+  };
 }
 
 export async function switchDepot(orgId: string) {
