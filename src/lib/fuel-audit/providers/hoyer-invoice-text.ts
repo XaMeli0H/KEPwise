@@ -20,6 +20,20 @@ export class NoTextLayerError extends Error {
   }
 }
 
+/**
+ * Файл вообще не открылся: повреждён, под паролем или подвёл сам читатель PDF
+ * в этом окружении. Отдельный отказ от «в файле нет текста» — 23.09 прод отказал
+ * человеку «это скан» на настоящем счёте, который локально разбирается целиком,
+ * и слово «скан» увело разбирательство в сторону на полдня. Что именно случилось,
+ * теперь видно и человеку, и в логе.
+ */
+export class PdfUnreadableError extends Error {
+  constructor(readonly cause: unknown) {
+    super("pdf_unreadable");
+    this.name = "PdfUnreadableError";
+  }
+}
+
 /** Координаты у чисел плавают на десятые — округляем, иначе строка распадётся. */
 const roundY = (v: number) => Math.round(v * 2) / 2;
 const roundX = (v: number) => Math.round(v * 10) / 10;
@@ -34,8 +48,11 @@ export async function readInvoiceTextPages(buffer: Buffer): Promise<TextPage[]> 
       isEvalSupported: false,
       useSystemFonts: false,
     }).promise;
-  } catch {
-    throw new NoTextLayerError();
+  } catch (e) {
+    // Причину НЕ глотаем: без неё прод говорит «это скан» на любой сбой читателя,
+    // и в логе не остаётся ничего, чем можно чинить.
+    console.error("[hoyer-invoice] pdf open failed:", e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+    throw new PdfUnreadableError(e);
   }
 
   const pages: TextPage[] = [];
@@ -58,6 +75,9 @@ export async function readInvoiceTextPages(buffer: Buffer): Promise<TextPage[]> 
       .map(([y, cells]) => ({ y, cells: cells.sort((a, b) => a.x - b.x) }));
     pages.push({ page: p, rows });
   }
-  if (cellsSeen === 0) throw new NoTextLayerError();
+  if (cellsSeen === 0) {
+    console.error(`[hoyer-invoice] no text layer: страниц ${doc.numPages}, текстовых элементов 0`);
+    throw new NoTextLayerError();
+  }
   return pages;
 }

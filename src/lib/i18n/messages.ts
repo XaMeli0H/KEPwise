@@ -51,6 +51,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelInvoicePdfUnreadable: "Diese PDF ließ sich nicht öffnen: beschädigt, passwortgeschützt — oder der Fehler liegt bei uns. Melde es uns; als Umweg lade für diesen Zeitraum die Umsatzliste (Excel).",
     historyMovedCodeCleared: "Personalnummer geleert (war: {code})",
     historyMovedFleetNumber: "Flottennummer: {before} → {after}",
     historyMovedLocation: "Standortwechsel",
@@ -3231,6 +3232,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fuelInvoicePdfUnreadable: "Этот PDF не удалось открыть: повреждён, защищён паролем — или дело в нас. Сообщи нам; в обход загрузи за этот период выписку (Excel).",
     historyMovedCodeCleared: "Табельный номер очищен (был: {code})",
     historyMovedFleetNumber: "Номер в парке: {before} → {after}",
     historyMovedLocation: "Переезд в другую локацию",
@@ -6411,6 +6413,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fuelInvoicePdfUnreadable: "Acest PDF nu a putut fi deschis: e deteriorat, protejat cu parolă — sau problema e la noi. Anunță-ne; ca ocolire încarcă pentru perioada asta extrasul (Excel).",
     historyMovedCodeCleared: "Număr de personal golit (era: {code})",
     historyMovedFleetNumber: "Număr în flotă: {before} → {after}",
     historyMovedLocation: "Mutare în altă locație",
@@ -9591,6 +9594,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fuelInvoicePdfUnreadable: "This PDF could not be opened: damaged, password-protected — or the fault is ours. Tell us; as a workaround upload the statement (Excel) for this period.",
     historyMovedCodeCleared: "Personnel number cleared (was: {code})",
     historyMovedFleetNumber: "Fleet number: {before} → {after}",
     historyMovedLocation: "Moved to another location",
@@ -12771,6 +12775,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fuelInvoicePdfUnreadable: "Bu PDF açılamadı: bozuk, parola korumalı — ya da hata bizde. Bize bildir; geçici çözüm olarak bu dönem için ekstreyi (Excel) yükle.",
     historyMovedCodeCleared: "Personel numarası silindi (eskisi: {code})",
     historyMovedFleetNumber: "Filo numarası: {before} → {after}",
     historyMovedLocation: "Başka lokasyona taşındı",
@@ -15951,6 +15956,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fuelInvoicePdfUnreadable: "Nie udało się otworzyć tego PDF: uszkodzony, zabezpieczony hasłem — albo błąd jest po naszej stronie. Daj nam znać; obejściem jest wgranie zestawienia (Excel) za ten okres.",
     historyMovedCodeCleared: "Numer personalny wyczyszczony (był: {code})",
     historyMovedFleetNumber: "Numer we flocie: {before} → {after}",
     historyMovedLocation: "Przeniesienie do innej lokalizacji",

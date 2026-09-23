@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { INVOICE_FIXTURE } from "./__fixtures__/path";
-import { NoTextLayerError, readInvoiceTextPages } from "./hoyer-invoice-text";
+import { NoTextLayerError, PdfUnreadableError, readInvoiceTextPages } from "./hoyer-invoice-text";
 
 describe("readInvoiceTextPages", () => {
   it("две страницы опоры, строки сверху вниз, ячейки слева направо", async () => {
@@ -44,7 +44,7 @@ describe("readInvoiceTextPages", () => {
     await expect(readInvoiceTextPages(empty)).rejects.toBeInstanceOf(NoTextLayerError);
   });
 
-  it("не PDF вовсе — тоже NoTextLayerError, без падения", async () => {
-    await expect(readInvoiceTextPages(Buffer.from("это не pdf"))).rejects.toBeInstanceOf(NoTextLayerError);
+  it("не PDF вовсе — файл не открылся, и это отдельный отказ (23.09)", async () => {
+    await expect(readInvoiceTextPages(Buffer.from("это не pdf"))).rejects.toBeInstanceOf(PdfUnreadableError);
   });
 });

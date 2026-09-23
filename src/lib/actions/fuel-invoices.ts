@@ -26,6 +26,7 @@ import {
   InvoiceLayoutError,
   InvoiceVerifyError,
   NoTextLayerError,
+  PdfUnreadableError,
   parseHoyerInvoicePdf,
   sourceKindOf,
   type ParsedInvoice,
@@ -89,6 +90,9 @@ async function parse(buffer: Buffer): Promise<ParsedInvoice | InvoiceFail> {
     return await parseHoyerInvoicePdf(buffer);
   } catch (e) {
     if (e instanceof NoTextLayerError) return { ok: false, error: "fuelInvoiceNoTextLayer" };
+    // Файл не открылся вовсе — это не «скан»: 23.09 такой отказ увёл разбор
+    // настоящего счёта в сторону. Причина уже в логе (hoyer-invoice-text).
+    if (e instanceof PdfUnreadableError) return { ok: false, error: "fuelInvoicePdfUnreadable" };
     if (e instanceof CreditNoteError) return { ok: false, error: "fuelInvoiceCreditNote" };
     if (e instanceof InvoiceLayoutError) return { ok: false, error: "fuelStatementFormat", expected: e.expected, got: e.got };
     // Расхождения уходят человеку целиком: он увидит уровень и место, а не «Ошибка».

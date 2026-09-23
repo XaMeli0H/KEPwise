@@ -14,7 +14,7 @@ export function parseStatement(provider: StatementProvider, buffer: ArrayBuffer 
 
 export { parseHoyerInvoicePdf, InvoiceVerifyError, type ParsedInvoice, type ParsedInvoiceRow } from "./hoyer-invoice";
 export { InvoiceLayoutError, CreditNoteError } from "./hoyer-invoice-doc";
-export { NoTextLayerError } from "./hoyer-invoice-text";
+export { NoTextLayerError, PdfUnreadableError } from "./hoyer-invoice-text";
 export type { VerifyIssue } from "./hoyer-invoice-verify";
 
 // Вид файла живёт в модуле-листе `../source-kind`: его спрашивает и экран загрузки,
