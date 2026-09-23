@@ -38,11 +38,17 @@ export function MoveToLocation({
   // человек уйдёт с мыслью «всё хорошо», а в истории карты останется дыра.
   const [warning, setWarning] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  // Переезд уже случился: карточки переехавшего в ЭТОЙ локации больше нет,
+  // поэтому закрывать панель надо в список, а не на карточку — иначе человек
+  // упирается в «не найдено» на странице того, кого сам только что перевёл.
+  const [moved, setMoved] = useState(false);
   const router = useRouter();
   const others = locations.filter((l) => l.id !== currentId);
   const current = locations.find((l) => l.id === currentId);
   const label = (l: DepotInfo) => depotLabel(l, t("depotHead"));
-  const close = () => router.replace(basePath);
+  // Список своей локации: переводят пачкой, и следующий человек — здесь же.
+  const listPath = kind === "vehicle" ? "/fleet" : "/employees";
+  const close = () => router.replace(moved ? listPath : basePath);
   // Портал в document.body на сервере не отрисовать: без этой защиты страница
   // с открытой панелью в адресе отдаёт React #419 и дорисовывается уже клиентом.
   const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
@@ -109,12 +115,16 @@ export function MoveToLocation({
                       : await moveEmployeeToLocation(id, target);
                   // Переезд состоялся; карты сняты, а записи о возврате нет — говорим об
                   // этом и оставляем панель открытой (сам переезд уже не отменить).
+                  setMoved(true);
                   if (res?.cards_journal_unread || res?.cards_journal_missing) {
+                    // Панель держим открытой: человек обязан прочитать про дыру
+                    // в журнале карты. Страницу под ней НЕ обновляем — карточки
+                    // переехавшего в этой локации уже нет, и refresh увёл бы с
+                    // предупреждения на «не найдено». Закроет — уйдёт в список.
                     setWarning(t("locMoveCardsJournalWarn"));
-                    router.refresh();
                     return;
                   }
-                  router.replace(basePath);
+                  router.replace(listPath);
                   router.refresh();
                 } catch (e) {
                   setError(tError(errorCode(e)));
