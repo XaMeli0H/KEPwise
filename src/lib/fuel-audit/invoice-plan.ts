@@ -28,6 +28,10 @@ export type InvoicePlan = {
   litersByProduct: Record<string, string>;
   /** Период пересекается с уже загруженной выпиской, а совпавших строк ноль. */
   overlapWarning: boolean;
+  /** За период уже есть счёт из PDF, и этот — другой: суммы сложатся (176). */
+  addsToInvoice: boolean;
+  /** Номера уже загруженных счетов периода — для понятного предупреждения. */
+  existingInvoiceNo: string;
   /** За этот период уже есть итог с ДРУГИМИ суммами (ручной ввод). */
   invoiceConflict: { net: number; gross: number | null } | null;
 };
@@ -38,7 +42,9 @@ export function planInvoice(
   cards: PlanCard[],
   stationNames: Set<string>,
   overlap: { hasStatementInPeriod: boolean },
-  existingInvoice: { net_total: number; gross_total: number | null } | null,
+  existingInvoice:
+    | { net_total: number; gross_total: number | null; source?: string | null; invoice_no?: string | null }
+    | null,
 ): InvoicePlan {
   const provider = parsed.provider.toLowerCase();
   const active = new Map<string, PlanCard>();
@@ -75,8 +81,19 @@ export function planInvoice(
 
   const netNum = Number(parsed.totals.net);
   const grossNum = Number(parsed.totals.gross);
+  // За половину месяца приходит и ДВА счёта (176, решение владельца 23.09):
+  // второй ДОБАВЛЯЕТСЯ к первому, а не затирает его. Значит «другая сумма» —
+  // больше не конфликт, если прежний итог собран из загруженных счетов и этот
+  // счёт среди них ещё не числится: он просто станет новым слагаемым.
+  const knownNumbers = (existingInvoice?.invoice_no ?? "")
+    .split(",")
+    .map((n) => n.trim())
+    .filter(Boolean);
+  const addsToInvoice =
+    existingInvoice?.source === "invoice_pdf" && !knownNumbers.includes(parsed.invoiceNo.trim());
   const conflict =
     existingInvoice &&
+    !addsToInvoice &&
     (Math.abs(existingInvoice.net_total - netNum) > 0.02 ||
       (existingInvoice.gross_total !== null && Math.abs(existingInvoice.gross_total - grossNum) > 0.005))
       ? { net: existingInvoice.net_total, gross: existingInvoice.gross_total }
@@ -103,5 +120,7 @@ export function planInvoice(
     // источниках разное, и загрузка задвоит расход. Спрашиваем до записи.
     overlapWarning: overlap.hasStatementInPeriod && confirmRows.length === 0 && parsed.rows.length > 0,
     invoiceConflict: conflict,
+    addsToInvoice: Boolean(addsToInvoice),
+    existingInvoiceNo: knownNumbers.join(", "),
   };
 }

@@ -51,6 +51,7 @@ export function resolveRequestLocale(opts: {
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelInvoiceAddsToExisting: "Für diesen Zeitraum liegt schon die Rechnung {no}. Diese hier wird ADDIERT — die Beträge zählen zusammen, die vorherige bleibt stehen. Bitte bestätigen.",
     bulkPickSeveral: "Mehrere auswählen",
     accountLinkedExisting: "{email} hat schon ein Konto — es ist jetzt auch in dieser Firma. Kein Brief: die Person meldet sich wie gewohnt an und wählt die Firma oben an.",
     companyCurrent: "aktuell",
@@ -1961,6 +1962,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     whatsNew3: "«Bis zur Wartung» schweigt, solange die erste Wartung nicht eingetragen ist. Fahrzeuge aus dem Kilometer-Import zeigten einen Termin, den es nicht gab, und standen im Fuhrpark als «Wartung überfällig» — mitsamt Erinnerungen dazu. Jetzt steht in der Karte «Erste Wartung noch nicht eingetragen», und sobald sie drin ist, zählt der Zähler wieder normal.",
     whatsNew4: "Am Telefon verrutscht die Oberfläche nicht mehr: ein Doppeltipp auf einen Knopf hat die Seite vergrößert, und im Programm kam man da nicht mehr raus — der Bildschirm rutschte bei jedem Wischen zur Seite. Mit zwei Fingern vergrößern geht weiter wie bisher.",
     whatsNew5: "Ein Mensch, ein Konto, zwei Firmen: Wer in beiden arbeitet, meldet sich wie immer an — oben in der Kopfzeile ist der Firmenname jetzt ein Knopf und schaltet um. «Firma wechseln» und «Abmelden» sind zwei verschiedene Dinge und stehen nebeneinander in den Tools; der Wechsel fragt kein Passwort. Die Rechte sind in jeder Firma eigene. Hinzufügen geht in «Team und Rechte» über dieselbe E-Mail — ohne Brief.",
+    whatsNew6: "Kommen für eine Monatshälfte ZWEI Rechnungen, addiert die zweite sich zur ersten: Beträge und Liter zählen zusammen, im Feld «Rechnungsnummer» stehen beide Nummern. Vor dem Laden sagt das Programm, dass für den Zeitraum schon eine Rechnung liegt und diese dazukommt. Nimmst du eine zurück, bleibt die andere stehen; dieselbe Rechnung zweimal geladen verdoppelt nichts.",
     whatsNewTitle: "Was ist neu",
     sickLeave: "Krank",
     absenceDays: "{days} Tg.",
@@ -3236,6 +3238,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fuelInvoiceAddsToExisting: "За этот период уже есть счёт {no}. Этот ДОБАВИТСЯ к нему — суммы сложатся, прежний счёт останется. Подтверди.",
     bulkPickSeveral: "Выбрать несколько",
     accountLinkedExisting: "У {email} уже есть аккаунт — теперь он и в этой фирме. Письма нет: человек входит как обычно и выбирает фирму сверху.",
     companyCurrent: "сейчас здесь",
@@ -5146,6 +5149,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     whatsNew3: "«До ТО» молчит, пока не внесли первое ТО. Машины из импорта пробега показывали срок, которого нет, и висели в парке как «Просрочен сервис» вместе с напоминаниями. Теперь в карточке написано «Первое ТО ещё не внесено», а как внесли — счётчик считает как обычно.",
     whatsNew4: "На телефоне интерфейс больше не уезжает вбок: двойной тап по кнопке увеличивал страницу, и выйти из этого было нельзя — экран ездил при каждом свайпе. Увеличить страницу двумя пальцами по-прежнему можно.",
     whatsNew5: "Один человек, один аккаунт, две фирмы: кто работает в обеих, входит как всегда — название фирмы в шапке стало кнопкой и переключает. «Сменить фирму» и «Выйти из аккаунта» — разные вещи и стоят рядом в «Инструментах»; смена фирмы пароля не спрашивает. Права в каждой фирме свои. Добавляют человека в «Команде и правах» по той же почте — письма не будет.",
+    whatsNew6: "Если за половину месяца приходит ДВА счёта, второй складывается с первым: суммы и литры суммируются, в «Номере счёта» стоят оба номера. Перед загрузкой программа говорит, что за период уже есть счёт и этот добавится к нему. Откатил один — второй остался на месте; загрузил тот же счёт дважды — сумма не задвоится.",
     whatsNewTitle: "Что нового",
     sickLeave: "Больничный",
     absenceDays: "{days} дн.",
@@ -6421,6 +6425,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fuelInvoiceAddsToExisting: "Pentru perioada asta există deja factura {no}. Aceasta se ADAUGĂ — sumele se însumează, cea anterioară rămâne. Confirmă.",
     bulkPickSeveral: "Selectează mai multe",
     accountLinkedExisting: "{email} are deja cont — acum e și în această firmă. Fără e-mail: persoana se conectează ca de obicei și alege firma sus.",
     companyCurrent: "acum aici",
@@ -8331,6 +8336,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     whatsNew3: "«Până la service» tace cât timp primul service nu e introdus. Vehiculele venite din importul de kilometraj arătau un termen inexistent și stăteau în flotă ca «Service expirat», cu tot cu notificări. Acum în fișă scrie «Primul service încă nu e introdus», iar după introducere contorul merge ca de obicei.",
     whatsNew4: "Pe telefon interfața nu mai fuge în lateral: dublul tap pe un buton mărea pagina și nu mai puteai ieși din asta — ecranul aluneca la fiecare swipe. Mărirea cu două degete funcționează ca înainte.",
     whatsNew5: "Un om, un cont, două firme: cine lucrează în ambele se conectează ca de obicei — numele firmei din antet a devenit buton și comută. «Schimbă firma» și «Ieși din cont» sunt lucruri diferite și stau alături în «Instrumente»; schimbarea firmei nu cere parolă. Drepturile sunt proprii în fiecare firmă. Adăugarea se face în «Echipă și drepturi» cu același e-mail — fără scrisoare.",
+    whatsNew6: "Dacă pentru o jumătate de lună vin DOUĂ facturi, a doua se adună la prima: sumele și litrii se însumează, iar la «Număr factură» apar ambele numere. Înainte de încărcare programul spune că pentru perioadă există deja o factură și aceasta se adaugă. Anulezi una — cealaltă rămâne; aceeași factură încărcată de două ori nu dublează nimic.",
     whatsNewTitle: "Ce e nou",
     sickLeave: "Concediu medical",
     absenceDays: "{days} zile",
@@ -9606,6 +9612,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fuelInvoiceAddsToExisting: "There is already invoice {no} for this period. This one is ADDED — the amounts are summed and the earlier invoice stays. Please confirm.",
     bulkPickSeveral: "Select several",
     accountLinkedExisting: "{email} already has an account — it now works in this company too. No e-mail: the person signs in as usual and picks the company at the top.",
     companyCurrent: "current",
@@ -11516,6 +11523,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     whatsNew3: "«Until service» stays silent until the first service is entered. Vehicles from the odometer import showed a due date that did not exist and sat in the fleet as «Service overdue», reminders included. Now the card says «First service not entered yet», and once it is, the counter works as usual.",
     whatsNew4: "On the phone the interface no longer drifts sideways: a double tap on a button zoomed the page in and there was no way out of it — the screen slid at every swipe. Pinch to zoom still works as before.",
     whatsNew5: "One person, one account, two companies: whoever works in both signs in as usual — the company name in the header is now a button and switches. «Switch company» and «Sign out» are different things and sit side by side in Tools; switching asks for no password. Rights are separate in each company. You add the person in «Team and rights» by the same e-mail — no invitation letter.",
+    whatsNew6: "If TWO invoices arrive for one half-month, the second adds to the first: amounts and litres are summed and both numbers show in «Invoice number». Before loading, the app says there is already an invoice for the period and this one is added to it. Roll one back and the other stays; loading the same invoice twice doubles nothing.",
     whatsNewTitle: "What's new",
     sickLeave: "Sick leave",
     absenceDays: "{days} d.",
@@ -12791,6 +12799,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fuelInvoiceAddsToExisting: "Bu dönem için zaten {no} faturası var. Bu fatura EKLENİR — tutarlar toplanır, önceki kalır. Onayla.",
     bulkPickSeveral: "Birkaçını seç",
     accountLinkedExisting: "{email} zaten bir hesaba sahip — artık bu firmada da geçerli. E-posta yok: kişi her zamanki gibi giriş yapar ve üstten firmayı seçer.",
     companyCurrent: "şu an burada",
@@ -14701,6 +14710,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     whatsNew3: "«Servise kalan» ilk servis girilene kadar susuyor. Kilometre içe aktarımından gelen araçlar olmayan bir süre gösteriyor ve filoda «Servis gecikti» olarak duruyordu, hatırlatmalarla birlikte. Artık kartta «İlk servis henüz girilmedi» yazıyor; girildiğinde sayaç normal çalışıyor.",
     whatsNew4: "Telefonda arayüz artık yana kaymıyor: bir düğmeye çift dokunmak sayfayı büyütüyordu ve bundan çıkış yoktu — ekran her kaydırmada kayıyordu. İki parmakla büyütme eskisi gibi çalışıyor.",
     whatsNew5: "Bir kişi, bir hesap, iki firma: her ikisinde de çalışan her zamanki gibi giriş yapar — başlıktaki firma adı artık bir düğme ve geçiş yapıyor. «Firma değiştir» ile «Çıkış yap» farklı şeyler ve Araçlar'da yan yana duruyor; firma değişimi parola sormuyor. Yetkiler her firmada ayrı. Kişi «Ekip ve yetkiler»de aynı e-posta ile eklenir — mektup gitmez.",
+    whatsNew6: "Bir ay yarısı için İKİ fatura gelirse, ikincisi birincisine eklenir: tutarlar ve litreler toplanır, «Fatura numarası» alanında iki numara da görünür. Yüklemeden önce program, dönem için zaten bir fatura olduğunu ve bunun ekleneceğini söyler. Birini geri alırsan diğeri kalır; aynı faturayı iki kez yüklemek hiçbir şeyi ikiye katlamaz.",
     whatsNewTitle: "Neler yeni",
     sickLeave: "İstirahat raporu",
     absenceDays: "{days} gün",
@@ -15976,6 +15986,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fuelInvoiceAddsToExisting: "Za ten okres jest już faktura {no}. Ta zostanie DODANA — kwoty się zsumują, poprzednia zostaje. Potwierdź.",
     bulkPickSeveral: "Wybierz kilka",
     accountLinkedExisting: "{email} ma już konto — teraz działa także w tej firmie. Bez e-maila: osoba loguje się jak zwykle i wybiera firmę u góry.",
     companyCurrent: "teraz tutaj",
@@ -17886,6 +17897,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     whatsNew3: "«Do przeglądu» milczy, dopóki nie wpiszesz pierwszego przeglądu. Pojazdy z importu przebiegu pokazywały termin, którego nie było, i wisiały we flocie jako «Przegląd przeterminowany», razem z przypomnieniami. Teraz w karcie jest «Pierwszy przegląd jeszcze nie wpisany», a po wpisaniu licznik działa jak zwykle.",
     whatsNew4: "Na telefonie interfejs już nie ucieka w bok: dwukrotne stuknięcie w przycisk powiększało stronę i nie dało się z tego wyjść — ekran jeździł przy każdym przesunięciu. Powiększanie dwoma palcami działa jak wcześniej.",
     whatsNew5: "Jeden człowiek, jedno konto, dwie firmy: kto pracuje w obu, loguje się jak zwykle — nazwa firmy w nagłówku stała się przyciskiem i przełącza. «Zmień firmę» i «Wyloguj się» to różne rzeczy i stoją obok siebie w Narzędziach; zmiana firmy nie pyta o hasło. Uprawnienia są w każdej firmie własne. Osobę dodaje się w «Zespół i uprawnienia» tym samym e-mailem — bez listu.",
+    whatsNew6: "Jeśli za połowę miesiąca przychodzą DWIE faktury, druga dodaje się do pierwszej: kwoty i litry sumują się, a w polu «Numer faktury» widnieją oba numery. Przed wgraniem program mówi, że za ten okres jest już faktura i ta zostanie dodana. Cofniesz jedną — druga zostaje; ta sama faktura wgrana dwa razy niczego nie podwaja.",
     whatsNewTitle: "Co nowego",
     sickLeave: "Zwolnienie lekarskie",
     absenceDays: "{days} dni",

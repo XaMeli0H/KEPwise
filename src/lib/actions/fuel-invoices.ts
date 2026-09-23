@@ -151,7 +151,9 @@ async function buildPlan(orgId: string, parsed: ParsedInvoice): Promise<InvoiceP
       .eq("organization_id", orgId).order("id").range(from, to)),
     readAll<{ name_raw: string }>((from, to) => supabase.from("fuel_stations").select("name_raw")
       .eq("organization_id", orgId).eq("provider", provider).order("id").range(from, to)),
-    supabase.from("fuel_invoices").select("net_total, gross_total")
+    // `source` и номер нужны, чтобы отличить ДОБАВЛЕНИЕ второго счёта за тот же
+    // период (176) от перезаписи ручного итога — предупреждения у них разные.
+    supabase.from("fuel_invoices").select("net_total, gross_total, source, invoice_no")
       .eq("organization_id", orgId).eq("provider", provider)
       .eq("period_from", half.from).eq("period_to", half.to).maybeSingle(),
   ]);
@@ -409,15 +411,48 @@ export async function importInvoice(
     note: (oldTotals?.note as string | null) ?? "",
     created_by: (oldTotals?.created_by as string | null) ?? session.userId,
   };
+  // 176: за половину месяца приходит и ДВА счёта. Итог периода — сумма
+  // слагаемых, по одному на документ; в саму строку пишем суммы этого счёта
+  // лишь как начальные, а окончательные проставит `recalc_fuel_invoice` после
+  // вставки слагаемого. Иначе второй счёт затирал бы первый.
   const { data: inv, error: invErr } = await supabase.from("fuel_invoices")
-    .upsert(totals, { onConflict: "organization_id,provider,period_from,period_to" }).select("id");
+    .upsert(totals, { onConflict: "organization_id,provider,period_from,period_to", ignoreDuplicates: false })
+    .select("id");
   if (invErr || !(inv ?? []).length) {
     console.error("[fuel-invoices] totals upsert:", invErr?.message ?? "0 rows");
     const rolledBack = await rollback(statementId);
     await trackAction(session, "importFuelInvoice", errorResult(rolledBack ? invErr?.code : "rollbackFailed"));
     return { ok: false, error: rolledBack ? "error" : "fuelStatementRollbackFailed" };
   }
-  await auditInvoice(session, inv![0].id as string, "invoice_imported", { statementId, ...totals });
+  const invoiceId = inv![0].id as string;
+  // Слагаемое этого документа. Ключ — сам документ, поэтому повторная загрузка
+  // того же счёта не удваивает сумму, а обновляет своё слагаемое.
+  const { error: partErr } = await supabase.from("fuel_invoice_parts").upsert(
+    {
+      organization_id: orgId,
+      invoice_id: invoiceId,
+      statement_id: statementId,
+      invoice_no: plan.invoiceNo,
+      net_total: plan.totals.net,
+      gross_total: plan.totals.gross,
+      fee_total: plan.feeTotal,
+      liters_by_product: Object.fromEntries(
+        Object.entries(plan.litersByProduct).map(([p, v]) => [p, Number(v)]),
+      ),
+    },
+    { onConflict: "statement_id" },
+  );
+  if (partErr) {
+    console.error("[fuel-invoices] part upsert:", partErr.message);
+    const rolledBack = await rollback(statementId);
+    await trackAction(session, "importFuelInvoice", errorResult(rolledBack ? partErr.code : "rollbackFailed"));
+    return { ok: false, error: rolledBack ? "error" : "fuelStatementRollbackFailed" };
+  }
+  // Итог периода = сумма всех слагаемых. Считает база: то же правило работает и
+  // при откате одного из двух счетов.
+  const { error: recalcErr } = await supabase.rpc("recalc_fuel_invoice", { p_invoice: invoiceId });
+  if (recalcErr) console.error("[fuel-invoices] recalc:", recalcErr.message);
+  await auditInvoice(session, invoiceId, "invoice_imported", { statementId, ...totals });
 
   // ── Архив исходника. Провал не откатывает загрузку: archive_path остаётся пустым.
   // Счёт — бухгалтерский документ, чистка 90 дней на него не распространяется.

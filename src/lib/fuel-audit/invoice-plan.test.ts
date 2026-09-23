@@ -92,3 +92,33 @@ describe("planInvoice", () => {
     expect(plan.invoiceConflict).toBeNull();
   });
 });
+
+describe("два счёта за один период (176)", () => {
+  const loaded = (no: string, source: string) => ({
+    net_total: 1000, gross_total: 1190, source, invoice_no: no,
+  });
+  const second = { ...invoice([row()]), invoiceNo: "D900002" };
+
+  it("другой номер при уже загруженном счёте — сложение, а не конфликт", () => {
+    // Решение владельца 23.09: бывает по два счёта за половину месяца, и второй
+    // добавляется к первому. Прежде «другая сумма» грозила перезаписью.
+    const plan = planInvoice(second, new Set(), [card], new Set(["Großbeeren"]),
+      { hasStatementInPeriod: true }, loaded("D900001", "invoice_pdf"));
+    expect(plan.invoiceConflict).toBeNull();
+    expect(plan.addsToInvoice).toBe(true);
+    expect(plan.existingInvoiceNo).toBe("D900001");
+  });
+
+  it("тот же номер — не сложение: это повторная загрузка того же документа", () => {
+    const plan = planInvoice(invoice([row()]), new Set(), [card], new Set(["Großbeeren"]),
+      { hasStatementInPeriod: true }, loaded("D900001", "invoice_pdf"));
+    expect(plan.addsToInvoice).toBe(false);
+  });
+
+  it("ручной итог перезаписывается счётом — предупреждение остаётся", () => {
+    const plan = planInvoice(second, new Set(), [card], new Set(["Großbeeren"]),
+      { hasStatementInPeriod: true }, loaded("", "manual"));
+    expect(plan.addsToInvoice).toBe(false);
+    expect(plan.invoiceConflict).not.toBeNull();
+  });
+});

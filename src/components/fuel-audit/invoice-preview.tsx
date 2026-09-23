@@ -173,7 +173,16 @@ export function InvoicePreview({
           рамка, знак и галочка, которую человек ставит рукой. Без галочки кнопка
           не работает — решение остаётся за ним, а не за программой. */}
       {plan.overlapWarning && (
-        <Warning title={t("fuelInvoiceOverlapConfirm")}>
+        // За период уже есть свой счёт, и этот — другой: суммы сложатся (176).
+        // Прежний текст грозил задвоением расхода, а задвоения тут нет, и
+        // человек отказывался грузить второй счёт, хотя он законный.
+        <Warning
+          title={
+            plan.addsToInvoice
+              ? t("fuelInvoiceAddsToExisting").replace("{no}", plan.existingInvoiceNo)
+              : t("fuelInvoiceOverlapConfirm")
+          }
+        >
           <Checkbox
             label={t("fuelInvoiceAckOverlap")}
             checked={ack.overlap}
