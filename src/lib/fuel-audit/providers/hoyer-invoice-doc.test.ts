@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { INVOICE_FIXTURE } from "./__fixtures__/path";
 import { readInvoiceTextPages, type TextPage, type TextRow } from "./hoyer-invoice-text";
-import { CreditNoteError, InvoiceLayoutError, buildInvoiceDoc } from "./hoyer-invoice-doc";
+import { CreditNoteError, InvoiceLayoutError, buildInvoiceDoc, normLabel } from "./hoyer-invoice-doc";
 
 const doc = async () => buildInvoiceDoc(await readInvoiceTextPages(readFileSync(INVOICE_FIXTURE)));
 
@@ -284,5 +284,21 @@ describe("buildInvoiceDoc: вёрстка, которой в опоре нет",
     ];
     expect(() => buildInvoiceDoc(pages)).not.toThrow();
     expect(buildInvoiceDoc(pages).blocks[0].rows).toHaveLength(1);
+  });
+});
+
+describe("терпимость к печати (23.09)", () => {
+  it("неразрывный пробел, другой дефис и точка в подписи — та же колонка", () => {
+    // Счета печатаются одним шаблоном, но приходят из разных выгрузок: точное
+    // сравнение отказывало всему файлу ещё на калибровке колонок.
+    expect(normLabel("EP‑netto")).toBe(normLabel("EP-netto"));
+    expect(normLabel("MwSt.")).toBe(normLabel("Mwst"));
+    expect(normLabel("Zw. -Summe")).toBe(normLabel("Zw.-Summe"));
+    expect(normLabel(" Übertrag ")).toBe(normLabel("Übertrag"));
+  });
+
+  it("разные слова остаются разными", () => {
+    expect(normLabel("Netto")).not.toBe(normLabel("Brutto"));
+    expect(normLabel("EP-netto")).not.toBe(normLabel("Netto"));
   });
 });

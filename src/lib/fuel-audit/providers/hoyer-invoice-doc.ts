@@ -17,6 +17,24 @@
 import { parseDe } from "../money";
 import type { TextPage } from "./hoyer-invoice-text";
 
+/**
+ * Подпись из PDF → сравнимый вид (23.09). Разные счета Hoyer печатаются одним
+ * шаблоном, но приходят из разных выгрузок: где-то неразрывный пробел, где-то
+ * другой дефис (‑ вместо -), где-то «MwSt.» вместо «Mwst». Для смысла это одно
+ * и то же слово, а точное сравнение отказывало всему файлу — на калибровке
+ * колонок, то есть ещё до первой строки.
+ *
+ * Числа этим НЕ трогаем: их читает `parseDe`, и там любая вольность опасна.
+ */
+export function normLabel(s: string): string {
+  return s
+    .replace(/\u00a0/g, " ")
+    .replace(/[\u2010\u2011\u2012\u2013\u2014\u2212]/g, "-")
+    .replace(/\s+/g, "")
+    .replace(/\.$/, "")
+    .toLowerCase();
+}
+
 export const HOYER_INVOICE_HEADERS = [
   "Datum", "Zeit", "Tankstelle", "Bezeichnung", "Menge",
   "EP-netto", "EP-brutto", "Mwst", "Netto", "Brutto",
@@ -88,6 +106,11 @@ const HEADER_TO_COLUMN: Record<string, Column> = {
   Mwst: "vat", Netto: "net", Brutto: "gross",
 };
 
+/** Тот же справочник по нормализованной подписи — им и пользуется калибровка. */
+const HEADER_TO_COLUMN_NORM: Record<string, Column> = Object.fromEntries(
+  Object.entries(HEADER_TO_COLUMN).map(([label, col]) => [normLabel(label), col]),
+) as Record<string, Column>;
+
 /**
  * Высота шапки первой страницы, в которой ищем слово «Storno»/«Gutschrift».
  * Это область названия документа и реквизитов счёта — до таблицы. По всему
@@ -150,12 +173,16 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
   for (const page of pages) {
     for (const row of page.rows) {
       const names = row.cells.map((c) => c.s);
-      if (names[0] !== "Datum") continue;
-      const missing = HOYER_INVOICE_HEADERS.filter((h) => !names.includes(h));
+      const normed = names.map(normLabel);
+      // Шапку узнаём по СОДЕРЖИМОМУ, а не по тому, что «Datum» стоит первым:
+      // в других выгрузках слева от даты попадается пустая или служебная ячейка,
+      // и строка шапки просто не находилась — файл отказывался целиком (23.09).
+      if (!normed.includes(normLabel("Datum"))) continue;
+      const missing = HOYER_INVOICE_HEADERS.filter((h) => !normed.includes(normLabel(h)));
       if (missing.length) throw new InvoiceLayoutError([...HOYER_INVOICE_HEADERS], names);
       const map = new Map<Column, number>();
       for (const cell of row.cells) {
-        const col = HEADER_TO_COLUMN[cell.s];
+        const col = HEADER_TO_COLUMN_NORM[normLabel(cell.s)];
         if (col) map.set(col, cell.x);
       }
       // Единица стоит сразу правее количества, своей колонки в шапке у неё нет.
@@ -194,7 +221,7 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
         return null;
       };
 
-      if (/^Warengruppensummen$/i.test(lead.replace(/\s+/g, ""))) { inGroups = true; continue; }
+      if (normLabel(lead) === normLabel("Warengruppensummen")) { inGroups = true; continue; }
 
       // ── Раздел товарных групп ───────────────────────────────────────────────
       // Кончается ДЕТЕРМИНИРОВАННО: на границе страницы (выше) и на первой
@@ -202,7 +229,7 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
       // цифровая строка подвала (номер клиента, номер страницы) с четырьмя
       // числами становилась поддельной товарной группой.
       if (inGroups) {
-        if (/^Warengruppe/i.test(lead)) continue; // шапка раздела
+        if (normLabel(lead).startsWith(normLabel("Warengruppe"))) continue; // шапка раздела
         if (/^\d+$/.test(lead)) {
           const nameRaw = row.cells[1]?.s ?? "";
           const looksLikeGroup = nameRaw !== "" && parseDe(nameRaw) === null;
@@ -265,7 +292,7 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
         continue;
       }
 
-      if (/^Zw\.-Summe/.test(lead)) {
+      if (normLabel(lead).startsWith(normLabel("Zw.-Summe"))) {
         const liters = parseDe(one("menge"));
         const net = parseDe(one("net"));
         const gross = parseDe(one("gross"));
@@ -285,14 +312,14 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
         continue;
       }
 
-      if (/^Summe$/.test(lead) && block) {
+      if (normLabel(lead) === normLabel("Summe") && block) {
         const net = parseDe(one("net"));
         const gross = parseDe(one("gross"));
         if (net !== null && gross !== null) block.cardTotal = { net, gross };
         continue;
       }
 
-      if (/^Übertrag$/.test(lead)) {
+      if (normLabel(lead) === normLabel("Übertrag")) {
         // Колонка налога в переносе ОБРЕЗАНА вёрсткой («1.102,6»), её не берём.
         const net = parseDe(one("net"));
         const gross = parseDe(one("gross"));
@@ -304,18 +331,18 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
       // Итоги документа берём ПО КАЛИБРОВАННОЙ КОЛОНКЕ, а не по номеру ячейки:
       // второй текстовой ячейки в строке («netto», «EUR») достаточно, чтобы
       // cells[1] перестал быть числом и правильный счёт был отклонён.
-      if (/^Warenwert/.test(lead)) {
+      if (normLabel(lead).startsWith(normLabel("Warenwert"))) {
         totals.net = parseDe(one("net")) ?? firstNumber();
         continue;
       }
-      if (/^Umsatzsteuer/.test(lead)) {
+      if (normLabel(lead).startsWith(normLabel("Umsatzsteuer"))) {
         const nums = row.cells.map((c) => parseDe(c.s)).filter((v): v is bigint => v !== null);
         // Счёт со смешанными ставками печатает ПО СТРОКЕ НА СТАВКУ — складываем,
         // а не перезаписываем: иначе в итоге остаётся налог последней ставки.
         if (nums.length) totals.vat = (totals.vat ?? 0n) + nums[nums.length - 1];
         continue;
       }
-      if (/^Rechnungsbetrag/.test(lead)) {
+      if (normLabel(lead).startsWith(normLabel("Rechnungsbetrag"))) {
         totals.gross = parseDe(one("gross")) ?? firstNumber();
         continue;
       }
