@@ -512,6 +512,7 @@ export default async function EmployeeDetailPage({
       first_name: String(formData.get("first_name") ?? "").trim(),
       last_name: String(formData.get("last_name") ?? "").trim(),
       phone: String(formData.get("phone") ?? "").trim(),
+      email: String(formData.get("email") ?? "").trim(),
       address: String(formData.get("address") ?? "").trim(),
       birth_date: String(formData.get("birth_date") ?? "").trim() || null,
       employed_since: String(formData.get("employed_since") ?? "").trim() || null,
@@ -583,6 +584,7 @@ export default async function EmployeeDetailPage({
         ]
       : []),
     ...(e.phone ? [{ label: t(locale, "phone"), value: e.phone, copy: e.phone }] : []),
+    ...(e.email ? [{ label: t(locale, "email"), value: e.email, copy: e.email }] : []),
     // Ушедший: дата и основание (146) одним фактом — «14.09.2026 · Kündigung durch AG».
     // У работающего дата ухода живёт в форме, на карточке её нет.
     ...((e.archived_at || leaving) && (e.employed_until || e.termination_type)
@@ -885,6 +887,10 @@ export default async function EmployeeDetailPage({
             <Input id="phone" name="phone" type="tel" inputMode="tel" defaultValue={e.phone} />
           </div>
           <div>
+            <Label htmlFor="email">{t(locale, "email")}</Label>
+            <Input id="email" name="email" type="email" inputMode="email" autoComplete="off" defaultValue={e.email} />
+          </div>
+          <div>
             <Label htmlFor="address">{t(locale, "address")}</Label>
             <Input id="address" name="address" defaultValue={e.address} />
           </div>
@@ -1113,6 +1119,7 @@ export default async function EmployeeDetailPage({
       <EmployeeAccessSection
         employeeId={id}
         employeeName={e.full_name}
+        employeeEmail={e.email}
         linked={linkedAccount}
         unlinkedMembers={unlinkedMembers}
         canManage={canManageAccess}

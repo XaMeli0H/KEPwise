@@ -108,6 +108,7 @@ export type EmployeeCandidate = Dup & {
   full_name?: string;
   employee_code?: string;
   phone?: string;
+  email?: string;
   employed_since?: string; // YYYY-MM-DD — начало рабочего контракта
   internship_started_on?: string; // YYYY-MM-DD — начало практики
   // Весь перечень, а не три значения: шаблон предлагает все семь, и узкий тип

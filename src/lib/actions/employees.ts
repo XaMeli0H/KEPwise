@@ -170,6 +170,8 @@ export async function setEmployeeDetails(input: {
   first_name?: string;
   last_name?: string;
   phone?: string;
+  /** Контактная почта (178) — не почта входа. */
+  email?: string;
   address?: string;
   birth_date?: string | null;
   employed_since?: string | null;
@@ -214,6 +216,7 @@ export async function setEmployeeDetails(input: {
     if (full) patch.full_name = full;
   }
   if (input.phone !== undefined) patch.phone = input.phone;
+  if (input.email !== undefined) patch.email = input.email;
   if (input.address !== undefined) patch.address = input.address;
   if (input.birth_date !== undefined) patch.birth_date = input.birth_date || null;
   if (input.employed_since !== undefined) patch.employed_since = input.employed_since || null;

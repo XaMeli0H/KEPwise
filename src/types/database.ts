@@ -1049,6 +1049,8 @@ export interface Employee {
   first_name: string;
   last_name: string;
   phone: string;
+  /** Контактная почта. НЕ почта входа: та живёт в auth.users и принадлежит человеку (178). */
+  email: string;
   address: string;
   birth_date: string | null;
   employed_since: string | null;

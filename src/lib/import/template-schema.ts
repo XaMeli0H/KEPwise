@@ -204,6 +204,7 @@ const EMPLOYEE_COLUMNS: TemplateColumn[] = [
   { key: "last_name", labelKey: "lastName", type: "text", width: 18 },
   { key: "employee_code", labelKey: "employeeCode", type: "text", width: 14 },
   { key: "phone", labelKey: "phone", type: "text", width: 18 },
+  { key: "email", labelKey: "email", type: "text", width: 24 },
   { key: "address", labelKey: "address", type: "text", width: 30 },
   { key: "birth_date", labelKey: "birthDate", type: "date", width: 14 },
   {

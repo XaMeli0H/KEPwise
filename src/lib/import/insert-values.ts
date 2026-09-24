@@ -32,6 +32,7 @@ export function employeeValues(orgId: string, r: EmployeeCandidate, fullName: st
   put(out, "last_name", r.last_name);
   put(out, "employee_code", r.employee_code);
   put(out, "phone", r.phone);
+  put(out, "email", r.email);
   put(out, "address", r.address);
   put(out, "birth_date", r.birth_date);
   put(out, "employed_since", r.employed_since);

@@ -48,6 +48,7 @@ const CLEARS: Record<TemplateSheetKey, Record<string, ClearValue>> = {
   employees: {
     employee_code: null,
     phone: "",
+    email: "",
     address: "",
     birth_date: null,
     employed_since: null,

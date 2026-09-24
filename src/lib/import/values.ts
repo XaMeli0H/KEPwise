@@ -198,6 +198,11 @@ export function looksWrong(key: string, value: string | number | boolean): boole
       return !/^[A-HJ-NPR-Z0-9]{17}$/i.test(text.replace(/\s+/g, ""));
     case "phone":
       return /[A-Za-zА-Яа-я]/.test(text);
+    case "email":
+      // Почта без собаки или с пробелом — это не почта, а заметка в чужой
+      // колонке. Строгую проверку адреса не делаем: живые адреса бывают
+      // причудливыми, а отвергнуть настоящий хуже, чем пропустить странный.
+      return !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(text);
     case "year":
       return typeof value === "number" && (value < 1950 || value > new Date().getFullYear() + 1);
     case "current_odometer":

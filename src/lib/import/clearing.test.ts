@@ -127,7 +127,7 @@ describe("имена колонок патча — из базы, а не из �
     // Сверяем со списком колонок, который знает выгрузка: она читает из базы.
     const TABLE_COLUMNS: Record<string, string[]> = {
       employees: [
-        "employee_code", "phone", "address", "birth_date", "employed_since", "internship_started_on",
+        "employee_code", "phone", "email", "address", "birth_date", "employed_since", "internship_started_on",
         "vacation_days_per_year", "notes", "tax_id", "social_security_number",
         "health_insurance", "iban", "children_count",
         "licence_categories", "licence_country",

@@ -92,6 +92,7 @@ const TOOL: Anthropic.Tool = {
             full_name: { type: "string" },
             employee_code: { type: "string" },
             phone: { type: "string" },
+            email: { type: "string" },
             employed_since: { type: "string", description: "YYYY-MM-DD, начало рабочего контракта" },
             internship_started_on: { type: "string", description: "YYYY-MM-DD, начало практики/стажировки (Praktikum)" },
             employment_type: {
@@ -171,7 +172,7 @@ function systemPrompt(): string {
   return `You ingest messy fleet/logistics files for a German delivery company. Files may contain SEVERAL data sets at once (Excel sheets are marked "# Sheet: <name>"). Map every sheet/section to the matching entity array:
 
 - vehicles: fleet_number, plate_number, vin, make, model, vehicle_class (N1/N2/N3/M1; vans ≤3.5t usually N1), fuel_type, year, current_odometer (km), avg_fuel_consumption (L/100km), warranty_until, tuv_until (TÜV/HU/ITP date), driver_ref (assigned driver), tour_number.
-- employees/drivers: full_name, employee_code, phone, employed_since, employment_type (unbefristet/nedeterminat → unknown unless hours stated; Vollzeit → full_time; Teilzeit → part_time; Minijob → mini_job), licence_categories (EU classes like B, C1E), licence_country (ISO-2), children_count, vehicle_ref.
+- employees/drivers: full_name, employee_code, phone, email, employed_since, employment_type (unbefristet/nedeterminat → unknown unless hours stated; Vollzeit → full_time; Teilzeit → part_time; Minijob → mini_job), licence_categories (EU classes like B, C1E), licence_country (ISO-2), children_count, vehicle_ref.
 - fuel: monthly per-vehicle totals. If the file lists individual fills with dates, aggregate them: one row per vehicle per month, liters = sum of that month's fills, period_month = YYYY-MM. Include odometer only if the file has end-of-month km.
 - leaves: employee_ref, starts_on, ends_on, leave_type (annual/vacation → vacation; unbezahlt/unpaid → unpaid; else other), note (put approver etc. here).
 - damages: body damage records. Map the free-text location to the van sketch catalog — pick the best view and zone_id EXACTLY from:
@@ -248,6 +249,7 @@ function normalize(raw: Record<string, unknown>): AnalyzeResult {
     full_name: str(r.full_name),
     employee_code: str(r.employee_code),
     phone: str(r.phone),
+    email: str(r.email),
     employed_since: dateStr(r.employed_since),
     internship_started_on: dateStr(r.internship_started_on),
     employment_type: pick(r.employment_type, EMPLOYMENT),

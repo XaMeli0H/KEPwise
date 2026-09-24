@@ -16,12 +16,15 @@ import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 export function EmployeeAccessSection({
   employeeId,
   employeeName,
+  employeeEmail,
   linked,
   unlinkedMembers,
   canManage,
 }: {
   employeeId: string;
   employeeName: string;
+  /** Контактная почта из карточки (178) — подставляется в форму, но не решает за человека. */
+  employeeEmail: string;
   linked: { email: string; isActive: boolean; accessSummary: string } | null;
   unlinkedMembers: { memberId: string; email: string; fullName: string }[];
   canManage: boolean;
@@ -30,7 +33,10 @@ export function EmployeeAccessSection({
   const [pending, start] = useTransition();
   const [mode, setMode] = useState<null | "create" | "link">(null);
   const [name, setName] = useState(employeeName);
-  const [email, setEmail] = useState("");
+  // Подставляем контактную почту из карточки: чаще всего доступ выдают на неё,
+  // а печатать адрес заново — лишний повод ошибиться буквой. Поле остаётся
+  // обычным, адрес можно заменить: приглашение уйдёт на тот, что в поле.
+  const [email, setEmail] = useState(employeeEmail);
   const [access, setAccess] = useState<ModuleAccess>({});
   const [selectedMember, setSelectedMember] = useState("");
   const [error, setError] = useState("");
