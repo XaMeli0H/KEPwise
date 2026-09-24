@@ -219,6 +219,7 @@ export default async function StatsLoadPage({
                 </div>
               );
             })}
+            {plan.noteKey && <p className="py-2 text-xs text-muted-foreground">{t(locale, plan.noteKey)}</p>}
           </div>
         ))}
       </section>

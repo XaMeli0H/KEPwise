@@ -29,5 +29,19 @@ describe("лимиты тарифов", () => {
   it("байты — в понятных единицах", () => {
     expect(formatBytes(19 * 1024 ** 2, "en")).toBe("19 MB");
     expect(formatBytes(1.5 * 1024 ** 3, "en")).toBe("1.5 GB");
+    // Иначе трафик Vercel на Pro читался бы как «1024 GB».
+    expect(formatBytes(1024 ** 4, "en")).toBe("1 TB");
+  });
+
+  it("тарифы платные: в цифрах нет потолков бесплатных", () => {
+    // Сторож против самой частой ошибки этого файла — забыть его при смене
+    // тарифа. Потолки Free (500 МБ базы, 2 крона) на платном означали бы
+    // красную полосу или, хуже, ложное «ещё есть запас».
+    const supabase = PLANS.find((p) => p.key === "supabase")!;
+    const vercel = PLANS.find((p) => p.key === "vercel")!;
+    expect(supabase.name).toContain("Pro");
+    expect(vercel.name).toContain("Pro");
+    expect(supabase.limits.find((l) => l.key === "db_bytes")!.value).toBeGreaterThan(500 * 1024 ** 2);
+    expect(vercel.limits.find((l) => l.key === "crons")!.value).toBeGreaterThan(2);
   });
 });

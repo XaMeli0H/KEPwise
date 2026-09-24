@@ -3,10 +3,16 @@
 // Значения — по публичным страницам тарифов на дату сверки; при смене тарифа
 // правятся здесь (константы, не таблица: меняются раз в год). Что меряем сами
 // (`measured: true`), экран показывает полосой; остальное — цифрой и ссылкой
-// «смотреть в дашборде»: egress, bandwidth, вызовы функций и MAU без внешних
-// API не измерить.
+// «смотреть в дашборде»: egress, bandwidth и MAU без внешних API не измерить.
+//
+// С 24.09 оба тарифа платные (перенос на аккаунт компании), и смысл цифр
+// изменился: на бесплатных тарифах это были СТЕНЫ — база перестаёт принимать,
+// крон не разворачивается. На платных перерасход тарифицируется, а не
+// отключает. Поэтому у Vercel убраны CPU-часы и вызовы функций: на Pro это не
+// потолки, а расход из ежемесячного кредита 20 $ — про него говорит подпись
+// `noteKey`, а следить за ним надо в дашборде, не полосой на экране.
 
-export const LIMITS_VERIFIED_ON = "2026-09-13";
+export const LIMITS_VERIFIED_ON = "2026-09-24";
 
 export type LimitUnit = "bytes" | "count" | "hours";
 
@@ -26,34 +32,42 @@ export interface Plan {
   key: "supabase" | "vercel";
   name: string;
   dashboardUrl: string;
+  /** Ключ i18n подписи под карточкой: чего цифры не показывают. */
+  noteKey?: string;
   limits: PlanLimit[];
 }
 
+const TB = 1024 ** 4;
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
 
 export const PLANS: Plan[] = [
   {
     key: "supabase",
-    name: "Supabase Free",
+    name: "Supabase Pro",
     dashboardUrl: "https://supabase.com/dashboard/project/qzqvvldtyhbsuvkwfatg/settings/billing/usage",
     limits: [
-      { key: "db_bytes", labelKey: "loadLimitDb", value: 500 * MB, unit: "bytes", measured: true },
-      { key: "storage_bytes", labelKey: "loadLimitStorage", value: 1 * GB, unit: "bytes", measured: true },
-      { key: "egress_bytes", labelKey: "loadLimitEgress", value: 5 * GB, unit: "bytes", measured: false, perMonth: true },
-      { key: "mau", labelKey: "loadLimitMau", value: 50_000, unit: "count", measured: false, perMonth: true },
+      { key: "db_bytes", labelKey: "loadLimitDb", value: 8 * GB, unit: "bytes", measured: true },
+      { key: "storage_bytes", labelKey: "loadLimitStorage", value: 100 * GB, unit: "bytes", measured: true },
+      { key: "egress_bytes", labelKey: "loadLimitEgress", value: 250 * GB, unit: "bytes", measured: false, perMonth: true },
+      { key: "mau", labelKey: "loadLimitMau", value: 100_000, unit: "count", measured: false, perMonth: true },
+      // Предел соединений даёт сама база (`max_connections`), а не тариф: он
+      // зависит от размера машины и меняется при переходе Nano → Micro.
       { key: "connections", labelKey: "loadLimitConnections", value: 0, unit: "count", measured: true },
     ],
   },
   {
     key: "vercel",
-    name: "Vercel Hobby",
-    dashboardUrl: "https://vercel.com/kep-wise-s-projects/kepwise/usage",
+    name: "Vercel Pro",
+    dashboardUrl: "https://vercel.com/kepwise/kepwise/usage",
+    noteKey: "loadVercelCredit",
     limits: [
-      { key: "bandwidth_bytes", labelKey: "loadLimitBandwidth", value: 100 * GB, unit: "bytes", measured: false, perMonth: true },
-      { key: "cpu_hours", labelKey: "loadLimitCpu", value: 4, unit: "hours", measured: false, perMonth: true },
-      { key: "invocations", labelKey: "loadLimitInvocations", value: 1_000_000, unit: "count", measured: false, perMonth: true },
-      { key: "crons", labelKey: "loadLimitCrons", value: 2, unit: "count", measured: true },
+      { key: "bandwidth_bytes", labelKey: "loadLimitBandwidth", value: 1 * TB, unit: "bytes", measured: false, perMonth: true },
+      { key: "cdn_requests", labelKey: "loadLimitCdnRequests", value: 1_000_000, unit: "count", measured: false, perMonth: true },
+      // 100 на проект на любом тарифе; платный меняет не число, а частоту:
+      // на Hobby крон разрешён раз в сутки и с точностью ±59 минут, на Pro —
+      // раз в минуту и по минутам.
+      { key: "crons", labelKey: "loadLimitCrons", value: 100, unit: "count", measured: true },
     ],
   },
 ];
@@ -97,6 +111,9 @@ export function navLevel(p95: number | null): Level {
 }
 
 export function formatBytes(n: number, locale = "de"): string {
+  // Терабайты появились с платным тарифом: 1 ТБ трафика Vercel без этой ветки
+  // читался бы как «1024 GB».
+  if (n >= TB) return `${(n / TB).toLocaleString(locale, { maximumFractionDigits: 2 })} TB`;
   if (n >= GB) return `${(n / GB).toLocaleString(locale, { maximumFractionDigits: 2 })} GB`;
   if (n >= MB) return `${(n / MB).toLocaleString(locale, { maximumFractionDigits: 1 })} MB`;
   return `${Math.round(n / 1024).toLocaleString(locale)} KB`;
