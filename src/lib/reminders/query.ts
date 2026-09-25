@@ -207,6 +207,18 @@ export function isBroadcastReminder(category: ReminderCategory): boolean {
   return BROADCAST_REMINDER_CATEGORIES.has(category);
 }
 
+/**
+ * Число на колокольчике. Дни рождения приходят всем и ничего не требуют: в
+ * красной цифре им не место, иначе у каждого постоянно висит «3», как будто
+ * горит; на странице они остаются в разделе «Для информации». Второй фактор —
+ * рекомендация (решение 20.09), в цифру тоже не идёт. Одно правило для значка и
+ * для страницы `/reminders`, которая отдаёт значку свежее число: иначе значок и
+ * лента могли бы назвать разное.
+ */
+export function badgeCount(reminders: readonly { category: ReminderCategory }[]): number {
+  return reminders.filter((r) => !isBroadcastReminder(r.category)).length;
+}
+
 // Цикл обновления → i18n-ключ maCycle<...>.
 const MA_CYCLE_KEY: Record<NachweisCycle, string> = {
   quarterly: "maCycleQuarterly",

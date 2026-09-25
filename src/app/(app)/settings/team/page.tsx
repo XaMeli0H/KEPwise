@@ -183,7 +183,7 @@ export default async function TeamSettingsPage() {
                   </span>
                 )}
                 {linkedEmployee && (
-                  <Link
+                  <Link prefetch={false}
                     href={`/employees/${linkedEmployee.id}`}
                     className="rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent hover:underline"
                   >

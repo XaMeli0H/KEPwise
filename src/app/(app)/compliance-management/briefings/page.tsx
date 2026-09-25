@@ -135,7 +135,7 @@ function BriefingRow({ row, locale }: { row: BriefingListRow; locale: Locale }) 
         : "bg-warning/15 text-warning";
 
   return (
-    <Link
+    <Link prefetch={false}
       href={`/compliance-management/briefings/${row.id}`}
       className="flex items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
     >
@@ -284,7 +284,7 @@ export default async function BriefingsPage() {
                       {list.map((row) => (
                         <tr key={row.employeeId} className="border-t border-border align-top">
                           <td className="p-2">
-                            <Link href={`/employees/${row.employeeId}`} className="font-medium">
+                            <Link prefetch={false} href={`/employees/${row.employeeId}`} className="font-medium">
                               {nameFor(row)}
                             </Link>
                             <span className="mt-0.5 block text-[11px] text-muted-foreground">
@@ -312,7 +312,7 @@ export default async function BriefingsPage() {
                   </p>
                   {list.map((row) => (
                     <div key={row.employeeId} className="rounded-xl border border-border p-3">
-                      <Link href={`/employees/${row.employeeId}`} className="block font-medium">
+                      <Link prefetch={false} href={`/employees/${row.employeeId}`} className="block font-medium">
                         {nameFor(row)}
                       </Link>
                       <p className="text-[11px] text-muted-foreground">{t(locale, JOB_ROLE_KEY[row.jobRole])}</p>

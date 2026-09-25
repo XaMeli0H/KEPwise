@@ -3,7 +3,7 @@
 // предпросмотре обязаны понимать значение ОДИНАКОВО, иначе исправленная строка
 // уедет в базу не такой, какой её видел человек. Поэтому здесь нет ни exceljs,
 // ни обращений к сети — только чистые функции.
-import { LOCALES, t } from "@/lib/i18n/messages";
+import { wordsFor } from "./value-words";
 import {
   isValidIban,
   isValidSvNumber,
@@ -92,10 +92,8 @@ export function parseDate(raw: Raw): string | null {
 
 const TRUE_WORDS = new Set(["true", "wahr", "x", "✓", "✔", "1", "ja", "yes"]);
 const FALSE_WORDS = new Set(["false", "falsch", "0", "-", "no", "nein"]);
-for (const locale of LOCALES) {
-  TRUE_WORDS.add(norm(t(locale, "yes")));
-  FALSE_WORDS.add(norm(t(locale, "no")));
-}
+for (const w of wordsFor("yes")) TRUE_WORDS.add(norm(w));
+for (const w of wordsFor("no")) FALSE_WORDS.add(norm(w));
 
 /** «Ja» / «да» / «x» / 1 → true. Пусто → null (поле просто не заполнено). */
 export function parseBool(raw: Raw): boolean | null {
@@ -115,7 +113,7 @@ export function enumLookup(col: TemplateColumn): Map<string, string> {
   const map = new Map<string, string>();
   for (const o of [...(col.options ?? []), ...(col.accepts ?? [])]) {
     map.set(norm(o.value), o.value);
-    if (o.labelKey) for (const locale of LOCALES) map.set(norm(t(locale, o.labelKey)), o.value);
+    if (o.labelKey) for (const w of wordsFor(o.labelKey)) map.set(norm(w), o.value);
   }
   return map;
 }

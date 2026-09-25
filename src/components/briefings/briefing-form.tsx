@@ -152,7 +152,7 @@ export function BriefingForm({
   debtsByCategory: Partial<Record<BriefingCategory, string[]>>;
   labels: BriefingFormLabels;
 }) {
-  const { tError, locale } = useI18n();
+  const { t, tError, locale } = useI18n();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -588,7 +588,7 @@ export function BriefingForm({
             {/* Что именно уедет в ведомость — вслух: имя образца то же, что
                 напечатается в Nachweis. */}
             {picked && (
-              <p className="text-xs text-muted-foreground">{templateDisplayName(picked, locale)}</p>
+              <p className="text-xs text-muted-foreground">{templateDisplayName(picked, t)}</p>
             )}
             {material && <p className="text-xs text-muted-foreground">{material.name}</p>}
           </div>

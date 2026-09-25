@@ -76,7 +76,7 @@ export default async function InspectionPage({
       .join(" ")
       .toLowerCase(),
     node: (
-      <Link
+      <Link prefetch={false}
         href={`/inspection/${r.vehicleId}`}
         className="flex items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
       >

@@ -80,7 +80,9 @@ export default async function HomePage() {
   // Вошедшего НЕ уводим внутрь автоматически (решение 10.09): по ссылке на
   // лендинг человек должен видеть лендинг — показать партнёру, перечитать
   // условия. Сессия нужна только чтобы поменять пункт меню на «в приложение».
-  const session = await getSessionContext();
+  // Публичная страница спрашивает сессию только «вошёл ли человек». Сбой базы
+  // (session_unavailable) здесь не повод для экрана ошибки — показываем как гостю.
+  const session = await getSessionContext().catch(() => null);
 
   const locale = await requestLocale();
   const t = landingFor(locale);

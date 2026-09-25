@@ -45,7 +45,7 @@ export const getSessionContext = cache(
     // profile / membership / platform-admin — все зависят только от userId.
     // Членств может быть несколько (депо, 127): читаем все активные в
     // детерминированном порядке.
-    const [{ data: profile }, { data: membershipRows }, { data: platformRow }] = await Promise.all([
+    const [{ data: profile, error: profileErr }, { data: membershipRows, error: membersErr }, { data: platformRow, error: platformErr }] = await Promise.all([
       supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
       supabase
         .from("organization_members")
@@ -56,8 +56,49 @@ export const getSessionContext = cache(
         .order("organization_id", { ascending: true }),
       supabase.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle(),
     ]);
+    // Ошибка базы — не «у человека нет организации». До 25.09 пустой ответ и
+    // упавший запрос читались одинаково: база не ответила на секунду (как раз
+    // при десяти людях на маленькой машине) — и оболочка уводила всех на
+    // /login, человек думал, что его разлогинило, и входил заново, добавляя
+    // нагрузки. Теперь сбой бросает исключение: его ловит граница ошибок
+    // (app/error.tsx) — «страница не загрузилась, повторить», сессия цела.
+    if (profileErr || membersErr || platformErr) {
+      throw new Error(`session_unavailable: ${(profileErr ?? membersErr ?? platformErr)?.message ?? ""}`);
+    }
     const memberships = (membershipRows ?? []) as OrganizationMember[];
     const isPlatformAdmin = Boolean(platformRow);
+
+    // Фирмы человека (23.09). Членства могут лежать и в депо, и в разных
+    // фирмах сразу: один человек работает в двух фирмах одним аккаунтом, права
+    // в каждой свои. Шапке нужен список ФИРМ, а не локаций, поэтому каждое
+    // членство сводим к его головной организации и схлопываем повторы.
+    //
+    // Зависит только от членств — поэтому стартует сразу, параллельно с поиском
+    // активной организации, а не ступенью после него (25.09): сборку сессии
+    // платит каждый запрос к серверу, и лишняя ступень — это время на КАЖДОЙ
+    // странице и КАЖДОМ сохранении.
+    const companiesPromise = (async (): Promise<{ id: string; name: string }[]> => {
+      if (!memberships.length) return [];
+      const { data: memberOrgs } = await supabase
+        .from("organizations")
+        .select("id, name, parent_id")
+        .in("id", memberships.map((m) => m.organization_id));
+      const heads = new Map<string, string>();
+      const missing: string[] = [];
+      for (const o of (memberOrgs ?? []) as { id: string; name: string; parent_id: string | null }[]) {
+        if (o.parent_id) missing.push(o.parent_id);
+        else heads.set(o.id, o.name);
+      }
+      // Членство в депо: имя фирмы лежит на родителе, его дочитываем отдельно.
+      if (missing.length) {
+        const { data: parents } = await supabase
+          .from("organizations")
+          .select("id, name")
+          .in("id", [...new Set(missing)]);
+        for (const p of (parents ?? []) as { id: string; name: string }[]) heads.set(p.id, p.name);
+      }
+      return [...heads.entries()].map(([id, name]) => ({ id, name }));
+    })();
 
     const cookieStore = await cookies();
     const cookieOrg = cookieStore.get("kepwise-active-org")?.value ?? null;
@@ -94,7 +135,9 @@ export const getSessionContext = cache(
         }
       }
     } else if (activeOrgId) {
-      const { data } = await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", activeOrgId).maybeSingle();
+      const { data, error: orgErr } = await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", activeOrgId).maybeSingle();
+      // Та же причина, что выше: упавший запрос организации — сбой, а не «нет доступа».
+      if (orgErr) throw new Error(`session_unavailable: ${orgErr.message}`);
       organization = data;
       head = data?.parent_id
         ? (await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", data.parent_id).maybeSingle()).data
@@ -132,32 +175,7 @@ export const getSessionContext = cache(
         : depotsFor(rows, rows.map((r) => ({ organization_id: r.id, created_at: "" })), companyId);
     }
 
-    // Фирмы человека (23.09). Членства могут лежать и в депо, и в разных
-    // фирмах сразу: один человек работает в двух фирмах одним аккаунтом, права
-    // в каждой свои. Шапке нужен список ФИРМ, а не локаций, поэтому каждое
-    // членство сводим к его головной организации и схлопываем повторы.
-    let companies: { id: string; name: string }[] = [];
-    if (memberships.length) {
-      const { data: memberOrgs } = await supabase
-        .from("organizations")
-        .select("id, name, parent_id")
-        .in("id", memberships.map((m) => m.organization_id));
-      const heads = new Map<string, string>();
-      const missing: string[] = [];
-      for (const o of (memberOrgs ?? []) as { id: string; name: string; parent_id: string | null }[]) {
-        if (o.parent_id) missing.push(o.parent_id);
-        else heads.set(o.id, o.name);
-      }
-      // Членство в депо: имя фирмы лежит на родителе, его дочитываем отдельно.
-      if (missing.length) {
-        const { data: parents } = await supabase
-          .from("organizations")
-          .select("id, name")
-          .in("id", [...new Set(missing)]);
-        for (const p of (parents ?? []) as { id: string; name: string }[]) heads.set(p.id, p.name);
-      }
-      companies = [...heads.entries()].map(([id, name]) => ({ id, name }));
-    }
+    const companies = await companiesPromise;
 
     // Наблюдатель: платформенный админ в чужой орг (без членства) — только чтение.
     // Запись открывает активная сессия поддержки (platform_support_sessions).

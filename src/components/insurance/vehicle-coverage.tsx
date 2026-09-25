@@ -42,7 +42,7 @@ export function VehicleCoverage({
       : t(locale, info?.labelKey ?? "optionOther");
 
   return (
-    <Link
+    <Link prefetch={false}
       href={`/insurance/${policy.id}`}
       className="block rounded-2xl bg-card p-4 shadow-sm active:opacity-80"
     >

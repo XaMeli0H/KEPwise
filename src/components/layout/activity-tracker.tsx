@@ -18,6 +18,32 @@ const ENDPOINT = "/api/track";
 // события, и замеры (решение владельца 13.09); отдельного таймера для событий
 // нет, при уходе — sendBeacon. «Онлайн» = пинг моложе 15 минут (131).
 const PRESENCE_MS = 600_000;
+// Каждый запрос на /api/track собирает полную сессию (обращение к серверу входа
+// и семь запросов к базе). Замер 25.09: одна полная загрузка давала ТРИ таких
+// запроса — уход со старой страницы срабатывал дважды (visibilitychange и
+// pagehide идут подряд), и новая страница тут же пинговала снова. Поэтому:
+// повторный уход без новых данных не отправляем, а пинг при появлении
+// пропускаем, если эта вкладка отчитывалась недавно. 3 минуты + 10 минут до
+// следующего тика = 13 < 15, окна «онлайн» (131) хватает с запасом.
+const MOUNT_PING_AFTER_MS = 180_000;
+const LEAVE_DEDUP_MS = 5_000;
+const LAST_SENT_KEY = "kw-track:last";
+
+function lastSentAt(): number {
+  try {
+    return Number(sessionStorage.getItem(LAST_SENT_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function markSent() {
+  try {
+    sessionStorage.setItem(LAST_SENT_KEY, String(Date.now()));
+  } catch {
+    /* приватное окно: без памяти вкладки — как раньше, пинг при каждом появлении */
+  }
+}
 
 interface PerfSample {
   path: string;
@@ -123,9 +149,18 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
     const ping = () => {
       if (document.visibilityState !== "visible") return;
       lastPingRef.current = Date.now();
+      markSent();
       send({ presence: presence(), events: pending(), perf: pendingPerf() }, false);
     };
-    const leave = () => send({ presence: presence(), events: pending(), perf: pendingPerf() }, true);
+    const leave = () => {
+      const events = pending();
+      const perf = pendingPerf();
+      // Второй «уход» подряд (pagehide сразу за visibilitychange) несёт только
+      // присутствие, которое первый уже отметил.
+      if (!events && !perf && Date.now() - lastSentAt() < LEAVE_DEDUP_MS) return;
+      markSent();
+      send({ presence: presence(), events, perf }, true);
+    };
     // LCP: последнее значение наблюдателя — оно и есть «до отрисовки».
     let lcpObserver: PerformanceObserver | null = null;
     try {
@@ -173,7 +208,10 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
       queue.push({ kind: "click", name, path: pathPattern(pathRef.current), device: currentDevice() });
     };
 
-    ping();
+    // Вкладка отчитывалась только что (перезагрузка, уход и возврат) — присутствие
+    // свежее; накопленное уйдёт со следующим тиком или при уходе.
+    lastPingRef.current = lastSentAt();
+    if (Date.now() - lastPingRef.current >= MOUNT_PING_AFTER_MS) ping();
     const pingTimer = setInterval(ping, PRESENCE_MS);
     document.addEventListener("click", onClick, true);
     document.addEventListener("visibilitychange", onVisibility);

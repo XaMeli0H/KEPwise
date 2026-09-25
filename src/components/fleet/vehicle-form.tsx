@@ -371,7 +371,7 @@ export function VehicleForm({
               <p className="flex min-h-11 flex-1 items-center rounded-xl border border-border bg-muted px-3 text-sm text-muted-foreground">
                 {employees.find((e) => e.id === vehicle.assigned_employee_id)?.full_name ?? t("noDriver")}
               </p>
-              <Link
+              <Link prefetch="auto"
                 href={`/fleet/replace?vehicle=${vehicle.id}`}
                 className="flex min-h-11 items-center rounded-xl border border-border px-3 text-sm font-medium"
               >

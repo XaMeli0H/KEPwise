@@ -10,7 +10,6 @@ import { createPortal } from "react-dom";
 import { moveEmployeeToLocation, moveVehicleToLocation } from "@/lib/actions/depots";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
-import { tFormat } from "@/lib/i18n/messages";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
 import { startBulkSelection } from "@/components/locations/bulk-select";
 
@@ -32,7 +31,7 @@ export function MoveToLocation({
   /** Куда вернуться после закрытия — карточка без `?move=1`. */
   basePath: string;
 }) {
-  const { t, tError, locale } = useI18n();
+  const { t, tf, tError } = useI18n();
   const [target, setTarget] = useState("");
   const [error, setError] = useState<string | null>(null);
   // Переезд прошёл, но возврат карты не попал в журнал: панель не закрываем, иначе
@@ -121,7 +120,7 @@ export function MoveToLocation({
             onClick={() => {
               const to = others.find((l) => l.id === target);
               if (!to) return;
-              if (!window.confirm(tFormat(locale, "locMoveConfirm", { name, location: label(to) }))) return;
+              if (!window.confirm(tf("locMoveConfirm", { name, location: label(to) }))) return;
               setError(null);
               setWarning(null);
               start(async () => {

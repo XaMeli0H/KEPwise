@@ -8,7 +8,6 @@
 import { useState, useTransition } from "react";
 import { IMPORT_HINTS, type ImportHint } from "@/lib/import/schema";
 import { useI18n } from "@/lib/i18n/context";
-import { tFormat } from "@/lib/i18n/messages";
 import { Button } from "@/components/ui/button";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { importAll } from "@/lib/actions/import";
@@ -243,7 +242,7 @@ function FillField({
 }
 
 export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] }) {
-  const { t, locale } = useI18n();
+  const { t, tf } = useI18n();
   const [files, setFiles] = useState<File[]>([]);
   // «Что в файле»: пусто — модель решает сама; иначе всё кладётся в один раздел.
   const [hint, setHint] = useState<"" | ImportHint>("");
@@ -532,7 +531,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
               // Удалённая из файла строка не удаляет запись — говорим об этом
               // прямо, иначе человек уверен, что удалил.
               <p className="mt-2 rounded-xl bg-muted p-2 text-xs text-muted-foreground">
-                {tFormat(locale, "tplUntouched", {
+                {tf("tplUntouched", {
                   count: String(
                     Object.values(result.untouched).reduce((sum, n) => sum + (n ?? 0), 0),
                   ),
@@ -544,7 +543,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
               // о нём говорим до записи и даём отказаться одной галочкой.
               <div className="mt-2 rounded-xl bg-warning/10 p-2 text-xs">
                 <p className="text-warning">
-                  {tFormat(locale, "tplClearing", { count: String(clearingRows) })}
+                  {tf("tplClearing", { count: String(clearingRows) })}
                 </p>
                 <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-2">
                   <input

@@ -10,7 +10,7 @@ import {
   variantForJobRole,
 } from "./template-library";
 import { BRIEFING_CATEGORIES, JOB_ROLES, type BriefingTemplate } from "@/types/database";
-import { LOCALES } from "@/lib/i18n/messages";
+import { LOCALES, t } from "@/lib/i18n/messages";
 
 function tpl(over: Partial<BriefingTemplate>): BriefingTemplate {
   return {
@@ -122,20 +122,20 @@ describe("templateFileLabel", () => {
 
 describe("templateDisplayName", () => {
   it("немецкое название темы, язык бланка и редакция", () => {
-    expect(templateDisplayName(tpl({ locale: "ru" }), "de")).toBe(
+    expect(templateDisplayName(tpl({ locale: "ru" }), (k) => t("de", k))).toBe(
       "Gesamtunterweisung Paketzustellung — Vorlage KEPwise (RU), Stand 2026.1",
     );
   });
 
   it("смотрящему по-русски слово «редакция» переведено, название темы — нет", () => {
-    expect(templateDisplayName(tpl({ locale: "ru" }), "ru")).toBe(
+    expect(templateDisplayName(tpl({ locale: "ru" }), (k) => t("ru", k))).toBe(
       "Gesamtunterweisung Paketzustellung — образец KEPwise (RU), редакция 2026.1",
     );
   });
 
   it("на каждом языке интерфейса имя собирается без пустот", () => {
     for (const locale of LOCALES) {
-      const name = templateDisplayName(tpl({}), locale);
+      const name = templateDisplayName(tpl({}), (k) => t(locale, k));
       expect(name.startsWith("Gesamtunterweisung Paketzustellung — ")).toBe(true);
       expect(name).toContain("(DE)");
       expect(name).toContain("2026.1");

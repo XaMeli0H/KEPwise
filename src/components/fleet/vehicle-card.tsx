@@ -33,7 +33,7 @@ export function VehicleCard({
   const serviceLow = health ? health.km_until_service <= 2000 : false;
 
   return (
-    <Link
+    <Link prefetch={false}
       href={`/fleet/${vehicle.id}`}
       className="block rounded-2xl border border-border bg-card p-4 shadow-sm transition duration-100 hover:border-accent/40 active:scale-[0.99]"
     >

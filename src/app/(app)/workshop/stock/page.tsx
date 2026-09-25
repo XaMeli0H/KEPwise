@@ -77,7 +77,7 @@ export default async function WorkshopStockPage({
           <ul className="divide-y divide-border px-4 pb-2">
             {low.map((i) => (
               <li key={i.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <Link href={`/workshop/stock/${i.id}`} className="min-w-0 flex-1 truncate">
+                <Link prefetch={false} href={`/workshop/stock/${i.id}`} className="min-w-0 flex-1 truncate">
                   {i.name}
                 </Link>
                 <span className="shrink-0 text-xs text-muted-foreground">

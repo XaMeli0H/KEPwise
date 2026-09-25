@@ -9,7 +9,6 @@
 // подсказки было бы дороже пользы.
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
-import { tFormat } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
 import { splitPaidUnpaid, workdaysInclusive, type VacationWeek } from "@/lib/scheduling/vacation";
 
@@ -33,7 +32,7 @@ export function LeaveSplitHint({
   /** Праздники земли (148), ISO-даты — не списываются. */
   holidays?: string[];
 }) {
-  const { locale } = useI18n();
+  const { tf, locale } = useI18n();
   // Массив приходит новым на каждый рендер; в зависимостях — его содержимое.
   const holidayKey = (holidays ?? []).join(",");
   const box = useRef<HTMLDivElement>(null);
@@ -74,13 +73,13 @@ export function LeaveSplitHint({
     <div ref={box} className="space-y-2">
       {split && split.unpaid > 0 && (
         <p className="rounded-xl border border-warning/40 bg-warning/10 p-2 text-xs text-warning">
-          {tFormat(locale, "leaveSplitWarning", { paid: split.paid, unpaid: split.unpaid })}
+          {tf("leaveSplitWarning", { paid: split.paid, unpaid: split.unpaid })}
         </p>
       )}
       {/* Не запрет: § 5 BUrlG допускает разные случаи, и решение за кадровиком. */}
       {pastLeaving && (
         <p className="rounded-xl border border-warning/40 bg-warning/10 p-2 text-xs text-warning">
-          {tFormat(locale, "leaveAfterLeavingWarning", { date: formatDate(pastLeaving, null, locale) })}
+          {tf("leaveAfterLeavingWarning", { date: formatDate(pastLeaving, null, locale) })}
         </p>
       )}
     </div>

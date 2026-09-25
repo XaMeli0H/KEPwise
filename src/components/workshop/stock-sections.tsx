@@ -100,7 +100,7 @@ export function StockSections({
                   {body}
                 </button>
               ) : (
-                <Link key={item.id} href={`/workshop/stock/${item.id}`} className={rowCls}>
+                <Link prefetch={false} key={item.id} href={`/workshop/stock/${item.id}`} className={rowCls}>
                   {body}
                 </Link>
               );

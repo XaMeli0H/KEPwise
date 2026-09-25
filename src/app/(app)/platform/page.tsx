@@ -86,8 +86,21 @@ export default async function PlatformPage() {
   const periodMonth = `${new Date().toISOString().slice(0, 7)}-01`; // текущий UTC-месяц
   const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: maProfiles }, { data: vehicleDays }] = await Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
-    supabase.from("vehicles").select("organization_id").eq("is_archived", false),
-    supabase.from("organization_members").select("organization_id, user_id").eq("is_active", true),
+    // Машины и участники ВСЕХ фирм — постранично. У одной фирмы их число
+    // естественно ограничено, а кабинет читает все фирмы сразу: при тысяче
+    // машин на всех PostgREST молча отдал бы первую тысячу, и счётчики фирм
+    // врали бы со статусом 200 (найдено 25.09, запрос в pg_stat_statements).
+    readAll<{ organization_id: string }>((from, to) =>
+      supabase.from("vehicles").select("organization_id").eq("is_archived", false).order("id").range(from, to),
+    ),
+    readAll<{ organization_id: string; user_id: string }>((from, to) =>
+      supabase
+        .from("organization_members")
+        .select("organization_id, user_id")
+        .eq("is_active", true)
+        .order("id")
+        .range(from, to),
+    ),
     supabase.from("platform_access_log").select("*").order("created_at", { ascending: false }).limit(15),
     supabase.from("feedback_messages").select("*").order("created_at", { ascending: false }).limit(30),
     supabase

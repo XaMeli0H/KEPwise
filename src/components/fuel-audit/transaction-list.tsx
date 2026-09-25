@@ -51,7 +51,7 @@ export function TransactionList({
 
         return (
           <li key={r.id}>
-            <Link
+            <Link prefetch={false}
               href={`/fuel/transactions/${r.id}`}
               className={`block rounded-2xl bg-card p-3 shadow-sm transition duration-100 active:scale-[0.99] ${voided ? "opacity-60" : ""}`}
             >

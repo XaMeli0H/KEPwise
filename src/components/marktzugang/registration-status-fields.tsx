@@ -6,7 +6,7 @@
 // stiller Fehlschlag, siehe readiness.ts), bei jedem anderen Status nicht.
 import { useState } from "react";
 import { Input, Label, Select } from "@/components/ui/input";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { useI18n } from "@/lib/i18n/context";
 import type { MaRegistrationStatus } from "@/types/database";
 
 const STATUS_OPTIONS: { value: MaRegistrationStatus; labelKey: string }[] = [
@@ -18,21 +18,20 @@ const STATUS_OPTIONS: { value: MaRegistrationStatus; labelKey: string }[] = [
 ];
 
 export function RegistrationStatusFields({
-  locale,
   defaultStatus,
   defaultProvisionalUntil,
 }: {
-  locale: Locale;
   defaultStatus: MaRegistrationStatus;
   defaultProvisionalUntil: string;
 }) {
+  const { t } = useI18n();
   const [status, setStatus] = useState<MaRegistrationStatus>(defaultStatus);
   const isProvisional = status === "provisional";
 
   return (
     <div className="grid grid-cols-2 gap-2">
       <div>
-        <Label htmlFor="bnetza_status">{t(locale, "maRegStatusLabel")}</Label>
+        <Label htmlFor="bnetza_status">{t("maRegStatusLabel")}</Label>
         <Select
           id="bnetza_status"
           name="bnetza_status"
@@ -41,13 +40,13 @@ export function RegistrationStatusFields({
         >
           {STATUS_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
-              {t(locale, o.labelKey)}
+              {t(o.labelKey)}
             </option>
           ))}
         </Select>
       </div>
       <div>
-        <Label htmlFor="bnetza_provisional_until">{t(locale, "maProvisionalUntil")}</Label>
+        <Label htmlFor="bnetza_provisional_until">{t("maProvisionalUntil")}</Label>
         <Input
           id="bnetza_provisional_until"
           name="bnetza_provisional_until"
@@ -55,7 +54,7 @@ export function RegistrationStatusFields({
           defaultValue={defaultProvisionalUntil}
           required={isProvisional}
         />
-        <p className="mt-0.5 text-[11px] text-muted-foreground">{t(locale, "maProvisionalUntilHint")}</p>
+        <p className="mt-0.5 text-[11px] text-muted-foreground">{t("maProvisionalUntilHint")}</p>
       </div>
     </div>
   );

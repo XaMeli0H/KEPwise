@@ -164,7 +164,6 @@ export default async function MaProfilePage() {
       <fieldset disabled={!canEdit} className="space-y-3">
         <p className="text-sm font-medium">{t(locale, "maRegTitle")}</p>
         <RegistrationStatusFields
-          locale={locale}
           defaultStatus={profile?.bnetza_status ?? "not_submitted"}
           defaultProvisionalUntil={profile?.bnetza_provisional_until ?? ""}
         />

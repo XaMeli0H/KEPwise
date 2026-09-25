@@ -84,7 +84,7 @@ function LanguageRow({
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <TemplateDownload templateId={exact.id} label={t(locale, "briefingLibDownload")} />
           {canEdit && topic.recurrence === "annual" && (
-            <Link
+            <Link prefetch={false}
               href={`/compliance-management/briefings/new?category=${topic.category}&variant=${topic.variant}&template=${exact.id}`}
               className="min-h-9 rounded-full bg-accent px-3 text-xs font-medium leading-9 text-accent-foreground"
             >

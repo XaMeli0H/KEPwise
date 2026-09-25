@@ -19,39 +19,38 @@
 import { useState } from "react";
 import { Input, Label, Select } from "@/components/ui/input";
 import { LICENCE_CATEGORIES } from "@/lib/personnel/licence";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { useI18n } from "@/lib/i18n/context";
 import type { DocumentType } from "@/types/database";
 
 export function LicenceDocFields({
-  locale,
   defaultType,
   categories,
   country,
   id,
 }: {
-  locale: Locale;
   defaultType: DocumentType;
   categories: string[];
   country: string | null;
   /** Нужен только там, где у поля есть подпись через htmlFor. */
   id?: string;
 }) {
+  const { t } = useI18n();
   const [type, setType] = useState<DocumentType>(defaultType);
 
   return (
     <>
       <div>
-        {id && <Label htmlFor={id}>{t(locale, "documentType")}</Label>}
+        {id && <Label htmlFor={id}>{t("documentType")}</Label>}
         <Select
           id={id}
           name="doc_type"
           defaultValue={defaultType}
           onChange={(event) => setType(event.target.value as DocumentType)}
         >
-          <option value="contract">{t(locale, "contractDoc")}</option>
-          <option value="insurance">{t(locale, "insuranceDoc")}</option>
-          <option value="drivers_license">{t(locale, "licenseDoc")}</option>
-          <option value="other">{t(locale, "otherDoc")}</option>
+          <option value="contract">{t("contractDoc")}</option>
+          <option value="insurance">{t("insuranceDoc")}</option>
+          <option value="drivers_license">{t("licenseDoc")}</option>
+          <option value="other">{t("otherDoc")}</option>
         </Select>
       </div>
 
@@ -60,7 +59,7 @@ export function LicenceDocFields({
         // пришлось бы молча отбрасывать, а тихо терять категорию нельзя.
         <fieldset className="space-y-2 rounded-xl border border-border p-3">
           <legend className="px-1 text-xs font-semibold text-muted-foreground">
-            {t(locale, "licenceCategories")}
+            {t("licenceCategories")}
           </legend>
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {LICENCE_CATEGORIES.map((c) => (
@@ -77,7 +76,7 @@ export function LicenceDocFields({
             ))}
           </div>
           <div className="max-w-40">
-            <Label>{t(locale, "licenceCountry")}</Label>
+            <Label>{t("licenceCountry")}</Label>
             <Input
               name="licence_country"
               maxLength={2}
@@ -89,7 +88,7 @@ export function LicenceDocFields({
               defaultValue={country ?? ""}
             />
           </div>
-          <p className="text-[11px] text-muted-foreground">{t(locale, "licenceDocHint")}</p>
+          <p className="text-[11px] text-muted-foreground">{t("licenceDocHint")}</p>
         </fieldset>
       )}
     </>

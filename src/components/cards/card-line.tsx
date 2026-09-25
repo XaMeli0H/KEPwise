@@ -45,7 +45,7 @@ export function CardLine({
     : t(locale, "fcNotIssued");
 
   return (
-    <Link
+    <Link prefetch={false}
       href={`/cards/registry/${card.id}`}
       className={`block rounded-2xl bg-card p-4 shadow-sm transition-transform duration-100 active:scale-[0.99] ${
         over && !dim ? "ring-1 ring-danger/50" : ""

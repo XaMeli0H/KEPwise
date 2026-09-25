@@ -187,7 +187,7 @@ export default async function FuelPricesPage({
                     </p>
                     {canEdit && (
                       <div className="flex shrink-0 items-center gap-1">
-                        <Link replace
+                        <Link prefetch={false} replace
                           href={`${BASE_PATH}?edit=${p.id}`}
                           scroll={false}
                           className="inline-flex min-h-11 items-center px-2 text-xs font-medium text-accent underline"

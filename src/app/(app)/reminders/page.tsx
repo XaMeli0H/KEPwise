@@ -2,11 +2,12 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { type Reminder, type ReminderCategory } from "@/lib/reminders/query";
+import { badgeCount, type Reminder, type ReminderCategory } from "@/lib/reminders/query";
 import { routedReminders } from "@/lib/reminders/personal";
 import { isDismissible } from "@/lib/reminders/dismiss";
 import { reminderDetail, reminderTitle } from "@/lib/reminders/detail";
 import { DismissButton } from "@/components/reminders/dismiss-button";
+import { ReminderBadgeSync } from "@/components/layout/reminder-bell";
 import { getDoneVehicleTasks } from "@/lib/vehicle-tasks/query";
 import type { Locale } from "@/lib/i18n/messages";
 
@@ -140,6 +141,9 @@ export default async function RemindersPage() {
 
   return (
     <div className="space-y-5">
+      {/* Лента посчитана только что — значок в шапке берёт её число сразу, а не
+          через свою минуту. Считаем по `routed`: строка про 2FA в цифру не идёт. */}
+      <ReminderBadgeSync cacheKey={`${session.userId}:${orgId}`} count={badgeCount(routed)} />
       <h1 className="text-xl font-semibold">{t(locale, "notifications")}</h1>
       {responsiblesCount === 0 && isAdmin(session) && !session.isPlatformAdmin && (
         <p className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
@@ -194,7 +198,7 @@ export default async function RemindersPage() {
           <ul className="mt-3 space-y-1.5">
             {doneTasks.map((tk) => (
               <li key={tk.id}>
-                <Link
+                <Link prefetch={false}
                   href={`/fleet/${tk.vehicle_id}`}
                   className="flex items-center justify-between gap-2 text-sm text-muted-foreground hover:underline"
                 >

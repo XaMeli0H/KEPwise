@@ -39,7 +39,9 @@ export default async function LoginPage({
   // (гейт 2FA в (app)-layout отработает сам).
   // Юзер без организации (деактивированное членство) видит форму как раньше —
   // иначе /login ↔ /fleet зациклятся (fleet без организации шлёт на /login).
-  const session = await getSessionContext();
+  // Публичная страница спрашивает сессию только «вошёл ли человек». Сбой базы
+  // (session_unavailable) здесь не повод для экрана ошибки — показываем как гостю.
+  const session = await getSessionContext().catch(() => null);
   if (session) {
     const safeNext = params.next ? safeNextPath(params.next, "") || null : null;
     if (safeNext) redirect(safeNext);

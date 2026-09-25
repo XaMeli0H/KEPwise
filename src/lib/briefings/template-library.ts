@@ -16,7 +16,7 @@ import type {
   BriefingTemplateVariant,
   JobRole,
 } from "@/types/database";
-import { type Locale, t } from "@/lib/i18n/messages";
+import type { Locale } from "@/lib/i18n/locales";
 
 /** Языки, на которых у нас реально есть бланки (редакция 2026.1). */
 export type TemplateLocale = "de" | "ru" | "en" | "ro";
@@ -272,9 +272,12 @@ export function templateFileLabel(
 
 export function templateDisplayName(
   template: Pick<BriefingTemplate, "category" | "variant" | "locale" | "version_label">,
-  locale: Locale,
+  // Перевод, а не язык: модуль берут и клиентские формы, а словарь шести языков
+  // в браузер не везём (client-bundle.test.ts). Сервер передаёт `(k) => t(locale, k)`,
+  // клиент — `t` из useI18n().
+  tr: (key: string) => string,
 ): string {
   const title = germanTitle(template.category, template.variant);
   const tag = template.locale.toUpperCase();
-  return `${title} — ${t(locale, "briefingLibVorlage")} (${tag}), ${t(locale, "briefingLibStand")} ${template.version_label}`;
+  return `${title} — ${tr("briefingLibVorlage")} (${tag}), ${tr("briefingLibStand")} ${template.version_label}`;
 }

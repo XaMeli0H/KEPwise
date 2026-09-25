@@ -9,7 +9,6 @@ import { createPortal } from "react-dom";
 import { clearPlanEntries, removePlanEntries, setPlanEntries } from "@/lib/actions/tourenplanung";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
-import { tFormat } from "@/lib/i18n/messages";
 import { candidatesFor, type Absence, type Board, type PersonCell, type TourCell, type TourRow } from "@/lib/tourenplanung/board";
 import { personSegments, tourSegments } from "@/lib/tourenplanung/segments";
 import { dayNum, dayShort, daysLabel } from "@/lib/tourenplanung/format";
@@ -65,15 +64,15 @@ export function BoardView({
 /* ───────────── общие подписи ───────────── */
 
 function useLabels(locale: string) {
-  const { t } = useI18n();
+  const { t, tf } = useI18n();
   const absence = (a: Absence) => {
     const reason = t(a.reason === "vacation" ? "tpAbsVacation" : a.reason === "unpaid" ? "tpAbsUnpaid" : a.reason === "sick" ? "tpAbsSick" : "tpAbsOther");
-    const until = a.ends_on ? tFormat(locale as never, "tpAbsUntil", { date: dayNum(a.ends_on, locale) }) : t("tpAbsOpen");
+    const until = a.ends_on ? tf("tpAbsUntil", { date: dayNum(a.ends_on, locale) }) : t("tpAbsOpen");
     return `${reason} · ${until}`;
   };
   /** Почему запись мёртвая: уволен — или его нет в локации (переехал в другое депо). */
   const goneLabel = (p: { gone: boolean; moved: boolean }) => t(p.moved ? "tpMoved" : "tpGone");
-  return { t, absence, goneLabel };
+  return { t, tf, absence, goneLabel };
 }
 
 /** Поиск по имени и фамилии: каждое слово запроса — начало любого слова имени или его часть. */
@@ -254,7 +253,7 @@ function PeopleView({ board, today, locale, onPick }: { board: Board; today: str
 function DayView({
   board, earlier, date, locale, hrefDay, onPick,
 }: { board: Board; earlier: TourPlanEntry[]; date: string; locale: string; hrefDay: (d: string) => string; onPick: (t: Target) => void }) {
-  const { t, absence, goneLabel } = useLabels(locale);
+  const { t, tf, absence, goneLabel } = useLabels(locale);
   const idx = board.days.indexOf(date);
   const prev = idx > 0 ? board.days[idx - 1] : null;
   const next = idx >= 0 && idx < board.days.length - 1 ? board.days[idx + 1] : null;
@@ -301,11 +300,11 @@ function DayView({
             {c.kind === "hole" && c.stamm_absent && absence(c.stamm_absent.absence)}
             {c.kind === "hole" && struck && ` · ${
               !struck.gone
-                ? tFormat(locale as never, "tpStandsAbsent", { name: struck.name })
+                ? tf("tpStandsAbsent", { name: struck.name })
                 : struck.moved ? goneLabel(struck) : `${struck.name} · ${goneLabel(struck)}`
             }`}
-            {c.kind === "planned" && c.stamm_absent && tFormat(locale as never, "tpFor", { name: c.stamm_absent.name })}
-            {c.kind === "flex" && (yesterday ? tFormat(locale as never, "tpYesterday", { name: yesterday }) : t("tpFlex"))}
+            {c.kind === "planned" && c.stamm_absent && tf("tpFor", { name: c.stamm_absent.name })}
+            {c.kind === "flex" && (yesterday ? tf("tpYesterday", { name: yesterday }) : t("tpFlex"))}
             {c.kind === "no_owner" && t("tpNoOwner")}
             {c.interns.length > 0 && ` · ${t("tpIntern")}: ${c.interns.map((i) => i.name).join(", ")}`}
           </small>
@@ -352,14 +351,14 @@ function DayView({
       </section>
       {flexOpen.length > 0 && (
         <details className="rounded-2xl bg-card p-3 shadow-sm">
-          <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{tFormat(locale as never, "tpFlexOpenCount", { n: flexOpen.length })}</summary>
+          <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{tf("tpFlexOpenCount", { n: flexOpen.length })}</summary>
           <div className="divide-y divide-border">{flexOpen.map((x) => <Row key={x.row.tour.id} x={x} tone="f" />)}</div>
         </details>
       )}
       {noOwner.length > 0 && (
         <details className="rounded-2xl bg-card p-3 shadow-sm" open>
           <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wide text-warning">
-            {tFormat(locale as never, "tpNoOwnerHint", { n: noOwner.length })}
+            {tf("tpNoOwnerHint", { n: noOwner.length })}
           </summary>
           <div className="divide-y divide-border">{noOwner.map((x) => <Row key={x.row.tour.id} x={x} tone="f" />)}</div>
         </details>
@@ -379,7 +378,7 @@ function DayView({
 function PlanSheet({
   board, target, locale, canEdit, subscriptionReadOnly, moduleLabel, onClose,
 }: { board: Board; target: Target; locale: string; canEdit: boolean; subscriptionReadOnly: boolean; moduleLabel: string; onClose: () => void }) {
-  const { t, absence, goneLabel } = useLabels(locale);
+  const { t, tf, absence, goneLabel } = useLabels(locale);
   const { tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -479,7 +478,7 @@ function PlanSheet({
                 <span className={p.absent || p.gone ? "text-muted-foreground line-through" : ""}>
                   {p.name}
                   <small className="block text-[11px] text-muted-foreground no-underline">
-                    {p.absent ? absence(p.absent) : p.gone ? goneLabel(p) : cell.stamm_absent ? tFormat(locale as never, "tpFor", { name: cell.stamm_absent.name }) : displacedStamm ? tFormat(locale as never, "tpFor", { name: displacedStamm.name }) : t("tpFlex")}
+                    {p.absent ? absence(p.absent) : p.gone ? goneLabel(p) : cell.stamm_absent ? tf("tpFor", { name: cell.stamm_absent.name }) : displacedStamm ? tf("tpFor", { name: displacedStamm.name }) : t("tpFlex")}
                   </small>
                 </span>
                 {canEdit && (
@@ -502,7 +501,7 @@ function PlanSheet({
 
         {!canEdit ? (
           // Подписка закрыла запись — баннер уже в оболочке, про право модуля молчим (оно тут ни при чём).
-          subscriptionReadOnly ? null : <p className="mt-3 text-xs text-muted-foreground">{tFormat(locale as never, "tpReadOnly", { module: moduleLabel })}</p>
+          subscriptionReadOnly ? null : <p className="mt-3 text-xs text-muted-foreground">{tf("tpReadOnly", { module: moduleLabel })}</p>
         ) : (
           <>
             {/* Диапазон. */}
@@ -535,7 +534,7 @@ function PlanSheet({
                       <span className="min-w-0">
                         {c.name}{c.is_flex && <span className="ml-1 text-[10px] text-muted-foreground">flex</span>}
                         <small className="block truncate text-[11px] text-muted-foreground">
-                          {busy.length ? tFormat(locale as never, "tpShares", { tours: busy.join(", ") }) : t("tpFree")}
+                          {busy.length ? tf("tpShares", { tours: busy.join(", ") }) : t("tpFree")}
                           {absentDays.length ? ` · ${t("tpAbsOther")}: ${absentDays.join(", ")}` : ""}
                         </small>
                       </span>
@@ -565,7 +564,7 @@ function PlanSheet({
                     <div key={c.employee_id} className="flex items-center justify-between gap-2 py-2 text-sm">
                       <span>{c.name}<small className="block text-[11px] text-muted-foreground">{t("tpIntern")}</small></span>
                       <button type="button" disabled={pending || !driver} onClick={() => driver && run(() => setPlanEntries({ kind: "intern", tourId: null, employeeId: c.employee_id, withEmployeeId: driver.employee_id, dates }))} className="shrink-0 rounded-full bg-accent px-3 py-1 text-[11px] font-medium text-accent-foreground disabled:opacity-50">
-                        {driver ? tFormat(locale as never, "tpInternWith", { name: short(driver.name) }) : t("tpInternNone")} · {daysText}
+                        {driver ? tf("tpInternWith", { name: short(driver.name) }) : t("tpInternNone")} · {daysText}
                       </button>
                     </div>
                   );
@@ -608,7 +607,7 @@ function PlanSheet({
                 {w && (
                   <div className="flex items-center justify-between gap-2 py-2 text-sm">
                     <span className={w.absent || w.gone ? "text-muted-foreground" : ""}>
-                      {w.moved ? t("tpMoved") : tFormat(locale as never, "tpInternWith", { name: w.name })}
+                      {w.moved ? t("tpMoved") : tf("tpInternWith", { name: w.name })}
                       {(w.absent || (w.gone && !w.moved)) && (
                         <small className="block text-[11px] text-danger">{w.absent ? absence(w.absent) : goneLabel(w)}</small>
                       )}

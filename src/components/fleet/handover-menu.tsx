@@ -9,9 +9,10 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/components/ui/app-icon";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { useI18n } from "@/lib/i18n/context";
 
-export function HandoverMenu({ locale }: { locale: Locale }) {
+export function HandoverMenu() {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -43,7 +44,7 @@ export function HandoverMenu({ locale }: { locale: Locale }) {
         onClick={() => setOpen((v) => !v)}
       >
         <AppIcon name="key" className="inline size-4 -translate-y-px" />{" "}
-        {t(locale, "handoverMenuTitle")}
+        {t("handoverMenuTitle")}
       </Button>
       {open && (
         <div
@@ -51,13 +52,13 @@ export function HandoverMenu({ locale }: { locale: Locale }) {
           className="absolute left-0 right-0 top-full z-20 mt-1 rounded-2xl border border-border bg-card p-1.5 shadow-lg"
         >
           <Link role="menuitem" className={item} href="/fleet/handover?mode=issue">
-            {t(locale, "handoverIssue")}
+            {t("handoverIssue")}
           </Link>
           <Link role="menuitem" className={item} href="/fleet/handover?mode=return">
-            {t(locale, "handoverReturn")}
+            {t("handoverReturn")}
           </Link>
           <Link role="menuitem" className={item} href="/fleet/replace">
-            {t(locale, "replaceVehicleTitle")}
+            {t("replaceVehicleTitle")}
           </Link>
         </div>
       )}

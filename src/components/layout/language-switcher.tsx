@@ -4,7 +4,7 @@
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
-import { LOCALES, LOCALE_LABELS, type Locale } from "@/lib/i18n/messages";
+import { LOCALES, LOCALE_LABELS, type Locale } from "@/lib/i18n/locales";
 import { setLocale } from "@/lib/actions/locale";
 
 export function LanguageSwitcher() {

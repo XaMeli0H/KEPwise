@@ -1,6 +1,6 @@
 "use client";
 
-import { LOCALES, LOCALE_LABELS, type Locale } from "@/lib/i18n/messages";
+import { LOCALES, LOCALE_LABELS, type Locale } from "@/lib/i18n/locales";
 
 // Переключатель языка лендинга: пишет cookie kepwise-locale (тот же, что
 // использует /login и приложение) и перезагружает страницу — сервер отдаст

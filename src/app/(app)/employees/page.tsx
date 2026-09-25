@@ -202,7 +202,7 @@ export default async function EmployeesPage({
       <>
         {shown.map((e, i) => (
           <span key={e.id}>
-            <Link href={`/employees/${e.id}`} className="underline-offset-2 hover:underline">
+            <Link prefetch={false} href={`/employees/${e.id}`} className="underline-offset-2 hover:underline">
               {e.full_name}
             </Link>
             {i < shown.length - 1 ? ", " : ""}
@@ -225,7 +225,7 @@ export default async function EmployeesPage({
       .filter(Boolean)
       .join(" · ");
     return (
-      <Link
+      <Link prefetch={false}
         key={e.id}
         href={`/employees/${e.id}`}
         className={

@@ -48,7 +48,7 @@ export function PolicyRow({
     `${n.toLocaleString(locale, { maximumFractionDigits: 0 })} €`;
 
   return (
-    <Link
+    <Link prefetch={false}
       href={`/insurance/${policy.id}`}
       className="block rounded-2xl bg-card p-3 shadow-sm active:opacity-80"
     >

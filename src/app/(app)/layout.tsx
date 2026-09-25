@@ -11,16 +11,17 @@ import { AnniversaryBanner } from "@/components/personnel/anniversary-banner";
 import { anniversaryPeople, birthdayPeople, todayIso } from "@/lib/personnel/celebrations";
 import { CanEditProvider } from "@/lib/auth/can-edit";
 import { I18nProvider } from "@/lib/i18n/context";
-import { resolveLocale, messagesFor } from "@/lib/i18n/messages";
+import { resolveLocale, messagesFor, t } from "@/lib/i18n/messages";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { AvvGate } from "@/components/legal/avv-gate";
 import { BillingBanner } from "@/components/layout/billing-banner";
 import { SupportRequestBanner } from "@/components/layout/support-request-banner";
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
 import { orgSecretConfigured } from "@/lib/platform/secrets";
-import { Suspense } from "react";
-import { BellLink, ReminderBell } from "@/components/layout/reminder-bell";
+import { ReminderBell } from "@/components/layout/reminder-bell";
 import { ActivityTracker } from "@/components/layout/activity-tracker";
+import { NavProgress } from "@/components/layout/nav-progress";
+import { Suspense } from "react";
 
 export default async function AppLayout({
   children,
@@ -181,9 +182,13 @@ export default async function AppLayout({
         bell={
           // Ожидающий запрос доступа — это уведомление: +1 к бейджу, чтобы
           // владелец не пропустил его (баннер ниже — на каждой странице).
-          <Suspense fallback={<BellLink locale={locale} />}>
-            <ReminderBell session={session} locale={locale} extra={supportRequest ? 1 : 0} />
-          </Suspense>
+          // Цифру значок спрашивает сам и не чаще раза в минуту (reminder-bell.tsx):
+          // здесь движок напоминаний считался при каждом сохранении.
+          <ReminderBell
+            label={t(locale, "notifications")}
+            cacheKey={`${session.userId}:${session.organization?.id ?? "none"}`}
+            extra={supportRequest ? 1 : 0}
+          />
         }
       >
         {/* Первой строкой и только один раз: заметка о новом важнее праздников,
@@ -207,6 +212,10 @@ export default async function AppLayout({
       {!(session.isPlatformAdmin && !session.organization) && <InstallPrompt />}
       {/* Статистика активности (130): платформенные аккаунты и режим поддержки не считаем. */}
       <ActivityTracker enabled={!session.isPlatformAdmin && Boolean(session.organization)} />
+      {/* useSearchParams требует границу Suspense; полоска не влияет на первый байт. */}
+      <Suspense fallback={null}>
+        <NavProgress />
+      </Suspense>
       {assistantOn && <AssistantWidget userKey={session.userId.slice(0, 8)} />}
       </CanEditProvider>
     </I18nProvider>

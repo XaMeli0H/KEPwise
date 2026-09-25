@@ -1,22 +1,19 @@
+"use client";
+
 // Акт, которым машину выдали, — свёрнутым блоком в мастере возврата.
 //
 // Свёрнут намеренно: в девяти случаях из десяти принимающему хватает строки
 // «выдали тогда-то на таком-то пробеге», а разворачивают его, когда спор.
 import Link from "next/link";
-import { t, type Locale } from "@/lib/i18n/messages";
+import { useI18n } from "@/lib/i18n/context";
 import type { IssueActSummary } from "@/lib/fleet/last-handover";
 
-export function IssueActBlock({
-  act,
-  locale,
-}: {
-  act: IssueActSummary | null;
-  locale: Locale;
-}) {
+export function IssueActBlock({ act }: { act: IssueActSummary | null }) {
+  const { t, locale } = useI18n();
   if (!act) {
     return (
       <p className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
-        {t(locale, "handoverIssueActNone")}
+        {t("handoverIssueActNone")}
       </p>
     );
   }
@@ -24,9 +21,9 @@ export function IssueActBlock({
   return (
     <details className="rounded-2xl border border-border">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-4 text-sm">
-        <span className="font-semibold">{t(locale, "handoverIssueAct")}</span>
+        <span className="font-semibold">{t("handoverIssueAct")}</span>
         <span className="text-muted-foreground">
-          {act.issuedOn} · {act.odometerKm.toLocaleString(locale)} км
+          {act.issuedOn} · {act.odometerKm.toLocaleString(locale)} {t("km")}
         </span>
       </summary>
       <div className="space-y-2 border-t border-border p-4 text-sm">
@@ -42,7 +39,7 @@ export function IssueActBlock({
           rel="noopener"
           className="inline-block text-xs font-medium text-accent"
         >
-          {t(locale, "handoverOpenAct")}
+          {t("handoverOpenAct")}
         </Link>
       </div>
     </details>

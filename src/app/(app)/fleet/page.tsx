@@ -227,7 +227,7 @@ export default async function FleetPage({
               <Button className="h-full w-full px-3">＋ {t(locale, "addVehicle")}</Button>
             </Link>
           )}
-          {canEdit && <HandoverMenu locale={locale} />}
+          {canEdit && <HandoverMenu />}
         </div>
       )}
 
@@ -307,7 +307,7 @@ export default async function FleetPage({
           <div className="mt-2 space-y-2">
             {archived.map((a) => (
               <div key={a.id} className="flex items-center justify-between gap-2 rounded-2xl bg-card p-3 opacity-70 shadow-sm">
-                <Link href={`/fleet/${a.id}`} className="min-w-0">
+                <Link prefetch={false} href={`/fleet/${a.id}`} className="min-w-0">
                   <p className="truncate text-sm font-extrabold tracking-wide">{a.plate_number}</p>
                   <p className="truncate text-xs text-muted-foreground">
                     {[a.make, a.model].filter(Boolean).join(" ")} · № {a.fleet_number}

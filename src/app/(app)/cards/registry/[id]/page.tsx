@@ -101,7 +101,7 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
           <ul className="divide-y divide-border">
             {refuels.map((r) => (
               <li key={r.id}>
-                <Link
+                <Link prefetch={false}
                   href={`/fuel/transactions/${r.id}`}
                   className={`flex items-start justify-between gap-3 py-2 ${r.voided_at ? "opacity-60" : ""}`}
                 >

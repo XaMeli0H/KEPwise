@@ -83,7 +83,6 @@ export default async function HandoverPage({
         <HandoverWizard
           mode={mode}
           orgId={orgId}
-          locale={locale}
           performerName={session.profile?.full_name || ""}
           totalEmployees={(employees ?? []).length}
           employees={listedEmployees.map((e) => ({

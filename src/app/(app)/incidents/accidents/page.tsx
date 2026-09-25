@@ -182,7 +182,7 @@ export default async function AccidentsPage({
         .join(" ")
         .toLowerCase(),
       node: (
-        <Link
+        <Link prefetch={false}
           href={`/incidents/accidents/${r.id}`}
           className={`flex items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm ${
             r.voided_at ? "opacity-60" : ""

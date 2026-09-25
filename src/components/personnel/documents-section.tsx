@@ -213,7 +213,6 @@ export function DocumentsSection({
                     className="space-y-2"
                   >
                     <LicenceDocFields
-                      locale={locale}
                       defaultType={doc.doc_type}
                       categories={licenceCategories}
                       country={licenceCountry}
@@ -257,7 +256,6 @@ export function DocumentsSection({
           </p>
         )}
         <LicenceDocFields
-          locale={locale}
           defaultType={defaultType}
           categories={licenceCategories}
           country={licenceCountry}

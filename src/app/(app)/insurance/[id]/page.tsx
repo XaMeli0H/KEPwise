@@ -191,7 +191,6 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
           </summary>
           <div className="px-1 pb-1">
             <PolicyForm
-              locale={locale}
               vehicles={(fleet ?? []).map((v) => ({
                 id: v.id,
                 label: `${v.fleet_number} · ${v.plate_number}`,

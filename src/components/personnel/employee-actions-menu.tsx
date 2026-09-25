@@ -41,24 +41,24 @@ export function EmployeeActionsMenu({
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden="true" />
           <div role="menu" className="absolute right-0 z-50 mt-1 w-56 rounded-xl border border-border bg-card p-1 shadow-lg">
-            <Link href={`${base}?edit=1`} className={item} onClick={() => setOpen(false)}>
+            <Link prefetch={false} href={`${base}?edit=1`} className={item} onClick={() => setOpen(false)}>
               <AppIcon name="pencil" className="size-4.5 shrink-0" /> {t("editEmployee")}
             </Link>
-            <Link href={`${base}?add=doc`} className={item} onClick={() => setOpen(false)}>
+            <Link prefetch={false} href={`${base}?add=doc`} className={item} onClick={() => setOpen(false)}>
               <AppIcon name="file" className="size-4.5 shrink-0" /> {t("addDocument")}
             </Link>
             {canAddSickLeave && (
-              <Link href={`${base}?add=sick`} className={item} onClick={() => setOpen(false)}>
+              <Link prefetch={false} href={`${base}?add=sick`} className={item} onClick={() => setOpen(false)}>
                 <AppIcon name="thermometer" className="size-4.5 shrink-0" /> {t("addSickLeave")}
               </Link>
             )}
             {canAddLeave && (
-              <Link href={`/scheduling?add=1&emp=${employeeId}&back=${encodeURIComponent(base)}`} className={item} onClick={() => setOpen(false)}>
+              <Link prefetch={false} href={`/scheduling?add=1&emp=${employeeId}&back=${encodeURIComponent(base)}`} className={item} onClick={() => setOpen(false)}>
                 <AppIcon name="calendar" className="size-4.5 shrink-0" /> {t("addLeave")}
               </Link>
             )}
             {canMove && (
-              <Link href={`${base}?move=1`} className={`${item} border-t border-border`} onClick={() => setOpen(false)}>
+              <Link prefetch={false} href={`${base}?move=1`} className={`${item} border-t border-border`} onClick={() => setOpen(false)}>
                 <AppIcon name="grid" className="size-4.5 shrink-0" /> {t("locMoveTo")}
               </Link>
             )}

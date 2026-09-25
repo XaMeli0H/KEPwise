@@ -48,7 +48,7 @@ export function RepairsList({ repairs, canEdit = true }: { repairs: RepairListIt
         <div className="space-y-2">
           {shown.map((r) => (
             <div key={r.id} className="flex items-stretch gap-2">
-              <Link href={`/maintenance/${r.id}`} className="block min-w-0 flex-1 rounded-2xl bg-card p-4 shadow-sm">
+              <Link prefetch={false} href={`/maintenance/${r.id}`} className="block min-w-0 flex-1 rounded-2xl bg-card p-4 shadow-sm">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-base font-extrabold tracking-wide">

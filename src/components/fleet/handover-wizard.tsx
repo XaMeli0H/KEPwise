@@ -14,7 +14,6 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
-import type { Locale } from "@/lib/i18n/messages";
 import { handOverVehicle, getVehicleReplaceInfo } from "@/lib/actions/vehicle-handover-actions";
 import { uploadDamagePhoto } from "@/lib/fleet/photo-upload";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
@@ -65,7 +64,6 @@ export function HandoverWizard({
   vehicles,
   performerName,
   issueActs = {},
-  locale,
 }: {
   mode: HandoverMode;
   orgId: string;
@@ -75,7 +73,6 @@ export function HandoverWizard({
   vehicles: HandoverVehicleOption[];
   /** Акты выдачи по водителю — только для возврата. */
   issueActs?: Record<string, IssueActSummary>;
-  locale: Locale;
   /** Имя того, кто сейчас работает: подставляем в подпись от фирмы. */
   performerName: string;
 }) {
@@ -274,7 +271,7 @@ export function HandoverWizard({
                 {vehicle.make} {vehicle.model}
               </p>
             </div>
-            <IssueActBlock act={issueActs[employeeId] ?? null} locale={locale} />
+            <IssueActBlock act={issueActs[employeeId] ?? null} />
           </>
         )
       )}

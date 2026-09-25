@@ -47,33 +47,33 @@ export function VehicleActionsMenu({
             className="absolute right-0 z-50 mt-1 w-56 rounded-xl border border-border bg-card p-1 shadow-lg"
           >
             {canEditFleet && (
-              <Link href={`${base}?add=task`} className={item} onClick={() => setOpen(false)}>
+              <Link prefetch={false} href={`${base}?add=task`} className={item} onClick={() => setOpen(false)}>
                 <AppIcon name="plus" className="size-4.5 shrink-0" /> {t("addTask")}
               </Link>
             )}
             {canEditDocs && (
-              <Link href={`${base}?add=doc`} className={item} onClick={() => setOpen(false)}>
+              <Link prefetch={false} href={`${base}?add=doc`} className={item} onClick={() => setOpen(false)}>
                 <AppIcon name="file" className="size-4.5 shrink-0" /> {t("addDocument")}
               </Link>
             )}
-            <Link href={`/inspection/${vehicleId}`} className={item} onClick={() => setOpen(false)}>
+            <Link prefetch={false} href={`/inspection/${vehicleId}`} className={item} onClick={() => setOpen(false)}>
               <AppIcon name="inspection" className="size-4.5 shrink-0" /> {t("inspectionRecord")}
             </Link>
-            <Link href={`${base}/history`} className={item} onClick={() => setOpen(false)}>
+            <Link prefetch={false} href={`${base}/history`} className={item} onClick={() => setOpen(false)}>
               <AppIcon name="clock" className="size-4.5 shrink-0" /> {t("vehicleHistory")}
             </Link>
             {canEditFleet && (
-              <Link href={`${base}?edit=1`} className={item} onClick={() => setOpen(false)}>
+              <Link prefetch={false} href={`${base}?edit=1`} className={item} onClick={() => setOpen(false)}>
                 <AppIcon name="pencil" className="size-4.5 shrink-0" /> {t("editVehicle")}
               </Link>
             )}
             {canEditFleet && (
-              <Link href={`${base}?status=1`} className={item} onClick={() => setOpen(false)}>
+              <Link prefetch={false} href={`${base}?status=1`} className={item} onClick={() => setOpen(false)}>
                 <AppIcon name="target" className="size-4.5 shrink-0" /> {t("changeStatus")}
               </Link>
             )}
             {canMove && (
-              <Link href={`${base}?move=1`} className={`${item} border-t border-border`} onClick={() => setOpen(false)}>
+              <Link prefetch={false} href={`${base}?move=1`} className={`${item} border-t border-border`} onClick={() => setOpen(false)}>
                 <AppIcon name="grid" className="size-4.5 shrink-0" /> {t("locMoveTo")}
               </Link>
             )}

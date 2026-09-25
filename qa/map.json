@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-22T21:05:23.168Z",
+  "generatedAt": "2026-09-25T07:56:47.297Z",
   "routes": [
     {
       "route": "/cards",
@@ -2157,6 +2157,7 @@
         "fuel_statements",
         "fuel_transactions",
         "fuel_invoices",
+        "fuel_invoice_parts",
         "imports"
       ],
       "ops": [
@@ -2324,6 +2325,27 @@
       "tables": [],
       "ops": [],
       "guard": null,
+      "helper": false
+    },
+    {
+      "name": "moveImpactPreview",
+      "file": "depots.ts",
+      "tables": [
+        "vehicles",
+        "employees",
+        "fuel_cards",
+        "tours"
+      ],
+      "ops": [],
+      "guard": "requireCompanyAdmin",
+      "helper": false
+    },
+    {
+      "name": "moveManyToLocation",
+      "file": "depots.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:moveTo",
       "helper": false
     },
     {
@@ -3547,6 +3569,14 @@
       "helper": false
     },
     {
+      "name": "switchCompany",
+      "file": "depots.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "switchDepot",
       "file": "depots.ts",
       "tables": [],
@@ -4016,6 +4046,11 @@
     {
       "name": "fuel_entries",
       "migration": "20260618130000_015_fuel.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_invoice_parts",
+      "migration": "20260923160000_176_two_invoices_per_period.sql",
       "rls": true
     },
     {
@@ -5054,6 +5089,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/i18n/locales.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/i18n/messages.ts",
       "tested": true
     },
@@ -5131,6 +5170,10 @@
     },
     {
       "file": "src/lib/import/template-schema.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/import/value-words.ts",
       "tested": true
     },
     {
@@ -5223,6 +5266,14 @@
     },
     {
       "file": "src/lib/landing/shots-version.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/locations/bulk.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/locations/move-history.ts",
       "tested": false
     },
     {
@@ -5927,6 +5978,7 @@
       "src/lib/hooks/use-keyboard-inset.ts",
       "src/lib/i18n/datetime.ts",
       "src/lib/i18n/deepl.ts",
+      "src/lib/i18n/locales.ts",
       "src/lib/import/ai.ts",
       "src/lib/import/archive-writer.ts",
       "src/lib/import/export-rows.ts",
@@ -5941,6 +5993,8 @@
       "src/lib/inspection/query.ts",
       "src/lib/landing/copy.ts",
       "src/lib/landing/shots-version.ts",
+      "src/lib/locations/bulk.ts",
+      "src/lib/locations/move-history.ts",
       "src/lib/maintenance/labels.ts",
       "src/lib/maintenance/query.ts",
       "src/lib/maintenance/service-counter-server.ts",
@@ -6030,6 +6084,7 @@
       "audit_log",
       "coupons",
       "feedback_messages",
+      "fuel_invoice_parts",
       "fuel_statements",
       "fuel_stations",
       "fuel_transactions",

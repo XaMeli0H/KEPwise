@@ -133,7 +133,7 @@ export default async function FuelPage() {
           <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">{t(locale, "noVehicles")}</p>
         )}
         {vehicles.map((v) => (
-          <Link
+          <Link prefetch={false}
             key={v.vehicleId}
             href={`/fuel/${v.vehicleId}`}
             className="flex items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm transition duration-100 active:scale-[0.99]"

@@ -166,7 +166,7 @@ export function StockQuickSheet({
           </button>
         </form>
 
-        <Link
+        <Link prefetch="auto"
           href={`/workshop/stock/${item.id}`}
           className="mt-3 block py-2 text-center text-sm font-medium text-accent"
         >

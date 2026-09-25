@@ -28,10 +28,10 @@ export function RepairActionsMenu({ repairId }: { repairId: string }) {
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden="true" />
           <div role="menu" className="absolute right-0 z-50 mt-1 w-56 rounded-xl border border-border bg-card p-1 shadow-lg">
-            <Link href={`${base}/edit`} className={item} onClick={() => setOpen(false)}>
+            <Link prefetch={false} href={`${base}/edit`} className={item} onClick={() => setOpen(false)}>
               <AppIcon name="pencil" className="size-4.5 shrink-0" /> {t("edit")}
             </Link>
-            <Link href={`${base}?delete=1`} className={`${item} text-red-600`} onClick={() => setOpen(false)}>
+            <Link prefetch={false} href={`${base}?delete=1`} className={`${item} text-red-600`} onClick={() => setOpen(false)}>
               <AppIcon name="trash" className="size-4.5 shrink-0" /> {t("deleteRepair")}
             </Link>
           </div>

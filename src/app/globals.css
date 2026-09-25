@@ -291,9 +291,22 @@ html[data-inapp-browser] [data-landing-header] {
 }
 @keyframes shimmer-sweep { to { transform: translateX(100%); } }
 
+/* Полоска перехода (nav-progress.tsx): быстро до трети, дальше всё медленнее —
+   честное «грузится», которое не упирается в край раньше времени. */
+.nav-progress {
+  transform-origin: left;
+  animation: nav-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards;
+}
+@keyframes nav-progress {
+  0% { transform: scaleX(0.05); }
+  15% { transform: scaleX(0.35); }
+  100% { transform: scaleX(0.92); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .page-in, .stagger > * { animation-duration: 0.01s; animation-delay: 0s !important; }
   .shimmer::after { animation: none; }
+  .nav-progress { animation: none; transform: scaleX(0.6); }
 }
 
 /* ── Логотип KEPwise (kepwise-logo/NEW, 13.09) ─────────────────────────────

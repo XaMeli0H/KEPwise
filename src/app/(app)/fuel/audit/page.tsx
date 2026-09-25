@@ -302,7 +302,7 @@ export default async function FuelAuditPage({
                     const v = labels.vehicles.get(e.id);
                     return (
                       <li key={e.id} className="flex items-center justify-between gap-2 py-1.5">
-                        <Link href={`/fleet/${e.id}`} className="min-w-0 truncate text-sm font-medium text-accent underline">
+                        <Link prefetch={false} href={`/fleet/${e.id}`} className="min-w-0 truncate text-sm font-medium text-accent underline">
                           {v ? `${v.plate_number} · № ${v.fleet_number}` : t(locale, "vehicle")}
                         </Link>
                         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">

@@ -1,56 +1,16 @@
 import { interpolate } from "./interpolate";
 
-export type Locale = "de" | "ru" | "ro" | "en" | "tr" | "pl";
-
-export const LOCALES: Locale[] = ["de", "ru", "ro", "en", "tr", "pl"];
-
-export const LOCALE_LABELS: Record<Locale, string> = {
-  de: "Deutsch",
-  ru: "Русский",
-  ro: "Română",
-  en: "English",
-  tr: "Türkçe",
-  pl: "Polski",
-};
-
-export function resolveLocale(value: string | null | undefined): Locale {
-  return (LOCALES as string[]).includes(value ?? "") ? (value as Locale) : "de";
-}
-
-/** First supported locale from an Accept-Language header (e.g. "ru-RU,ru;q=0.9,en"). */
-export function localeFromAcceptLanguage(
-  header: string | null | undefined,
-): Locale | null {
-  if (!header) return null;
-  for (const part of header.split(",")) {
-    const base = part.split(";")[0].trim().toLowerCase().split("-")[0];
-    if ((LOCALES as string[]).includes(base)) return base as Locale;
-  }
-  return null;
-}
-
-/**
- * Effective UI locale. Priority: explicit choice (cookie) → an explicitly chosen
- * non-default profile locale → browser language → German. This makes a fresh
- * visitor get their browser language, while a saved manual choice always wins.
- */
-export function resolveRequestLocale(opts: {
-  cookieLocale?: string | null;
-  profileLocale?: string | null;
-  acceptLanguage?: string | null;
-}): Locale {
-  const { cookieLocale, profileLocale, acceptLanguage } = opts;
-  if (cookieLocale && (LOCALES as string[]).includes(cookieLocale)) {
-    return cookieLocale as Locale;
-  }
-  if (profileLocale && profileLocale !== "de" && (LOCALES as string[]).includes(profileLocale)) {
-    return profileLocale as Locale;
-  }
-  return localeFromAcceptLanguage(acceptLanguage) ?? "de";
-}
+export type { Locale } from "./locales";
+export { LOCALES, LOCALE_LABELS, resolveLocale, localeFromAcceptLanguage, resolveRequestLocale } from "./locales";
+import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    whatsNew3: "Die Zahl an der Glocke aktualisiert sich innerhalb einer Minute – sofort, sobald du „Benachrichtigungen“ öffnest.",
+    errorBoundaryCode: "Fehlercode",
+    errorBoundaryRetry: "Noch einmal versuchen",
+    errorBoundaryHint: "Die Seite konnte nicht geladen werden. Versuch es noch einmal – meistens hilft das.",
+    errorBoundaryTitle: "Hier ist etwas schiefgelaufen",
     loadVercelCredit: "Rechenzeit der Funktionen läuft aus dem monatlichen Guthaben von 20 $, danach nach Verbrauch — darum steht sie hier nicht als Grenze.",
     loadLimitCdnRequests: "CDN-Anfragen (Monat)",
     fuelInvoiceAddsToExisting: "Für diesen Zeitraum liegt schon die Rechnung {no}. Diese hier wird ADDIERT — die Beträge zählen zusammen, die vorherige bleibt stehen. Bitte bestätigen.",
@@ -1957,8 +1917,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     hoBlockEmployeeHasVehicle: "Der Fahrer hat bereits ein Fahrzeug — nutze «Fahrzeug wechseln»",
     hoBlockEmployeeArchived: "Mitarbeiter ist archiviert",
     hoBlockVehicleArchived: "Fahrzeug ist archiviert",
-    whatsNew1: "Mitarbeiter haben jetzt eine E-Mail. Das Feld steht neben dem Telefon, und in der Karte kopierst du die Adresse mit einem Tipp. Sie läuft durch Importvorlage und Export. Beim Zugang wird die Adresse automatisch eingesetzt — ändern kannst du sie, die Einladung geht an die im Feld. Es ist die Kontakt-E-Mail, nicht die Login-E-Mail: die bleibt beim Konto und gilt für alle Firmen.",
-    whatsNew2: "Zugang zur zweiten Firma gibt jetzt jeder Admin. Bisher konnte jemanden, der schon in einer anderen Firma arbeitet, nur hinzufügen, wer in beiden Admin ist — auf dem Hof kam die Absage «Dieses Konto gehört einer anderen Firma». Der Login bleibt derselbe, die Firma wechselt man oben. Das fremde Konto wird dadurch nicht euer: zweiten Faktor zurücksetzen, Login-E-Mail ändern oder das Konto löschen geht nicht.",
+    whatsNew1: "KEPwise ist schneller, gerade wenn viele gleichzeitig arbeiten: Speichern bremst die anderen nicht mehr aus, und „Fuhrpark“, „Urlaub“ und Tourenplanung öffnen sich auf dem Handy spürbar schneller.",
+    whatsNew2: "Bricht die Verbindung ab oder antwortet der Server nicht, erscheint statt eines leeren Bildschirms oder der Anmeldeseite „Noch einmal versuchen“ – neu anmelden musst du dich nicht. Ein dünner blauer Balken oben zeigt, dass die Seite nach dem Tippen lädt.",
     whatsNewTitle: "Was ist neu",
     sickLeave: "Krank",
     absenceDays: "{days} Tg.",
@@ -3234,6 +3194,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    whatsNew3: "Цифра на колокольчике обновляется в течение минуты, а сразу — когда открываешь «Уведомления».",
+    errorBoundaryCode: "Код ошибки",
+    errorBoundaryRetry: "Повторить",
+    errorBoundaryHint: "Страница не загрузилась. Попробуй ещё раз — обычно это помогает.",
+    errorBoundaryTitle: "Здесь что-то пошло не так",
     loadVercelCredit: "Счёт функций идёт из ежемесячного кредита 20 $, дальше по факту расхода — поэтому здесь его нет как предела.",
     loadLimitCdnRequests: "Запросов к CDN (месяц)",
     fuelInvoiceAddsToExisting: "За этот период уже есть счёт {no}. Этот ДОБАВИТСЯ к нему — суммы сложатся, прежний счёт останется. Подтверди.",
@@ -5140,8 +5105,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     hoBlockEmployeeHasVehicle: "У водителя уже есть машина — нужна «Замена авто»",
     hoBlockEmployeeArchived: "Сотрудник в архиве",
     hoBlockVehicleArchived: "Машина в архиве",
-    whatsNew1: "У сотрудника появилась почта. Поле рядом с телефоном, а в карточке адрес копируется одним нажатием. Идёт через шаблон импорта и выгрузку. При выдаче доступа адрес подставляется сам — заменить можно, приглашение уйдёт на тот, что в поле. Это контактная почта, а не почта входа: та остаётся у аккаунта и одна на все фирмы.",
-    whatsNew2: "Доступ во вторую фирму теперь выдаёт любой админ. Раньше человека, который уже работает в другой фирме, мог добавить только тот, кто админ в обеих — на площадке это был отказ «этот аккаунт принадлежит другой компании». Вход у человека остаётся прежний, фирмы он переключает в шапке. Чужой аккаунт при этом вашим не становится: сбросить ему второй фактор, сменить почту входа или удалить его нельзя.",
+    whatsNew1: "Программа стала быстрее, особенно когда работают многие сразу: сохранение больше не тормозит остальных, а «Автопарк», «Отпуска» и Tourenplanung на телефоне открываются заметно быстрее.",
+    whatsNew2: "Если пропала связь или сервер не ответил, вместо белого экрана или выхода на страницу входа появится «Повторить» — входить заново не нужно. Тонкая синяя полоска вверху показывает, что страница грузится после нажатия.",
     whatsNewTitle: "Что нового",
     sickLeave: "Больничный",
     absenceDays: "{days} дн.",
@@ -6417,6 +6382,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    whatsNew3: "Numărul de la clopoțel se actualizează în cel mult un minut – imediat, când deschizi „Notificări”.",
+    errorBoundaryCode: "Cod eroare",
+    errorBoundaryRetry: "Încearcă din nou",
+    errorBoundaryHint: "Pagina nu s-a încărcat. Încearcă din nou – de obicei ajută.",
+    errorBoundaryTitle: "Ceva nu a mers bine aici",
     loadVercelCredit: "Timpul de calcul al funcțiilor se ia din creditul lunar de 20 $, apoi după consum — de aceea nu apare aici ca limită.",
     loadLimitCdnRequests: "Cereri CDN (lună)",
     fuelInvoiceAddsToExisting: "Pentru perioada asta există deja factura {no}. Aceasta se ADAUGĂ — sumele se însumează, cea anterioară rămâne. Confirmă.",
@@ -8323,8 +8293,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     hoBlockEmployeeHasVehicle: "Șoferul are deja un vehicul — folosește «Schimbă vehiculul»",
     hoBlockEmployeeArchived: "Angajatul este arhivat",
     hoBlockVehicleArchived: "Vehiculul este arhivat",
-    whatsNew1: "Angajatul are acum e-mail. Câmpul stă lângă telefon, iar în fișă adresa se copiază cu o apăsare. Trece prin șablonul de import și prin export. La acordarea accesului adresa se completează singură — o poți schimba, invitația pleacă spre cea din câmp. Este e-mailul de contact, nu cel de conectare: acela rămâne la cont și e unul pentru toate firmele.",
-    whatsNew2: "Accesul la a doua firmă îl dă acum orice administrator. Înainte, pe cineva care lucrează deja în altă firmă îl putea adăuga doar cine e administrator în ambele — în teren apărea refuzul «acest cont aparține altei firme». Datele de conectare rămân aceleași, firma se schimbă sus. Contul altcuiva nu devine al vostru: nu îi puteți reseta al doilea factor, nu îi schimbați e-mailul de conectare și nu îl ștergeți.",
+    whatsNew1: "Programul e mai rapid, mai ales când lucrează mulți deodată: salvarea nu-i mai încetinește pe ceilalți, iar „Flotă”, „Concedii” și Tourenplanung se deschid vizibil mai repede pe telefon.",
+    whatsNew2: "Dacă se pierde conexiunea sau serverul nu răspunde, în loc de un ecran gol sau de pagina de autentificare apare „Încearcă din nou” – nu trebuie să te autentifici iar. O bară subțire albastră sus arată că pagina se încarcă după atingere.",
     whatsNewTitle: "Ce e nou",
     sickLeave: "Concediu medical",
     absenceDays: "{days} zile",
@@ -9600,6 +9570,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    whatsNew3: "The number on the bell updates within a minute — right away when you open “Notifications”.",
+    errorBoundaryCode: "Error code",
+    errorBoundaryRetry: "Try again",
+    errorBoundaryHint: "The page didn't load. Try again — that usually helps.",
+    errorBoundaryTitle: "Something went wrong here",
     loadVercelCredit: "Function compute runs off the 20 $ monthly credit, then on demand — that is why it is not a ceiling here.",
     loadLimitCdnRequests: "CDN requests (month)",
     fuelInvoiceAddsToExisting: "There is already invoice {no} for this period. This one is ADDED — the amounts are summed and the earlier invoice stays. Please confirm.",
@@ -11506,8 +11481,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     hoBlockEmployeeHasVehicle: "The driver already has a vehicle — use «Replace vehicle»",
     hoBlockEmployeeArchived: "Employee is archived",
     hoBlockVehicleArchived: "Vehicle is archived",
-    whatsNew1: "Employees now have an email. The field sits next to the phone, and in the card the address copies with one tap. It goes through the import template and the export. When you grant access the address is filled in for you — you can change it, the invitation goes to whatever is in the field. This is the contact email, not the login email: that one belongs to the account and is the same for all companies.",
-    whatsNew2: "Access to a second company can now be granted by any admin. Before, someone who already works in another company could only be added by an admin of both — on site that showed up as «this account belongs to another company». The person keeps the same login and switches companies at the top. Their account does not become yours: you cannot reset their second factor, change their login email or delete the account.",
+    whatsNew1: "The app is faster, especially when many people work at once: saving no longer slows everyone else down, and “Fleet”, “Leave” and Tourenplanung open noticeably faster on the phone.",
+    whatsNew2: "If the connection drops or the server doesn't answer, you get “Try again” instead of a blank screen or the sign-in page — no need to log in again. A thin blue bar at the top shows the page is loading after you tap.",
     whatsNewTitle: "What's new",
     sickLeave: "Sick leave",
     absenceDays: "{days} d.",
@@ -12783,6 +12758,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    whatsNew3: "Zildeki sayı bir dakika içinde güncellenir – „Bildirimler“ sayfasını açınca hemen.",
+    errorBoundaryCode: "Hata kodu",
+    errorBoundaryRetry: "Tekrar dene",
+    errorBoundaryHint: "Sayfa yüklenemedi. Tekrar dene – genellikle işe yarar.",
+    errorBoundaryTitle: "Burada bir şeyler ters gitti",
     loadVercelCredit: "Fonksiyonların işlem süresi aylık 20 $ krediden düşer, sonrası kullanım kadar — bu yüzden burada sınır olarak yok.",
     loadLimitCdnRequests: "CDN istekleri (ay)",
     fuelInvoiceAddsToExisting: "Bu dönem için zaten {no} faturası var. Bu fatura EKLENİR — tutarlar toplanır, önceki kalır. Onayla.",
@@ -14689,8 +14669,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     hoBlockEmployeeHasVehicle: "Sürücünün zaten aracı var — «Araç değiştir» kullan",
     hoBlockEmployeeArchived: "Çalışan arşivde",
     hoBlockVehicleArchived: "Araç arşivde",
-    whatsNew1: "Çalışanlar için artık e-posta var. Alan telefonun yanında; kartta adres tek dokunuşla kopyalanır. İçe aktarma şablonundan ve dışa aktarmadan geçer. Erişim verirken adres kendiliğinden yazılır — değiştirebilirsin, davet alandaki adrese gider. Bu iletişim e-postası, giriş e-postası değil: o hesaba ait ve tüm firmalar için aynı.",
-    whatsNew2: "İkinci firmaya erişimi artık her yönetici verebilir. Önceden, başka bir firmada çalışan birini yalnızca iki firmanın da yöneticisi ekleyebiliyordu — sahada «bu hesap başka bir firmaya ait» reddi geliyordu. Kişinin girişi aynı kalır, firmayı üstten değiştirir. Başkasının hesabı sizin olmaz: ikinci faktörünü sıfırlayamaz, giriş e-postasını değiştiremez, hesabı silemezsiniz.",
+    whatsNew1: "Program hızlandı, özellikle birçok kişi aynı anda çalışırken: kaydetmek artık diğerlerini yavaşlatmıyor, „Filo“, „İzinler“ ve Tourenplanung telefonda belirgin şekilde daha hızlı açılıyor.",
+    whatsNew2: "Bağlantı koparsa ya da sunucu yanıt vermezse, boş ekran veya giriş sayfası yerine „Tekrar dene“ çıkıyor – yeniden giriş yapman gerekmiyor. Üstteki ince mavi çubuk, dokunduktan sonra sayfanın yüklendiğini gösteriyor.",
     whatsNewTitle: "Neler yeni",
     sickLeave: "İstirahat raporu",
     absenceDays: "{days} gün",
@@ -15966,6 +15946,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    whatsNew3: "Liczba przy dzwonku odświeża się w ciągu minuty – od razu, gdy otworzysz „Powiadomienia”.",
+    errorBoundaryCode: "Kod błędu",
+    errorBoundaryRetry: "Spróbuj ponownie",
+    errorBoundaryHint: "Strona się nie załadowała. Spróbuj ponownie – zwykle to pomaga.",
+    errorBoundaryTitle: "Coś tu poszło nie tak",
     loadVercelCredit: "Czas obliczeń funkcji idzie z miesięcznego kredytu 20 $, dalej według zużycia — dlatego nie ma go tu jako limitu.",
     loadLimitCdnRequests: "Żądania CDN (miesiąc)",
     fuelInvoiceAddsToExisting: "Za ten okres jest już faktura {no}. Ta zostanie DODANA — kwoty się zsumują, poprzednia zostaje. Potwierdź.",
@@ -17872,8 +17857,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     hoBlockEmployeeHasVehicle: "Kierowca ma już pojazd — użyj «Wymiana pojazdu»",
     hoBlockEmployeeArchived: "Pracownik jest w archiwum",
     hoBlockVehicleArchived: "Pojazd jest w archiwum",
-    whatsNew1: "Pracownik ma teraz e-mail. Pole stoi obok telefonu, a w karcie adres kopiuje się jednym dotknięciem. Przechodzi przez szablon importu i eksport. Przy nadawaniu dostępu adres wpisuje się sam — możesz go zmienić, zaproszenie pójdzie na ten z pola. To e-mail kontaktowy, nie e-mail do logowania: ten zostaje przy koncie i jest jeden dla wszystkich firm.",
-    whatsNew2: "Dostęp do drugiej firmy nadaje teraz każdy administrator. Wcześniej osobę, która pracuje już w innej firmie, mógł dodać tylko administrator obu — na miejscu pojawiała się odmowa «to konto należy do innej firmy». Logowanie zostaje to samo, firmę przełącza się u góry. Cudze konto nie staje się wasze: nie zresetujecie drugiego składnika, nie zmienicie e-maila do logowania ani nie usuniecie konta.",
+    whatsNew1: "Program działa szybciej, zwłaszcza gdy pracuje wiele osób naraz: zapisywanie nie spowalnia już innych, a „Flota”, „Urlopy” i Tourenplanung otwierają się na telefonie wyraźnie szybciej.",
+    whatsNew2: "Gdy zerwie się połączenie albo serwer nie odpowie, zamiast pustego ekranu lub strony logowania pojawi się „Spróbuj ponownie” – nie musisz logować się od nowa. Cienki niebieski pasek u góry pokazuje, że strona ładuje się po dotknięciu.",
     whatsNewTitle: "Co nowego",
     sickLeave: "Zwolnienie lekarskie",
     absenceDays: "{days} dni",

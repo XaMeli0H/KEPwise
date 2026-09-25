@@ -72,7 +72,6 @@ export default async function InsurancePage({
         title={t(locale, "insAddPolicy")}
       >
         <PolicyForm
-          locale={locale}
           vehicles={(vehicles ?? []).map((v) => ({
             id: v.id,
             label: `${v.fleet_number} · ${v.plate_number}`,

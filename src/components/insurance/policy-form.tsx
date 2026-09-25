@@ -14,7 +14,6 @@ import { createInsurancePolicy, updateInsurancePolicy } from "@/lib/actions/insu
 import { kindsForScope, type InsuranceScope } from "@/lib/insurance/kinds";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label, Select } from "@/components/ui/input";
-import { t as tr, type Locale } from "@/lib/i18n/messages";
 
 /** Полис в том виде, в каком его показывает форма правки. */
 export interface PolicyFormValues {
@@ -39,12 +38,10 @@ export interface PolicyFormValues {
 }
 
 export function PolicyForm({
-  locale,
   vehicles,
   policy,
   defaultVehicleId = null,
 }: {
-  locale: Locale;
   vehicles: { id: string; label: string }[];
   /** Задан — форма правит этот полис, иначе заводит новый. */
   policy?: PolicyFormValues;
@@ -127,11 +124,11 @@ export function PolicyForm({
         <Select id="kind" name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>
           {kinds.map((k) => (
             <option key={k.kind} value={k.kind}>
-              {tr(locale, k.labelKey)}
+              {t(k.labelKey)}
             </option>
           ))}
         </Select>
-        {hint && <p className="mt-1 text-[11px] text-muted-foreground">{tr(locale, hint)}</p>}
+        {hint && <p className="mt-1 text-[11px] text-muted-foreground">{t(hint)}</p>}
       </div>
 
       {kind === "other" && (

@@ -1,8 +1,9 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
-import type { Locale } from "./messages";
+import type { Locale } from "./locales";
 import { ACTION_ERROR_ALIASES } from "./action-errors";
+import { interpolate } from "./interpolate";
 
 // Type-only import of Locale above is erased at compile time, so this client
 // module does NOT pull the full messages.ts (all 6 locales) into the browser
@@ -13,10 +14,13 @@ type Dict = Record<string, string>;
 const I18nContext = createContext<{
   locale: Locale;
   t: (key: string) => string;
+  /** Перевод с подстановкой `{name}` — клиентская замена `tFormat` из messages.ts. */
+  tf: (key: string, params: Record<string, string | number>) => string;
   tError: (raw?: string | null) => string;
 }>({
   locale: "de",
   t: (key) => key,
+  tf: (key, params) => interpolate(key, params),
   tError: () => "Error",
 });
 
@@ -40,7 +44,14 @@ export function I18nProvider({
     return messages["error"] ?? "Error";
   };
   return (
-    <I18nContext.Provider value={{ locale, t: (key) => messages[key] ?? key, tError }}>
+    <I18nContext.Provider
+      value={{
+        locale,
+        t: (key) => messages[key] ?? key,
+        tf: (key, params) => interpolate(messages[key] ?? key, params),
+        tError,
+      }}
+    >
       {children}
     </I18nContext.Provider>
   );

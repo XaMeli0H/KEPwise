@@ -94,7 +94,7 @@ export default async function StatsPeoplePage({
         <div className="flex flex-wrap items-center gap-2">
           <p className={section}>{t(locale, "statsAccounts")}</p>
           {[7, 30].map((d) => (
-            <Link replace key={d} href={`/platform/stats?days=${d}&day=${day}`} className={`min-h-8 rounded-full px-3 py-1 text-xs ${days === d ? "bg-accent text-accent-foreground" : "border border-border"}`}>
+            <Link prefetch="auto" replace key={d} href={`/platform/stats?days=${d}&day=${day}`} className={`min-h-8 rounded-full px-3 py-1 text-xs ${days === d ? "bg-accent text-accent-foreground" : "border border-border"}`}>
               {t(locale, d === 7 ? "statsPeriod7" : "statsPeriod30")}
             </Link>
           ))}
@@ -137,7 +137,7 @@ export default async function StatsPeoplePage({
                   return (
                     <tr key={r.user_id} className="border-t border-border">
                       <td className="p-3">
-                        <Link href={`/platform/stats/people?company=${r.company_id}&user=${r.user_id}&day=${day}`} className="font-medium underline-offset-2 hover:underline">
+                        <Link prefetch={false} href={`/platform/stats/people?company=${r.company_id}&user=${r.user_id}&day=${day}`} className="font-medium underline-offset-2 hover:underline">
                           {r.full_name || r.email}
                         </Link>
                         {r.full_name && <span className="ml-2 text-xs text-muted-foreground">{r.email}</span>}

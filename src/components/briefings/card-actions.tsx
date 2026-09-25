@@ -111,7 +111,7 @@ export function BriefingCardActions({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <Link
+        <Link prefetch="auto"
           href={`/compliance-management/briefings/${briefingId}/round`}
           className="min-h-10 rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground"
         >

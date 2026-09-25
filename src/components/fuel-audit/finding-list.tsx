@@ -97,7 +97,7 @@ export function FindingList({
                 (норму и бак заполняет он же, решение 41), заправка — в строку выписки. */}
             <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
               {vehicle && (
-                <Link href={`/fleet/${f.vehicle_id}`} className="font-medium text-accent underline">
+                <Link prefetch={false} href={`/fleet/${f.vehicle_id}`} className="font-medium text-accent underline">
                   {vehicle.plate_number} · № {vehicle.fleet_number}
                 </Link>
               )}
@@ -119,7 +119,7 @@ export function FindingList({
                 </>
               )}
               {f.transaction_id && (
-                <Link href={`/fuel/transactions/${f.transaction_id}`} className="font-medium text-accent underline">
+                <Link prefetch={false} href={`/fuel/transactions/${f.transaction_id}`} className="font-medium text-accent underline">
                   {t(locale, "auditOpenTransaction")}
                 </Link>
               )}
