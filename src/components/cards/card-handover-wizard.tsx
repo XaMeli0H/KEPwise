@@ -35,6 +35,7 @@ export function CardHandoverWizard({
   drivers,
   preselectedCardId = null,
   noCardsAtAll = false,
+  performerName,
 }: {
   mode: CardHandoverMode;
   /** Выдача: свободные; возврат и замена: на руках. */
@@ -45,6 +46,8 @@ export function CardHandoverWizard({
   preselectedCardId?: string | null;
   /** В реестре нет ни одной карты: не «подходящих нет», а «заведи первую». */
   noCardsAtAll?: boolean;
+  /** Кто оформляет — подставляется в имя под второй подписью. */
+  performerName: string;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -54,6 +57,9 @@ export function CardHandoverWizard({
   const [employeeId, setEmployeeId] = useState("");
   const [occurredOn, setOccurredOn] = useState(localToday());
   const [signature, setSignature] = useState<string | null>(null);
+  // Вторая подпись — кто выдал или принял карту (25.09): без неё передача не уходит.
+  const [companySignature, setCompanySignature] = useState<string | null>(null);
+  const [companyName, setCompanyName] = useState(performerName);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -69,6 +75,8 @@ export function CardHandoverWizard({
     if (!cardId) return setError(t("fcCardFrom"));
     if (!driverId) return setError(t("fcIssueTo"));
     if (mode === "replace" && !newCardId) return setError(t("fcReplaceNew"));
+    if (!companyName.trim()) return setError(t("handoverCompanyNameMissing"));
+    if (!signature || !companySignature) return setError(t("errSignaturesRequired"));
     start(async () => {
       const r =
         mode === "replace"
@@ -78,6 +86,8 @@ export function CardHandoverWizard({
               employeeId: driverId,
               occurredOn,
               signatureDataUrl: signature,
+              companySignatureDataUrl: companySignature,
+              companySignerName: companyName.trim(),
               note,
             })
           : await addCardHandover({
@@ -86,6 +96,8 @@ export function CardHandoverWizard({
               employeeId: driverId,
               occurredOn,
               signatureDataUrl: signature,
+              companySignatureDataUrl: companySignature,
+              companySignerName: companyName.trim(),
               note,
             });
       if (!r.ok) {
@@ -169,7 +181,26 @@ export function CardHandoverWizard({
 
       <div className="space-y-1">
         <p className="text-xs text-muted-foreground">{t("dmgStepSignatures")}</p>
+        <p className="text-xs text-muted-foreground">{t("fcSignHint")}</p>
+        <div className="flex items-center justify-between text-sm">
+          <b>
+            {t("handoverRoleDriver")}: {driverName || "—"}
+          </b>
+          {signature && <span className="text-xs font-semibold text-success">✓ {t("dmgSigned")}</span>}
+        </div>
         <SignaturePad value={signature} onChange={setSignature} />
+        <div className="flex items-center justify-between pt-2 text-sm">
+          <b>{t("handoverRoleCompany")}</b>
+          {companySignature && <span className="text-xs font-semibold text-success">✓ {t("dmgSigned")}</span>}
+        </div>
+        <input
+          value={companyName}
+          onChange={(e) => setCompanyName(e.target.value)}
+          aria-label={t("handoverRoleCompany")}
+          placeholder={t("handoverCompanyNamePh")}
+          className={field}
+        />
+        <SignaturePad value={companySignature} onChange={setCompanySignature} />
       </div>
 
       <label className="block space-y-1 text-xs text-muted-foreground">

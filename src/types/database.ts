@@ -1,5 +1,6 @@
 import type { DepotInfo } from "@/lib/auth/active-org";
 import type { Locale } from "@/lib/i18n/messages";
+import type { VehicleCan } from "@/lib/telematics/can";
 export type VehicleStatus =
   | "active"
   | "at_base"
@@ -254,6 +255,8 @@ export type ModuleKey =
   | "compliance"
   | "insurance"
   | "incidents"
+  // Живая карта KEPgeo (179): право на просмотр карты, не на настройки интеграции.
+  | "kepgeo"
   // Разделы настроек (145) — см. комментарий у MODULE_KEYS.
   | "team"
   | "responsibilities"
@@ -317,6 +320,7 @@ export const MODULE_KEYS: ModuleKey[] = [
   "compliance",
   "insurance",
   "incidents",
+  "kepgeo",
   // Разделы настроек (145): раньше все они были закрыты одним «админом», и
   // кадровику ради чек-листа приёма приходилось давать полный админ вместе с
   // правами всех сотрудников и счётом. Решение владельца 14.09 — своё право на
@@ -403,6 +407,10 @@ export interface Organization {
   federal_state: FederalState | null;
   damage_report_email: string | null;
   support_access_enabled: boolean;
+  /** KEPgeo включён платформой для этой компании (180); у депо не используется. */
+  kepgeo_enabled: boolean;
+  /** Id комнаты фирмы в Telematic/KEPgeo (183); ставит только платформа. */
+  kepgeo_room_id: number | null;
   support_consent_at: string | null;
   avv_accepted_at: string | null;
   avv_accepted_by: string | null;
@@ -832,6 +840,9 @@ export interface FuelCardHandover {
   employee_id: string | null;
   occurred_on: string;
   signature_path: string | null;
+  /** Подпись стороны фирмы (181): null у записей до 181 и у системных. */
+  company_signature_path: string | null;
+  company_signer_name: string | null;
   note: string;
   /** Кто записал. Пусто ТОЛЬКО у строк `source = "system"` (161). */
   recorded_by: string | null;
@@ -1119,6 +1130,8 @@ export interface SickLeave {
   starts_on: string;
   ends_on: string | null;
   note: string;
+  /** Скан Krankenschein (182); null только у записей до 182. */
+  certificate_path: string | null;
   created_at: string;
   created_by: string | null;
 }
@@ -1624,8 +1637,73 @@ export interface TelematicsConnection {
   last_sync_status: string;
   last_sync_message: string;
   last_manual_sync_at: string | null;
+  // Синк точек для карты (179) — отдельно от синка пробегов: разная частота,
+  // падают независимо. `positions_synced_at` двигает только успех.
+  positions_synced_at: string | null;
+  positions_error_at: string | null;
+  positions_status: string;
+  positions_message: string;
+  positions_manual_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Последняя точка машины провайдера (179). Перезаписывается кроном; не история. */
+export interface VehiclePosition {
+  id: string;
+  organization_id: string;
+  external_id: string;
+  plate: string;
+  vehicle_id: string | null;
+  lat: number;
+  lon: number;
+  course_deg: number | null;
+  speed_kmh: number | null;
+  ignition: boolean | null;
+  moving: boolean | null;
+  fixed_at: string | null;
+  fetched_at: string;
+  // Телеметрия (183). null везде = провайдер не знает.
+  /** Реле поднято — запуск заблокирован. */
+  relay: boolean | null;
+  power_v: number | null;
+  fuel_percent: number | null;
+  charge_percent: number | null;
+  charging: boolean | null;
+  /** Трекер на связи; null — статус неизвестен (не «офлайн»). */
+  online: boolean | null;
+  /** Последний контакт трекера (device.lastUpdate). */
+  last_update_at: string | null;
+  /** Пробег с CAN-шины; totalDistance Traccar сюда не пишется. */
+  odometer_km: number | null;
+  /** Пометка ночного графика — мета расписания, не состояние реле. */
+  blocked_by_schedule_at: string | null;
+  /** Данные шины CAN (184): объект `can` из /v1/positions; null — шина молчит. */
+  can: VehicleCan | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Исход команды KEPgeo (183); `pending` — до ответа провайдера. */
+export type KepgeoCommandOutcome = "pending" | "ok" | "queued" | "refused" | "unconfirmed" | "error";
+
+/** Команды из KEPwise в KEPgeo; справочник — в коде, без CHECK в базе. */
+export type KepgeoCommand = "block" | "unblock" | "refresh" | "share" | "share_revoke" | "zone" | "schedule" | "tracker";
+
+/** Журнал команд KEPgeo (183): append-only, пишет только сервисный ключ. */
+export interface KepgeoCommandLog {
+  id: string;
+  organization_id: string;
+  vehicle_id: string | null;
+  external_id: string;
+  plate: string;
+  command: KepgeoCommand;
+  actor_user_id: string | null;
+  actor_name: string;
+  requested_at: string;
+  finished_at: string | null;
+  outcome: KepgeoCommandOutcome;
+  message: string;
 }
 
 export interface VehicleTelematicsMap {
@@ -1784,6 +1862,13 @@ export interface Accident {
   /** «Своих повреждений нет» — закрывает шаг «Повреждения» без акта; автор и момент. */
   no_own_damage_at: string | null;
   no_own_damage_by: string | null;
+  /**
+   * «Фото нет» (185) — закрывает шаг «Фото» без снимков: автор, момент и причина
+   * словами (печатается в Unfallbericht как «Keine Fotos: …»).
+   */
+  no_photos_at: string | null;
+  no_photos_by: string | null;
+  no_photos_reason: string | null;
   voided_at: string | null;
   voided_by: string | null;
   void_reason: string | null;
@@ -1802,6 +1887,35 @@ export interface AccidentSignature {
   signature_path: string;
   signed_at: string;
   created_by: string | null;
+}
+
+/** Вид снимка ДТП (185) — необязательная подпись; бланк печатает её по-немецки. */
+export type AccidentPhotoKind =
+  | "scene"
+  | "own_vehicle"
+  | "other_vehicle"
+  | "other_plate_docs"
+  | "signs"
+  | "other";
+
+/**
+ * Фото ДТП (185). Обязательный шаг: без хотя бы одного снимка ни подписи, ни
+ * Unfallbericht. Снимок, вшитый в собранный бланк, не удаляется.
+ * ПДн третьих лиц (чужой номер, люди в кадре): в журнал и витрины не попадает.
+ */
+export interface AccidentPhoto {
+  id: string;
+  organization_id: string;
+  accident_id: string;
+  file_path: string;
+  kind: AccidentPhotoKind | null;
+  note: string;
+  /** Время съёмки из EXIF; `null` — неизвестно (бланк пишет время загрузки). */
+  taken_at: string | null;
+  /** Когда вшит в собранный бланк; не `null` — улика, не удаляется и не правится. */
+  in_report_at: string | null;
+  created_by: string | null;
+  created_at: string;
 }
 
 export interface AccidentDamageLink {

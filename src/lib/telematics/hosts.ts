@@ -22,8 +22,20 @@ export function validRevealBaseUrl(value: string): boolean {
   return host !== null && (host.endsWith(".fleetmatics.com") || host.endsWith(".verizonconnect.com"));
 }
 
-export function validKepgeoBaseUrl(value: string): boolean {
+export function validKepgeoBaseUrl(value: string, env: string | undefined = process.env.NODE_ENV): boolean {
   if (!value) return true;
+  // Локальный стек Telematic — только вне прода: в бою ключ фирмы на
+  // «localhost» уходить не должен ни при каких условиях, а разработчику иначе
+  // не проверить связь живьём. Допускается и http: прослойка API слушает
+  // 127.0.0.1:8090 без TLS, а Caddy локально /v1 не проксирует.
+  if (env !== "production") {
+    try {
+      const u = new URL(value);
+      if ((u.hostname === "localhost" || u.hostname === "127.0.0.1") && (u.protocol === "https:" || u.protocol === "http:")) return true;
+    } catch {
+      return false;
+    }
+  }
   const host = httpsHost(value);
   return host !== null && (host === "kepgeo.de" || host.endsWith(".kepgeo.de"));
 }

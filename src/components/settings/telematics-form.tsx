@@ -15,7 +15,7 @@ import {
   syncTelematicsNow,
   testTelematicsConnection,
 } from "@/lib/actions/telematics";
-import type { TelematicsVehicle } from "@/lib/telematics/types";
+import type { TelematicsProblem, TelematicsVehicle } from "@/lib/telematics/types";
 
 const inputCls =
   "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
@@ -123,6 +123,10 @@ export interface TelematicsFormProps {
   vehicles: { id: string; label: string }[];
   mapping: Record<string, { externalId: string; externalName: string }>;
   lastSyncText: string;
+  /** KEPgeo включён платформой для компании (180) — иначе пункта в провайдерах нет. */
+  kepgeoAllowed?: boolean;
+  /** Ключ словаря с пояснением про KEPgeo: отключён провайдером / подключается у компании. */
+  kepgeoNote?: string | null;
 }
 
 export function TelematicsForm({
@@ -131,6 +135,8 @@ export function TelematicsForm({
   vehicles,
   mapping,
   lastSyncText,
+  kepgeoAllowed = false,
+  kepgeoNote = null,
 }: TelematicsFormProps) {
   const { t, tError } = useI18n();
   const [provider, setProvider] = useState(connection?.provider ?? "none");
@@ -153,6 +159,7 @@ export function TelematicsForm({
     ok: boolean;
     message: string;
     vehicles: TelematicsVehicle[];
+    problems?: TelematicsProblem[];
   } | null>(null);
 
   const [map, setMap] = useState(mapping);
@@ -182,9 +189,16 @@ export function TelematicsForm({
           <option value="none">{t("telemProviderNone")}</option>
           <option value="reveal">{t("telemProviderReveal")}</option>
           <option value="geotab">{t("telemProviderGeotab")}</option>
-          <option value="kepgeo">{t("telemProviderKepgeo")}</option>
+          {/* KEPgeo включает платформа (180): без флага фирма его не выбирает.
+              Уже выбран (платформой) — показываем, чтобы селект не врал. */}
+          {(kepgeoAllowed || provider === "kepgeo") && (
+            <option value="kepgeo">{t("telemProviderKepgeo")}</option>
+          )}
         </select>
 
+        {kepgeoNote && (
+          <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">{t(kepgeoNote)}</p>
+        )}
         {provider === "none" && (
           <p className="text-xs text-muted-foreground">{t("telemNoneHint")}</p>
         )}
@@ -383,6 +397,20 @@ export function TelematicsForm({
               <p className="text-sm text-success">
                 {t("telemTestOkMsg").replace("{count}", String(testResult.vehicles.length))}
               </p>
+            )}
+            {/* Машины провайдера вне связи: трекер без госномера карта и пробеги
+                не увидят — человек должен узнать об этом здесь, а не искать машину. */}
+            {testResult?.ok && (testResult.problems?.length ?? 0) > 0 && (
+              <div className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+                <p className="font-medium">{t("telemProblemsTitle")}</p>
+                <ul className="mt-1 space-y-0.5">
+                  {testResult.problems!.map((p, i) => (
+                    <li key={`${p.name}-${i}`}>
+                      {p.name} — {p.reason === "no-plate" ? t("telemProblemNoPlate") : p.reason === "no-fuel-model" ? t("telemProblemNoFuelModel") : p.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             {testResult && !testResult.ok && (
               <p className="break-words text-sm text-danger">{testResult.message}</p>

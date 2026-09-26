@@ -88,6 +88,41 @@ export interface UnfallberichtSketch {
   png: Buffer;
 }
 
+/** Снимок ДТП в приложении (185): уменьшенный JPEG и готовая подпись. */
+export interface UnfallberichtPhoto {
+  jpeg: Buffer;
+  /** «Fahrzeug B · aufgenommen 26.09.2026 08:41» — собрал build-server. */
+  caption: string;
+}
+
+/** Заголовок приложения со снимками — константа бланка, не ключ словаря (см. шапку). */
+export const PHOTOS_TITLE = "Anlage: Fotos vom Unfallort";
+
+/**
+ * Отметка «Фото нет» в приложении (185, решение владельца 26.09): страховая
+ * видит, ПОЧЕМУ снимков нет, словами человека, а не пустоту. Ярлык по-немецки
+ * — бланк немецкий всегда; причина — как её записали.
+ */
+export function noPhotosText(reason: string): string {
+  return `Keine Fotos: ${reason}`;
+}
+
+/**
+ * Что печатать приложением после раздела 15: снимки, отметку «Фото нет» или
+ * ничего (старое ДТП со снимками до 185 собрать уже нельзя без одного из двух).
+ */
+export function photoAnnex(data: Pick<UnfallberichtData, "photos" | "photosOmitted" | "noPhotosReason">):
+  "photos" | "no_photos" | null {
+  if (data.photos.length > 0 || data.photosOmitted > 0) return "photos";
+  if (data.noPhotosReason) return "no_photos";
+  return null;
+}
+
+/** Строка про снимки, не вошедшие в бланк (потолок числа и объёма). */
+export function photosOmittedText(n: number): string {
+  return `${n} weitere${n === 1 ? "s" : ""} Foto${n === 1 ? "" : "s"} in KEPwise hinterlegt`;
+}
+
 export interface UnfallberichtData {
   /** Колонтитул: госномер нашей машины. */
   plate: string;
@@ -111,6 +146,14 @@ export interface UnfallberichtData {
    * от `sketches`, потому что схема их не рисует вовсе (см. `ZONE_MARKS_LABEL`).
    */
   zoneMarks: string[];
+  /**
+   * Снимки ДТП — приложением после раздела 15 (185). Не больше потолка
+   * (MAX_REPORT_PHOTOS и байтовый бюджет), остальные — числом `photosOmitted`.
+   */
+  photos: UnfallberichtPhoto[];
+  photosOmitted: number;
+  /** Причина отметки «Фото нет», когда снимков нет вовсе; иначе `null`. */
+  noPhotosReason: string | null;
   /** 14 — Bemerkungen. */
   policeCalled: boolean;
   policeCaseNumber: string;
@@ -220,6 +263,20 @@ const s = StyleSheet.create({
   },
   sketchLabel: { ...LH, fontSize: 7, color: C.muted, marginBottom: 2 },
 
+  photoRow: { flexDirection: "row", flexWrap: "wrap", marginTop: 6 },
+  photoBox: {
+    // Два снимка в ряд по всей ширине страницы: приложение — не раздел бланка,
+    // отступа под номер у него нет.
+    width: (CONTENT_W - COL_GAP) / 2,
+    borderWidth: 0.7,
+    borderColor: C.rule,
+    borderRadius: 3,
+    padding: 4,
+    marginBottom: COL_GAP,
+  },
+  photoImage: { width: "100%", height: 190, objectFit: "contain" },
+  photoCaption: { ...LH, fontSize: 7, color: C.muted, marginTop: 3 },
+
   signBox: { paddingVertical: 4, paddingHorizontal: 5 },
   signImage: { width: COL_W - 20, height: 44, objectFit: "contain", objectPosition: "left" },
   signName: { ...LH, fontSize: 7.5, marginTop: 2 },
@@ -318,6 +375,26 @@ function Sketches({ sketches }: { sketches: UnfallberichtSketch[] }) {
         </View>
       ))}
     </View>
+  );
+}
+
+function Photos({ photos, omitted }: { photos: UnfallberichtPhoto[]; omitted: number }) {
+  return (
+    <>
+      <View style={s.photoRow}>
+        {photos.map((p, i) => (
+          <View
+            key={`photo-${i}`}
+            style={[s.photoBox, i % 2 === 0 ? { marginRight: COL_GAP } : {}]}
+            wrap={false}
+          >
+            <Image src={{ data: p.jpeg, format: "jpg" }} style={s.photoImage} />
+            <Text style={s.photoCaption}>{`${i + 1}. ${p.caption}`}</Text>
+          </View>
+        ))}
+      </View>
+      {omitted > 0 ? <Text style={s.lineMuted}>{photosOmittedText(omitted)}</Text> : null}
+    </>
   );
 }
 /* eslint-enable jsx-a11y/alt-text */
@@ -463,6 +540,26 @@ export function UnfallberichtPdf({ data }: { data: UnfallberichtData }) {
           </View>
         </Section>
       </Page>
+
+      {/* Приложение со снимками — отдельной страницей после бланка: сам бланк
+          остаётся узнаваемой формой из 15 разделов, а снимки идут к нему так
+          же, как фото к бумажному бланку в конверте страховой (185). */}
+      {photoAnnex(data) !== null ? (
+        <Page size="A4" style={s.page}>
+          <View style={s.footer} fixed>
+            <Text>{footerLeft}</Text>
+            <Text render={({ pageNumber, totalPages }) => `Seite ${pageNumber} von ${totalPages}`} />
+          </View>
+          <Text style={s.title}>{PHOTOS_TITLE}</Text>
+          <Text style={s.subject}>{`${data.company} · ${data.plate} · ${data.occurredDate}`}</Text>
+          <View style={s.titleRule} />
+          {photoAnnex(data) === "photos" ? (
+            <Photos photos={data.photos} omitted={data.photosOmitted} />
+          ) : (
+            <Text style={s.line}>{noPhotosText(data.noPhotosReason ?? "")}</Text>
+          )}
+        </Page>
+      ) : null}
     </Document>
   );
 }

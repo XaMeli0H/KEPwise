@@ -19,6 +19,7 @@ import { SupportRequestBanner } from "@/components/layout/support-request-banner
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
 import { orgSecretConfigured } from "@/lib/platform/secrets";
 import { ReminderBell } from "@/components/layout/reminder-bell";
+import { kepgeoEnabledFor } from "@/lib/telematics/positions-query";
 import { ActivityTracker } from "@/components/layout/activity-tracker";
 import { NavProgress } from "@/components/layout/nav-progress";
 import { Suspense } from "react";
@@ -58,6 +59,7 @@ export default async function AppLayout({
     supportRequestRes,
     peopleRes,
     assistantOn,
+    kepgeoOn,
   ] = await Promise.all([
     supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
     session.isPlatformAdmin
@@ -92,6 +94,11 @@ export default async function AppLayout({
     session.organization && hasAiAccess(session)
       ? orgSecretConfigured(session.organization.id, "ANTHROPIC_API_KEY")
       : Promise.resolve(false),
+    // Вкладка «KEPgeo» (179): у компании включён KEPgeo и у человека право на
+    // карту. В той же волне — один лёгкий запрос, не ступень.
+    session.organization && (isAdmin(session) || hasModuleAccess(session, "kepgeo"))
+      ? kepgeoEnabledFor(session.company?.id ?? session.organization.id)
+      : Promise.resolve(false),
   ]);
 
   // 2FA-гейт: у пользователя включён аутентификатор, но код в этой сессии не
@@ -109,6 +116,9 @@ export default async function AppLayout({
   // Вкладка «Мастерская» показывалась всем, а четыре из пяти её пунктов молча
   // отскакивали назад у того, кто без права на модуль.
   const canWorkshop = isAdmin(session) || hasModuleAccess(session, "maintenance");
+  // Решение владельца: у фирмы с KEPgeo вкладка карты встаёт вместо «Мастерской»,
+  // а мастерская переезжает в «Инструменты» (спек 2026-09-25, решение 8).
+  const canKepgeo = Boolean(kepgeoOn);
 
   // Права на РЕДАКТИРОВАНИЕ по модулям (для скрытия кнопок при «Просмотре»).
   const editMap = {
@@ -166,7 +176,8 @@ export default async function AppLayout({
         canEmployees={canEmployees}
         canFleet={canFleet}
         canFuel={canFuel}
-        canWorkshop={canWorkshop}
+        canWorkshop={canWorkshop && !canKepgeo}
+        canKepgeo={canKepgeo}
         isPlatformAdmin={session.isPlatformAdmin}
         activeOrgName={session.isPlatformAdmin ? (session.organization?.name ?? null) : null}
         observerMode={session.observerMode}

@@ -398,3 +398,52 @@ html[data-inapp-browser] [data-landing-header] {
   background: repeating-linear-gradient(135deg, #dbe7e1 0 5px, #c9ddd4 5px 10px);
   color: #5d7a6e;
 }
+
+/* ── Карта KEPgeo (kepgeo-screen.tsx, live-map.tsx) ─────────────────────── */
+/* На странице карты обёртка вкладки — колонка на всю высоту main, а слой
+   .page-in из layout (анимация «проявления» страницы) обязан пробросить
+   высоту дальше: иначе flex-1 у экрана карты не от чего считать. */
+.kg-full > .page-in { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* Маркер машины: кружок цвета состояния с номером парка; едущая — стрелка по курсу. */
+.kg-marker {
+  --kg: #9aa7bd;
+  position: relative;
+  min-width: 30px; height: 30px; padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(13, 18, 32, 0.9);
+  border: 2px solid var(--kg);
+  color: var(--kg);
+  font: 600 11px/26px "Geist Mono", ui-monospace, Menlo, monospace;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.45);
+}
+.kg-marker[data-on="1"] {
+  border-width: 3px; line-height: 24px;
+  box-shadow: 0 0 0 10px color-mix(in srgb, var(--kg) 18%, transparent), 0 6px 18px rgba(2, 6, 23, 0.45);
+  z-index: 2;
+}
+.kg-marker[data-state="unknown"] { border-style: dashed; }
+.kg-marker-arrow {
+  position: absolute; left: 50%; top: 50%;
+  width: 0; height: 0; margin: -22px 0 0 -6px;
+  border-left: 6px solid transparent; border-right: 6px solid transparent;
+  border-bottom: 9px solid var(--kg);
+  transform-origin: 6px 22px;
+}
+/* Центр черновика зоны (этап 5): зелёная точка с кольцом, чтобы отличалась от машин. */
+.kg-zone-pin {
+  display: block; width: 14px; height: 14px; border-radius: 999px;
+  background: #34d399; border: 2px solid #0d1220;
+  box-shadow: 0 0 0 6px rgba(52, 211, 153, 0.25);
+}
+/* Точки истории (этап 3): старт зелёный, финиш красный, «сейчас» синий — цвет через --kg. */
+.kg-hist-dot {
+  --kg: #2563eb;
+  display: block; width: 14px; height: 14px; border-radius: 999px;
+  background: var(--kg); border: 2px solid #0d1220;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--kg) 28%, transparent);
+}
+/* Подложка карты темнее интерфейса, чтобы стекло читалось поверх. */
+.maplibregl-map { background: #05070c; } /* = background стиля kepwise-dark.json (сторож maplibre-style.test.ts) */
+.maplibregl-ctrl-attrib { font-size: 10px; }

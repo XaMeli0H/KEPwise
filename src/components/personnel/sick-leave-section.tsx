@@ -1,17 +1,17 @@
 // src/components/personnel/sick-leave-section.tsx
-import { redirect } from "next/navigation";
-import { addSickLeave, endSickLeave } from "@/lib/actions/personnel";
+import { endSickLeave } from "@/lib/actions/personnel";
+import { SickLeaveAddForm } from "@/components/personnel/sick-leave-add-form";
 import { sickLeaveStats } from "@/lib/personnel/sick-leave";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { SickLeaveRowActions } from "@/components/personnel/sick-leave-row-actions";
-import { SubmitButton } from "@/components/ui/submit-button";
-import { Input, Label } from "@/components/ui/input";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { SickLeave } from "@/types/database";
 
 export function SickLeaveSection({
+  orgId,
   employeeId,
   leaves,
+  certificateUrls = {},
   today,
   locale,
   timezone,
@@ -20,8 +20,11 @@ export function SickLeaveSection({
   showAdd = true,
   canEdit = true,
 }: {
+  orgId: string;
   employeeId: string;
   leaves: SickLeave[];
+  /** Подписанные ссылки на сканы по пути (182); нет ссылки — нет права или файла. */
+  certificateUrls?: Record<string, string>;
   today: string;
   locale: Locale;
   /** Часовой пояс фирмы: «сегодня» для закрытия больничного берётся из него. */
@@ -33,17 +36,6 @@ export function SickLeaveSection({
   canEdit?: boolean;
 }) {
   const stats = sickLeaveStats(leaves, today);
-
-  async function add(formData: FormData) {
-    "use server";
-    await addSickLeave({
-      employee_id: employeeId,
-      starts_on: String(formData.get("starts_on") ?? "").trim(),
-      ends_on: String(formData.get("ends_on") ?? "").trim() || null,
-      note: String(formData.get("note") ?? "").trim(),
-    });
-    if (returnTo) redirect(returnTo);
-  }
 
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
@@ -96,6 +88,25 @@ export function SickLeaveSection({
               </form>
             )}
             </div>
+            {/* Скан обязателен с 182; у старых записей его нет — говорим прямо, а не молчим. */}
+            <p className="mt-1 text-xs">
+              {leave.certificate_path && certificateUrls[leave.certificate_path] ? (
+                <a
+                  href={certificateUrls[leave.certificate_path]}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-600 hover:underline"
+                >
+                  📎 {t(locale, "sickCertOpen")}
+                </a>
+              ) : leave.certificate_path ? (
+                // Файл есть, ссылки нет: права на скан только у кадров и диспетчера — говорим это, а не подпись поля.
+                <span className="text-muted-foreground">📎 {t(locale, "sickCertRestricted")}</span>
+              ) : (
+                <span className="text-warning">{t(locale, "sickCertMissing")}</span>
+              )}
+              {leave.note && <span className="text-muted-foreground"> · {leave.note}</span>}
+            </p>
             {canEdit && <SickLeaveRowActions leave={leave} employeeId={employeeId} />}
           </li>
         ))}
@@ -104,32 +115,11 @@ export function SickLeaveSection({
       )}
 
       {showAdd && canEdit && (
-      <form action={add} className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}>
-        {/* Подпись нужна, только когда форма стоит под списком: на отдельном
-            экране заголовок уже есть в шапке, и второй читается как ошибка. */}
-        {showList && (
-          <p className="text-xs font-semibold text-muted-foreground">
-            {t(locale, "addSickLeave")}
-          </p>
-        )}
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <Label htmlFor="starts_on">{t(locale, "sickFrom")}</Label>
-            <Input id="starts_on" name="starts_on" type="date" required />
-          </div>
-          <div>
-            <Label htmlFor="ends_on">{t(locale, "sickUntil")}</Label>
-            <Input id="ends_on" name="ends_on" type="date" />
-          </div>
+        <div className={showList ? "mt-4 border-t border-border pt-4" : ""}>
+          {/* Подпись нужна, только когда форма стоит под списком: на отдельном
+              экране заголовок уже есть в шапке, и второй читается как ошибка. */}
+          <SickLeaveAddForm orgId={orgId} employeeId={employeeId} returnTo={returnTo} showTitle={showList} />
         </div>
-        <div>
-          <Label htmlFor="note">{t(locale, "note")}</Label>
-          <Input id="note" name="note" />
-        </div>
-        <SubmitButton className="w-full">
-          {t(locale, "save")}
-        </SubmitButton>
-      </form>
       )}
     </section>
   );

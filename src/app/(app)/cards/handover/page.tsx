@@ -77,6 +77,7 @@ export default async function CardHandoverPage({
           drivers={(employees ?? []).map((e) => ({ id: e.id as string, full_name: e.full_name as string }))}
           preselectedCardId={preselected}
           noCardsAtAll={all.length === 0}
+          performerName={session.profile?.full_name || ""}
         />
       </div>
     </FocusScreen>

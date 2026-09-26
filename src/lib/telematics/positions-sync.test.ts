@@ -1,0 +1,238 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { buildPositionRows, inList, rowsByOrg, sweepTargets, syncOrgPositions } from "./positions-sync";
+import type { TelematicsPosition } from "./types";
+
+// Поддельная база и драйвер — только для теста гонки с отключением (внизу);
+// чистые функции выше их не трогают.
+const db = vi.hoisted(() => ({
+  conn: null as null | { provider: string; enabled: boolean; config: object },
+  org: null as null | { kepgeo_enabled: boolean },
+  positions: [] as { organization_id: string; external_id: string }[],
+  /** Что «сделает платформа», пока синк ждёт ответа провайдера. */
+  duringFetch: (() => {}) as () => void,
+}));
+
+vi.mock("@/lib/supabase/admin", () => {
+  type Filter = [string, string, unknown];
+  const matches = (row: Record<string, unknown>, filters: Filter[]) =>
+    filters.every(([op, k, v]) => {
+      if (op === "eq") return row[k] === v;
+      if (op === "in") return (v as unknown[]).includes(row[k]);
+      const list = [...String(v).matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+      return !list.includes(row[k] as string);
+    });
+  const run = (table: string, op: string, payload: unknown, filters: Filter[]) => {
+    if (table === "telematics_connections") {
+      if (op === "update" && db.conn) Object.assign(db.conn, payload);
+      return { data: db.conn, error: null };
+    }
+    if (table === "organizations") return { data: db.org, error: null };
+    if (table === "vehicles") return { data: [], error: null };
+    if (op === "upsert") {
+      const rows = payload as { organization_id: string; external_id: string }[];
+      for (const r of rows) {
+        db.positions = db.positions.filter((p) => !(p.organization_id === r.organization_id && p.external_id === r.external_id));
+        db.positions.push(r);
+      }
+      return { data: rows.map((_, i) => ({ id: String(i) })), error: null };
+    }
+    if (op === "delete") {
+      const gone = db.positions.filter((p) => matches(p, filters));
+      db.positions = db.positions.filter((p) => !matches(p, filters));
+      return { data: gone.map((_, i) => ({ id: String(i) })), error: null };
+    }
+    return { data: db.positions.filter((p) => matches(p, filters)), error: null };
+  };
+  const from = (table: string) => {
+    let op = "select";
+    let payload: unknown = null;
+    const filters: Filter[] = [];
+    const b = {
+      select: () => b,
+      eq: (k: string, v: unknown) => (filters.push(["eq", k, v]), b),
+      in: (k: string, v: unknown) => (filters.push(["in", k, v]), b),
+      not: (k: string, _o: string, v: unknown) => (filters.push(["notin", k, v]), b),
+      update: (p: unknown) => ((op = "update"), (payload = p), b),
+      upsert: (p: unknown) => ((op = "upsert"), (payload = p), b),
+      delete: () => ((op = "delete"), b),
+      maybeSingle: () => Promise.resolve(run(table, op, payload, filters)),
+      then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
+        Promise.resolve(run(table, op, payload, filters)).then(res, rej),
+    };
+    return b;
+  };
+  return { createAdminClient: () => ({ from, rpc: async () => ({ data: [], error: null }) }) };
+});
+
+vi.mock("./sync-server", () => ({
+  parseCreds: async () => ({ apiKey: "k" }),
+  trimMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
+}));
+
+vi.mock("./driver", () => ({
+  createDriver: () => ({
+    getPositions: async () => {
+      db.duringFetch();
+      return [{ externalId: "veh_1", plate: "B-KEP 1011", lat: 52.5, lon: 13.4, at: "2026-09-25T09:59:00Z" }];
+    },
+  }),
+}));
+
+const AT = new Date("2026-09-25T10:00:00Z");
+const pos = (over: Partial<TelematicsPosition> = {}): TelematicsPosition => ({
+  externalId: "veh_1",
+  plate: "B-KEP 1011",
+  lat: 52.5,
+  lon: 13.4,
+  at: "2026-09-25T09:59:00Z",
+  ...over,
+});
+
+describe("строки точек к записи", () => {
+  it("сшитая точка ложится в организацию своей машины — депо видит своё", () => {
+    const rows = buildPositionRows([pos()], [{ id: "v1", plate_number: "B KEP 1011", organization_id: "depot-a" }], "company", AT);
+    expect(rows[0].vehicle_id).toBe("v1");
+    expect(rows[0].organization_id).toBe("depot-a");
+  });
+
+  it("несшитая точка остаётся у организации подключения — и не теряется", () => {
+    const rows = buildPositionRows([pos({ plate: "B-XX 1" })], [{ id: "v1", plate_number: "B-KEP 1011", organization_id: "depot-a" }], "company", AT);
+    expect(rows[0].vehicle_id).toBeNull();
+    expect(rows[0].organization_id).toBe("company");
+  });
+
+  it("«не знаем» от провайдера становится null, а не false", () => {
+    // ignition=false значит «стоит», а его отсутствие — «не судим»: слить их
+    // значило бы объявлять стоящей машину, о которой ничего не известно.
+    const rows = buildPositionRows([pos()], [], "company", AT);
+    expect(rows[0].ignition).toBeNull();
+    expect(rows[0].moving).toBeNull();
+    expect(rows[0].course_deg).toBeNull();
+    expect(rows[0].speed_kmh).toBeNull();
+    expect(rows[0].fetched_at).toBe(AT.toISOString());
+  });
+
+  it("два трекера на один номер: машина у свежего, второй — без машины", () => {
+    const rows = buildPositionRows(
+      [pos({ externalId: "old", at: "2026-09-20T00:00:00Z" }), pos({ externalId: "new" })],
+      [{ id: "v1", plate_number: "B-KEP 1011", organization_id: "company" }],
+      "company",
+      AT,
+    );
+    expect(rows.find((r) => r.external_id === "new")!.vehicle_id).toBe("v1");
+    expect(rows.find((r) => r.external_id === "old")!.vehicle_id).toBeNull();
+  });
+});
+
+describe("данные шины CAN в строке точки (184)", () => {
+  it("can — объект или null в КАЖДОЙ строке: пакетный upsert не решает за нас", () => {
+    const rows = buildPositionRows([pos({ can: { rpm: 800 } }), pos()], [], "company", AT);
+    expect(rows[0].can).toEqual({ rpm: 800 });
+    expect(rows[1]).toHaveProperty("can", null);
+  });
+});
+
+describe("телеметрия в строке точки (183)", () => {
+  it("поля провайдера ложатся в колонки; чего нет — null, а не false и не ноль", () => {
+    const [row] = buildPositionRows(
+      [pos({ relay: true, powerV: 12.8, fuelPercent: 63.5, charging: false, online: true, lastUpdate: "2026-09-25T09:59:30Z", odometerKm: 187075.6, blockedByScheduleAt: "2026-09-24T20:00:00Z" })],
+      [],
+      "company",
+      AT,
+    );
+    expect(row.relay).toBe(true);
+    expect(row.power_v).toBe(12.8);
+    expect(row.fuel_percent).toBe(63.5);
+    expect(row.charge_percent).toBeNull();
+    expect(row.charging).toBe(false);
+    expect(row.online).toBe(true);
+    expect(row.last_update_at).toBe("2026-09-25T09:59:30Z");
+    // Колонка integer: CAN отдаёт дробные километры, округляем.
+    expect(row.odometer_km).toBe(187076);
+    expect(row.blocked_by_schedule_at).toBe("2026-09-24T20:00:00Z");
+  });
+
+  it("точка без телеметрии — все девять колонок null: «не знаем» отличимо от «выключено»", () => {
+    const [row] = buildPositionRows([pos()], [], "company", AT);
+    expect(row.relay).toBeNull();
+    expect(row.power_v).toBeNull();
+    expect(row.fuel_percent).toBeNull();
+    expect(row.charge_percent).toBeNull();
+    expect(row.charging).toBeNull();
+    expect(row.online).toBeNull();
+    expect(row.last_update_at).toBeNull();
+    expect(row.odometer_km).toBeNull();
+    expect(row.blocked_by_schedule_at).toBeNull();
+  });
+});
+
+describe("кого обходит крон точек", () => {
+  const conns = [{ organization_id: "a" }, { organization_id: "b" }, { organization_id: "c" }];
+
+  it("подключение без флага платформы — фирма выключена, не тянем (180)", () => {
+    expect(sweepTargets(conns, new Set(["a", "c"]), new Set())).toEqual(["a", "c"]);
+  });
+
+  it("read_only закрывает и фирму с флагом", () => {
+    expect(sweepTargets(conns, new Set(["a", "b"]), new Set(["b"]))).toEqual(["a"]);
+  });
+
+  it("пустой набор флагов — никого", () => {
+    expect(sweepTargets(conns, new Set(), new Set())).toEqual([]);
+  });
+});
+
+describe("чистка после записи", () => {
+  it("список для not.in — в кавычках, кавычка внутри экранирована", () => {
+    expect(inList(["veh_1", 'a"b'])).toBe('("veh_1","a\\"b")');
+  });
+
+  it("строки группируются по организации — переезд между депо чистится по группе", () => {
+    const g = rowsByOrg([
+      { organization_id: "a", external_id: "1" },
+      { organization_id: "b", external_id: "2" },
+      { organization_id: "a", external_id: "3" },
+    ]);
+    expect([...g.entries()]).toEqual([["a", ["1", "3"]], ["b", ["2"]]]);
+  });
+});
+
+describe("гонка синка с отключением фирмы", () => {
+  beforeEach(() => {
+    db.conn = { provider: "kepgeo", enabled: true, config: {} };
+    db.org = { kepgeo_enabled: true };
+    db.positions = [];
+    db.duringFetch = () => {};
+  });
+
+  // «Отвязать» и «Отключить» гасят подключение, снимают флаг и стирают точки
+  // (`disableLocally`), пока синк ждёт ответа KEPgeo. Без повторной проверки
+  // upsert вернул бы точки выключенной фирме, и крон их больше не тронул бы.
+  const platformDisables = () => {
+    db.conn!.enabled = false;
+    db.positions = [];
+    db.org!.kepgeo_enabled = false;
+  };
+
+  it("фирма включена — точки записаны", async () => {
+    const r = await syncOrgPositions("company");
+    expect(r.ok).toBe(true);
+    expect(db.positions).toHaveLength(1);
+  });
+
+  it("платформа отключила фирму во время запроса — записанное стёрто, синк «disabled»", async () => {
+    db.duringFetch = platformDisables;
+    const r = await syncOrgPositions("company");
+    expect(r).toEqual({ ok: false, written: 0, message: "disabled" });
+    expect(db.positions).toEqual([]);
+  });
+
+  it("снят только флаг платформы (kepgeo_enabled) — тоже стёрто", async () => {
+    db.duringFetch = () => {
+      db.org!.kepgeo_enabled = false;
+    };
+    const r = await syncOrgPositions("company");
+    expect(r.message).toBe("disabled");
+    expect(db.positions).toEqual([]);
+  });
+});

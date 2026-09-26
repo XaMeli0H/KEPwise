@@ -14,8 +14,11 @@ export function AddAccountForm({
   viewerIsOwner,
   depots = [],
   currentDepotId,
+  hiddenModules = [],
 }: {
   viewerIsOwner: boolean;
+  /** Модули, которых у фирмы нет (180) — пикер их не предлагает. */
+  hiddenModules?: readonly string[];
   /** Депо компании (127): выбор показываем, когда их больше одного. */
   depots?: DepotInfo[];
   currentDepotId?: string;
@@ -128,7 +131,7 @@ export function AddAccountForm({
       )}
 
       <div className="space-y-2 border-t border-border pt-3">
-        <ModuleAccessPicker value={access} onChange={setAccess} />
+        <ModuleAccessPicker value={access} onChange={setAccess} hidden={hiddenModules} />
         {viewerIsOwner && (
           <label className="flex items-center justify-between gap-3 border-t border-border pt-3 text-sm font-medium">
             <span><AppIcon name="shield" className="inline size-4 -translate-y-px" /> {t("adminArea")}</span>

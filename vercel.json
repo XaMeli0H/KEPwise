@@ -1,8 +1,20 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["fra1"],
+  "regions": [
+    "fra1"
+  ],
   "crons": [
-    { "path": "/api/platform/weekly-report", "schedule": "0 5 * * 1" },
-    { "path": "/api/platform/subscriptions-sweep", "schedule": "0 3 * * *" }
+    {
+      "path": "/api/platform/weekly-report",
+      "schedule": "0 5 * * 1"
+    },
+    {
+      "path": "/api/platform/subscriptions-sweep",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/telematics/positions",
+      "schedule": "* * * * *"
+    }
   ]
 }

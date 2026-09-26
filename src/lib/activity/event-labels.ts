@@ -103,6 +103,13 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   // Сборка Europäischer Unfallbericht: отдельным именем, а не `updateAccident`,
   // — документ уходит страховой, и «кто собрал бланк» спрашивают отдельно.
   buildUnfallbericht: "actBuildUnfallbericht",
+  // Фото ДТП (185) — обязательный шаг; в журнал только факт, без снимка.
+  addAccidentPhoto: "actAddAccidentPhoto",
+  setAccidentPhotoKind: "actSetAccidentPhotoKind",
+  deleteAccidentPhoto: "actDeleteAccidentPhoto",
+  // «Фото нет» с причиной — второй способ закрыть шаг «Фото»; постановка и
+  // снятие одним именем, как у «своих повреждений нет». Причину не пишем.
+  setAccidentNoPhotos: "actSetAccidentNoPhotos",
   // Библиотека материалов инструктажей (166). В журнал идёт только ФАКТ: тема,
   // язык и тем более сотрудник сюда не попадают — это общий бланк, а не
   // документ фирмы. «Взял образец» отдельной строкой больше нет: копию делает

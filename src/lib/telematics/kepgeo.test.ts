@@ -8,7 +8,17 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createKepgeoDriver } from "./kepgeo";
+import {
+  actorHeader,
+  createKepgeoCommands,
+  createKepgeoDriver,
+  denyReason,
+  denyReasonFromMessage,
+  KEPGEO_COMMAND_TIMEOUT_MS,
+  KEPGEO_DENY_MARK,
+  KepgeoApiError,
+  percent,
+} from "./kepgeo";
 
 const МАШИНЫ = {
   vehicles: [
@@ -106,6 +116,31 @@ describe("KEPgeo: показания", () => {
     expect(ч.odometerKm).toBe(187076);
   });
 
+  it("пробег Traccar с установки трекера в журнал не идёт — только щиток", async () => {
+    // Telematic отдаёт odometerMeters из obdOdometer, а без него — totalDistance
+    // Traccar с odometerSource "traccar". Второе — путь с установки трекера, не
+    // пробег машины: попади оно в журнал одометра, ТО и расход считались бы от
+    // трёх тысяч километров вместо ста восьмидесяти семи тысяч.
+    const строка = (src?: string) => ({
+      vehicleId: "veh_7",
+      fixTime: "2026-09-09T18:42:11+00:00",
+      odometerMeters: 2841000,
+      ...(src ? { odometerSource: src } : {}),
+    });
+    const { driver } = стенд({
+      "/v1/readings?vehicle=veh_7": { readings: [строка("traccar")] },
+      "/v1/readings?vehicle=veh_8": { readings: [{ ...строка("dashboard"), vehicleId: "veh_8" }] },
+      "/v1/readings?vehicle=veh_9": { readings: [{ ...строка(), vehicleId: "veh_9" }] },
+    });
+    const traccar = (await driver.getReadings!(["veh_7"])).get("veh_7")!;
+    expect(traccar.odometerRaw).toBeUndefined();
+    expect(traccar.odometerKm).toBeUndefined();
+    const щиток = (await driver.getReadings!(["veh_8"])).get("veh_8")!;
+    expect(щиток.odometerKm).toBe(2841);
+    const безИсточника = (await driver.getReadings!(["veh_9"])).get("veh_9")!;
+    expect(безИсточника.odometerKm).toBe(2841);
+  });
+
   it("не пересчитывает скорость: она уже в километрах", async () => {
     // Traccar отдаёт узлы, но KEPgeo переводит их у себя. Второй перевод
     // сделал бы из пятидесяти километров в час девяносто три.
@@ -145,5 +180,212 @@ describe("KEPgeo: показания", () => {
   it("отдаёт пробеги в километрах отдельным вызовом", async () => {
     const { driver } = стенд();
     expect(await driver.getOdometers(["veh_7"])).toEqual(new Map([["veh_7", 187076]]));
+  });
+});
+
+describe("KEPgeo: точки для карты", () => {
+  const ТОЧКИ = {
+    positions: [
+      { vehicleId: "veh_7", plate: "B-KEP 1014", lat: 52.53, lon: 13.4, courseDeg: 271, speedKmh: 47, ignition: true, moving: true, fixTime: "2026-09-25T09:41:12Z" },
+      // Стоит: провайдер не судит о движении — ключей нет вовсе.
+      { vehicleId: "veh_8", plate: "B-KEP 1015", lat: 52.51, lon: 13.38, fixTime: "2026-09-25T07:02:00Z" },
+      // Без номера сшить нечем, без координат нечего рисовать — обе отбрасываем.
+      { vehicleId: "veh_9", lat: 52.5, lon: 13.3, fixTime: "2026-09-25T09:41:12Z" },
+      { vehicleId: "veh_10", plate: "B-KEP 1016", fixTime: "2026-09-25T09:41:12Z" },
+    ],
+  };
+
+  it("весь парк одним запросом, единицы — из имени поля, время замера — как пришло", async () => {
+    const { driver, запросы } = стенд({ "/v1/positions": ТОЧКИ });
+    const точки = await driver.getPositions!();
+    expect(запросы.filter((з) => з.url.includes("/v1/positions"))).toHaveLength(1);
+    expect(точки[0]).toEqual({
+      externalId: "veh_7", plate: "B-KEP 1014", lat: 52.53, lon: 13.4, courseDeg: 271, speedKmh: 47, ignition: true, moving: true, at: "2026-09-25T09:41:12Z",
+    });
+  });
+
+  it("«не знаем» остаётся undefined, а не false — иначе стоящая машина выглядела бы известной", async () => {
+    const { driver } = стенд({ "/v1/positions": ТОЧКИ });
+    const стоит = (await driver.getPositions!()).find((p) => p.externalId === "veh_8")!;
+    expect(стоит.ignition).toBeUndefined();
+    expect(стоит.moving).toBeUndefined();
+    expect(стоит.speedKmh).toBeUndefined();
+  });
+
+  it("строки без номера или без координат не доезжают до карты", async () => {
+    const { driver } = стенд({ "/v1/positions": ТОЧКИ });
+    const ids = (await driver.getPositions!()).map((p) => p.externalId);
+    expect(ids).toEqual(["veh_7", "veh_8"]);
+  });
+
+  it("машины вне связи отдаются с причиной — из того же ответа, без второго запроса", async () => {
+    const { driver, запросы } = стенд({
+      "/v1/vehicles": { vehicles: [{ id: "veh_1", plate: "B-KEP 1011" }], problems: [{ name: "SIM-09", trackerId: "3563", reason: "no-plate" }] },
+    });
+    await driver.listVehicles();
+    const беды = await driver.listProblems!();
+    expect(беды).toEqual([{ name: "SIM-09", reason: "no-plate" }]);
+    expect(запросы.filter((з) => з.url.includes("/v1/vehicles"))).toHaveLength(1);
+  });
+});
+
+describe("KEPgeo: данные шины CAN в точке (184)", () => {
+  it("объект can проверяется: годное остаётся, мусор и незнакомые ключи — нет", async () => {
+    const { driver } = стенд({
+      "/v1/positions": {
+        positions: [
+          { vehicleId: "veh_3", plate: "B-KEP 1016", lat: 52.5, lon: 13.4, fixTime: "2026-09-26T06:40:29Z",
+            can: { fuelLiters: 30.1, fuelPercent: 40, odometerKm: 184517, odometerSource: "can", fuelUsedLiters: 14232, rpm: -5, vin: "WMA03VUY4M9012676", extra: 1 } },
+          { vehicleId: "veh_4", plate: "B-KEP 1017", lat: 52.5, lon: 13.4, fixTime: "2026-09-26T06:40:29Z", can: null },
+        ],
+      },
+    });
+    const [a, b] = await driver.getPositions!();
+    expect(a.can).toEqual({ fuelLiters: 30.1, fuelPercent: 40, odometerKm: 184517, odometerSource: "can", fuelUsedLiters: 14232, vin: "WMA03VUY4M9012676" });
+    expect(b.can).toBeUndefined();
+  });
+});
+
+describe("KEPgeo: телеметрия в точке (183)", () => {
+  const ТОЧКА = {
+    positions: [
+      {
+        vehicleId: "veh_7", plate: "B-KEP 1014", lat: 52.53, lon: 13.4, fixTime: "2026-09-25T09:41:12Z",
+        relay: true, powerV: 12.6, fuelPercent: 63.5, chargePercent: null, charging: null, online: false,
+        lastUpdate: "2026-09-25T09:41:20Z", odometerKm: 187075, blockedByScheduleAt: "2026-09-24T20:00:00Z",
+        // Чужие поля пробегом не считаются, даже если похожи на него.
+        totalDistanceKm: 2840, odometerMeters: 2840000,
+      },
+      { vehicleId: "veh_8", plate: "B-KEP 1015", lat: 52.51, lon: 13.38, fixTime: "2026-09-25T07:02:00Z", fuelPercent: 340 },
+    ],
+  };
+
+  it("реле, напряжение, топливо, связь, последний контакт, одометр и пометка графика — как названы", async () => {
+    const { driver } = стенд({ "/v1/positions": ТОЧКА });
+    const p = (await driver.getPositions!())[0];
+    expect(p.relay).toBe(true);
+    expect(p.powerV).toBe(12.6);
+    expect(p.fuelPercent).toBe(63.5);
+    expect(p.chargePercent).toBeUndefined();
+    expect(p.charging).toBeUndefined();
+    expect(p.online).toBe(false);
+    expect(p.lastUpdate).toBe("2026-09-25T09:41:20Z");
+    expect(p.odometerKm).toBe(187075);
+    expect(p.blockedByScheduleAt).toBe("2026-09-24T20:00:00Z");
+  });
+
+  it("пробег — только odometerKm контракта (CAN): totalDistance и метры не подменяют его", async () => {
+    const { driver } = стенд({ "/v1/positions": { positions: [{ ...ТОЧКА.positions[0], odometerKm: null }] } });
+    expect((await driver.getPositions!())[0].odometerKm).toBeUndefined();
+  });
+
+  it("процент вне шкалы — «не знаем», не переполнение колонки", async () => {
+    // У части устройств Traccar `fuel` — литры; 340 в numeric(5,1) уронило бы
+    // upsert всей фирмы (сторож миграции 183).
+    const { driver } = стенд({ "/v1/positions": ТОЧКА });
+    expect((await driver.getPositions!())[1].fuelPercent).toBeUndefined();
+    expect(percent(100)).toBe(100);
+    expect(percent(0)).toBe(0);
+    expect(percent(-1)).toBeUndefined();
+    expect(percent("50")).toBeUndefined();
+  });
+});
+
+describe("KEPgeo: отказы /v1 различимы", () => {
+  it("401 — ключ, 403 disabled/expired — комната, 403 иное — чужая машина, 429 — пауза", () => {
+    expect(denyReason(401, null)).toBe("key");
+    expect(denyReason(403, "disabled")).toBe("disabled");
+    expect(denyReason(403, "expired")).toBe("expired");
+    expect(denyReason(403, null)).toBe("forbidden");
+    expect(denyReason(429, null)).toBe("rate");
+    expect(denyReason(500, null)).toBeNull();
+    expect(denyReason(409, "moving")).toBeNull();
+  });
+
+  it("причина переживает запись в статус подключения через маркер в тексте", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({ reason: "expired" }) }) as unknown as Response);
+    vi.stubGlobal("fetch", fetchMock);
+    const driver = createKepgeoDriver({ baseUrl: "https://api.kepgeo.de" }, { apiKey: "k" });
+    let err: unknown;
+    try {
+      await driver.getPositions!();
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(KepgeoApiError);
+    expect((err as KepgeoApiError).deny).toBe("expired");
+    expect((err as Error).message).toContain(KEPGEO_DENY_MARK.expired);
+    expect(denyReasonFromMessage((err as Error).message)).toBe("expired");
+    expect(denyReasonFromMessage("KEPgeo: /v1/positions 502")).toBeNull();
+    expect(denyReasonFromMessage(null)).toBeNull();
+  });
+});
+
+describe("KEPgeo: команды", () => {
+  function пульт(ответ: (url: string, init: RequestInit) => { status: number; body?: unknown }) {
+    const запросы: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        запросы.push({ url, init });
+        const r = ответ(url, init);
+        return { ok: r.status < 400, status: r.status, json: async () => r.body ?? {} } as Response;
+      }),
+    );
+    const cmd = createKepgeoCommands({ baseUrl: "https://api.kepgeo.de" }, { apiKey: "k" }, { userId: "u-1", email: "anna@firma.de" });
+    return { cmd, запросы };
+  }
+
+  it("X-Actor: id и почта, только ASCII — нелатиница и разделитель вычищены", () => {
+    expect(actorHeader("u-1", "anna@firma.de")).toBe("u-1|anna@firma.de");
+    expect(actorHeader("u-1", "анна|x@firma.de")).toBe("u-1|x@firma.de");
+    expect(actorHeader("u 1", "a b@c.de")).toBe("u1|ab@c.de");
+  });
+
+  it("команда идёт POST с ключом и X-Actor, ждёт до 45 с", async () => {
+    const { cmd, запросы } = пульт(() => ({ status: 200, body: { relay: true, confirmedAt: "2026-09-25T10:00:05Z" } }));
+    const r = await cmd.blockVehicle("veh_7");
+    expect(r).toEqual({ outcome: "ok", relay: true, confirmedAt: "2026-09-25T10:00:05Z" });
+    expect(запросы[0].url).toBe("https://api.kepgeo.de/v1/vehicles/veh_7/block");
+    expect(запросы[0].init.method).toBe("POST");
+    const h = запросы[0].init.headers as Record<string, string>;
+    expect(h.authorization).toBe("Bearer k");
+    expect(h["x-actor"]).toBe("u-1|anna@firma.de");
+    expect(KEPGEO_COMMAND_TIMEOUT_MS).toBe(45_000);
+  });
+
+  it("409 — отказ с причиной, 202 — очередь, 504 — не подтверждено: значением, не исключением", async () => {
+    expect(await пульт(() => ({ status: 409, body: { reason: "moving" } })).cmd.blockVehicle("v")).toEqual({ outcome: "refused", reason: "moving", retryAfterS: null });
+    expect(await пульт(() => ({ status: 202, body: { queued: true } })).cmd.unblockVehicle("v")).toEqual({ outcome: "queued" });
+    expect(await пульт(() => ({ status: 504, body: { queued: false } })).cmd.blockVehicle("v")).toEqual({ outcome: "unconfirmed" });
+  });
+
+  it("обновление: кулдаун с секундами до повтора", async () => {
+    expect(await пульт(() => ({ status: 409, body: { reason: "cooldown", retryAfterS: 42 } })).cmd.refreshVehicle("v")).toEqual({ ok: false, reason: "cooldown", retryAfterS: 42 });
+    expect(await пульт(() => ({ status: 200, body: { sentAt: "2026-09-25T10:00:00Z" } })).cmd.refreshVehicle("v")).toEqual({ ok: true, sentAt: "2026-09-25T10:00:00Z" });
+  });
+
+  it("401/403/429 у команды — исключение с причиной, как у чтения", async () => {
+    await expect(пульт(() => ({ status: 403, body: { reason: "disabled" } })).cmd.blockVehicle("v")).rejects.toMatchObject({ deny: "disabled" });
+    await expect(пульт(() => ({ status: 429 })).cmd.refreshVehicle("v")).rejects.toMatchObject({ deny: "rate" });
+  });
+
+  it("адреса — по списку точек, null там, где адреса нет; ETA — секунды или null при maps-off", async () => {
+    const { cmd, запросы } = пульт((url) => (url.endsWith("/addresses") ? { status: 200, body: { addresses: ["Berliner Str. 1", null] } } : { status: 200, body: { seconds: 740 } }));
+    expect(await cmd.addresses([{ lat: 52.5, lon: 13.4 }, { lat: 52.6, lon: 13.5 }])).toEqual(["Berliner Str. 1", null]);
+    expect(JSON.parse(запросы[0].init.body as string)).toEqual({ points: [{ lat: 52.5, lon: 13.4 }, { lat: 52.6, lon: 13.5 }] });
+    expect(await cmd.eta("veh_7", 52.5, 13.4)).toBe(740);
+    expect(await пульт(() => ({ status: 409, body: { reason: "maps-off" } })).cmd.eta("v", 1, 1)).toBeNull();
+  });
+
+  it("ссылки клиенту: список, выпуск на часы, отзыв по ключу", async () => {
+    const share = { key: "abc", url: "https://kepgeo.de/s/abc", expiresAt: "2026-09-25T11:00:00Z", by: "u-1|anna@firma.de" };
+    const { cmd, запросы } = пульт((url, init) => (init.method === "DELETE" ? { status: 204 } : init.method === "POST" ? { status: 200, body: share } : { status: 200, body: [share] }));
+    expect(await cmd.listShares("veh_7")).toEqual([share]);
+    expect(await cmd.createShare("veh_7", 0.5)).toEqual(share);
+    expect(JSON.parse(запросы[1].init.body as string)).toEqual({ hours: 0.5 });
+    await cmd.deleteShare("abc");
+    expect(запросы[2].url).toBe("https://api.kepgeo.de/v1/shares/abc");
+    expect(запросы[2].init.method).toBe("DELETE");
   });
 });

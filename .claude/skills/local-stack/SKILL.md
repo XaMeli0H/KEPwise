@@ -26,6 +26,13 @@ npm test                    # Vitest watch; npm run test:run — один про
 - **База локальная:** `PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres`.
   Прод-секретов у агента нет и не будет; облако — только через пользователя.
 - **2FA админа после `db:reset`** заводится заново (`.env.admin-totp.local`).
+- **Загрузка в Storage отвечает 500 `DatabaseError 42P10`** (документы, сканы,
+  фото) — storage-api v1.60 делает `on conflict (name, bucket_id)`, а его же
+  миграция `drop-bucketid-objname-index` этот уникальный индекс снесла (25.09,
+  после `db:reset`). Лечение, только локально:
+  `docker exec supabase_db_kepwise psql -U supabase_admin -d postgres -c "create unique index if not exists bucketid_objname on storage.objects (bucket_id, name);"`.
+  Под `postgres` не выйдет — «must be owner of table objects». В облаке этого
+  нет, там storage согласован.
 
 ## Dev и прод-сборка
 

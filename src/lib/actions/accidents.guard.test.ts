@@ -21,7 +21,15 @@ const buildCalls: string[] = [];
  * По умолчанию шаг ОТКРЫТ — это состояние только что заведённого ДТП.
  */
 let noOwnDamageAt: string | null = null;
+/** Отметка «Фото нет» (185) — второй способ закрыть шаг «Фото». */
+let noPhotosAt: string | null = null;
 let linkedActs: { id: string }[] = [];
+
+/**
+ * Число снимков ДТП (185), которым заглушка отвечает на счётчик `head: true`.
+ * По умолчанию снимков НЕТ — состояние только что заведённого ДТП.
+ */
+let photos = 0;
 
 /** Даты исхода в строке, которую отдаёт заглушка: порядок двух дат сторожится ими. */
 let reportedOn: string | null = null;
@@ -62,14 +70,17 @@ function fakeDb() {
         range: () => builder,
         single: () => { one = true; return builder; },
         maybeSingle: () => { one = true; return builder; },
-        then: (resolve: (r: { data: unknown; error: null }) => unknown) =>
+        upsert: () => { record("upsert"); return builder; },
+        then: (resolve: (r: { data: unknown; error: null; count: number }) => unknown) =>
           resolve({
+            count: photos,
             data: one
               ? {
                   ...ROW,
                   insurer_reported_on: reportedOn,
                   settled_on: settledOn,
                   no_own_damage_at: noOwnDamageAt,
+                  no_photos_at: noPhotosAt,
                   acts: linkedActs,
                 }
               : [ROW],
@@ -97,7 +108,7 @@ vi.mock("@/lib/activity/track-server", () => ({ trackAction: vi.fn() }));
 vi.mock("@/lib/reports/unfallbericht/build-server", () => ({
   buildUnfallberichtFile: vi.fn(async () => {
     buildCalls.push("build");
-    return { path: "org-1/accidents/a1/report.pdf", builtAt: "2026-09-20T10:00:00Z" };
+    return { path: "org-1/accidents/a1/report.pdf", builtAt: "2026-09-20T10:00:00Z", photoIds: [] };
   }),
 }));
 // Служебное чтение подменяем целиком: свой гард у него проверен в lookup-server,
@@ -148,6 +159,8 @@ const {
   linkDamageAct,
   unlinkDamageAct,
   setNoOwnDamage,
+  setAccidentNoPhotos,
+  clearAccidentNoPhotos,
   buildUnfallbericht,
   setAccidentInsurance,
   setAccidentDates,
@@ -155,7 +168,13 @@ const {
   unvoidAccident,
   suggestAccidentDriver,
   suggestAccidentInsurer,
+  addAccidentPhoto,
+  setAccidentPhotoKind,
+  deleteAccidentPhoto,
 } = await import("./accidents");
+
+/** Путь снимка, который браузер положил бы в папку этого ДТП. */
+const PHOTO_PATH = "org-1/incidents/accidents/a1/photos/1-x.jpg";
 
 /** Заполненная форма нового ДТП — чтобы отказ был точно по праву, а не по полям. */
 function accidentForm(): FormData {
@@ -179,11 +198,16 @@ function writeCalls(): Array<() => Promise<unknown>> {
     () => linkDamageAct("a1", "i1"),
     () => unlinkDamageAct("a1", "i1"),
     () => setNoOwnDamage("a1", true),
+    () => setAccidentNoPhotos("a1", "виновник скрылся"),
+    () => clearAccidentNoPhotos("a1"),
     () => buildUnfallbericht("a1"),
     () => setAccidentInsurance("a1", new FormData()),
     () => setAccidentDates("a1", "insurer_reported_on", "2026-06-13"),
     () => voidAccident("a1", "не та машина"),
     () => unvoidAccident("a1"),
+    () => addAccidentPhoto("a1", { path: PHOTO_PATH, kind: null, takenLocal: null, takenOffset: null }),
+    () => setAccidentPhotoKind("a1", "ph1", "scene"),
+    () => deleteAccidentPhoto("a1", "ph1"),
   ];
 }
 
@@ -193,7 +217,9 @@ beforeEach(() => {
   lookupCalls.length = 0;
   buildCalls.length = 0;
   noOwnDamageAt = null;
+  noPhotosAt = null;
   linkedActs = [];
+  photos = 0;
   reportedOn = null;
   settledOn = null;
   canEdit = false;
@@ -365,6 +391,8 @@ describe("шаг «Повреждения» закрывает подписи и
   beforeEach(() => {
     hasAccess = true;
     canEdit = true;
+    // Шаг «Фото» закрыт — предмет этого блока только «Повреждения».
+    photos = 1;
   });
 
   it("подпись при открытом шаге отказывает словами и не кладёт файл в бакет", async () => {
@@ -399,5 +427,97 @@ describe("шаг «Повреждения» закрывает подписи и
     calls.length = 0;
     await setNoOwnDamage("a1", false);
     expect(calls.some((c) => c.table === "accidents" && c.op === "update")).toBe(true);
+  });
+});
+
+/**
+ * Шаг «Фото» обязателен ДЛЯ БЛАНКА (решение владельца 26.09, 185): хотя бы один
+ * снимок ДТП или отметка «Фото нет» с причиной. Подписи от фото НЕ зависят
+ * (решение владельца 26.09): вторая сторона не ждёт, пока снимки догрузятся.
+ * Порядок причин бланка — порядок потока: фото раньше повреждений.
+ */
+describe("шаг «Фото» закрывает только бланк, пока нет ни снимка, ни отметки", () => {
+  const PNG = "data:image/png;base64,QQ==";
+
+  beforeEach(() => {
+    hasAccess = true;
+    canEdit = true;
+    // «Повреждения» закрыты — предмет этого блока только «Фото».
+    noOwnDamageAt = "2026-09-20T09:00:00Z";
+  });
+
+  it("подпись без снимков ПРОХОДИТ — фото держат только бланк", async () => {
+    await signAccident("a1", "driver", PNG, "Petru");
+    expect(storageCalls).toContain("upload");
+    expect(calls.some((c) => c.table === "accident_signatures" && c.op === "insert")).toBe(true);
+  });
+
+  it("подпись без снимков и при открытых повреждениях — отказ по повреждениям, не по фото", async () => {
+    noOwnDamageAt = null;
+    await expect(signAccident("a1", "driver", PNG, "Petru")).rejects.toMatchObject({
+      digest: "accNeedDamageStep",
+    });
+    expect(storageCalls).toEqual([]);
+  });
+
+  it("бланк без снимков не собирается вовсе", async () => {
+    await expect(buildUnfallbericht("a1")).rejects.toMatchObject({ digest: "accNeedPhotoStep" });
+    expect(buildCalls).toEqual([]);
+  });
+
+  it("оба шага открыты — причина бланка первая по потоку: фото", async () => {
+    noOwnDamageAt = null;
+    await expect(buildUnfallbericht("a1")).rejects.toMatchObject({ digest: "accNeedPhotoStep" });
+  });
+
+  it("со снимком бланк доходит до сборки", async () => {
+    photos = 1;
+    await buildUnfallbericht("a1");
+    expect(buildCalls).toEqual(["build"]);
+  });
+
+  it("с отметкой «Фото нет» бланк доходит до сборки без снимков", async () => {
+    noPhotosAt = "2026-09-26T09:00:00Z";
+    await buildUnfallbericht("a1");
+    expect(buildCalls).toEqual(["build"]);
+  });
+
+  it("«Фото нет» без причины — отказ словами, база не тронута", async () => {
+    await expect(setAccidentNoPhotos("a1", "   ")).rejects.toMatchObject({ digest: "reason_required" });
+    await expect(setAccidentNoPhotos("a1", "x".repeat(501))).rejects.toMatchObject({ digest: "invalid_field" });
+    expect(calls).toEqual([]);
+  });
+
+  it("«Фото нет» ставится и снимается записью в строку ДТП", async () => {
+    await setAccidentNoPhotos("a1", "виновник скрылся");
+    expect(calls.some((c) => c.table === "accidents" && c.op === "update")).toBe(true);
+    calls.length = 0;
+    await clearAccidentNoPhotos("a1");
+    expect(calls.some((c) => c.table === "accidents" && c.op === "update")).toBe(true);
+  });
+
+  it("чужой путь снимка до базы не доходит", async () => {
+    await expect(
+      addAccidentPhoto("a1", {
+        path: "org-2/incidents/accidents/a1/photos/1-x.jpg",
+        kind: null,
+        takenLocal: null,
+        takenOffset: null,
+      }),
+    ).rejects.toMatchObject({ digest: "Forbidden" });
+    await expect(
+      addAccidentPhoto("a1", {
+        path: "org-1/incidents/accidents/a2/photos/1-x.jpg",
+        kind: null,
+        takenLocal: null,
+        takenOffset: null,
+      }),
+    ).rejects.toMatchObject({ digest: "Forbidden" });
+    expect(calls).toEqual([]);
+  });
+
+  it("свой путь снимка записывается строкой", async () => {
+    await addAccidentPhoto("a1", { path: PHOTO_PATH, kind: "scene", takenLocal: null, takenOffset: null });
+    expect(calls.some((c) => c.table === "accident_photos" && c.op === "upsert")).toBe(true);
   });
 });

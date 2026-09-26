@@ -7,7 +7,7 @@ import type { ModuleAccess } from "@/types/database";
 
 // Функциональные модули с реальным UI (порядок как в ответственных).
 export const MODULES = [
-  "fleet", "inspection", "maintenance", "claims", "hr", "scheduling", "fuel", "compliance", "insurance", "incidents", "reports",
+  "fleet", "kepgeo", "inspection", "maintenance", "claims", "hr", "scheduling", "fuel", "compliance", "insurance", "incidents", "reports",
   // Разделы настроек (145): до 14.09 все они были закрыты одним «админом».
   "team", "responsibilities", "depots", "telematics", "onboarding", "billing", "org",
 ] as const;
@@ -18,7 +18,12 @@ export const SETTINGS_MODULES = [
 ] as const;
 
 /** Модули, у которых есть только «нет / просмотр»: отчёт — чтение (спек досье § 8). */
-export const VIEW_ONLY_MODULES: ReadonlySet<string> = new Set(["reports"]);
+export const VIEW_ONLY_MODULES: ReadonlySet<string> = new Set([
+  "reports",
+  // «KEPgeo» с 183 имеет уровень «изменять»: блокировать/разблокировать,
+  // обновить, ссылка клиенту (спек 26.09, § 2.6). Настройки подключения —
+  // по-прежнему право «Телематика».
+]);
 
 /**
  * Понижает `edit` до `view` для модулей из `VIEW_ONLY_MODULES`.
@@ -47,6 +52,7 @@ export function normalizeViewOnly(access: ModuleAccess): ModuleAccess {
  */
 export const MODULE_HELP: Record<string, { opens: string; risk: string }> = {
   fleet: { opens: "helpFleetOpens", risk: "helpFleetRisk" },
+  kepgeo: { opens: "helpKepgeoOpens", risk: "helpKepgeoRisk" },
   inspection: { opens: "helpInspectionOpens", risk: "helpInspectionRisk" },
   maintenance: { opens: "helpMaintenanceOpens", risk: "helpMaintenanceRisk" },
   claims: { opens: "helpClaimsOpens", risk: "helpClaimsRisk" },
@@ -69,6 +75,7 @@ export const MODULE_HELP: Record<string, { opens: string; risk: string }> = {
 // Ярлык модуля: ключ "inspection" в i18n = «Повреждения», а модуль — обход (walkaround).
 export const MODULE_LABEL: Record<string, string> = {
   inspection: "walkaround",
+  kepgeo: "kepgeoNav",
   reports: "reportsNav",
   team: "team",
   responsibilities: "responsibilities",

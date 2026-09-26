@@ -72,10 +72,11 @@ export function AccidentNewForm({
         setError(null);
         try {
           const id = await createAccident(formData);
-          // Дальше — карточка с шагами, начиная со второй стороны: место уже
-          // записано здесь, а следующий по порядку вопрос на обочине — «кто
-          // второй». Адрес шага лежит в ссылке, и её можно переслать.
-          router.push(`/incidents/accidents/${id}?step=party`);
+          // Дальше — карточка с шагами, начиная с обязательного шага «Фото»
+          // (185): на обочине снимают первым делом, пока машины не разъехались,
+          // а вторую сторону можно дописать и позже. Адрес шага лежит в
+          // ссылке, и её можно переслать.
+          router.push(`/incidents/accidents/${id}?step=photos`);
         } catch (e) {
           setError(errorCode(e) ?? "error");
         }

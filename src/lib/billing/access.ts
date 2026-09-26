@@ -91,6 +91,25 @@ export function deriveBillingContext(
   }
 }
 
+/** Поля подписки, по которым считается уровень доступа. */
+export type SubscriptionAccessRow = Pick<Subscription, "organization_id" | "status" | "trial_ends_at" | "current_period_end" | "read_only_since">;
+
+/**
+ * Организации, которые СЕЙЧАС в read_only, — тем же правилом, что приложение
+ * (`deriveBillingContext`), а не по колонке `status`. Кроны (точки KEPgeo,
+ * ночная телематика) фильтровали `status = 'read_only'`, а приложение выводит
+ * read_only и из дат: истёкший триал или оплаченный период до прогона
+ * subscriptions-sweep. В это окно крон тянул фирму, которой приложение уже
+ * закрыло запись (/qa 26.09, T3).
+ */
+export function readOnlyOrgIds(subs: readonly SubscriptionAccessRow[], now: Date): Set<string> {
+  const out = new Set<string>();
+  for (const s of subs) {
+    if (billingAccessLevel(s as Subscription, now) === "read_only") out.add(s.organization_id);
+  }
+  return out;
+}
+
 /** Короткий доступ-хелпер, если нужен только уровень. */
 export function billingAccessLevel(sub: Subscription | null | undefined, now: Date) {
   return deriveBillingContext(sub, now).accessLevel;

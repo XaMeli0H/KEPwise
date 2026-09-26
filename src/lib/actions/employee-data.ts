@@ -36,13 +36,19 @@ export async function exportEmployeeData(
 
   if (!employee) return { ok: false, error: "not_found" };
 
+  // Ключ скана Krankenschein (182) — только кадрам: редактор автопарка видит
+  // строки больничных (RLS), но не файл, а имя файла может нести диагноз.
+  const sickRows = (sickLeaves ?? []).map((row) =>
+    isAdmin(session) || canEditModule(session, "hr") ? row : { ...row, certificate_path: undefined },
+  );
+
   return {
     ok: true,
     data: {
       exportedAt: new Date().toISOString(),
       employee,
       documents: documents ?? [],
-      sickLeaves: sickLeaves ?? [],
+      sickLeaves: sickRows,
       leaves: leaves ?? [],
     },
   };
@@ -206,10 +212,13 @@ export async function deleteEmployeeData(
   // ст. 17 — сервисным ключом, как removeEmployeeFile.
   try {
     const admin = createAdminClient();
-    const folder = `${orgId}/employee-docs/${employeeId}`;
-    const { data: files } = await admin.storage.from(STORAGE_BUCKETS.documents).list(folder, { limit: 1000 });
-    const names = (files ?? []).map((f) => `${folder}/${f.name}`);
-    if (names.length) await admin.storage.from(STORAGE_BUCKETS.documents).remove(names);
+    // Та же папка у сканов Krankenschein (182): данные о здоровье, стираем целиком.
+    for (const prefix of ["employee-docs", "sick-notes"] as const) {
+      const folder = `${orgId}/${prefix}/${employeeId}`;
+      const { data: files } = await admin.storage.from(STORAGE_BUCKETS.documents).list(folder, { limit: 1000 });
+      const names = (files ?? []).map((f) => `${folder}/${f.name}`);
+      if (names.length) await admin.storage.from(STORAGE_BUCKETS.documents).remove(names);
+    }
   } catch {
     // нет сервисного ключа — строки уже стёрты, файлы по путям выше сняты
   }

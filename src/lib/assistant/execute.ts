@@ -1161,22 +1161,12 @@ export async function buildProposal(
       const startsOn = day(input.startsOn);
       const endsOn = day(input.endsOn);
       if (!startsOn || (endsOn && endsOn < startsOn)) return { ok: false, error: "invalid_payload" };
+      // Скан Krankenschein обязателен (182), а файл через чат не приложить —
+      // предложение без скана action отвергнет. Отвечаем сразу ссылкой на форму,
+      // даты проверили выше, чтобы ассистент не отправил человека с опечаткой.
       return {
-        ok: true,
-        proposal: {
-          action: "add_sick_leave",
-          fields: [
-            { label: L("assistEmployee"), value: emp.full_name },
-            { label: L("assistPeriod"), value: `${startsOn} — ${endsOn ?? "…"}` },
-            ...(str(input.note) ? [{ label: L("notes"), value: String(input.note) }] : []),
-          ],
-          payload: {
-            employee_id: emp.id,
-            starts_on: startsOn,
-            ends_on: endsOn,
-            note: str(input.note) ?? "",
-          },
-        },
+        ok: false,
+        error: `sick_certificate_required: Krankmeldung nur in der Mitarbeiterkarte mit Krankenschein-Scan — /employees/${emp.id}?add=sick`,
       };
     }
     case "propose_end_sick_leave": {

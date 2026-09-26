@@ -344,13 +344,23 @@ export function assertCanWrite(session: SessionContext): void {
 // Платформенный админ-наблюдатель (чужая орг) — запись только в режиме поддержки.
 // Владелец тоже гейтится биллингом (его ветка НИЖЕ байпаса платформы).
 export function canEditModule(session: SessionContext, module: string): boolean {
+  return hasModuleEditRight(session, module) && canWrite(session);
+}
+
+/**
+ * Право «изменять» на модуль БЕЗ биллинг-гейта. Нужно ровно там, где действие
+ * возвращает в безопасное состояние и остаётся доступным при read_only —
+ * разблокировка машины в KEPgeo (спек 26.09, решение 9): обездвиженный фургон
+ * дороже подписки. Для всего остального — `canEditModule`.
+ */
+export function hasModuleEditRight(session: SessionContext, module: string): boolean {
   if (session.isPlatformAdmin && session.observerMode) return session.supportMode;
   if (session.isPlatformAdmin) return true;
   const m = session.membership;
   if (!m) return false;
-  const perm =
+  return (
     m.is_owner ||
     m.module_access?.admin === "edit" ||
-    m.module_access?.[module as keyof typeof m.module_access] === "edit";
-  return perm && canWrite(session);
+    m.module_access?.[module as keyof typeof m.module_access] === "edit"
+  );
 }

@@ -11,28 +11,48 @@ import {
   DOCUMENT_FILE_INPUT_CLASS,
   useDocumentUpload,
 } from "@/components/personnel/use-document-upload";
+import type { EmployeeFilePrefix } from "@/lib/personnel/document-upload";
 
 export function DocumentFileField({
   orgId,
   employeeId,
   currentPath = null,
   id = "doc_file",
+  prefix = "employee-docs",
+  name = "file_path",
+  label,
+  required = false,
 }: {
   orgId: string;
   employeeId: string;
   /** Уже загруженный файл (правка): новый заменит путь, старый удалит сервер. */
   currentPath?: string | null;
   id?: string;
+  /** Папка в бакете: документы сотрудника или сканы Krankenschein (182). */
+  prefix?: EmployeeFilePrefix;
+  /** Имя скрытого поля с путём — форма читает его по этому имени. */
+  name?: string;
+  /** Подпись поля; по умолчанию «Файл (Foto oder PDF)». */
+  label?: string;
+  /** Без файла форма не уходит — браузер держит кнопку, сервер проверяет ещё раз. */
+  required?: boolean;
 }) {
   const { t } = useI18n();
-  const upload = useDocumentUpload(orgId, employeeId, currentPath);
+  const upload = useDocumentUpload(orgId, employeeId, currentPath, prefix);
   const idleHint = currentPath ? `${t("docFileHint")} · ${t("docScanReplaceHint")}` : t("docFileHint");
 
   return (
     <div>
-      <Label htmlFor={id}>{t("docFile")}</Label>
-      <input id={id} type="file" accept={DOCUMENT_FILE_ACCEPT} onChange={upload.onChange} className={DOCUMENT_FILE_INPUT_CLASS} />
-      <input type="hidden" name="file_path" value={upload.path ?? ""} />
+      <Label htmlFor={id}>{label ?? t("docFile")}</Label>
+      <input
+        id={id}
+        type="file"
+        accept={DOCUMENT_FILE_ACCEPT}
+        onChange={upload.onChange}
+        className={DOCUMENT_FILE_INPUT_CLASS}
+        required={required}
+      />
+      <input type="hidden" name={name} value={upload.path ?? ""} />
       {/* Форма не должна уйти, пока файл летит: пустой путь потерял бы скан. */}
       <input type="hidden" name="file_uploading" value={upload.state === "uploading" ? "1" : ""} />
       <p className="mt-1 text-[11px] text-muted-foreground">

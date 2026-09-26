@@ -5,6 +5,9 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     tsconfigPaths: true,
+    // `server-only` ставит сам Next (в сборке это метка RSC); в тестах — пустышка
+    // из его же поставки, чтобы серверные модули гардов проверялись поведением.
+    alias: { "server-only": "next/dist/compiled/server-only/empty.js" },
   },
   test: {
     environment: "jsdom",

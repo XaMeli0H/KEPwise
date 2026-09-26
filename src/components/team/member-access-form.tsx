@@ -28,7 +28,10 @@ export function MemberAccessForm({
   inviteAccepted,
   depots = [],
   depotIds = [],
+  hiddenModules = [],
 }: {
+  /** Модули, которых у фирмы нет (180) — пикер их не предлагает. */
+  hiddenModules?: readonly string[];
   /**
    * Можно ли менять этого человека (B3/149): без права «изменять», на своей
    * строке и на админе у не-админа — только просмотр, без кнопок.
@@ -134,14 +137,14 @@ export function MemberAccessForm({
     return (
       <div className="space-y-2">
         {lockedReason && <p className="text-xs text-muted-foreground">{t(lockedReason)}</p>}
-        <ModuleAccessPicker value={access} onChange={() => {}} disabled />
+        <ModuleAccessPicker value={access} onChange={() => {}} disabled hidden={hiddenModules} />
       </div>
     );
   }
 
   return (
     <div className="space-y-2">
-      <ModuleAccessPicker value={access} onChange={(next) => apply(next)} disabled={pending} />
+      <ModuleAccessPicker value={access} onChange={(next) => apply(next)} disabled={pending} hidden={hiddenModules} />
 
       {depots.length > 1 && (
         <div className="border-t border-border pt-3">

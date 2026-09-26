@@ -15,13 +15,20 @@ export function ModuleAccessPicker({
   value,
   onChange,
   disabled,
+  hidden = [],
 }: {
   value: ModuleAccess;
   onChange: (next: ModuleAccess) => void;
   disabled?: boolean;
+  /**
+   * Модули, которых у фирмы нет (180: KEPgeo без флага платформы) — не
+   * предлагаем, иначе админ раздаст право, которое ничего не открывает.
+   */
+  hidden?: readonly string[];
 }) {
   const { t } = useI18n();
   const [help, setHelp] = useState<string | null>(null);
+  const shown = MODULES.filter((m) => !hidden.includes(m));
 
   function setLevel(key: (typeof MODULES)[number], level: "" | ModuleLevel) {
     const next: ModuleAccess = { ...value };
@@ -32,11 +39,11 @@ export function ModuleAccessPicker({
 
   return (
     <>
-      {MODULES.map((m, i) => (
+      {shown.map((m, i) => (
         <div key={m}>
           {/* Разделы настроек — отдельной группой: раньше они все были закрыты
               одним «админом», и человеку надо видеть, что теперь это выбор. */}
-          {SETTINGS.has(m) && !SETTINGS.has(MODULES[i - 1] ?? "") && (
+          {SETTINGS.has(m) && !SETTINGS.has(shown[i - 1] ?? "") && (
             <p className="mb-1 mt-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               {t("settings")}
             </p>
@@ -78,6 +85,31 @@ export function ModuleAccessPicker({
           )}
         </div>
       ))}
+
+      {/* Право на модуль, которого у фирмы сейчас нет (180): не прячем, если
+          оно уже выдано — иначе админ видит «3 модуля», а снять третий не может,
+          и при включении фирмы право вернётся само. Снять можно, добавить — нет. */}
+      {hidden
+        .filter((m) => value[m as keyof ModuleAccess])
+        .map((m) => (
+          <div key={m} className="flex items-center justify-between gap-3">
+            <span className="min-w-0 truncate text-sm text-muted-foreground">
+              {t(MODULE_LABEL[m] ?? m)} · {t("moduleUnavailable")}
+            </span>
+            <select
+              aria-label={t(MODULE_LABEL[m] ?? m)}
+              className="min-h-9 rounded-lg border border-border bg-card px-2 text-sm"
+              value={value[m as keyof ModuleAccess] ?? ""}
+              disabled={disabled}
+              onChange={(e) => setLevel(m as (typeof MODULES)[number], e.target.value as "" | ModuleLevel)}
+            >
+              <option value="">{t("accessNone")}</option>
+              <option value={value[m as keyof ModuleAccess] as string}>
+                {value[m as keyof ModuleAccess] === "edit" ? t("accessEdit") : t("accessView")}
+              </option>
+            </select>
+          </div>
+        ))}
 
       {/* ИИ-ассистент: семантика обратная — ключа нет = доступен (совместимость),
           'none' = выключен владельцем. */}

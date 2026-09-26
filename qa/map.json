@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-25T07:56:47.297Z",
+  "generatedAt": "2026-09-26T08:44:02.003Z",
   "routes": [
     {
       "route": "/cards",
@@ -536,6 +536,68 @@
       "redirects": true
     },
     {
+      "route": "/kepgeo",
+      "file": "src/app/(app)/kepgeo/page.tsx",
+      "params": [],
+      "modules": [
+        "kepgeo",
+        "telematics",
+        "fleet",
+        "maintenance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/kepgeo/[id]/history",
+      "file": "src/app/(app)/kepgeo/[id]/history/page.tsx",
+      "params": [],
+      "modules": [
+        "kepgeo",
+        "telematics",
+        "fleet",
+        "maintenance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/kepgeo/events",
+      "file": "src/app/(app)/kepgeo/events/page.tsx",
+      "params": [
+        "vehicle"
+      ],
+      "modules": [
+        "kepgeo"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/kepgeo/journal",
+      "file": "src/app/(app)/kepgeo/journal/page.tsx",
+      "params": [],
+      "modules": [
+        "kepgeo"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/kepgeo/reports",
+      "file": "src/app/(app)/kepgeo/reports/page.tsx",
+      "params": [],
+      "modules": [
+        "kepgeo"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/kepgeo/zones",
+      "file": "src/app/(app)/kepgeo/zones/page.tsx",
+      "params": [],
+      "modules": [
+        "kepgeo"
+      ],
+      "redirects": true
+    },
+    {
       "route": "/maintenance",
       "file": "src/app/(app)/maintenance/page.tsx",
       "params": [],
@@ -613,6 +675,13 @@
       "params": [],
       "modules": [],
       "redirects": true
+    },
+    {
+      "route": "/platform/kepgeo",
+      "file": "src/app/(app)/platform/kepgeo/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": false
     },
     {
       "route": "/platform/stats",
@@ -769,6 +838,7 @@
         "scheduling",
         "fuel",
         "compliance",
+        "maintenance",
         "insurance",
         "incidents"
       ],
@@ -863,6 +933,16 @@
       "helper": false
     },
     {
+      "name": "addAccidentPhoto",
+      "file": "accidents.ts",
+      "tables": [
+        "accident_photos"
+      ],
+      "ops": [],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
       "name": "addCard",
       "file": "cards.ts",
       "tables": [
@@ -880,7 +960,6 @@
       "file": "cards.ts",
       "tables": [
         "fuel_cards",
-        "signatures",
         "fuel_card_handovers"
       ],
       "ops": [
@@ -1260,6 +1339,14 @@
       "helper": false
     },
     {
+      "name": "assignTracker",
+      "file": "platform-kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:run",
+      "helper": false
+    },
+    {
       "name": "assignVehicleTour",
       "file": "scheduling.ts",
       "tables": [
@@ -1269,6 +1356,22 @@
         "update"
       ],
       "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "attachZoneVehicle",
+      "file": "kepgeo-zones.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:writeContext",
+      "helper": false
+    },
+    {
+      "name": "blockVehicle",
+      "file": "kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "vehicleContext",
       "helper": false
     },
     {
@@ -1283,6 +1386,7 @@
       "name": "buildUnfallbericht",
       "file": "accidents.ts",
       "tables": [
+        "accident_photos",
         "accidents"
       ],
       "ops": [
@@ -1329,6 +1433,14 @@
       "helper": false
     },
     {
+      "name": "clearAccidentNoPhotos",
+      "file": "accidents.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
       "name": "clearActiveOrg",
       "file": "platform.ts",
       "tables": [],
@@ -1370,6 +1482,14 @@
         "delete"
       ],
       "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "clearSchedule",
+      "file": "kepgeo-events.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:scheduleContext",
       "helper": false
     },
     {
@@ -1427,6 +1547,14 @@
         "update"
       ],
       "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "connectOrgKepgeo",
+      "file": "platform-kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:run",
       "helper": false
     },
     {
@@ -1605,6 +1733,14 @@
       "helper": false
     },
     {
+      "name": "createVehicleShare",
+      "file": "kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "vehicleContext",
+      "helper": false
+    },
+    {
       "name": "createVehicleTask",
       "file": "vehicle-tasks.ts",
       "tables": [
@@ -1614,6 +1750,26 @@
         "insert"
       ],
       "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "createZone",
+      "file": "kepgeo-zones.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:writeContext",
+      "helper": false
+    },
+    {
+      "name": "deleteAccidentPhoto",
+      "file": "accidents.ts",
+      "tables": [
+        "accident_photos"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireIncidentsEdit",
       "helper": false
     },
     {
@@ -1920,6 +2076,14 @@
       "helper": false
     },
     {
+      "name": "deleteTracker",
+      "file": "platform-kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:run",
+      "helper": false
+    },
+    {
       "name": "deleteVehicleDocument",
       "file": "vehicle-documents.ts",
       "tables": [
@@ -1953,6 +2117,33 @@
         "delete"
       ],
       "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteZone",
+      "file": "kepgeo-zones.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:writeContext",
+      "helper": false
+    },
+    {
+      "name": "detachZoneVehicle",
+      "file": "kepgeo-zones.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:writeContext",
+      "helper": false
+    },
+    {
+      "name": "discardUploadedEmployeeFile",
+      "file": "personnel.ts",
+      "tables": [
+        "employee_documents",
+        "sick_leaves"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
       "helper": false
     },
     {
@@ -2047,6 +2238,14 @@
       "helper": false
     },
     {
+      "name": "fleetSummary",
+      "file": "kepgeo-reports.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "firmContext",
+      "helper": false
+    },
+    {
       "name": "fuelResetPreview",
       "file": "platform.ts",
       "tables": [
@@ -2096,6 +2295,14 @@
       "tables": [],
       "ops": [],
       "guard": "requireBriefingRead",
+      "helper": false
+    },
+    {
+      "name": "getSchedule",
+      "file": "kepgeo-events.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "firmContext",
       "helper": false
     },
     {
@@ -2218,6 +2425,18 @@
       "helper": false
     },
     {
+      "name": "linkOrgRoom",
+      "file": "platform-kepgeo.ts",
+      "tables": [
+        "organization_secrets"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "делегирует:run",
+      "helper": false
+    },
+    {
       "name": "listBriefings",
       "file": "briefings.ts",
       "tables": [],
@@ -2233,6 +2452,49 @@
       ],
       "ops": [],
       "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "listEvents",
+      "file": "kepgeo-events.ts",
+      "tables": [
+        "vehicle_positions"
+      ],
+      "ops": [],
+      "guard": "firmContext",
+      "helper": false
+    },
+    {
+      "name": "listFirmTrackers",
+      "file": "kepgeo-trackers.ts",
+      "tables": [
+        "kepgeo_command_log",
+        "vehicles"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "делегирует:trackerContext",
+      "helper": false
+    },
+    {
+      "name": "listVehicleShares",
+      "file": "kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "vehicleContext",
+      "helper": false
+    },
+    {
+      "name": "listZones",
+      "file": "kepgeo-zones.ts",
+      "tables": [
+        "kepgeo_command_log"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "firmContext",
       "helper": false
     },
     {
@@ -2444,11 +2706,56 @@
       "helper": false
     },
     {
+      "name": "refreshPositionsNow",
+      "file": "kepgeo.ts",
+      "tables": [
+        "telematics_connections",
+        "vehicle_positions"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "refreshVehicle",
+      "file": "kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "vehicleContext",
+      "helper": false
+    },
+    {
+      "name": "registerFirmTracker",
+      "file": "kepgeo-trackers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:trackerContext",
+      "helper": false
+    },
+    {
+      "name": "registerTracker",
+      "file": "platform-kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:run",
+      "helper": false
+    },
+    {
       "name": "rejectSupportRequest",
       "file": "organization.ts",
       "tables": [],
       "ops": [],
       "guard": null,
+      "helper": false
+    },
+    {
+      "name": "releaseFirmTracker",
+      "file": "kepgeo-trackers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:trackerContext",
       "helper": false
     },
     {
@@ -2559,6 +2866,14 @@
         "update"
       ],
       "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "replaceFirmTracker",
+      "file": "kepgeo-trackers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:trackerContext",
       "helper": false
     },
     {
@@ -2703,6 +3018,14 @@
       "helper": false
     },
     {
+      "name": "revokeVehicleShare",
+      "file": "kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "vehicleContext",
+      "helper": false
+    },
+    {
       "name": "rollbackImport",
       "file": "import-archive.ts",
       "tables": [
@@ -2729,6 +3052,14 @@
       ],
       "ops": [],
       "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "rotateOrgKepgeoKey",
+      "file": "platform-kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:run",
       "helper": false
     },
     {
@@ -2823,6 +3154,14 @@
       "helper": false
     },
     {
+      "name": "saveSchedule",
+      "file": "kepgeo-events.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:scheduleContext",
+      "helper": false
+    },
+    {
       "name": "saveServicePlanItem",
       "file": "service-plan.ts",
       "tables": [
@@ -2912,6 +3251,26 @@
       "helper": false
     },
     {
+      "name": "setAccidentNoPhotos",
+      "file": "accidents.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "setAccidentPhotoKind",
+      "file": "accidents.ts",
+      "tables": [
+        "accident_photos"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
       "name": "setActiveOrg",
       "file": "platform.ts",
       "tables": [
@@ -2942,7 +3301,8 @@
       "file": "cards.ts",
       "tables": [
         "fuel_cards",
-        "fuel_card_handovers"
+        "fuel_card_handovers",
+        "signatures"
       ],
       "ops": [
         "insert",
@@ -3203,6 +3563,22 @@
       "helper": false
     },
     {
+      "name": "setOrgKepgeo",
+      "file": "platform.ts",
+      "tables": [
+        "organizations",
+        "telematics_connections",
+        "organization_secrets",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
       "name": "setOrgManualDiscount",
       "file": "platform.ts",
       "tables": [],
@@ -3324,6 +3700,22 @@
       "helper": false
     },
     {
+      "name": "setRoomEnabled",
+      "file": "platform-kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:run",
+      "helper": false
+    },
+    {
+      "name": "setRoomLimits",
+      "file": "platform-kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:run",
+      "helper": false
+    },
+    {
       "name": "setServicePlanItemArchived",
       "file": "service-plan.ts",
       "tables": [
@@ -3415,6 +3807,14 @@
         "update"
       ],
       "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "setTrackerPlate",
+      "file": "platform-kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:run",
       "helper": false
     },
     {
@@ -3607,6 +4007,30 @@
       "helper": false
     },
     {
+      "name": "unassignTracker",
+      "file": "platform-kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:run",
+      "helper": false
+    },
+    {
+      "name": "unblockTracker",
+      "file": "platform-kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:run",
+      "helper": false
+    },
+    {
+      "name": "unblockVehicle",
+      "file": "kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "vehicleContext",
+      "helper": false
+    },
+    {
       "name": "unlinkDamageAct",
       "file": "accidents.ts",
       "tables": [
@@ -3629,6 +4053,14 @@
         "update"
       ],
       "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "unlinkOrgRoom",
+      "file": "platform-kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:run",
       "helper": false
     },
     {
@@ -3760,6 +4192,14 @@
       "helper": false
     },
     {
+      "name": "updateFirmTracker",
+      "file": "kepgeo-trackers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:trackerContext",
+      "helper": false
+    },
+    {
       "name": "updateFuelEntry",
       "file": "fuel.ts",
       "tables": [
@@ -3845,6 +4285,14 @@
       "helper": false
     },
     {
+      "name": "updateZone",
+      "file": "kepgeo-zones.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:writeContext",
+      "helper": false
+    },
+    {
       "name": "validateCoupon",
       "file": "billing.ts",
       "tables": [
@@ -3853,6 +4301,54 @@
       ],
       "ops": [],
       "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "vehicleAddress",
+      "file": "kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "vehicleContext",
+      "helper": false
+    },
+    {
+      "name": "vehicleEta",
+      "file": "kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "vehicleContext",
+      "helper": false
+    },
+    {
+      "name": "vehicleStops",
+      "file": "kepgeo-history.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:historyContext",
+      "helper": false
+    },
+    {
+      "name": "vehicleSummary",
+      "file": "kepgeo-history.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:historyContext",
+      "helper": false
+    },
+    {
+      "name": "vehicleTrack",
+      "file": "kepgeo-history.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:historyContext",
+      "helper": false
+    },
+    {
+      "name": "vehicleTrips",
+      "file": "kepgeo-history.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:historyContext",
       "helper": false
     },
     {
@@ -3921,6 +4417,11 @@
     {
       "name": "accident_damage_inspections",
       "migration": "20260920170000_164_incidents_accidents.sql",
+      "rls": true
+    },
+    {
+      "name": "accident_photos",
+      "migration": "20260926030000_185_accident_photos.sql",
       "rls": true
     },
     {
@@ -4106,6 +4607,11 @@
     {
       "name": "insurance_premiums",
       "migration": "20260909140000_091_insurance_policies.sql",
+      "rls": true
+    },
+    {
+      "name": "kepgeo_command_log",
+      "migration": "20260926010000_183_kepgeo_card.sql",
       "rls": true
     },
     {
@@ -4394,6 +4900,11 @@
       "rls": true
     },
     {
+      "name": "vehicle_positions",
+      "migration": "20260925100000_179_vehicle_positions.sql",
+      "rls": true
+    },
+    {
       "name": "vehicle_service_points",
       "migration": "20260914200000_143_service_plan.sql",
       "rls": true
@@ -4587,6 +5098,10 @@
     {
       "file": "src/lib/auth/login-rate-limit.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/auth/platform-guard.ts",
+      "tested": false
     },
     {
       "file": "src/lib/auth/platform-page.ts",
@@ -5189,6 +5704,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/incidents/accident-photos.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/incidents/accident-signatures.ts",
       "tested": true
     },
@@ -5198,6 +5717,10 @@
     },
     {
       "file": "src/lib/incidents/by-driver.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/incidents/exif-time.ts",
       "tested": true
     },
     {
@@ -5403,6 +5926,10 @@
     {
       "file": "src/lib/personnel/sick-leave.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/personnel/sick-notes-sweep-server.ts",
+      "tested": false
     },
     {
       "file": "src/lib/personnel/termination.ts",
@@ -5630,7 +6157,7 @@
     },
     {
       "file": "src/lib/reports/unfallbericht/build-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/reports/unfallbericht/file-name.ts",
@@ -5801,6 +6328,14 @@
       "tested": true
     },
     {
+      "file": "src/lib/telematics/ago.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/can.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/telematics/driver.ts",
       "tested": false
     },
@@ -5813,11 +6348,63 @@
       "tested": true
     },
     {
+      "file": "src/lib/telematics/kepgeo-card.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/kepgeo-connect.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/kepgeo-events.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/kepgeo-guard.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/telematics/kepgeo-history.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/kepgeo-host.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/kepgeo-key.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/kepgeo-log.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/kepgeo-trackers.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/kepgeo-zones.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/telematics/kepgeo.ts",
       "tested": true
     },
     {
       "file": "src/lib/telematics/logic.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/map.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/positions-query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/telematics/positions-sync.ts",
       "tested": true
     },
     {
@@ -5839,6 +6426,10 @@
     {
       "file": "src/lib/telematics/types.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/telematics/when.ts",
+      "tested": true
     },
     {
       "file": "src/lib/tourenplanung/board.ts",
@@ -5935,6 +6526,7 @@
       "src/lib/assistant/suggestions.ts",
       "src/lib/audit/log.ts",
       "src/lib/auth/authors.ts",
+      "src/lib/auth/platform-guard.ts",
       "src/lib/auth/platform-page.ts",
       "src/lib/auth/session.ts",
       "src/lib/billing/alert-server.ts",
@@ -6005,6 +6597,7 @@
       "src/lib/personnel/document-upload.ts",
       "src/lib/personnel/onboarding-items.ts",
       "src/lib/personnel/onboarding-query.ts",
+      "src/lib/personnel/sick-notes-sweep-server.ts",
       "src/lib/platform/provider-alert.ts",
       "src/lib/platform/secrets.ts",
       "src/lib/pwa/install-prompt-store.ts",
@@ -6036,7 +6629,6 @@
       "src/lib/reports/render/fonts.ts",
       "src/lib/reports/render/text-paths.ts",
       "src/lib/reports/render/xlsx.ts",
-      "src/lib/reports/unfallbericht/build-server.ts",
       "src/lib/reports/vehicle/build-checks.ts",
       "src/lib/reports/vehicle/build-damage.ts",
       "src/lib/reports/vehicle/build-documents.ts",
@@ -6062,6 +6654,8 @@
       "src/lib/storage/client.ts",
       "src/lib/telematics/driver.ts",
       "src/lib/telematics/geotab.ts",
+      "src/lib/telematics/kepgeo-guard.ts",
+      "src/lib/telematics/positions-query.ts",
       "src/lib/telematics/reveal.ts",
       "src/lib/telematics/stub.ts",
       "src/lib/telematics/sync-server.ts",
@@ -6089,6 +6683,7 @@
       "fuel_stations",
       "fuel_transactions",
       "imports",
+      "kepgeo_command_log",
       "ma_subcontractors",
       "notifications",
       "organization_members",
@@ -6098,6 +6693,7 @@
       "service_plan_items",
       "subscription_events",
       "subscriptions",
+      "telematics_connections",
       "tour_plan_entries",
       "vehicle_damage_repair_items",
       "vehicle_damage_repairs",

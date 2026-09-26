@@ -383,7 +383,10 @@ function PlanSheet({
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [range, setRange] = useState<"day" | "absence" | "week">("day");
+  // Выбранные дни недели. До 25.09 было два положения — «этот день» и «остаток
+  // недели»; понедельник–среда требовал трёх заходов. Теперь дни — чипы, а
+  // прежние положения остались быстрыми кнопками.
+  const [picked, setPicked] = useState<string[]>([target.date]);
   const [internPick, setInternPick] = useState(false);
   const [q, setQ] = useState("");
   // Пока панель открыта, фон не прокручивается: два скролла на одном экране путали.
@@ -405,13 +408,23 @@ function PlanSheet({
   const absenceEnd = cell?.stamm_absent?.absence.ends_on ?? null;
   const lastDay = board.days[board.days.length - 1];
   const canAbsence = Boolean(absenceEnd && absenceEnd >= target.date && absenceEnd < lastDay);
+  const presets = {
+    day: [target.date],
+    absence: absenceEnd ? board.days.filter((d) => d >= target.date && d <= absenceEnd) : [],
+    week: board.days.filter((d) => d >= target.date),
+  };
+  const sameDays = (a: string[], b: string[]) => a.length === b.length && a.every((d) => b.includes(d));
+  // В последний день недели «этот день» и «остаток недели» — один и тот же набор:
+  // подсвечиваем первое совпавшее положение, а не оба сразу.
+  const toggleDay = (d: string) =>
+    setPicked((prev) => {
+      // Последний день не снимаем: пустой выбор — не «ничего», а тупик без кнопок.
+      if (prev.includes(d)) return prev.length === 1 ? prev : prev.filter((x) => x !== d);
+      return board.days.filter((x) => x === d || prev.includes(x));
+    });
   // React Compiler мемоизирует сам; ручной useMemo он тут не сохраняет.
-  const dates =
-    range === "day"
-      ? [target.date]
-      : range === "absence" && absenceEnd
-        ? board.days.filter((d) => d >= target.date && d <= absenceEnd)
-        : board.days.filter((d) => d >= target.date);
+  const dates = board.days.filter((d) => picked.includes(d));
+  const activePreset = (["day", "absence", "week"] as const).find((r) => (r !== "absence" || canAbsence) && sameDays(dates, presets[r])) ?? null;
   const daysText = daysLabel(dates, locale);
 
   const run = (fn: () => Promise<unknown>) => {
@@ -504,14 +517,32 @@ function PlanSheet({
           subscriptionReadOnly ? null : <p className="mt-3 text-xs text-muted-foreground">{tf("tpReadOnly", { module: moduleLabel })}</p>
         ) : (
           <>
-            {/* Диапазон. */}
+            {/* Быстрые положения — и любые дни недели чипами под ними. */}
             <div className="mt-3 flex gap-1 text-[11px]">
               {(["day", "absence", "week"] as const).filter((r) => r !== "absence" || canAbsence).map((r) => (
-                <button key={r} type="button" onClick={() => setRange(r)} className={`flex-1 rounded-lg px-2 py-1.5 ${range === r ? "bg-accent text-accent-foreground" : "bg-muted text-muted-foreground"}`}>
+                <button key={r} type="button" onClick={() => setPicked(presets[r])} className={`flex-1 rounded-lg px-2 py-1.5 ${activePreset === r ? "bg-accent text-accent-foreground" : "bg-muted text-muted-foreground"}`}>
                   {t(r === "day" ? "tpRangeDay" : r === "absence" ? "tpRangeAbsence" : "tpRangeWeek")}
                 </button>
               ))}
             </div>
+            <div className="mt-2 flex gap-1" role="group" aria-label={t("tpDaysHint")}>
+              {board.days.map((d) => {
+                const on = picked.includes(d);
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => toggleDay(d)}
+                    className={`min-h-9 flex-1 rounded-lg border text-xs ${on ? "border-accent bg-accent/20 font-semibold" : "border-border bg-background text-muted-foreground"}`}
+                  >
+                    {dayShort(d, locale)}
+                    <small className="block text-[10px] font-normal">{dayNum(d, locale)}</small>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">{t("tpDaysHint")}</p>
 
             <input
               type="search"
@@ -557,7 +588,12 @@ function PlanSheet({
 
             {target.type === "tour" && row && cell && internPick && (
               <div className="mt-2 divide-y divide-border">
-                <p className="py-1 text-xs text-muted-foreground">{t("tpPickIntern")}</p>
+                <div className="flex items-center justify-between py-1">
+                  <p className="text-xs text-muted-foreground">{t("tpPickIntern")}</p>
+                  {/* Путь назад: чипами дни могли смениться, и список стажёров опустеть. */}
+                  <button type="button" onClick={() => setInternPick(false)} className="text-xs text-accent">{t("tpBackToDrivers")}</button>
+                </div>
+                {candidates.filter((c) => c.intern && matches(c.name, q)).length === 0 && <p className="py-2 text-sm text-muted-foreground">{t("tpNoInterns")}</p>}
                 {candidates.filter((c) => c.intern && matches(c.name, q)).map((c) => {
                   const driver = cell.people.find((p) => !p.absent && !p.gone && !p.displaced);
                   return (

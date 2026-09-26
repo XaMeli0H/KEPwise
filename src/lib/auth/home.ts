@@ -12,6 +12,7 @@ import type { SessionContext } from "@/types/database";
 
 const HOMES: [module: string, path: string][] = [
   ["fleet", "/fleet"],
+  ["kepgeo", "/kepgeo"],
   ["hr", "/employees"],
   ["fuel", "/cards"],
   ["maintenance", "/workshop"],

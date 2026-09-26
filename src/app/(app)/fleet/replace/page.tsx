@@ -58,6 +58,7 @@ export default async function ReplaceVehiclePage({
       <div className="rounded-2xl bg-card p-4 shadow-sm">
         <VehicleReplaceWizard
           orgId={orgId}
+          performerName={session.profile?.full_name || ""}
           employees={(employees ?? []).map((e) => ({
             id: e.id,
             full_name: e.full_name,

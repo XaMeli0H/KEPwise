@@ -272,8 +272,46 @@ export type HandoverInput = {
   employeeId: string | null;
   occurredOn: string;
   signatureDataUrl?: string | null;
+  /** Подпись стороны фирмы — кто выдал или принял карту (181). */
+  companySignatureDataUrl?: string | null;
+  companySignerName?: string | null;
   note?: string;
 };
+
+/**
+ * Обе подписи на месте: водитель и тот, кто карту выдаёт или принимает
+ * (запрос фирмы 25.09). Только для мастера передачи — заведение карты с
+ * держателем пишет системную строку без подписей, как и раньше.
+ */
+function signaturesMissing(input: {
+  signatureDataUrl?: string | null;
+  companySignatureDataUrl?: string | null;
+  companySignerName?: string | null;
+}): boolean {
+  const name = input.companySignerName?.trim() ?? "";
+  // Имя уходит в append-only журнал на 10 лет — та же планка 200 символов, что у актов машины.
+  return !input.signatureDataUrl || !input.companySignatureDataUrl || !name || name.length > 200;
+}
+
+/** PNG подписи в бакет signatures; null — подписи не было. Код ошибки — словарный. */
+async function uploadSignature(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  path: string,
+  dataUrl: string | null | undefined,
+  what: string,
+): Promise<{ path: string | null } | { error: string }> {
+  if (!dataUrl) return { path: null };
+  const png = parseSignatureDataUrl(dataUrl);
+  if (!png) return { error: "errSignatureInvalid" };
+  const { error: upErr } = await supabase.storage
+    .from("signatures")
+    .upload(path, png, { contentType: "image/png", upsert: false });
+  if (upErr) {
+    console.error(`[cards] ${what} upload:`, upErr.message);
+    return { error: "error" };
+  }
+  return { path };
+}
 
 /**
  * Дата передачи не из будущего: журнал append-only читается по occurred_on, и
@@ -294,6 +332,7 @@ export async function addCardHandover(
   input: HandoverInput,
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireFuelAccess();
+  if (signaturesMissing(input)) return { ok: false, error: "errSignaturesRequired" };
   const result = await recordHandover(session, input);
   // Журнал активности: передача карты — одно из трёх стартовых действий.
   await trackAction(session, "addCardHandover", result.ok ? "ok" : errorResult(result.error));
@@ -327,20 +366,16 @@ async function recordHandover(
     return { ok: false, error: "errCardNotHeld" };
   }
 
-  let signaturePath: string | null = null;
-  if (input.signatureDataUrl) {
-    const png = parseSignatureDataUrl(input.signatureDataUrl);
-    if (!png) return { ok: false, error: "errSignatureInvalid" };
-    const path = `${orgId}/cards/${input.cardId}/${Date.now()}.png`;
-    const { error: upErr } = await supabase.storage
-      .from("signatures")
-      .upload(path, png, { contentType: "image/png", upsert: false });
-    if (upErr) {
-      console.error("[cards] signature upload:", upErr.message);
-      return { ok: false, error: "error" };
-    }
-    signaturePath = path;
-  }
+  const stamp = Date.now();
+  const driverSig = await uploadSignature(supabase, `${orgId}/cards/${input.cardId}/${stamp}.png`, input.signatureDataUrl, "signature");
+  if ("error" in driverSig) return { ok: false, error: driverSig.error };
+  const companySig = await uploadSignature(
+    supabase,
+    `${orgId}/cards/${input.cardId}/${stamp}-company.png`,
+    input.companySignatureDataUrl,
+    "company signature",
+  );
+  if ("error" in companySig) return { ok: false, error: companySig.error };
 
   const { error } = await supabase.from("fuel_card_handovers").insert({
     organization_id: orgId,
@@ -348,7 +383,9 @@ async function recordHandover(
     action: input.action,
     employee_id: input.employeeId,
     occurred_on: input.occurredOn,
-    signature_path: signaturePath,
+    signature_path: driverSig.path,
+    company_signature_path: companySig.path,
+    company_signer_name: companySig.path ? (input.companySignerName?.trim() ?? null) : null,
     note: input.note?.trim() ?? "",
     recorded_by: session.userId,
   });
@@ -388,9 +425,12 @@ async function replaceFuelCardInner(input: {
   employeeId: string;
   occurredOn: string;
   signatureDataUrl?: string | null;
+  companySignatureDataUrl?: string | null;
+  companySignerName?: string | null;
   note?: string;
 }): Promise<{ ok: boolean; error?: string; labelMoved?: boolean }> {
   const session = await requireFuelAccess();
+  if (signaturesMissing(input)) return { ok: false, error: "errSignaturesRequired" };
   const supabase = await createClient();
   const orgId = session.organization!.id;
   const dateErr2 = futureDateError(input.occurredOn, session);
@@ -412,20 +452,16 @@ async function replaceFuelCardInner(input: {
   const labelOf = (id: string) => (labels?.find((c) => c.id === id)?.label as string | null) ?? "";
   if (labelOf(input.oldCardId) && labelOf(input.newCardId)) return { ok: false, error: "cardLabelTaken" };
 
-  let signaturePath: string | null = null;
-  if (input.signatureDataUrl) {
-    const png = parseSignatureDataUrl(input.signatureDataUrl);
-    if (!png) return { ok: false, error: "errSignatureInvalid" };
-    const path = `${orgId}/cards/${input.newCardId}/${Date.now()}-replace.png`;
-    const { error: upErr } = await supabase.storage
-      .from("signatures")
-      .upload(path, png, { contentType: "image/png", upsert: false });
-    if (upErr) {
-      console.error("[cards] replace signature upload:", upErr.message);
-      return { ok: false, error: "error" };
-    }
-    signaturePath = path;
-  }
+  const stamp = Date.now();
+  const driverSig = await uploadSignature(supabase, `${orgId}/cards/${input.newCardId}/${stamp}-replace.png`, input.signatureDataUrl, "replace signature");
+  if ("error" in driverSig) return { ok: false, error: driverSig.error };
+  const companySig = await uploadSignature(
+    supabase,
+    `${orgId}/cards/${input.newCardId}/${stamp}-replace-company.png`,
+    input.companySignatureDataUrl,
+    "replace company signature",
+  );
+  if ("error" in companySig) return { ok: false, error: companySig.error };
 
   const { error } = await supabase.rpc("replace_fuel_card", {
     p_org: orgId,
@@ -433,8 +469,10 @@ async function replaceFuelCardInner(input: {
     p_new_card: input.newCardId,
     p_employee: input.employeeId,
     p_occurred_on: input.occurredOn,
-    p_signature_path: signaturePath,
+    p_signature_path: driverSig.path,
     p_note: input.note?.trim() ?? "",
+    p_company_signature_path: companySig.path,
+    p_company_signer_name: companySig.path ? (input.companySignerName?.trim() ?? null) : null,
   });
   if (error) {
     const code = /card_not_held/.test(error.message)

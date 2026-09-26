@@ -654,12 +654,15 @@ export async function deleteMember(memberId: string): Promise<{ ok: boolean; err
   const { data: platform } = await admin.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle();
   if ((!others || others.length === 0) && !platform) {
     // Без проверки ответа отказ GoTrue (например, триггер в БД) терялся: экран
-    // говорил «удалено», а аккаунт оставался и мог войти.
+    // говорил «удалено», а аккаунт оставался и мог войти. Членство к этому
+    // моменту уже снято — строки в списке больше нет, повторить нечего, поэтому
+    // отказ называем полусделанным своим кодом, а не общим «Ошибка» (26.09:
+    // так падало удаление автора отметки «своих повреждений нет», см. 185).
     const { error: dErr } = await admin.auth.admin.deleteUser(userId);
     if (dErr) {
       console.error("[team/deleteMember] auth delete failed:", dErr.message);
       revalidatePath("/settings/team");
-      return { ok: false, error: "error" };
+      return { ok: false, error: "errAccountDeleteHalfDone" };
     }
   }
   revalidatePath("/settings/team");

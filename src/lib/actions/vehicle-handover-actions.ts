@@ -483,11 +483,14 @@ export async function replaceDriverVehicle(
   if (!session?.organization) return { success: false, error: "unauthorized" };
   if (!canEditModule(session, "fleet")) return { success: false, error: "forbidden" };
 
-  const { reason, newVehicleId, oldVehicle, newVehicle, signature, archivedVehicleId } = payload;
+  const { reason, newVehicleId, oldVehicle, newVehicle, signature, companySignature, archivedVehicleId } = payload;
   if (!REASONS.has(reason)) return { success: false, error: "invalid_payload" };
   if (typeof newVehicleId !== "string" || !newVehicleId) return { success: false, error: "invalid_payload" };
-  if (!signature?.name?.trim() || signature.name.length > 200 || typeof signature.dataUrl !== "string") {
-    return { success: false, error: "invalid_signatures" };
+  // Две подписи: водитель и тот, кто машину выдал (запрос фирмы 25.09). Без
+  // второй акт отвергаем, а не сохраняем «пока с одной»: журнал append-only,
+  // дособрать подпись задним числом некуда.
+  if (!signatureOk(signature) || !signatureOk(companySignature)) {
+    return { success: false, error: "errSignaturesRequired" };
   }
   const orgId = session.organization.id;
   // Первая же беда любой из двух ног — с её собственным кодом: «Ошибка» в ответ на
@@ -548,6 +551,7 @@ export async function replaceDriverVehicle(
       signatureDataUrl: signature.dataUrl,
       createdBy: session.userId,
       activate: false,
+      companySignature,
     });
     if ("error" in result) return { success: false, error: result.error };
     oldHandoverId = result.id;
@@ -566,6 +570,7 @@ export async function replaceDriverVehicle(
     signatureDataUrl: signature.dataUrl,
     createdBy: session.userId,
     activate: reason === "breakdown" || reason === "accident" || reason === "archive_replacement",
+    companySignature,
   });
   if ("error" in newResult) {
     // Старая машина уже отдана — best-effort вернуть водителя на неё, чтобы
@@ -669,6 +674,12 @@ export async function replaceDriverVehicle(
           signedAtStr: stamp,
           roleKey: "handoverRoleDriver",
         },
+        {
+          name: companySignature.name.trim(),
+          dataUrl: companySignature.dataUrl,
+          signedAtStr: stamp,
+          roleKey: "handoverRoleCompany",
+        },
       ],
       sessionId: newResult.id,
     });
@@ -718,9 +729,9 @@ export async function handOverVehicle(
   if (reason === "other" && !reasonNote) return { success: false, error: "invalid_payload" };
   const legIssue = legProblem(orgId, leg);
   if (legIssue) return { success: false, error: legIssue };
-  if (!signatureOk(driverSignature)) return { success: false, error: "invalid_payload" };
-  if (companySignature !== null && companySignature !== undefined && !signatureOk(companySignature)) {
-    return { success: false, error: "invalid_payload" };
+  // Обе подписи обязательны (25.09): водитель и тот, кто выдал или принял.
+  if (!signatureOk(driverSignature) || !signatureOk(companySignature)) {
+    return { success: false, error: "errSignaturesRequired" };
   }
 
   const { data: employee } = await supabase
@@ -772,7 +783,7 @@ export async function handOverVehicle(
     createdBy: session.userId,
     activate: mode === "issue",
     statusAfter: mode === "issue" ? "active" : "at_base",
-    companySignature: companySignature ?? null,
+    companySignature,
   });
   if ("error" in result) return { success: false, error: result.error };
 
@@ -825,16 +836,12 @@ export async function handOverVehicle(
           signedAtStr: stamp,
           roleKey: "handoverRoleDriver",
         },
-        ...(companySignature
-          ? [
-              {
-                name: companySignature.name.trim(),
-                dataUrl: companySignature.dataUrl,
-                signedAtStr: stamp,
-                roleKey: "handoverRoleCompany",
-              },
-            ]
-          : []),
+        {
+          name: companySignature.name.trim(),
+          dataUrl: companySignature.dataUrl,
+          signedAtStr: stamp,
+          roleKey: "handoverRoleCompany",
+        },
       ],
       sessionId: result.id,
     });

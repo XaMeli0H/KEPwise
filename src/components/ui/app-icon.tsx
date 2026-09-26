@@ -15,6 +15,8 @@ export type AppIconName =
   | "import"
   | "shield"
   | "target"
+  | "map"
+  | "refresh"
   | "globe"
   | "settings"
   | "plus"
@@ -166,6 +168,20 @@ const PATHS: Record<AppIconName, ReactNode> = {
       <circle cx="12" cy="12" r="10" />
       <circle cx="12" cy="12" r="6" />
       <circle cx="12" cy="12" r="2" />
+    </>
+  ),
+  // Карта KEPgeo: сложенная карта с меткой — вкладка и хаб.
+  map: (
+    <>
+      <path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5 9 4Z" />
+      <path d="M9 4v13M15 6.5v13" />
+    </>
+  ),
+  // Обновить точки: круговая стрелка.
+  refresh: (
+    <>
+      <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+      <path d="M20 4v5h-5" />
     </>
   ),
   globe: (

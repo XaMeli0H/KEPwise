@@ -40,7 +40,7 @@ const USERS = [
   // (scripts/qa-routes.mjs): все прикладные модули, без 2FA. Забыть здесь модуль
   // значит не проверить ни одного его экрана: обходчик молча уводит с закрытой
   // страницы на домашнюю и пишет «проверено».
-  { email: "eval@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Eval Bot", modules: { fleet: "edit", inspection: "edit", scheduling: "edit", fuel: "edit", claims: "edit", hr: "edit", maintenance: "edit", compliance: "edit", insurance: "edit", incidents: "edit" } },
+  { email: "eval@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Eval Bot", modules: { fleet: "edit", inspection: "edit", scheduling: "edit", fuel: "edit", claims: "edit", hr: "edit", maintenance: "edit", compliance: "edit", insurance: "edit", incidents: "edit", kepgeo: "view" } },
   // Оформляет ДТП на дороге и БОЛЬШЕ НИЧЕГО не умеет. Ради него он здесь и
   // появился: шаг «Повреждения» в ДТП обязателен, а права на автопарк у такого
   // человека нет — и без такого аккаунта не проверить, что схему кузова он всё
@@ -171,6 +171,26 @@ async function main() {
       { organization_id: nordId, status: "trialing", trial_ends_at: plus(30) },
       { onConflict: "organization_id" },
     );
+
+  // Demo Nord: KEPgeo включён платформой, но первый обмен упал (ключа нет) —
+  // «нулевое» состояние карты, которое богатый сид GLS Pilot прячет (урок
+  // 11.09 «Договор…», находка прогона 25.09). Синк локально честно падает так же.
+  await supabase.from("organizations").update({ kepgeo_enabled: true }).eq("id", nordId);
+  {
+    const { error } = await supabase.from("telematics_connections").upsert(
+      {
+        organization_id: nordId,
+        provider: "kepgeo",
+        enabled: true,
+        config: { baseUrl: "https://api.kepgeo.de" },
+        positions_status: "error",
+        positions_error_at: new Date().toISOString(),
+        positions_message: "KEPgeo: kein Schlüssel",
+      },
+      { onConflict: "organization_id" },
+    );
+    if (error) throw new Error(`Demo Nord telematics connection failed: ${error.message}`);
+  }
     const subErr = e1 ?? e2;
     if (subErr) console.log("subscriptions skipped (migration 072 not applied?):", subErr.message);
     else console.log("Seeded subscriptions: GLS Pilot=active, Demo Nord=trialing");
@@ -3788,6 +3808,45 @@ async function main() {
           await signAccident(acc4.id, "driver", nameOf(car4.assigned_employee_id), momentAgo(2, "20:00"));
         }
 
+        // Шаг 2б: фото ДТП (185) — обязательный шаг: у подписанных ДТП № 1 и № 4
+        // они есть, иначе стенд показывал бы подписи, которых без фото не бывает.
+        // Остальные ДТП — без фото нарочно: жёлтое «без фото» в списке. Файл —
+        // крошечный JPEG от sharp в documents по пути, который проверяет
+        // isAccidentPhotoPath: <org>/incidents/accidents/<id>/photos/<имя>.
+        const photoJpeg = (hue: string) =>
+          sharp({ create: { width: 320, height: 240, channels: 3, background: hue } }).jpeg({ quality: 70 }).toBuffer();
+        const addAccidentPhoto = async (
+          accidentId: string,
+          name: string,
+          kind: string | null,
+          takenAt: string | null,
+          hue: string,
+        ) => {
+          const path = `${orgId}/incidents/accidents/${accidentId}/photos/${name}.jpg`;
+          const up = await supabase.storage
+            .from("documents")
+            .upload(path, await photoJpeg(hue), { contentType: "image/jpeg", upsert: true });
+          if (up.error) console.log("accident photo upload skipped:", up.error.message);
+          const { error } = await supabase.from("accident_photos").insert({
+            organization_id: orgId,
+            accident_id: accidentId,
+            file_path: path,
+            kind,
+            taken_at: takenAt,
+            created_by: adminId,
+          });
+          if (error) throw new Error(`accident photo insert failed: ${error.message}`);
+        };
+        if (acc1) {
+          await addAccidentPhoto(acc1.id, "scene-1", "scene", momentAgo(0, "08:41"), "#5b6b7a");
+          await addAccidentPhoto(acc1.id, "own-1", "own_vehicle", momentAgo(0, "08:43"), "#8a6d4b");
+          // Без EXIF — бланк честно пишет «hochgeladen».
+          await addAccidentPhoto(acc1.id, "plate-1", "other_plate_docs", null, "#3f5a4a");
+        }
+        if (acc4) {
+          await addAccidentPhoto(acc4.id, "own-1", "own_vehicle", momentAgo(2, "19:40"), "#6a4b5b");
+        }
+
         // Шаг 3: акт повреждений для сценария № 1 — заводим НАСТОЯЩИЙ поданный
         // акт машины car1 сами, а не ищем чужой по базе: сид до этого не
         // заводил ни одного submitted-акта вообще, поэтому связь молчала, и
@@ -3999,6 +4058,91 @@ async function main() {
       });
       if (bareVehErr) throw new Error(`bare vehicle insert failed: ${bareVehErr.message}`);
       console.log("Inserted bare vehicle (B-IMP 0001) — без года, VIN и истории");
+    }
+  }
+
+  // Карта KEPgeo (179): подключение и точки по Берлину для демо-фирмы — чтобы
+  // экран можно было смотреть без поднятого стека Telematic. Три момента сразу:
+  // едут, стоят с выключенным зажиганием (замер = момент остановки), замолчали в
+  // поездке; две машины без точки (трекера нет), одна чужая точка (нет в парке)
+  // и один дубль номера у провайдера. Demo Nord без KEPgeo — пустое состояние.
+  {
+    const { data: conn } = await supabase
+      .from("telematics_connections")
+      .select("organization_id")
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    // Флаг платформы (180): без него подключение — выключенная фирма.
+    await supabase.from("organizations").update({ kepgeo_enabled: true }).eq("id", orgId);
+    if (!conn) {
+      const { error } = await supabase.from("telematics_connections").insert({
+        organization_id: orgId,
+        provider: "kepgeo",
+        enabled: true,
+        config: { baseUrl: "https://localhost" },
+        positions_synced_at: new Date(Date.now() - 40_000).toISOString(),
+        positions_status: "ok",
+      });
+      if (error) throw new Error(`telematics connection insert failed: ${error.message}`);
+    }
+    const { count: posCount } = await supabase
+      .from("vehicle_positions")
+      .select("*", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!posCount) {
+      const { data: fleet } = await supabase
+        .from("vehicles")
+        .select("id, plate_number")
+        .eq("organization_id", orgId)
+        .eq("is_archived", false)
+        // Голая машина остаётся голой: без трекера, точки и данных CAN.
+        .neq("plate_number", "B-IMP 0001")
+        .order("plate_number")
+        .limit(14);
+      const byPlate = new Map((fleet ?? []).map((v) => [v.plate_number as string, v.id as string]));
+      const now = Date.now();
+      const min = (n: number) => new Date(now - n * 60_000).toISOString();
+      // Берлин: точки по кольцу вокруг центра, чтобы карта сразу была «живой».
+      const spot = (i: number) => ({ lat: 52.52 + Math.sin(i * 1.7) * 0.06, lon: 13.405 + Math.cos(i * 1.3) * 0.11 });
+      const plates = [...byPlate.keys()];
+      // Шина CAN (184): три машины с FMC150 + ECAN02, остальные — без шины
+      // (у того, кто может чинить, лист скажет «CAN-Daten kommen nicht»).
+      // № 1 — щиток читается, № 2 — электро без оборотов и литров, № 6 — щиток
+      // молчит, пробег насчитан трекером с установки (подпись «gezählt ab Einbau»).
+      const CAN_SAMPLES: Record<number, Record<string, unknown>> = {
+        0: {
+          fuelLiters: 43.1, fuelPercent: 57, odometerKm: 184235, odometerSource: "can", rpm: 1450,
+          fuelUsedLiters: 14232.4, fuelRateLph: 6.8, engineHours: 5321.5, coolantC: 88, engineLoadPct: 34,
+          adbluePercent: 71, canSpeedKmh: 42, acceleratorPct: 18, vin: "WDB9066331S123456", doors: 0,
+          securityFlags: "0x0000000000000005",
+        },
+        1: { odometerKm: 23871, odometerSource: "can", canSpeedKmh: 37, vin: "WV1ZZZSYZN9012345", doors: 0 },
+        5: { fuelLiters: 61, fuelPercent: 81, odometerKm: 2841, odometerSource: "counted", fuelUsedLiters: 318.2, vin: "WF0XXXTTGXNA12345" },
+      };
+      const rows = plates.slice(0, 12).map((plate, i) => {
+        const kind = i < 5 ? "moving" : i < 9 ? "parked" : "stale";
+        const p = spot(i);
+        return {
+          organization_id: orgId,
+          external_id: `veh_${i + 1}`,
+          plate,
+          vehicle_id: byPlate.get(plate) ?? null,
+          ...p,
+          course_deg: (i * 47) % 360,
+          speed_kmh: kind === "moving" ? 20 + (i * 13) % 50 : 0,
+          ignition: kind !== "parked",
+          moving: kind === "moving",
+          fixed_at: kind === "moving" ? min(1 + i) : kind === "parked" ? min(20 + i * 35) : min(i === 11 ? 60 * 30 : 45),
+          can: (CAN_SAMPLES[i] ?? null) as Record<string, unknown> | null,
+        };
+      });
+      // Чужая точка: у провайдера машина, которой нет в парке.
+      rows.push({ organization_id: orgId, external_id: "veh_90", plate: "B-XX 9000", vehicle_id: null, ...spot(20), course_deg: 0, speed_kmh: 0, ignition: false, moving: false, fixed_at: min(90), can: null });
+      // Дубль у провайдера: второй трекер на номер первой машины, несвежий.
+      rows.push({ organization_id: orgId, external_id: "veh_91", plate: plates[0], vehicle_id: null, ...spot(21), course_deg: 0, speed_kmh: 0, ignition: false, moving: false, fixed_at: min(60 * 24 * 3), can: null });
+      const { error } = await supabase.from("vehicle_positions").insert(rows);
+      if (error) throw new Error(`vehicle_positions insert failed: ${error.message}`);
+      console.log(`Inserted ${rows.length} KEPgeo positions (Berlin)`);
     }
   }
 

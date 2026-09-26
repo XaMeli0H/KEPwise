@@ -14,6 +14,7 @@ type VehicleDayRow = VehicleDay & { organization_id: string };
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OrgRow } from "@/components/platform/org-row";
+import { kepgeoKeyOrgs } from "@/lib/telematics/positions-query";
 import { CreateOrgForm } from "@/components/platform/create-org-form";
 import { IntegrationsSection } from "@/components/platform/integrations-section";
 import { AiModelsSection } from "@/components/platform/ai-models-section";
@@ -48,6 +49,21 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   // Библиотека материалов инструктажей (166): действие без организации —
   // бланк общий для всех фирм.
   upload_briefing_template: "accessUploadBriefingTemplate",
+  // KEPgeo (180, этап H 26.09): подключение фирмы и хост-действия из /platform/kepgeo.
+  kepgeo_enable: "accessKepgeoEnable",
+  kepgeo_disable: "accessKepgeoDisable",
+  kepgeo_replace: "accessKepgeoReplace",
+  kepgeo_room_create: "accessKepgeoRoomCreate",
+  kepgeo_room_link: "accessKepgeoRoomLink",
+  kepgeo_room_unlink: "accessKepgeoRoomUnlink",
+  kepgeo_rotate_key: "accessKepgeoRotateKey",
+  kepgeo_room_limits: "accessKepgeoRoomLimits",
+  kepgeo_tracker_register: "accessKepgeoTrackerRegister",
+  kepgeo_tracker_assign: "accessKepgeoTrackerAssign",
+  kepgeo_tracker_unassign: "accessKepgeoTrackerUnassign",
+  kepgeo_tracker_plate: "accessKepgeoTrackerPlate",
+  kepgeo_tracker_unblock: "accessKepgeoTrackerUnblock",
+  kepgeo_tracker_delete: "accessKepgeoTrackerDelete",
 };
 import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionCharge, MaCompanyProfile } from "@/types/database";
 
@@ -213,6 +229,20 @@ export default async function PlatformPage() {
     ]),
   );
   const anthropicMasks = await getOrgSecretMasks("ANTHROPIC_API_KEY");
+  // KEPgeo по фирмам (180): флаг, есть ли ключ, живо ли подключение — для кнопки в карточке.
+  // «Ключ есть» — именно ключ KEPgeo в секрете, не логин Reveal; провайдер —
+  // чтобы кнопка не перебивала чужую телематику молча (прогон 25.09).
+  // Сервисным ключом: политика подключений — админ своей фирмы, и платформа
+  // под своим аккаунтом видела бы только фирмы, где сама состоит (25.09:
+  // Demo Nord выглядела «выключенной фирмой» при живом подключении).
+  const [kepgeoKeys, telemConns] = await Promise.all([
+    kepgeoKeyOrgs(),
+    createAdminClient().from("telematics_connections").select("organization_id, provider, enabled"),
+  ]);
+  const kepgeoConnected = new Set(
+    (telemConns.data ?? []).filter((c) => c.provider === "kepgeo" && c.enabled).map((c) => c.organization_id as string),
+  );
+  const telemProvider = new Map((telemConns.data ?? []).map((c) => [c.organization_id as string, c.provider as string]));
   const orgName = new Map((orgs as Organization[] | null)?.map((o) => [o.id, o.name]) ?? []);
 
   // Версии ИИ по функциям — глобальная настройка платформы.
@@ -300,6 +330,16 @@ export default async function PlatformPage() {
                   output: aiUsageByOrg.get(o.id)?.outputTokens ?? 0,
                 }}
                 anthropicKeyMask={anthropicMasks.get(o.id) ?? null}
+                kepgeo={
+                  depotOfName
+                    ? null
+                    : {
+                        enabled: Boolean(o.kepgeo_enabled),
+                        hasKey: kepgeoKeys.has(o.id),
+                        connected: kepgeoConnected.has(o.id),
+                        provider: telemProvider.get(o.id) ?? null,
+                      }
+                }
                 ownerEmail={ownerEmailByOrg.get(o.id) ?? ""}
                 isActive={o.id === session.organization?.id}
                 isOwnOrg={ownOrgIds.has(o.id)}

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Subscription, SubscriptionStatus } from "@/types/database";
 import {
+  readOnlyOrgIds,
+  type SubscriptionAccessRow,
   deriveBillingContext,
   grandfatheredContext,
   extendedPeriodEnd,
@@ -182,5 +184,42 @@ describe("«действует до» — дата включительно в �
     expect(validUntilForSave("2026-10-20", end, BER)).toBe("2026-10-20T22:00:00.000Z");
     expect(validUntilForSave("", end, BER)).toBeNull();
     expect(validUntilToIso("garbage", BER)).toBeNull();
+  });
+});
+
+// /qa 26.09, T3: кроны (точки KEPgeo, ночная телематика) считали read_only по
+// колонке `status`, а приложение — ещё и по датам. Истёкший триал до прогона
+// subscriptions-sweep: приложение уже закрыло запись, крон фирму ещё тянул.
+describe("readOnlyOrgIds — то же правило, что у приложения", () => {
+  const now = new Date("2026-09-26T10:00:00Z");
+  const row = (organization_id: string, over: Partial<SubscriptionAccessRow>): SubscriptionAccessRow => ({
+    organization_id,
+    status: "active",
+    trial_ends_at: null,
+    current_period_end: null,
+    read_only_since: null,
+    ...over,
+  });
+
+  it("статус read_only, истёкший триал и истёкший период — read_only; живые — нет", () => {
+    const ids = readOnlyOrgIds(
+      [
+        row("status", { status: "read_only" }),
+        row("trial-expired", { status: "trialing", trial_ends_at: "2026-09-25T00:00:00Z" }),
+        row("period-expired", { status: "active", current_period_end: "2026-09-26T09:59:00Z" }),
+        row("trial-live", { status: "trialing", trial_ends_at: "2026-10-01T00:00:00Z" }),
+        row("active-open", { status: "active" }),
+      ],
+      now,
+    );
+    expect([...ids].sort()).toEqual(["period-expired", "status", "trial-expired"]);
+  });
+
+  it("совпадает с deriveBillingContext для каждой строки", () => {
+    const rows = [row("a", { status: "trialing", trial_ends_at: "2026-09-26T10:00:00Z" }), row("b", { status: "active", current_period_end: "2026-09-26T10:00:01Z" })];
+    const ids = readOnlyOrgIds(rows, now);
+    for (const r of rows) {
+      expect(ids.has(r.organization_id)).toBe(deriveBillingContext(r as Subscription, now).accessLevel === "read_only");
+    }
   });
 });

@@ -53,6 +53,8 @@ function realIds(org) {
     complaint: q("select id from complaints where organization_id='$ORG' limit 1"),
     // Заправка — не машина: у /fuel/transactions/[id] свой идентификатор (см. expand).
     fuelTx: q("select id from fuel_transactions where organization_id='$ORG' order by occurred_at desc limit 1"),
+    // История KEPgeo адресуется veh_N точки, не id машины парка (/kepgeo/[id]/history).
+    kepgeoVehicle: q("select external_id from vehicle_positions where organization_id='$ORG' order by external_id limit 1"),
   };
 }
 
@@ -74,6 +76,7 @@ function expand(route, ids) {
     maintenance: ids.repair,
     complaints: ids.complaint,
     fuel: ids.vehicle,
+    kepgeo: ids.kepgeoVehicle,
   };
   // Точные правила — ПЕРЕД угадыванием по сегменту: у /fuel/transactions/[id] сегмент
   // «fuel» тоже совпадает, и туда подставлялся id МАШИНЫ. Страница отдавала 404, а обход
@@ -186,7 +189,7 @@ if (ADMIN_BASE) {
   PASSES.push({
     org: "GLS Pilot", email: "admin@kepwise.local", label: "платформа на админском хосте",
     base: ADMIN_BASE,
-    only: ["/platform", "/platform/stats", "/platform/stats/companies", "/platform/stats/people", "/platform/stats/load"],
+    only: ["/platform", "/platform/kepgeo", "/platform/stats", "/platform/stats/companies", "/platform/stats/people", "/platform/stats/load"],
   });
 }
 

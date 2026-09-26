@@ -2,10 +2,12 @@
 // service-role (ночной крон и кнопка «Обновить сейчас»); RLS обходится
 // осознанно — гарды выше: CRON_SECRET у роута, requireAdmin у экшена.
 
+import { readOnlyOrgIds, type SubscriptionAccessRow } from "@/lib/billing/access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getOrgSecret } from "@/lib/platform/secrets";
 import { createDriver } from "./driver";
 import { computeOdometerUpdates } from "./logic";
+import { isLiveProvider } from "./types";
 import type { TelematicsConfig, TelematicsCredentials, TelematicsProviderId } from "./types";
 
 export interface OrgSyncResult {
@@ -14,11 +16,11 @@ export interface OrgSyncResult {
   message: string;
 }
 
-function trimMessage(e: unknown): string {
+export function trimMessage(e: unknown): string {
   return String(e instanceof Error ? e.message : e).slice(0, 300);
 }
 
-async function parseCreds(organizationId: string): Promise<TelematicsCredentials> {
+export async function parseCreds(organizationId: string): Promise<TelematicsCredentials> {
   const raw = await getOrgSecret(organizationId, "TELEMATICS_CREDENTIALS");
   if (!raw) return {};
   try {
@@ -37,7 +39,10 @@ export async function syncOrgTelematics(organizationId: string): Promise<OrgSync
     .eq("organization_id", organizationId)
     .maybeSingle();
   // «none» — телематика не подключена, пробеги вручную; стаб в БД не живёт.
-  if (!conn || !conn.enabled || !["reveal", "geotab"].includes(conn.provider as string)) {
+  // Список берём из одного места с настройками: 24.09 он разошёлся — выбрать
+  // KEPgeo в настройках было можно, а ночной обход его пропускал и отвечал
+  // «disabled». Фирма увидела бы зелёную «Проверить связь» и ни одного пробега.
+  if (!conn || !conn.enabled || !isLiveProvider(conn.provider)) {
     return { ok: false, updated: 0, message: "disabled" };
   }
 
@@ -128,14 +133,18 @@ export async function runTelematicsSweep(): Promise<{
   const admin = createAdminClient();
   const { data: connections } = await admin
     .from("telematics_connections")
-    .select("organization_id")
+    .select("organization_id, provider")
     .eq("enabled", true);
-  // Биллинг-гейт и для крона: организации в read_only сервис не тянут.
-  const { data: readOnlySubs } = await admin
+  // KEPgeo — только фирмам с флагом платформы (180): «Отключить» в кабинете
+  // иначе не касалось пробегов, и фирма тянула их сохранённым ключом дальше.
+  const { data: kepgeoOrgs } = await admin.from("organizations").select("id").eq("kepgeo_enabled", true);
+  const kepgeoAllowed = new Set((kepgeoOrgs ?? []).map((o) => o.id as string));
+  // Биллинг-гейт и для крона: организации в read_only сервис не тянут. Уровень —
+  // правилом приложения (статус и даты, `readOnlyOrgIds`), не колонкой `status`.
+  const { data: subs } = await admin
     .from("subscriptions")
-    .select("organization_id")
-    .eq("status", "read_only");
-  const readOnly = new Set((readOnlySubs ?? []).map((s) => s.organization_id as string));
+    .select("organization_id, status, trial_ends_at, current_period_end, read_only_since");
+  const readOnly = readOnlyOrgIds((subs ?? []) as SubscriptionAccessRow[], new Date());
   // Подписка — на компании: депо read_only-компании тоже не тянем (127/128).
   if (readOnly.size) {
     const { data: depots } = await admin
@@ -148,6 +157,7 @@ export async function runTelematicsSweep(): Promise<{
   let errors = 0;
   for (const c of connections ?? []) {
     if (readOnly.has(c.organization_id as string)) continue;
+    if (c.provider === "kepgeo" && !kepgeoAllowed.has(c.organization_id as string)) continue;
     const result = await syncOrgTelematics(c.organization_id as string);
     if (result.ok) updated += result.updated;
     else if (result.message !== "disabled") errors += 1;

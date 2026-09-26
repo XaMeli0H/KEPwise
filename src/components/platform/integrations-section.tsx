@@ -14,6 +14,7 @@ const SERVICE_LABELS: Record<SecretName, string> = {
   ANTHROPIC_API_KEY: "Anthropic — Claude AI",
   DEEPL_API_KEY: "DeepL — Übersetzung / Translation",
   RESEND_API_KEY: "Resend — E-Mail",
+  KEPGEO_HOST_KEY: "KEPgeo — Host-API (/h1)",
 };
 
 export interface SecretStatusItem {

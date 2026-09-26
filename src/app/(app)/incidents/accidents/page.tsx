@@ -15,7 +15,9 @@ import {
   ACCIDENT_STATUS_KEY,
 } from "@/lib/incidents/accident-labels";
 import { FINE_SOURCE_KEY } from "@/lib/incidents/fine-labels";
+import { accidentPhotoBadge } from "@/lib/incidents/accident-photos";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
+import { AppIcon } from "@/components/ui/app-icon";
 import type { AccidentFault, FineDriverSource } from "@/types/database";
 
 /**
@@ -44,11 +46,12 @@ interface AccidentRow {
   settled_on: string | null;
   report_path: string | null;
   voided_at: string | null;
+  no_photos_at: string | null;
 }
 
 const COLUMNS =
   "id, vehicle_id, occurred_at, driver_id, driver_source, location_text, other_plate, fault, " +
-  "police_called, insurer_reported_on, settled_on, report_path, voided_at";
+  "police_called, insurer_reported_on, settled_on, report_path, voided_at, no_photos_at";
 
 const BUCKETS: AccidentBucket[] = ["to_report", "in_progress", "closed"];
 
@@ -84,8 +87,8 @@ export default async function AccidentsPage({
   const supabase = await createClient();
   const sp = await searchParams;
 
-  // Одна волна: сами ДТП и справочник машин с людьми независимы.
-  const [accRes, lookup] = await Promise.all([
+  // Одна волна: сами ДТП, их снимки и справочник машин с людьми независимы.
+  const [accRes, lookup, photoRes] = await Promise.all([
     // `accidents` — растущая таблица: без readAll PostgREST молча отдал бы
     // первую тысячу строк, и список выглядел бы полным.
     readAll<AccidentRow>((a, b) =>
@@ -99,9 +102,25 @@ export default async function AccidentsPage({
         .overrideTypes<AccidentRow[], { merge: false }>(),
     ),
     incidentsLookup(session),
+    // Снимки ДТП (185) — только id дела, ради числа в строке. Таблица растёт
+    // с каждым ДТП, поэтому тоже readAll: обрезка на тысяче показала бы «без
+    // фото» у дела, где снимки есть.
+    readAll<{ accident_id: string }>((a, b) =>
+      supabase
+        .from("accident_photos")
+        .select("accident_id")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(a, b)
+        .overrideTypes<{ accident_id: string }[], { merge: false }>(),
+    ),
   ]);
   // Обрезанный список читается как «столько ДТП и есть» — молчать нельзя.
   if (accRes.error) throw new Error(accRes.error.message);
+  // Сбой чтения снимков — не «без фото»: предупреждение соврало бы у каждого дела.
+  if (photoRes.error) throw new Error(photoRes.error.message);
+  const photosOf = new Map<string, number>();
+  for (const p of photoRes.data) photosOf.set(p.accident_id, (photosOf.get(p.accident_id) ?? 0) + 1);
 
   const plateOf = new Map(lookup.vehicles.map((v) => [v.id, v.plate_number]));
   const fleetNumberOf = new Map(lookup.vehicles.map((v) => [v.id, v.fleet_number]));
@@ -167,6 +186,13 @@ export default async function AccidentsPage({
     const driverName = r.driver_id ? (nameOf.get(r.driver_id) ?? null) : null;
     const due = deadlinesOf.get(r.id)?.[0] ?? null;
     const status = accidentStatus(r);
+    const photos = photosOf.get(r.id) ?? 0;
+    const photoBadge = accidentPhotoBadge({
+      photos,
+      noPhotos: Boolean(r.no_photos_at),
+      voided: Boolean(r.voided_at),
+      settled: Boolean(r.settled_on),
+    });
     return {
       key: r.id,
       // Госномер второй стороны — не украшение: через полгода звонит страховая и
@@ -221,9 +247,25 @@ export default async function AccidentsPage({
               </p>
             )}
           </div>
-          <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-            {t(locale, ACCIDENT_STATUS_KEY[status])}
-          </span>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+              {t(locale, ACCIDENT_STATUS_KEY[status])}
+            </span>
+            {/* Фото — обязательный шаг бланка (185): дело без снимков видно прямо
+                из списка, пока машины ещё можно доснять. Отметка «Фото нет» с
+                причиной — нейтрально, это решение человека; у ошибочного и
+                урегулированного ДТП предупреждать не о чем (QA 26.09, T6). */}
+            {photoBadge === "count" ? (
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" aria-label={tFormat(locale, "accPhotoCount", { n: photos })}>
+                <AppIcon name="camera" className="size-3.5" />
+                {photos}
+              </span>
+            ) : photoBadge === "no_photos_mark" ? (
+              <span className="text-xs text-muted-foreground">{t(locale, "accNoPhotosBadge")}</span>
+            ) : photoBadge === "missing" ? (
+              <span className="text-xs font-medium text-warning">{t(locale, "accNoPhotos")}</span>
+            ) : null}
+          </div>
         </Link>
       ),
     };

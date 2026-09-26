@@ -26,21 +26,42 @@ import { createClient } from "@/lib/supabase/server";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { DAMAGE_TYPE_LABEL_KEYS, VIEW_LABEL_KEYS, zoneLabelKey } from "@/lib/fleet/damage-marks";
 import { renderSketchSvg } from "@/lib/report/sketch-svg";
-import { isCompanyStoragePath, signaturePng, svgToPng } from "@/lib/reports/image-prep";
+import {
+  downscalePhoto,
+  isCompanyStoragePath,
+  signaturePng,
+  svgToPng,
+  takePhotosWithinBudget,
+} from "@/lib/reports/image-prep";
 import { registerReportFonts } from "@/lib/reports/render/fonts";
 import { sketchMarks } from "@/lib/reports/vehicle/sketch-marks";
 import type { DamageMarkRow } from "@/lib/reports/vehicle/data";
-import { incidentsOpenMarkIds, incidentsPolicies } from "@/lib/incidents/lookup-server";
+import { incidentsCompanyOrgIds, incidentsOpenMarkIds, incidentsPolicies } from "@/lib/incidents/lookup-server";
 import { latestSignatures, reportReadiness, type SignatureLite } from "@/lib/incidents/accident-signatures";
+import {
+  isAccidentPhotoPath,
+  photoCaption,
+  MAX_PHOTOS_PER_ACCIDENT,
+  MAX_REPORT_PHOTO_BYTES,
+  pickReportPhotos,
+} from "@/lib/incidents/accident-photos";
 import { formatDate, formatDateTime, formatNumber, formatTime } from "@/lib/i18n/datetime";
 import { t } from "@/lib/i18n/messages";
-import type { AccidentFault, Witness } from "@/types/database";
+import type { AccidentFault, AccidentPhotoKind, Witness } from "@/types/database";
 import type { VehicleView } from "@/types/vehicle-inspection";
-import { UnfallberichtPdf, type UnfallberichtData, type UnfallberichtSide, type UnfallberichtSketch } from "./document";
+import {
+  UnfallberichtPdf,
+  type UnfallberichtData,
+  type UnfallberichtPhoto,
+  type UnfallberichtSide,
+  type UnfallberichtSketch,
+} from "./document";
 import { unfallberichtFileName } from "./file-name";
 
 /** Ширина PNG эскиза — с запасом для A4 при печати (как в досье). */
 const SKETCH_WIDTH = 900;
+/** Снимки качаются по несколько сразу: быстрее, но без лавины запросов к Storage. */
+const PHOTO_CONCURRENCY = 4;
 /** Порядок видов кузова в бланке — тот же, что на экране осмотра. */
 const VIEWS: VehicleView[] = ["front", "rear", "left", "right", "top"];
 
@@ -49,14 +70,29 @@ export interface BuiltUnfallbericht {
   path: string;
   /** Момент сборки (UTC ISO) — в accidents.report_built_at. */
   builtAt: string;
+  /**
+   * Снимки, реально вшитые в PDF (185). Экшен отмечает их `in_report_at` —
+   * с этого момента они улика и не удаляются. Не вошедшие (сверх потолка,
+   * не скачались) остаются удаляемыми: в бланке их нет.
+   */
+  photoIds: string[];
 }
+
+interface PhotoRow {
+  id: string;
+  file_path: string;
+  kind: AccidentPhotoKind | null;
+  taken_at: string | null;
+  created_at: string;
+}
+
 
 /** Строка ДТП ровно в тех колонках, которые печатает бланк. Никаких select("*"). */
 const ACCIDENT_COLUMNS =
   "id, vehicle_id, occurred_at, driver_id, location_text, lat, lng, description, " +
   "police_called, police_case_number, other_name, other_address, other_insurer, " +
   "other_policy_number, other_make, other_plate, witnesses, fault, policy_id, " +
-  "deductible, note, voided_at, no_own_damage_at";
+  "deductible, note, voided_at, no_own_damage_at, no_photos_at, no_photos_reason";
 
 interface AccidentRow {
   id: string;
@@ -82,6 +118,8 @@ interface AccidentRow {
   note: string;
   voided_at: string | null;
   no_own_damage_at: string | null;
+  no_photos_at: string | null;
+  no_photos_reason: string | null;
 }
 
 /**
@@ -145,13 +183,15 @@ function zoneMarkText(mark: DamageMarkRow): string {
 
 /** Подпись из бакета `signatures` — служебным ключом: бакет приватный (044/060). */
 async function loadSignature(
-  orgId: string,
+  orgIds: string[],
   sig: SignatureLite | null,
   tz: string,
 ): Promise<UnfallberichtSide["signature"]> {
   if (!sig) return null;
-  // Граница служебного ключа: качаем только путь под id организации сессии.
-  if (!isCompanyStoragePath(sig.signature_path, [orgId])) return null;
+  // Граница служебного ключа: качаем только путь под локацией своей компании.
+  // До 26.09 здесь стояла одна организация сессии, и пересборка после переезда
+  // машины молча теряла подписи, взятые в старом депо.
+  if (!isCompanyStoragePath(sig.signature_path, orgIds)) return null;
   const { data, error } = await createAdminClient()
     .storage.from(STORAGE_BUCKETS.signatures)
     .download(sig.signature_path);
@@ -186,7 +226,7 @@ export async function buildUnfallberichtFile(
   const supabase = await createClient();
 
   // ── Чтение ────────────────────────────────────────────────────────────────
-  const [accRes, sigRes] = await Promise.all([
+  const [accRes, sigRes, photoRes] = await Promise.all([
     supabase
       .from("accidents")
       .select(ACCIDENT_COLUMNS)
@@ -198,11 +238,24 @@ export async function buildUnfallberichtFile(
       .select("role, signature_path, signer_name, signed_at")
       .eq("organization_id", orgId)
       .eq("accident_id", accidentId),
+    // Снимки ДТП (185) — пользовательским клиентом: право incidents их и
+    // открывает. Граница явная: снимков у ДТП не больше потолка действия.
+    supabase
+      .from("accident_photos")
+      .select("id, file_path, kind, taken_at, created_at")
+      .eq("organization_id", orgId)
+      .eq("accident_id", accidentId)
+      .order("created_at")
+      .order("id")
+      .range(0, MAX_PHOTOS_PER_ACCIDENT - 1),
   ]);
   if (!accRes.data) throw new ActionError("accident_not_found");
   const acc = accRes.data as unknown as AccidentRow;
   if (acc.voided_at) throw new ActionError("accident_voided");
   if (sigRes.error) throw new ActionError("lookupFailed");
+  // Сбой чтения снимков — не «снимков нет»: отказ выглядел бы пустотой.
+  if (photoRes.error) throw new ActionError("lookupFailed");
+  const photoRows = (photoRes.data ?? []) as unknown as PhotoRow[];
 
   // ── Готовность подписей ───────────────────────────────────────────────────
   // Бланк собирается БЕЗ подписи второй стороны (решение владельца 20.09), но
@@ -217,10 +270,13 @@ export async function buildUnfallberichtFile(
     .eq("accident_id", accidentId);
   // Сбой чтения связей — не «шаг не закрыт»: отказ показался бы как пустота.
   if (linksRes.error) throw new ActionError("lookupFailed");
-  const readiness = reportReadiness(rows, {
-    linkedActs: linksRes.count ?? 0,
-    noOwnDamage: Boolean(acc.no_own_damage_at),
-  });
+  // Шаг «Фото» обязателен (185): бланк без единого снимка и без отметки
+  // «Фото нет» с причиной не собирается.
+  const readiness = reportReadiness(
+    rows,
+    { linkedActs: linksRes.count ?? 0, noOwnDamage: Boolean(acc.no_own_damage_at) },
+    { photos: photoRows.length, noPhotos: Boolean(acc.no_photos_at) },
+  );
   if (!readiness.ready) throw new ActionError(readiness.reasonKey ?? "accNeedDriverSignature");
   const latest = latestSignatures(rows);
 
@@ -229,7 +285,11 @@ export async function buildUnfallberichtFile(
   // находка A1, что в lookup-server), и обычным клиентом бланк вышел бы с
   // пустой маркой и пустым водителем — без единой ошибки на экране.
   const db = createAdminClient();
-  const [vehicleRes, driverRes, policies, openIds] = await Promise.all([
+  // Локации компании — граница служебного ключа и для водителя: машина с ДТП
+  // переезжает в другое депо вместе с карточкой (185), а водитель остаётся в
+  // своей организации. Чтение по одной текущей оставило бы «Fahrer» пустым.
+  const orgIdsP = incidentsCompanyOrgIds(session);
+  const [vehicleRes, driverRes, policies, openIds, orgIds] = await Promise.all([
     db
       .from("vehicles")
       .select("id, plate_number, make, model")
@@ -237,15 +297,18 @@ export async function buildUnfallberichtFile(
       .eq("organization_id", orgId)
       .maybeSingle(),
     acc.driver_id
-      ? db
-          .from("employees")
-          .select("id, full_name")
-          .eq("id", acc.driver_id)
-          .eq("organization_id", orgId)
-          .maybeSingle()
+      ? orgIdsP.then((ids) =>
+          db
+            .from("employees")
+            .select("id, full_name")
+            .eq("id", acc.driver_id!)
+            .in("organization_id", ids)
+            .maybeSingle(),
+        )
       : Promise.resolve({ data: null }),
     incidentsPolicies(session),
     incidentsOpenMarkIds(session, accidentId),
+    orgIdsP,
   ]);
   const vehicle = (vehicleRes.data ?? null) as { plate_number: string; make: string; model: string } | null;
   const driverName = ((driverRes.data as { full_name?: string } | null)?.full_name ?? "").trim();
@@ -284,9 +347,36 @@ export async function buildUnfallberichtFile(
     });
   }
   const [driverSig, otherSig] = await Promise.all([
-    loadSignature(orgId, latest.driver, tz),
-    loadSignature(orgId, latest.other_party, tz),
+    loadSignature(orgIds, latest.driver, tz),
+    loadSignature(orgIds, latest.other_party, tz),
   ]);
+
+  // Снимки ДТП — приложением после раздела 15 (185). Потолок по числу и по
+  // байтам, как у досье: бланк держится в памяти функции и кладётся в Storage.
+  // Не вошедшие называются числом — молча обрезать нельзя.
+  const { picked } = pickReportPhotos(photoRows);
+  const { taken } = await takePhotosWithinBudget(
+    picked,
+    PHOTO_CONCURRENCY,
+    MAX_REPORT_PHOTO_BYTES,
+    async (p) => {
+      // Граница служебного ключа: папка этого ДТП под локацией своей компании.
+      if (!isAccidentPhotoPath(p.file_path, accidentId) || !isCompanyStoragePath(p.file_path, orgIds)) {
+        return null;
+      }
+      const { data: blob, error } = await db.storage.from(STORAGE_BUCKETS.documents).download(p.file_path);
+      if (error || !blob) {
+        console.error("[unfallbericht] photo not loaded:", p.id);
+        return null;
+      }
+      return { data: await downscalePhoto(Buffer.from(await blob.arrayBuffer())) };
+    },
+  );
+  const embedded = taken.filter((x) => x.image !== null);
+  const photos: UnfallberichtPhoto[] = embedded.map((x) => ({
+    jpeg: x.image!.data,
+    caption: photoCaption(x.item, tz),
+  }));
 
   // ── Рендер ────────────────────────────────────────────────────────────────
   const a: UnfallberichtSide = {
@@ -329,6 +419,11 @@ export async function buildUnfallberichtFile(
     fault: acc.fault,
     sketches,
     zoneMarks,
+    photos,
+    photosOmitted: photoRows.length - photos.length,
+    // Причина печатается, только когда снимков нет вовсе: снимок, присланный
+    // после отметки, отметку не снимает, но и объяснять тогда нечего.
+    noPhotosReason: photoRows.length === 0 && acc.no_photos_at ? (acc.no_photos_reason ?? "").trim() : null,
     policeCalled: acc.police_called,
     policeCaseNumber: acc.police_case_number,
     note: acc.note,
@@ -354,7 +449,7 @@ export async function buildUnfallberichtFile(
     .upload(path, file, { contentType: "application/pdf", upsert: false });
   if (upErr) throw new Error(upErr.message);
 
-  return { path, builtAt: now.toISOString() };
+  return { path, builtAt: now.toISOString(), photoIds: embedded.map((x) => x.item.id) };
 }
 
 /** id связанных актов — отдельным узким запросом, org фильтруется своим полем. */

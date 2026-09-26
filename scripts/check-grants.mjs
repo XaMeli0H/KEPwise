@@ -47,6 +47,16 @@ function tablesAppDeletesFrom() {
     const adminVars = new Set(
       [...src.matchAll(/(?:const|let)\s+(\w+)\s*=\s*(?:await\s+)?createAdminClient\(/g)].map((m) => m[1]),
     );
+    // И параметры помощников с типом служебного клиента: `admin: Admin`, где
+    // `type Admin = ReturnType<typeof createAdminClient>` (platform-kepgeo.ts).
+    const adminTypes = [
+      "ReturnType<typeof createAdminClient>",
+      ...[...src.matchAll(/type\s+(\w+)\s*=\s*ReturnType<typeof createAdminClient>/g)].map((m) => m[1]),
+    ];
+    for (const t of adminTypes) {
+      const esc = t.replace(/[.*+?^${}()|[\]\\<>]/g, "\\$&");
+      for (const m of src.matchAll(new RegExp(`[(,]\\s*(\\w+)\\s*:\\s*${esc}\\s*[,)]`, "g"))) adminVars.add(m[1]);
+    }
     // Цепочка пишется в несколько строк, поэтому смотрим окно после .from(...)
     // до ближайшего `;` — внутри него и должен встретиться .delete().
     for (const m of src.matchAll(/(\w+)\s*\.from\(\s*["'`]([a-z0-9_]+)["'`]\s*\)((?:(?!\.from\()[\s\S])*?)(?=;|\.from\()/g)) {

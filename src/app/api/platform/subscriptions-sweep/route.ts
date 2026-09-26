@@ -12,6 +12,7 @@ import { sweepVehicleDays } from "@/lib/billing/vehicle-days-server";
 import { recordCronRun } from "@/lib/activity/track-server";
 import { sweepReportExports } from "@/lib/reports/export-storage-server";
 import { sweepDueDismissals } from "@/lib/personnel/dismissal-sweep-server";
+import { sweepOrphanSickNotes } from "@/lib/personnel/sick-notes-sweep-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 300;
@@ -81,10 +82,19 @@ export async function GET(req: Request) {
     console.error("[platform/subscriptions-sweep] dismissals failed:", e);
     dismissals = { error: "failed" };
   }
+  // Сканы Krankenschein без строки старше суток (182): данные о здоровье без
+  // цели хранения; удалить их из приложения больше некому.
+  let sickNotes: Awaited<ReturnType<typeof sweepOrphanSickNotes>> | { error: string };
+  try {
+    sickNotes = await sweepOrphanSickNotes();
+  } catch (e) {
+    console.error("[platform/subscriptions-sweep] sick notes sweep failed:", e);
+    sickNotes = { error: "failed" };
+  }
   // «Здоровье» на экране «Нагрузка» должно краснеть и когда упал прицеп: иначе
   // учёт стоит месяцами при зелёном прогоне (случай 065 из AGENTS.md).
   const trailersOk =
-    ![telematics, imports, fuelStatements, activity, vehicleDays, reportExports, dismissals].some(
+    ![telematics, imports, fuelStatements, activity, vehicleDays, reportExports, dismissals, sickNotes].some(
       (r) => r != null && "error" in r,
     ) &&
     // Кадровый прицеп сообщает о сбое СЧЁТЧИКОМ, а не ключом `error`: чтение
@@ -104,8 +114,9 @@ export async function GET(req: Request) {
       vehicleDays,
       reportExports,
       dismissals,
+      sickNotes,
     });
-    return Response.json({ ok: trailersOk, ...result, telematics, imports, fuelStatements, activity, vehicleDays, reportExports, dismissals });
+    return Response.json({ ok: trailersOk, ...result, telematics, imports, fuelStatements, activity, vehicleDays, reportExports, dismissals, sickNotes });
   } catch (e) {
     console.error("[platform/subscriptions-sweep] failed:", e);
     await recordCronRun(false, Date.now() - startedAt, {

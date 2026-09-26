@@ -8,15 +8,24 @@ import { dateIn, formatDate, formatDateTime, formatNumber, todayIn } from "@/lib
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { setAccidentDriver, suggestAccidentDriver } from "@/lib/actions/accidents";
-import { incidentsDamageActs, incidentsLookup, incidentsOpenMarkIds, incidentsPolicies } from "@/lib/incidents/lookup-server";
+import {
+  incidentsDamageActs,
+  incidentsLookup,
+  incidentsOpenMarkIds,
+  incidentsPhotoUrls,
+  incidentsPolicies,
+} from "@/lib/incidents/lookup-server";
 import { accidentStatus } from "@/lib/incidents/accident-status";
 import { accidentDeadlines } from "@/lib/incidents/accident-deadlines";
 import {
   damageStepDone,
   reportReadiness,
+  signStepReason,
   type DamageStep,
+  type PhotoStep,
   type SignatureLite,
 } from "@/lib/incidents/accident-signatures";
+import { MAX_PHOTOS_PER_ACCIDENT, photoDeletable } from "@/lib/incidents/accident-photos";
 import { suggestAccidentPolicy } from "@/lib/incidents/insurer";
 import { ACCIDENT_FAULT_KEY, ACCIDENT_STATUS_KEY } from "@/lib/incidents/accident-labels";
 import { insuranceKindInfo } from "@/lib/insurance/kinds";
@@ -27,8 +36,9 @@ import { AccidentSteps, type AccidentSignatureView } from "@/components/incident
 import { DamageActsLink } from "@/components/incidents/damage-acts-link";
 import { InsurerBlock, type PolicyOption } from "@/components/incidents/insurer-block";
 import { AccidentReportBlock } from "@/components/incidents/accident-report-block";
+import { AccidentPhotosStep, type AccidentPhotoView } from "@/components/incidents/accident-photos-step";
 import { AccidentUnvoidButton, AccidentVoidDialog } from "@/components/incidents/accident-void-dialog";
-import type { Accident, AccidentSignature } from "@/types/database";
+import type { Accident, AccidentPhoto, AccidentSignature } from "@/types/database";
 
 /**
  * Карточка ДТП: шапка и водитель — сверху, дальше поблочный поток шагов
@@ -51,13 +61,14 @@ const ACCIDENT_COLUMNS =
   "police_called, police_case_number, other_name, other_address, other_insurer, " +
   "other_policy_number, other_make, other_plate, witnesses, fault, policy_id, deductible, " +
   "insurer_amount, company_amount, insurer_reported_on, settled_on, report_path, report_built_at, " +
-  "no_own_damage_at, no_own_damage_by, voided_at, void_reason, note";
+  "no_own_damage_at, no_own_damage_by, no_photos_at, no_photos_by, no_photos_reason, voided_at, void_reason, note";
 
 type AccidentRow = Omit<
   Accident,
   "organization_id" | "voided_by" | "created_by" | "created_at" | "updated_at"
 >;
 type SignatureRow = Pick<AccidentSignature, "id" | "role" | "signer_name" | "signature_path" | "signed_at">;
+type PhotoRow = Pick<AccidentPhoto, "id" | "file_path" | "kind" | "taken_at" | "in_report_at" | "created_at">;
 type EventRow = { id: string; action: string; created_at: string; payload: Record<string, unknown> };
 
 /**
@@ -71,6 +82,9 @@ const EVENT_KEY: Record<string, string> = {
   accident_voided: "accEvtVoided",
   accident_unvoided: "accEvtUnvoided",
   accident_no_own_damage: "accEvtNoOwnDamage",
+  accident_no_photos: "accEvtNoPhotos",
+  accident_photo_added: "accEvtPhotoAdded",
+  accident_photo_deleted: "accEvtPhotoDeleted",
 };
 
 /**
@@ -119,7 +133,7 @@ export default async function AccidentPage({
   const sp = await searchParams;
 
   // Первая волна: сама строка, подписи, справочник и журнал независимы.
-  const [accRes, sigRes, lookup, eventsRes] = await Promise.all([
+  const [accRes, sigRes, lookup, eventsRes, photoRes] = await Promise.all([
     supabase.from("accidents").select(ACCIDENT_COLUMNS).eq("id", id).eq("organization_id", orgId).maybeSingle(),
     supabase
       .from("accident_signatures")
@@ -139,22 +153,37 @@ export default async function AccidentPage({
       .eq("entity_id", id)
       .order("created_at", { ascending: false })
       .range(0, 49),
+    // Снимки ДТП (185) — пользовательским клиентом: RLS модуля incidents и есть
+    // граница. Потолок снимков у ДТП задан действием, он же и граница выборки.
+    supabase
+      .from("accident_photos")
+      .select("id, file_path, kind, taken_at, in_report_at, created_at")
+      .eq("accident_id", id)
+      .eq("organization_id", orgId)
+      .order("created_at")
+      .order("id")
+      .range(0, MAX_PHOTOS_PER_ACCIDENT - 1),
   ]);
 
   if (!accRes.data) notFound();
   const acc = accRes.data as unknown as AccidentRow;
   const signatures = (sigRes.data as SignatureRow[] | null) ?? [];
   const events = (eventsRes.data as EventRow[] | null) ?? [];
+  // Сбой чтения снимков — не «снимков нет»: иначе шаг показал бы «не закрыт»
+  // и человек пошёл бы снимать заново то, что уже в деле.
+  if (photoRes.error) throw new Error(photoRes.error.message);
+  const photoRows = (photoRes.data as PhotoRow[] | null) ?? [];
 
   // Вторая волна: и полисы, и акты, и ссылка на собранный бланк зависят от
   // машины ДТП — раньше её было не узнать, но между собой они независимы.
-  const [policies, acts, openMarkIds, reportUrls] = await Promise.all([
+  const [policies, acts, openMarkIds, reportUrls, photoUrls] = await Promise.all([
     incidentsPolicies(session),
     incidentsDamageActs(session, acc.vehicle_id, acc.id),
     // Открытые отметки связанных актов: «Завести ремонт» показываем, только
     // когда чинить есть что — иначе кнопка обещает работу, которой нет.
     incidentsOpenMarkIds(session, acc.id),
     getSignedUrls(STORAGE_BUCKETS.documents, acc.report_path ? [acc.report_path] : []),
+    incidentsPhotoUrls(session, acc.id, photoRows.map((p) => p.file_path)),
   ]);
 
   const vehicle = lookup.vehicles.find((v) => v.id === acc.vehicle_id) ?? null;
@@ -229,6 +258,11 @@ export default async function AccidentPage({
     linkedActs: acts.filter((a) => a.linked).length,
     noOwnDamage: Boolean(acc.no_own_damage_at),
   };
+  // Подпись держит только шаг «Повреждения» (решение владельца 26.09): фото
+  // держат лишь сборку бланка — вторая сторона не ждёт, пока снимки догрузятся.
+  const stepsReason = signStepReason(damage);
+  // Шаг «Фото» закрыт снимком ИЛИ отметкой «Фото нет» с причиной (185).
+  const photoStep: PhotoStep = { photos: photoRows.length, noPhotos: Boolean(acc.no_photos_at) };
   const damageDone = damageStepDone(damage);
   // «Оценка ремонта по актам» — не поле, а сумма того, что уже оценено на схеме
   // кузова. Ни один привязанный акт не оценён — строки нет вовсе: «0 €» рядом с
@@ -237,7 +271,18 @@ export default async function AccidentPage({
   const estimateTotal = linkedEstimates.length
     ? linkedEstimates.reduce((sum, a) => sum + (a.repairCostEstimate ?? 0), 0)
     : null;
-  const readiness = reportReadiness(signatures as SignatureLite[], damage);
+  const readiness = reportReadiness(signatures as SignatureLite[], damage, photoStep);
+  const photoViews: AccidentPhotoView[] = photoRows.map((p) => ({
+    id: p.id,
+    url: photoUrls.get(p.file_path) ?? null,
+    kind: p.kind,
+    // Время съёмки из EXIF — «снято»; его нет — «загружено»: выдать загрузку
+    // за съёмку значило бы соврать (находка прогулки A2).
+    timeLabel: p.taken_at
+      ? tFormat(locale, "accPhotoTaken", { date: formatDateTime(p.taken_at, tz, locale) })
+      : tFormat(locale, "accPhotoUploaded", { date: formatDateTime(p.created_at, tz, locale) }),
+    inReport: !photoDeletable(p.in_report_at),
+  }));
 
   // Схема кузова проверяет ровно эти права (`/fleet/[id]/damage`), и ссылка без
   // них молча выкинула бы человека на домашний экран.
@@ -352,14 +397,39 @@ export default async function AccidentPage({
         step={sp.step}
         canEdit={editable}
         // Пока шаг «Повреждения» открыт, подпись не берут — и человек видит
-        // причину рядом с кнопкой, а не после нажатия.
-        signaturesDisabledReason={damageDone ? null : readiness.reasonKey}
+        // причину рядом с кнопкой, а не после нажатия. Фото подпись не держат.
+        signaturesDisabledReason={stepsReason}
+        // Ключи у слотов (26.09): слот, чей клиентский модуль ещё грузится,
+        // приходит из RSC ленивой обёрткой. Статический список детей в
+        // AccidentSteps помечает проверенной обёртку, а не сам элемент, и
+        // когда модуль догружается после этого, React видит элемент без key
+        // в списке детей: «Each child in a list… passed a child from
+        // AccidentPage» — не на каждой загрузке, а когда чанк опоздал. Явный
+        // key снимает проверку при любом порядке загрузки.
+        photosBlock={
+          <AccidentPhotosStep
+            key="photos"
+            accidentId={acc.id}
+            orgId={orgId}
+            photos={photoViews}
+            canEdit={editable}
+            active={sp.step === "photos"}
+            noPhotos={
+              acc.no_photos_at
+                ? {
+                    dateLabel: formatDateTime(acc.no_photos_at, tz, locale),
+                    reason: acc.no_photos_reason ?? "",
+                  }
+                : null
+            }
+          />
+        }
         damageBlock={
           // Один <div>, а не фрагмент: слот уезжает в клиентский компонент
           // через RSC-поток, и там дети фрагмента приходят обычным массивом —
           // React на каждой загрузке жалуется на отсутствие key. Отступ между
           // блоками тот же, что у остальных шагов.
-          <div className="space-y-3">
+          <div key="damage" className="space-y-3">
             <DamageActsLink
               accidentId={acc.id}
               acts={acts.map((a) => ({
@@ -416,6 +486,7 @@ export default async function AccidentPage({
         }
         reportBlock={
           <AccidentReportBlock
+            key="report"
             accidentId={acc.id}
             canEdit={editable}
             active={sp.step === "report"}

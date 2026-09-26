@@ -38,11 +38,22 @@ import {
   requireIncidentsRead,
 } from "@/lib/incidents/lookup-server";
 import { suggestAccidentPolicy } from "@/lib/incidents/insurer";
-import { damageStepDone, type DamageStep } from "@/lib/incidents/accident-signatures";
+import { openStepReason, signStepReason, type DamageStep } from "@/lib/incidents/accident-signatures";
+import {
+  accidentPhotoPrefix,
+  isAccidentPhotoKind,
+  isAccidentPhotoPath,
+  MAX_NO_PHOTOS_REASON,
+  MAX_PHOTOS_PER_ACCIDENT,
+  photoDeletable,
+} from "@/lib/incidents/accident-photos";
+import { isOwnedObjectPath } from "@/lib/storage/owned-path";
+import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { buildUnfallberichtFile } from "@/lib/reports/unfallbericht/build-server";
 import type { DriverSuggestion } from "@/lib/incidents/suggest";
 import type {
   AccidentFault,
+  AccidentPhotoKind,
   AccidentSignatureRole,
   FineDriverSource,
   Witness,
@@ -131,8 +142,8 @@ async function saveBlock(
 }
 
 /**
- * Шаг «Повреждения» одним запросом: сколько актов привязано к этому ДТП и стоит
- * ли отметка «своих повреждений нет».
+ * Шаг «Повреждения» и отметка «Фото нет» одним запросом: сколько актов
+ * привязано к этому ДТП, стоит ли «своих повреждений нет» и «Фото нет».
  *
  * Запрос один и по своей организации: строка ДТП фильтруется `organization_id`
  * сессии, а связи приезжают вложением по внешнему ключу — читать их отдельной
@@ -140,10 +151,14 @@ async function saveBlock(
  * Состояние НИГДЕ не кэшируется: отвязали последний акт — шаг снова открыт сам,
  * писать для этого нечего.
  */
-async function damageStep(supabase: Db, orgId: string, accidentId: string): Promise<DamageStep> {
+async function stepState(
+  supabase: Db,
+  orgId: string,
+  accidentId: string,
+): Promise<{ damage: DamageStep; noPhotos: boolean }> {
   const { data, error } = await supabase
     .from("accidents")
-    .select("no_own_damage_at, acts:accident_damage_inspections(id)")
+    .select("no_own_damage_at, no_photos_at, acts:accident_damage_inspections(id)")
     .eq("id", accidentId)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -151,20 +166,57 @@ async function damageStep(supabase: Db, orgId: string, accidentId: string): Prom
   if (!data) throw new ActionError("accident_not_found");
   const row = data as unknown as {
     no_own_damage_at: string | null;
+    no_photos_at: string | null;
     acts: { id: string }[] | null;
   };
-  return { linkedActs: row.acts?.length ?? 0, noOwnDamage: Boolean(row.no_own_damage_at) };
+  return {
+    damage: { linkedActs: row.acts?.length ?? 0, noOwnDamage: Boolean(row.no_own_damage_at) },
+    noPhotos: Boolean(row.no_photos_at),
+  };
 }
 
 /**
- * Шаг «Повреждения» обязателен (решение владельца 20.09): без акта и без явного
- * «своих повреждений нет» ни подписи, ни бланк не идут. Правило одно —
- * `damageStepDone` из accident-signatures, чтобы экран и сервер не разошлись.
+ * Шаг «Фото»: сколько снимков у ДТП (185). Счётчиком `head: true`, строки не
+ * читаются. Фото меток акта повреждений сюда не входят по построению — у них
+ * своя таблица, и показывают они только нашу машину.
  */
-async function assertDamageStepDone(supabase: Db, orgId: string, accidentId: string) {
-  if (!damageStepDone(await damageStep(supabase, orgId, accidentId))) {
-    throw new ActionError("accNeedDamageStep");
-  }
+async function photoCount(supabase: Db, orgId: string, accidentId: string): Promise<number> {
+  const { count, error } = await supabase
+    .from("accident_photos")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", orgId)
+    .eq("accident_id", accidentId);
+  // Сбой чтения — не «фото нет»: отказ показался бы пустотой, а человек пошёл
+  // бы снимать заново то, что уже загружено.
+  if (error) throw new ActionError("lookupFailed");
+  return count ?? 0;
+}
+
+/**
+ * Что держит ПОДПИСЬ — только шаг «Повреждения» (решение владельца 20.09):
+ * без акта или явного «своих повреждений нет» подпись не берут. Фото подписи
+ * НЕ держат (решение владельца 26.09): вторая сторона не ждёт, пока снимки
+ * догрузятся на плохой сети. Правило одно — `signStepReason`.
+ */
+async function assertSignStepDone(supabase: Db, orgId: string, accidentId: string) {
+  const { damage } = await stepState(supabase, orgId, accidentId);
+  const reason = signStepReason(damage);
+  if (reason) throw new ActionError(reason);
+}
+
+/**
+ * Что держит БЛАНК — «Фото» (хотя бы один снимок или отметка «Фото нет», 26.09)
+ * и «Повреждения» (20.09). Правило одно — `openStepReason` из
+ * accident-signatures, чтобы экран и сервер не разошлись, и причина — первый
+ * открытый шаг по порядку потока.
+ */
+async function assertStepsDone(supabase: Db, orgId: string, accidentId: string) {
+  const [{ damage, noPhotos }, photos] = await Promise.all([
+    stepState(supabase, orgId, accidentId),
+    photoCount(supabase, orgId, accidentId),
+  ]);
+  const reason = openStepReason(damage, { photos, noPhotos });
+  if (reason) throw new ActionError(reason);
 }
 
 /**
@@ -175,6 +227,9 @@ async function assertDamageStepDone(supabase: Db, orgId: string, accidentId: str
 function throwDbError(message: string): never {
   if (message.includes("accident_cross_org")) throw new ActionError("accident_cross_org");
   if (message.includes("accident_not_deletable")) throw new ActionError("accident_not_deletable");
+  // Страж 185: снимок, вшитый в бланк, — улика; путь не своей организации.
+  if (message.includes("accident_photo_in_report")) throw new ActionError("accident_photo_in_report");
+  if (message.includes("accident_photo_path")) throw new ActionError("Forbidden");
   throw new Error(message);
 }
 
@@ -438,9 +493,10 @@ export async function signAccident(
   const supabase = await createClient();
   const own = await liveAccident(supabase, orgId, accidentId);
   // ДО бакета: подпись под неоформленными повреждениями — улика под пустым
-  // бланком. Отказ здесь, а не после загрузки, иначе в бакете (где удаления нет
-  // ни у кого) остался бы файл от несостоявшейся подписи.
-  await assertDamageStepDone(supabase, orgId, accidentId);
+  // бланком. Отказ здесь, а не после загрузки, иначе в бакете (где удаления
+  // нет ни у кого) остался бы файл от несостоявшейся подписи. Фото подпись НЕ
+  // держат (решение владельца 26.09) — они держат только сборку бланка.
+  await assertSignStepDone(supabase, orgId, accidentId);
 
   const path = `${orgId}/accidents/${accidentId}/${role}-${Date.now()}.png`;
   const { error: upErr } = await supabase.storage
@@ -571,6 +627,65 @@ export async function setNoOwnDamage(accidentId: string, none: boolean) {
     payload: { none },
   });
   await trackAction(session, "setNoOwnDamage", "ok");
+  revalidateAccident(accidentId, before.vehicle_id, before.driver_id);
+}
+
+/**
+ * «Фото нет» — второй способ закрыть шаг «Фото» (решение владельца 26.09):
+ * виновник скрылся, телефон разбит, галерея стёрта, старое ДТП до 185. Без
+ * этого такое дело никогда не получило бы Unfallbericht.
+ *
+ * Это УТВЕРЖДЕНИЕ человека, как «своих повреждений нет»: в строке автор, время
+ * и причина словами — она же печатается в бланке («Keine Fotos: <Grund>»),
+ * чтобы страховая видела, почему приложения нет. Причина обязательна: отметка
+ * без неё — то же молчаливое «фото нет», от которого шаг и защищает.
+ *
+ * Снимок, добавленный позже, отметку НЕ снимает: обе записи верны («на месте
+ * снять не смогли» и «снимок прислали через день»); снимает человек сам.
+ */
+export async function setAccidentNoPhotos(accidentId: string, reason: string) {
+  const session = await requireIncidentsEdit();
+  const orgId = session.organization.id;
+  const text = String(reason ?? "").trim();
+  if (!text) throw new ActionError("reason_required");
+  if (text.length > MAX_NO_PHOTOS_REASON) throw new ActionError("invalid_field");
+  const before = await saveBlock(session, accidentId, {
+    no_photos_at: new Date().toISOString(),
+    no_photos_by: session.userId,
+    no_photos_reason: text,
+  });
+  // В журнал — только факт: причина лежит в строке и может назвать людей
+  // («водитель второй машины уехал»), а журнал читает вся фирма.
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "accident",
+    entityId: accidentId,
+    action: "accident_no_photos",
+    payload: { none: true },
+  });
+  await trackAction(session, "setAccidentNoPhotos", "ok");
+  revalidateAccident(accidentId, before.vehicle_id, before.driver_id);
+}
+
+/** Снять «Фото нет» — снимки всё-таки нашлись или отметку поставили по ошибке. */
+export async function clearAccidentNoPhotos(accidentId: string) {
+  const session = await requireIncidentsEdit();
+  const orgId = session.organization.id;
+  const before = await saveBlock(session, accidentId, {
+    no_photos_at: null,
+    no_photos_by: null,
+    no_photos_reason: null,
+  });
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "accident",
+    entityId: accidentId,
+    action: "accident_no_photos",
+    payload: { none: false },
+  });
+  await trackAction(session, "setAccidentNoPhotos", "ok");
   revalidateAccident(accidentId, before.vehicle_id, before.driver_id);
 }
 
@@ -780,12 +895,31 @@ export async function buildUnfallbericht(accidentId: string) {
   const orgId = session.organization.id;
   const supabase = await createClient();
   const own = await liveAccident(supabase, orgId, accidentId);
-  // Шаг «Повреждения» — РАНЬШЕ подписи водителя (её отказ кидает сама сборка):
-  // человек чинит недоделки в том порядке, в каком оформлял ДТП, а не прыгая с
-  // конца бланка в начало.
-  await assertDamageStepDone(supabase, orgId, accidentId);
+  // Шаги «Фото» и «Повреждения» — РАНЬШЕ подписи водителя (её отказ кидает
+  // сама сборка): человек чинит недоделки в том порядке, в каком оформлял ДТП,
+  // а не прыгая с конца бланка в начало. Старое ДТП (до 185) без снимков тоже
+  // упирается сюда: уже собранный бланк остаётся, новый собирается со снимком
+  // или с отметкой «Фото нет» и причиной.
+  await assertStepsDone(supabase, orgId, accidentId);
 
   const built = await buildUnfallberichtFile(session, accidentId);
+
+  // Снимки, вшитые в этот бланк, становятся уликой — ДО записи пути (находка
+  // прогулки A1). Порядок намеренный: упадёт отметка — путь не запишется и
+  // человек нажмёт ещё раз; упадёт запись пути после отметки — снимки
+  // останутся неудаляемыми при бланке-сироте, и это безопаснее обратного
+  // (удаляемый снимок, который уже ушёл страховой). Служебным ключом: колонку
+  // `in_report_at` пользователю не пишет никто (grant 185).
+  if (built.photoIds.length > 0) {
+    const { error: markErr } = await createAdminClient()
+      .from("accident_photos")
+      .update({ in_report_at: built.builtAt })
+      .eq("organization_id", orgId)
+      .eq("accident_id", accidentId)
+      .in("id", built.photoIds)
+      .is("in_report_at", null);
+    if (markErr) throw new Error(markErr.message);
+  }
 
   const { data, error } = await supabase
     .from("accidents")
@@ -804,5 +938,231 @@ export async function buildUnfallbericht(accidentId: string) {
   // В журнал — только факт: имя и страховая второй стороны в PDF есть (в этом
   // смысл бланка), а в audit_log их быть не должно (шапка файла).
   await trackAction(session, "buildUnfallbericht", "ok");
+  revalidateAccident(accidentId, own.vehicle_id);
+}
+
+// ── Фото ДТП (185) ───────────────────────────────────────────────────────────
+
+/** Что приходит из браузера про один загруженный снимок. */
+export interface AccidentPhotoInput {
+  /** Путь в бакете documents — браузер положил файл сам (мимо лимита тела action). */
+  path: string;
+  kind: AccidentPhotoKind | null;
+  /** Время съёмки из EXIF: локальная минута `2026-09-26T08:41`, если нашлась. */
+  takenLocal: string | null;
+  /** Смещение из OffsetTimeOriginal (`+02:00`), если камера его записала. */
+  takenOffset: string | null;
+}
+
+/**
+ * Время съёмки в UTC. Смещение из EXIF — точное; без него локальная минута
+ * читается в поясе ФИРМЫ (снимали там же, где ездят). Абсурд — год до 2000 или
+ * снимок «из будущего» больше чем на сутки (часы камеры не выставлены) — не
+ * отказ, а «время неизвестно»: снимок важнее своей подписи.
+ */
+function takenAtIso(input: AccidentPhotoInput, tz: string): string | null {
+  const local = String(input.takenLocal ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return null;
+  const offset = String(input.takenOffset ?? "").trim();
+  let ms: number;
+  try {
+    ms = /^[+-]\d{2}:\d{2}$/.test(offset)
+      ? Date.parse(`${local}:00${offset}`)
+      : Date.parse(localToUtcIso(local, tz));
+  } catch {
+    return null;
+  }
+  if (!Number.isFinite(ms)) return null;
+  if (ms < Date.UTC(2000, 0, 1) || ms > Date.now() + 24 * 3600 * 1000) return null;
+  return new Date(ms).toISOString();
+}
+
+/**
+ * Один снимок ДТП — одна запись (находка прогулки A3). Браузер сжимает файл и
+ * кладёт его в бакет сам, потом зовёт это действие на КАЖДЫЙ файл отдельно:
+ * сеть на обочине рвётся, и удачные снимки должны оказаться в деле сразу, а
+ * не «после всей пачки».
+ *
+ * Повтор после потерянного ответа безопасен: `unique (file_path)` и вставка
+ * `on conflict do nothing` — второй строки не будет, ошибки тоже.
+ *
+ * Путь приходит с клиента, поэтому принимаем только свою папку этого ДТП
+ * (`isOwnedObjectPath`), а база держит то же check-констрейнтом: иначе строка
+ * сослалась бы на чужой объект, а удаление ниже идёт служебным ключом.
+ */
+export async function addAccidentPhoto(accidentId: string, input: AccidentPhotoInput) {
+  const session = await requireIncidentsEdit();
+  const orgId = session.organization.id;
+  const path = String(input?.path ?? "");
+  if (!isOwnedObjectPath(path, accidentPhotoPrefix(orgId, accidentId)) || !/\.jpe?g$/i.test(path)) {
+    throw new ActionError("Forbidden");
+  }
+  const kind = input.kind ?? null;
+  if (kind !== null && !isAccidentPhotoKind(kind)) throw new ActionError("invalid_field");
+
+  const supabase = await createClient();
+  const own = await liveAccident(supabase, orgId, accidentId);
+  // Потолок — защита от бесконечной галереи, а не бизнес-правило.
+  if ((await photoCount(supabase, orgId, accidentId)) >= MAX_PHOTOS_PER_ACCIDENT) {
+    // Файл уже в бакете, а строки не будет — прибираем, иначе сирота навсегда.
+    await createAdminClient().storage.from(STORAGE_BUCKETS.documents).remove([path]);
+    throw new ActionError("too_many_photos");
+  }
+
+  const { data, error } = await supabase
+    .from("accident_photos")
+    .upsert(
+      {
+        organization_id: orgId,
+        accident_id: accidentId,
+        file_path: path,
+        kind,
+        taken_at: takenAtIso(input, session.organization.timezone),
+        created_by: session.userId,
+      },
+      { onConflict: "file_path", ignoreDuplicates: true },
+    )
+    .select("id");
+  if (error) {
+    // Строки не будет — файл в приватном бакете никто не найдёт и не удалит
+    // (у incidents удаления в бакете нет, 162). Путь проверен выше.
+    await createAdminClient().storage.from(STORAGE_BUCKETS.documents).remove([path]);
+    throwDbError(error.message);
+  }
+  // Ноль строк — повтор уже записанного снимка: не ошибка, и в журнал второй
+  // раз не пишем.
+  if (data?.length) {
+    // В журнал — только факт: на снимке чужой номер и люди, а журнал читает
+    // любой член фирмы (116:141-144).
+    await recordAuditEvent({
+      organizationId: orgId,
+      actorId: session.userId,
+      entityType: "accident",
+      entityId: accidentId,
+      action: "accident_photo_added",
+      payload: {},
+    });
+  }
+  await trackAction(session, "addAccidentPhoto", "ok");
+  revalidateAccident(accidentId, own.vehicle_id);
+}
+
+/**
+ * Вид снимка — поправить, пока снимок не вшит в бланк (находка прогулки A8).
+ * Грант 185 открывает пользователю только `kind` и `note`; политика правки
+ * пускает лишь строки без `in_report_at`.
+ */
+export async function setAccidentPhotoKind(
+  accidentId: string,
+  photoId: string,
+  kind: AccidentPhotoKind | null,
+) {
+  const session = await requireIncidentsEdit();
+  const orgId = session.organization.id;
+  if (kind !== null && !isAccidentPhotoKind(kind)) throw new ActionError("invalid_field");
+  const supabase = await createClient();
+  const own = await liveAccident(supabase, orgId, accidentId);
+  const { data, error } = await supabase
+    .from("accident_photos")
+    .update({ kind })
+    .eq("id", photoId)
+    .eq("organization_id", orgId)
+    .eq("accident_id", accidentId)
+    .is("in_report_at", null)
+    .select("id");
+  if (error) throwDbError(error.message);
+  if (!data?.length) await explainPhotoRefusal(supabase, orgId, accidentId, photoId);
+  await trackAction(session, "setAccidentPhotoKind", "ok");
+  revalidateAccident(accidentId, own.vehicle_id);
+}
+
+/**
+ * Ноль строк на правке или удалении снимка — это либо «снимка уже нет»
+ * (удалили в соседней вкладке), либо «он уже в бланке». Человеку нужны разные
+ * слова: первое — обновить страницу, второе — «это улика, добавь верный и
+ * пересобери».
+ */
+async function explainPhotoRefusal(
+  supabase: Db,
+  orgId: string,
+  accidentId: string,
+  photoId: string,
+): Promise<never> {
+  const { data } = await supabase
+    .from("accident_photos")
+    .select("in_report_at")
+    .eq("id", photoId)
+    .eq("organization_id", orgId)
+    .eq("accident_id", accidentId)
+    .maybeSingle();
+  if (data && !photoDeletable((data as { in_report_at: string | null }).in_report_at)) {
+    throw new ActionError("accident_photo_in_report");
+  }
+  throw new ActionError("notFound");
+}
+
+/**
+ * Удалить снимок — СЛУЖЕБНЫМ КЛЮЧОМ после гарда, как файл штрафа (162).
+ *
+ * Политики delete у таблицы нет, и в бакете incidents удалять не может никто,
+ * кроме админа организации (008): пользовательским клиентом удаление дало бы
+ * ноль строк без ошибки. Право на действие проверено здесь, поэтому служебный
+ * ключ не расширяет доступ, а доводит до конца уже разрешённое.
+ *
+ * Правило улики: снимок, вшитый в собранный Unfallbericht (`in_report_at`),
+ * не удаляется — он уже мог уйти страховой. Условие стоит и в самом запросе
+ * удаления: между чтением и удалением соседняя вкладка могла собрать бланк.
+ *
+ * Порядок: сначала строка, потом файл. Откажет бакет — останется файл-сирота
+ * без строки, невидимый и безвредный; в обратном порядке осталась бы строка,
+ * ведущая в никуда, и бланк молча потерял бы снимок.
+ */
+export async function deleteAccidentPhoto(accidentId: string, photoId: string) {
+  const session = await requireIncidentsEdit();
+  const orgId = session.organization.id;
+  const supabase = await createClient();
+  const own = await liveAccident(supabase, orgId, accidentId);
+
+  // Строку читаем ПОЛЬЗОВАТЕЛЬСКИМ клиентом: RLS подтверждает, что снимок
+  // виден этому человеку в этой фирме, прежде чем служебный ключ его тронет.
+  const { data: row } = await supabase
+    .from("accident_photos")
+    .select("id, file_path, in_report_at")
+    .eq("id", photoId)
+    .eq("organization_id", orgId)
+    .eq("accident_id", accidentId)
+    .maybeSingle();
+  if (!row) throw new ActionError("notFound");
+  const photo = row as { id: string; file_path: string; in_report_at: string | null };
+  if (!photoDeletable(photo.in_report_at)) throw new ActionError("accident_photo_in_report");
+  // Служебный ключ границ не знает: путь обязан лежать в папке этого ДТП.
+  if (!isAccidentPhotoPath(photo.file_path, accidentId)) throw new ActionError("Forbidden");
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("accident_photos")
+    .delete()
+    .eq("id", photoId)
+    .eq("organization_id", orgId)
+    .eq("accident_id", accidentId)
+    .is("in_report_at", null)
+    .select("id");
+  if (error) throwDbError(error.message);
+  if (!data?.length) await explainPhotoRefusal(supabase, orgId, accidentId, photoId);
+
+  const { error: rmErr } = await admin.storage.from(STORAGE_BUCKETS.documents).remove([photo.file_path]);
+  // Строки уже нет — файл без неё никому не виден; отказ бакета не повод
+  // говорить человеку «не удалено».
+  if (rmErr) console.error("[accident-photo] file not removed:", rmErr.message);
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "accident",
+    entityId: accidentId,
+    action: "accident_photo_deleted",
+    payload: {}, // путь и вид — не для журнала всей фирмы
+  });
+  await trackAction(session, "deleteAccidentPhoto", "ok");
   revalidateAccident(accidentId, own.vehicle_id);
 }

@@ -319,7 +319,12 @@ export default async function EmployeeDetailPage({
   const docFilePaths = ((documents as EmployeeDocument[] | null) ?? [])
     .map((d) => d.file_path)
     .filter((p): p is string => Boolean(p));
-  const [photoUrl, docFileUrls, membersRes, linkedRes, authUsers, employeeProfileRes, markAuthors] =
+  // Сканы Krankenschein (182): ссылки получают только права на больничные —
+  // политика бакета отобьёт остальных, ссылок просто не будет.
+  const sickCertPaths = canSeeSickLeave
+    ? ((sickLeaves as SickLeave[] | null) ?? []).map((s) => s.certificate_path).filter((p): p is string => Boolean(p))
+    : [];
+  const [photoUrl, docFileUrls, membersRes, linkedRes, authUsers, employeeProfileRes, markAuthors, sickCertUrls] =
     await Promise.all([
     e.photo_path ? getSignedUrl(STORAGE_BUCKETS.documents, e.photo_path).catch(() => null) : null,
     // Ссылки «Открыть» у документов с файлом; политика 121: только кадровик.
@@ -360,6 +365,9 @@ export default async function EmployeeDetailPage({
       supabase,
       Object.values((e.onboarding as Record<string, unknown>) ?? {}).map((v) => parseMark(v)?.by),
     ),
+    sickCertPaths.length
+      ? getSignedUrls(STORAGE_BUCKETS.documents, sickCertPaths).then((m) => Object.fromEntries(m)).catch(() => ({} as Record<string, string>))
+      : Promise.resolve({} as Record<string, string>),
   ]);
   const memberRows = (membersRes.data as MemberRow[] | null) ?? [];
   const linkedEmps = (linkedRes.data as { user_id: string }[] | null) ?? [];
@@ -751,6 +759,7 @@ export default async function EmployeeDetailPage({
         )}
         {showAddSick && (
           <SickLeaveSection
+            orgId={orgId}
             employeeId={id}
             leaves={(sickLeaves as SickLeave[]) ?? []}
             today={today}
@@ -1153,8 +1162,10 @@ export default async function EmployeeDetailPage({
 
       {canSeeSickLeave ? (
         <SickLeaveSection
+          orgId={orgId}
           employeeId={id}
           leaves={(sickLeaves as SickLeave[]) ?? []}
+          certificateUrls={sickCertUrls}
           today={today}
           locale={locale}
           timezone={session.organization.timezone}

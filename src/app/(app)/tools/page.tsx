@@ -11,6 +11,7 @@ import { HubLink } from "@/components/ui/hub-link";
 import { ComingSoonItem } from "@/components/ui/coming-soon-item";
 import { ToolsInstallItem } from "@/components/tools/install-item";
 import { showReportsHub } from "@/lib/reports/registry";
+import { kepgeoEnabledFor } from "@/lib/telematics/positions-query";
 
 // Пятая вкладка — «Инструменты». Плоский список без секций (решение 12.09):
 // инвентаризация, календарь, Tagesgeschäft (Claims + Warenschaden + Auto Check-up одним
@@ -28,6 +29,9 @@ export default async function ToolsPage() {
   const canSchedule = admin || hasModuleAccess(session, "scheduling");
   const canFuel = admin || hasModuleAccess(session, "fuel");
   const canCompliance = admin || hasModuleAccess(session, "compliance");
+  // У фирмы с KEPgeo вкладку «Мастерская» занимает карта — мастерская здесь.
+  const canWorkshop = admin || hasModuleAccess(session, "maintenance");
+  const workshopHere = canWorkshop && (await kepgeoEnabledFor(session.company?.id ?? session.organization.id));
   const canInsurance = admin || hasModuleAccess(session, "insurance");
   const canIncidents = admin || hasModuleAccess(session, "incidents");
   const soon = { badge: t(locale, "comingSoon"), note: t(locale, "comingSoonNote") };
@@ -45,6 +49,7 @@ export default async function ToolsPage() {
         desc={`${t(locale, "toolsInventurSub")} — ${t(locale, "toolsInventurDesc")}`}
         {...soon}
       />
+      {workshopHere && <HubLink href="/workshop" icon="wrench" title={t(locale, "workshopNav")} desc={t(locale, "workshopSubtitle")} />}
       {canSchedule && <HubLink href="/scheduling" icon="calendar" title={t(locale, "calendarNav")} />}
       <HubLink href="/daily" icon="package" title={t(locale, "toolsDaily")} desc={t(locale, "toolsDailyDesc")} />
       <HubLink

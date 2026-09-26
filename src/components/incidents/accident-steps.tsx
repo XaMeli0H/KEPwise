@@ -1,7 +1,8 @@
 "use client";
 
 // Шаги ДТП на карточке: место → вторая сторона → свидетели → полиция и
-// описание → повреждения → подписи → Unfallbericht (спек § 5.2).
+// описание → фото → повреждения → подписи → Unfallbericht (спек § 5.2; шаг
+// «Фото» — 26.09, миграция 185).
 //
 // ГЛАВНОЕ ПРАВИЛО. Каждый блок — своя форма, своя кнопка и своя отметка
 // «Сохранено». Переход к следующему шагу НЕ требует заполненного предыдущего:
@@ -14,8 +15,8 @@
 // тихая строка о том, зачем эти данные и кто их увидит: обещать на экране
 // больше, чем написано в реестре обработки, нельзя.
 //
-// Блоки «повреждения» и «Собрать Unfallbericht» приходят СЛОТАМИ: они читают
-// свои данные на сервере, а порядок шагов один и живёт здесь.
+// Блоки «фото», «повреждения» и «Собрать Unfallbericht» приходят СЛОТАМИ: они
+// читают свои данные на сервере, а порядок шагов один и живёт здесь.
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
@@ -41,6 +42,7 @@ export type AccidentStepKey =
   | "party"
   | "witnesses"
   | "circumstances"
+  | "photos"
   | "damage"
   | "signatures"
   | "report";
@@ -160,6 +162,7 @@ export function AccidentSteps({
   step,
   canEdit,
   signaturesDisabledReason,
+  photosBlock,
   damageBlock,
   reportBlock,
 }: {
@@ -169,12 +172,14 @@ export function AccidentSteps({
   step?: string;
   canEdit: boolean;
   /**
-   * Почему подпись пока не берут — ключ отказа (например открытый шаг
+   * Почему подпись пока не берут — ключ отказа (открытый шаг «Фото» или
    * «Повреждения»). Задан — кнопка подписи выключена и причина стоит РЯДОМ с
    * ней, а не прилетает отказом после нажатия. Остальные блоки это не трогает:
    * место и вторую сторону человек дозаполняет в любом порядке.
    */
   signaturesDisabledReason?: string | null;
+  /** Блок «фото» (185): снимки ДТП, ссылки подписывает сервер. */
+  photosBlock?: ReactNode;
   /** Блок «повреждения»: связь с актами, читается на сервере. */
   damageBlock?: ReactNode;
   /** Блок «Собрать Unfallbericht». */
@@ -414,6 +419,8 @@ export function AccidentSteps({
           <BlockFooter saved={circ.saved} error={circ.error} />
         </form>
       </StepCard>
+
+      {photosBlock}
 
       {damageBlock}
 

@@ -56,6 +56,12 @@ export interface ReplaceDriverVehiclePayload {
   newVehicle: HandoverVehicleLegInput
   /** Одна подпись водителя А — покрывает и возврат, и приёмку. */
   signature: { name: string; dataUrl: string }
+  /**
+   * Подпись стороны фирмы — кто машину выдал и принял. Обязательна с 25.09:
+   * на акте расписываются обе стороны, иначе замена держится на слове водителя.
+   * Одна подпись на обе ноги, как и у водителя.
+   */
+  companySignature: { name: string; dataUrl: string }
   /** Только для reason='archive_replacement': какую архивную машину подтверждаем. */
   archivedVehicleId?: string
 }
@@ -126,10 +132,11 @@ export interface HandoverVehiclePayload {
   leg: HandoverVehicleLegInput
   driverSignature: { name: string; dataUrl: string }
   /**
-   * Подпись представителя фирмы необязательна: водитель нередко забирает машину
-   * с площадки один, и требовать вторую подпись значило бы остановить работу.
+   * Подпись стороны фирмы. До 25.09 была необязательной («водитель забирает
+   * машину один»); пилотная фирма попросила две подписи на каждом акте — кто
+   * выдал или принял, расписывается вместе с водителем.
    */
-  companySignature?: { name: string; dataUrl: string } | null
+  companySignature: { name: string; dataUrl: string }
 }
 
 export interface HandoverVehicleResult {

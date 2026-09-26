@@ -1,0 +1,310 @@
+// Синк точек для карты KEPgeo (спек 2026-09-25-kepgeo-map-design, «Синк»).
+//
+// Раз в минуту (крон `/api/telematics/positions`) и по кнопке «Обновить»:
+// один `GET /v1/positions` на фирму → последняя точка каждой машины в
+// `vehicle_positions`. Отдельно от синка пробегов (`sync-server.ts`): разная
+// частота, падают независимо, и у каждого свой статус на подключении.
+//
+// Пишет сервисным ключом: у таблицы нет политик записи намеренно.
+import { readOnlyOrgIds, type SubscriptionAccessRow } from "@/lib/billing/access";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createDriver } from "./driver";
+import type { VehicleCan } from "./can";
+import { assignVehicles } from "./map";
+import { parseCreds, trimMessage } from "./sync-server";
+import type { TelematicsConfig, TelematicsPosition, TelematicsProviderId } from "./types";
+
+export interface PositionsSyncResult {
+  ok: boolean;
+  /** Сколько точек записано. */
+  written: number;
+  message: string;
+}
+
+/** Не чаще — иначе кнопка «Обновить» у десяти диспетчеров стала бы DoS на KEPgeo. */
+export const MANUAL_REFRESH_COOLDOWN_MS = 20_000;
+/** Сколько крон тратит на обход всех фирм; лимит функции — 55 с. */
+export const SWEEP_BUDGET_MS = 45_000;
+
+/** Строка `vehicle_positions` к записи. */
+export interface PositionRow {
+  organization_id: string;
+  external_id: string;
+  plate: string;
+  vehicle_id: string | null;
+  lat: number;
+  lon: number;
+  course_deg: number | null;
+  speed_kmh: number | null;
+  ignition: boolean | null;
+  moving: boolean | null;
+  fixed_at: string | null;
+  fetched_at: string;
+  // Телеметрия (183): null = провайдер не знает, как ignition.
+  relay: boolean | null;
+  power_v: number | null;
+  fuel_percent: number | null;
+  charge_percent: number | null;
+  charging: boolean | null;
+  online: boolean | null;
+  last_update_at: string | null;
+  /** Только CAN: драйвер ничего, кроме odometerKm контракта, пробегом не считает. */
+  odometer_km: number | null;
+  blocked_by_schedule_at: string | null;
+  /** Данные шины CAN (184); null — шина молчит. */
+  can: VehicleCan | null;
+}
+
+/**
+ * Чистая часть синка: точки провайдера → строки таблицы. Сшивка по номеру
+ * (`assignVehicles`), организация строки — организация сшитой машины (её депо),
+ * у несшитой — организация подключения. `undefined` провайдера становится
+ * `null`: «не знаем» в базе должно быть отличимо от `false`.
+ */
+export function buildPositionRows(
+  positions: TelematicsPosition[],
+  vehicles: { id: string; plate_number: string; organization_id: string }[],
+  connOrgId: string,
+  fetchedAt: Date,
+): PositionRow[] {
+  const vehicleOrg = new Map(vehicles.map((v) => [v.id, v.organization_id]));
+  const assigned = assignVehicles(
+    positions.map((p) => ({ externalId: p.externalId, plate: p.plate, at: p.at })),
+    vehicles,
+  );
+  return positions.map((p) => {
+    const vehicleId = assigned.get(p.externalId) ?? null;
+    return {
+      organization_id: vehicleId ? (vehicleOrg.get(vehicleId) ?? connOrgId) : connOrgId,
+      external_id: p.externalId,
+      plate: p.plate,
+      vehicle_id: vehicleId,
+      lat: p.lat,
+      lon: p.lon,
+      course_deg: p.courseDeg ?? null,
+      speed_kmh: p.speedKmh ?? null,
+      ignition: p.ignition ?? null,
+      moving: p.moving ?? null,
+      fixed_at: p.at,
+      fetched_at: fetchedAt.toISOString(),
+      relay: p.relay ?? null,
+      power_v: p.powerV ?? null,
+      fuel_percent: p.fuelPercent ?? null,
+      charge_percent: p.chargePercent ?? null,
+      charging: p.charging ?? null,
+      online: p.online ?? null,
+      last_update_at: p.lastUpdate ?? null,
+      // Целые километры: колонка integer, а CAN отдаёт дробные.
+      odometer_km: p.odometerKm != null ? Math.round(p.odometerKm) : null,
+      blocked_by_schedule_at: p.blockedByScheduleAt ?? null,
+      // Ключ есть в каждой строке (объект или null): пакетный upsert PostgREST
+      // строит один INSERT по объединению ключей, и строка без ключа получила
+      // бы NULL не по нашему решению, а по соседке в пакете.
+      can: p.can ?? null,
+    };
+  });
+}
+
+/** Машины провайдера по организациям строк — для чистки после переезда между депо. */
+export function rowsByOrg(rows: { organization_id: string; external_id: string }[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const r of rows) out.set(r.organization_id, [...(out.get(r.organization_id) ?? []), r.external_id]);
+  return out;
+}
+
+/** Список для фильтра PostgREST `not.in`: значения в кавычках, запятые внутри экранированы. */
+export function inList(values: string[]): string {
+  return `(${values.map((v) => `"${v.replace(/"/g, '\\"')}"`).join(",")})`;
+}
+
+/**
+ * Стереть все точки компании (и её депо). Зовётся при смене ключа или
+ * провайдера и при отключении платформой: точки принадлежат ключу, с которым
+ * их получили, и с новым ключом могут оказаться чужой фирмой.
+ */
+export async function clearCompanyPositions(connOrgId: string): Promise<void> {
+  const admin = createAdminClient();
+  const { data: orgRows } = await admin.rpc("company_org_ids", { p_company: connOrgId });
+  const orgIds = [...new Set([connOrgId, ...((orgRows ?? []) as string[])])];
+  const { error } = await admin.from("vehicle_positions").delete().in("organization_id", orgIds).select("id");
+  if (error) throw new Error(error.message);
+}
+
+/**
+ * Включена ли фирма сейчас: подключение `enabled` и (для KEPgeo) флаг
+ * платформы `kepgeo_enabled` (180). Читается заново — после долгого запроса к
+ * провайдеру значение из начала синка могло устареть.
+ */
+async function stillEnabled(organizationId: string, provider: string): Promise<boolean> {
+  const admin = createAdminClient();
+  const [{ data: conn }, { data: org }] = await Promise.all([
+    admin.from("telematics_connections").select("provider, enabled").eq("organization_id", organizationId).maybeSingle(),
+    provider === "kepgeo"
+      ? admin.from("organizations").select("kepgeo_enabled").eq("id", organizationId).maybeSingle()
+      : Promise.resolve({ data: { kepgeo_enabled: true } }),
+  ]);
+  if (!conn || !conn.enabled || conn.provider !== provider) return false;
+  return org?.kepgeo_enabled === true;
+}
+
+/**
+ * Синк одной организации — той, где введён ключ (у компании). Точки сшиваются
+ * с машинами ВСЕХ организаций компании (депо, 127), и строка получает
+ * организацию своей машины: депо видит своё, а RLS не нужно ничего знать о
+ * родстве. Несшитая точка остаётся у организации подключения.
+ */
+export async function syncOrgPositions(organizationId: string): Promise<PositionsSyncResult> {
+  const admin = createAdminClient();
+  const { data: conn } = await admin
+    .from("telematics_connections")
+    .select("provider, enabled, config")
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  if (!conn || !conn.enabled || conn.provider !== "kepgeo") {
+    return { ok: false, written: 0, message: "disabled" };
+  }
+
+  // Время успеха и время ошибки — РАЗНЫЕ колонки: ошибка не двигает
+  // «обновлено», иначе при отозванном ключе экран каждую минуту говорил бы
+  // «обновлено только что» (прогулка 25.09).
+  const finish = async (result: PositionsSyncResult): Promise<PositionsSyncResult> => {
+    const now = new Date().toISOString();
+    await admin
+      .from("telematics_connections")
+      .update(
+        result.ok
+          ? { positions_synced_at: now, positions_status: "ok", positions_message: "" }
+          : { positions_error_at: now, positions_status: "error", positions_message: result.message },
+      )
+      .eq("organization_id", organizationId);
+    return result;
+  };
+
+  try {
+    const driver = createDriver(
+      conn.provider as TelematicsProviderId,
+      (conn.config ?? {}) as TelematicsConfig,
+      await parseCreds(organizationId),
+    );
+    if (!driver.getPositions) return finish({ ok: false, written: 0, message: "no positions" });
+
+    const [positions, { data: orgRows }] = await Promise.all([
+      driver.getPositions(),
+      admin.rpc("company_org_ids", { p_company: organizationId }),
+    ]);
+    // company_org_ids(depot) = само депо: ключ, введённый в депо, сшивает только его парк.
+    // PostgREST отдаёт setof uuid массивом строк (проверено запросом 25.09).
+    const orgIds = [...new Set([organizationId, ...((orgRows ?? []) as string[])])];
+    const { data: vehicles } = await admin
+      .from("vehicles")
+      .select("id, plate_number, organization_id")
+      .in("organization_id", orgIds)
+      .eq("is_archived", false);
+    const rows = buildPositionRows(
+      positions,
+      (vehicles ?? []).map((v) => ({ id: v.id as string, plate_number: v.plate_number as string, organization_id: v.organization_id as string })),
+      organizationId,
+      new Date(),
+    );
+
+    // Запись — тремя идемпотентными шагами, чтобы наложение крона и кнопки
+    // (окно в один round-trip) не роняло ни одну сторону дублем ключа:
+    //  1) upsert строк по (организация, машина провайдера);
+    //  2) машина, переехавшая в другое депо, теряет строку в старом;
+    //  3) машины, которых у провайдера больше нет, теряют строку вовсе — так
+    //     уходят снятые трекеры и, главное, точки ЧУЖОЙ фирмы после ошибочно
+    //     вставленного ключа (прогон 25.09: они оставались навсегда).
+    // Пустой успешный ответ честно очищает всё: «KEPgeo не отдал ни одной».
+    if (rows.length > 0) {
+      const { data: written, error } = await admin
+        .from("vehicle_positions")
+        .upsert(rows, { onConflict: "organization_id,external_id" })
+        .select("id");
+      if (error) throw new Error(error.message);
+      if ((written?.length ?? 0) < rows.length) {
+        throw new Error(`positions written ${written?.length ?? 0}/${rows.length}`);
+      }
+      for (const [orgId, ids] of rowsByOrg(rows)) {
+        const others = orgIds.filter((o) => o !== orgId);
+        if (others.length === 0) continue;
+        const { error: moveError } = await admin
+          .from("vehicle_positions")
+          .delete()
+          .in("organization_id", others)
+          .in("external_id", ids)
+          .select("id");
+        if (moveError) throw new Error(moveError.message);
+      }
+    }
+    const gone = admin.from("vehicle_positions").delete().in("organization_id", orgIds);
+    const { error: goneError } = await (rows.length > 0
+      ? gone.not("external_id", "in", inList(rows.map((r) => r.external_id)))
+      : gone
+    ).select("id");
+    if (goneError) throw new Error(goneError.message);
+
+    // Гонка с отключением: пока шёл запрос к провайдеру, платформа могла
+    // нажать «Отвязать» или «Отключить» — они гасят подключение и стирают
+    // точки, а наш upsert после этого вернул бы их обратно (и крон их больше
+    // не тронет). Поэтому после записи перечитываем оба флага и при
+    // выключенной фирме стираем записанное сами.
+    if (!(await stillEnabled(organizationId, conn.provider as string))) {
+      await clearCompanyPositions(organizationId);
+      return { ok: false, written: 0, message: "disabled" };
+    }
+    return finish({ ok: true, written: rows.length, message: "" });
+  } catch (e) {
+    return finish({ ok: false, written: 0, message: trimMessage(e) });
+  }
+}
+
+/** Обход всех фирм с KEPgeo — раз в минуту из крона. */
+/**
+ * Кого обходить: подключения KEPgeo у фирм с флагом платформы (180), минус
+ * фирмы в read_only и их депо. Чистая функция — правило проверяется тестом,
+ * а не прогоном крона.
+ */
+export function sweepTargets(
+  connections: { organization_id: string }[],
+  kepgeoEnabled: ReadonlySet<string>,
+  readOnly: ReadonlySet<string>,
+): string[] {
+  return connections
+    .map((c) => c.organization_id)
+    .filter((id) => kepgeoEnabled.has(id) && !readOnly.has(id));
+}
+
+export async function runPositionsSweep(): Promise<{ orgs: number; written: number; errors: number }> {
+  const admin = createAdminClient();
+  const [{ data: connections }, { data: enabledOrgs }, { data: subs }] = await Promise.all([
+    admin.from("telematics_connections").select("organization_id").eq("enabled", true).eq("provider", "kepgeo"),
+    // Флаг платформы (180): подключение без него — выключенная фирма, не тянем.
+    admin.from("organizations").select("id").eq("kepgeo_enabled", true),
+    // Биллинг-гейт: фирмы в read_only (и их депо) не тянем. Уровень — тем же
+    // правилом, что у приложения (`readOnlyOrgIds`: статус И даты), не колонкой.
+    admin.from("subscriptions").select("organization_id, status, trial_ends_at, current_period_end, read_only_since"),
+  ]);
+  const enabled = new Set((enabledOrgs ?? []).map((o) => o.id as string));
+  const readOnly = readOnlyOrgIds((subs ?? []) as SubscriptionAccessRow[], new Date());
+  if (readOnly.size) {
+    const { data: depots } = await admin.from("organizations").select("id").in("parent_id", [...readOnly]);
+    for (const d of depots ?? []) readOnly.add(d.id as string);
+  }
+  const targets = sweepTargets((connections ?? []) as { organization_id: string }[], enabled, readOnly);
+  let written = 0;
+  let errors = 0;
+  // Бюджет обхода меньше лимита функции (55 с): одна повисшая фирма не должна
+  // оставить остальные без синка и без записи статуса. Запрос к KEPgeo сам
+  // ограничен таймаутом драйвера, здесь — страховка на несколько повисших.
+  const started = Date.now();
+  for (const orgId of targets) {
+    if (Date.now() - started > SWEEP_BUDGET_MS) {
+      errors += 1;
+      continue;
+    }
+    const result = await syncOrgPositions(orgId);
+    if (result.ok) written += result.written;
+    else if (result.message !== "disabled") errors += 1;
+  }
+  return { orgs: targets.length, written, errors };
+}

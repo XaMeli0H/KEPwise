@@ -9,7 +9,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, canWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { todayIn } from "@/lib/i18n/datetime";
 import { assertOwned } from "./ownership";
@@ -62,6 +62,25 @@ async function requireSickLeaveAccess() {
  */
 function assertEmployeeFilePath(path: string, orgId: string, employeeId: string) {
   if (!isOwnedObjectPath(path, `${orgId}/employee-docs/${employeeId}/`)) {
+    throw new ActionError("Forbidden");
+  }
+}
+
+/**
+ * Скан Krankenschein на месте в бакете — точным путём (HEAD объекта), а не
+ * поиском по папке. Нет объекта — `sickCertGone`: форма сбрасывает поле, и
+ * человек прикладывает файл заново. Сбой хранилища — не «файла нет»: общая
+ * ошибка, повтор через минуту, строку не пишем.
+ */
+async function assertSickNoteExists(path: string) {
+  // `exists` отвечает `false` только на 400/404 — остальные сбои он бросает сам.
+  const { data } = await createAdminClient().storage.from(STORAGE_BUCKETS.documents).exists(path);
+  if (!data) throw new ActionError("sickCertGone");
+}
+
+/** Скан Krankenschein — своя папка (182): та же проверка, свой префикс. */
+function assertSickNotePath(path: string, orgId: string, employeeId: string) {
+  if (!isOwnedObjectPath(path, `${orgId}/sick-notes/${employeeId}/`)) {
     throw new ActionError("Forbidden");
   }
 }
@@ -160,9 +179,12 @@ export async function updateEmployeeDocument(input: {
  * org-админу, а сюда допускается любой кадровик — поэтому сервисный клиент.
  */
 async function removeEmployeeFile(path: string, orgId: string) {
-  // Сервисный ключ не знает организаций — границу держим здесь: только свой
-  // префикс документов сотрудников, никаких фото, подписей и чужих папок.
-  if (!path.startsWith(`${orgId}/employee-docs/`)) throw new ActionError("Forbidden");
+  // Сервисный ключ не знает организаций — границу держим здесь: только свои
+  // префиксы (документы сотрудников и сканы Krankenschein), никаких фото,
+  // подписей и чужих папок.
+  if (!path.startsWith(`${orgId}/employee-docs/`) && !path.startsWith(`${orgId}/sick-notes/`)) {
+    throw new ActionError("Forbidden");
+  }
   const admin = createAdminClient();
   const { error } = await admin.storage.from(STORAGE_BUCKETS.documents).remove([path]);
   if (error) throw new Error(error.message);
@@ -294,14 +316,40 @@ export async function addSickLeave(input: {
   starts_on: string;
   ends_on?: string | null;
   note?: string;
+  /** Скан Krankenschein — обязателен (запрос фирмы 25.09, миграция 182). */
+  certificate_path?: string | null;
 }) {
   const session = await requireSickLeaveAccess();
   // Порядок дат проверяем здесь, чтобы отказ пришёл объяснением: в базе тоже
   // стоит `sick_leaves_dates_order`, но его текст человеку не показать.
   if (input.ends_on && input.ends_on < input.starts_on) throw new ActionError("errDatesConflict");
+  // Без скана запись не принимаем: при проверке кассы бумага нужна сразу, а
+  // «приложим потом» на практике не приходит. Колонка nullable только ради
+  // строк до 182.
+  if (!input.certificate_path) throw new ActionError("sickCertRequired");
   const supabase = await createClient();
   const orgId = session.organization!.id;
+  assertSickNotePath(input.certificate_path, orgId, input.employee_id);
   await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
+  // Один скан — одна запись: иначе удаление одной строки стёрло бы файл другой
+  // (ревью безопасности 25.09, целостность данных ст. 9). Свой код, а не
+  // «приложи скан» (QA 26.09, R4): чаще всего это повтор после потерянного
+  // ответа — больничный уже сохранён, и человеку надо обновить страницу, а не
+  // искать файл, который он только что приложил.
+  const { data: taken } = await supabase
+    .from("sick_leaves")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("certificate_path", input.certificate_path)
+    .limit(1);
+  if (taken?.length) throw new ActionError("sickCertAlreadyUsed");
+  // Файл ещё на месте? Ночная уборка снимает сканы без строки старше суток
+  // (sweepOrphanSickNotes), и форма, открытая со вчера, сохранила бы больничный
+  // со ссылкой в пустоту — «Krankenschein öffnen» отдал бы 404 при проверке
+  // кассы (QA 26.09, T2). Служебным ключом и только после гарда и проверки
+  // пути: читать sick-notes пользовательским клиентом может не каждый, у кого
+  // есть право записи.
+  await assertSickNoteExists(input.certificate_path);
 
   const { data, error } = await supabase
     .from("sick_leaves")
@@ -311,6 +359,7 @@ export async function addSickLeave(input: {
       starts_on: input.starts_on,
       ends_on: input.ends_on ?? null,
       note: input.note ?? "",
+      certificate_path: input.certificate_path,
       created_by: session.userId,
     })
     .select("id")
@@ -368,19 +417,67 @@ export async function deleteSickLeave(input: { id: string; employee_id: string }
     .eq("id", input.id)
     .eq("employee_id", input.employee_id)
     .eq("organization_id", orgId)
-    .select("id");
+    .select("id, certificate_path");
   if (error) throw new Error(error.message);
   if (!data?.length) throw new ActionError("errNoRightsHere");
+  // Скан уходит вместе со строкой (182): без неё файл — сирота с данными о
+  // здоровье. Путь из строки НЕ доверенный: колонку может переписать через
+  // PostgREST любой с правом scheduling — поэтому удаляем только файл из папки
+  // именно этого сотрудника (ревью безопасности 25.09), иначе сервисным ключом
+  // стёрли бы чужой договор. Провал удаления строку не возвращает — только в лог.
+  const certificate = data[0].certificate_path as string | null;
+  let removedFile: string | null = null;
+  if (certificate) {
+    if (isOwnedObjectPath(certificate, `${orgId}/sick-notes/${input.employee_id}/`)) {
+      try {
+        await removeEmployeeFile(certificate, orgId);
+        removedFile = certificate;
+      } catch (e) {
+        console.error("[personnel] sick note file not removed:", e instanceof Error ? e.message : e);
+      }
+    } else {
+      console.error("[personnel] sick note path outside employee folder, not removed:", certificate);
+    }
+  }
   await recordAuditEvent({
     organizationId: orgId,
     actorId: session.userId,
     entityType: "sick_leave",
     entityId: input.id,
     action: "deleted",
-    payload: { employee_id: input.employee_id },
+    payload: { employee_id: input.employee_id, removed_file: removedFile },
   });
   revalidatePath(`/employees/${input.employee_id}`);
   revalidatePath("/scheduling");
+}
+
+/**
+ * Убрать файл, который человек загрузил в форму и передумал (выбрал другой,
+ * закрыл форму): загрузка идёт при выборе, до «Сохранить», и без этого шага
+ * скан Krankenschein оставался бы в бакете без строки — хранение данных о
+ * здоровье без цели (ревью 25.09). Удаляем ТОЛЬКО файл своей организации из
+ * папок сотрудников, на который не ссылается ни одна строка. Тихий отказ —
+ * лучше сирота, чем потерянный документ.
+ */
+export async function discardUploadedEmployeeFile(path: string): Promise<{ ok: boolean }> {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session) || !canWrite(session)) return { ok: false };
+  const orgId = session.organization!.id;
+  if (!path.startsWith(`${orgId}/employee-docs/`) && !path.startsWith(`${orgId}/sick-notes/`)) return { ok: false };
+  if (path.includes("..")) return { ok: false };
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false };
+  }
+  const [{ data: doc }, { data: sick }] = await Promise.all([
+    admin.from("employee_documents").select("id").eq("organization_id", orgId).eq("file_path", path).limit(1),
+    admin.from("sick_leaves").select("id").eq("organization_id", orgId).eq("certificate_path", path).limit(1),
+  ]);
+  if (doc?.length || sick?.length) return { ok: false };
+  const { error } = await admin.storage.from(STORAGE_BUCKETS.documents).remove([path]);
+  return { ok: !error };
 }
 
 export async function endSickLeave(input: {

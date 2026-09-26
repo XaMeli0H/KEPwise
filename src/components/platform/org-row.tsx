@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { AppIcon } from "@/components/ui/app-icon";
 import { useState, useTransition } from "react";
 import {
   setActiveOrg,
   requestSupportAccess,
+  setOrgKepgeo,
   setOrgSecret,
   deleteOrgSecret,
   deleteOrganization,
@@ -68,6 +70,7 @@ export function OrgRow({
   aiUsed,
   aiTokens,
   anthropicKeyMask,
+  kepgeo = null,
   ownerEmail,
   isActive,
   isOwnOrg,
@@ -100,6 +103,8 @@ export function OrgRow({
   aiTokens: { input: number; output: number };
   /** Маска per-org ключа Anthropic; null — у орги нет своего ключа. */
   anthropicKeyMask: string | null;
+  /** KEPgeo у компании (180): флаг платформы, есть ли ключ KEPgeo, живо ли подключение, какой провайдер стоит; null — депо. */
+  kepgeo?: { enabled: boolean; hasKey: boolean; connected: boolean; provider: string | null } | null;
   ownerEmail: string;
   isActive: boolean;
   /** Админ сам состоит в этой организации — вход без причины/журнала. */
@@ -128,6 +133,7 @@ export function OrgRow({
   // Единое состояние всех полей-настроек — сохраняются одной кнопкой снизу.
   // Лимита по машинам нет: счёт растёт вместе с парком, а не упирается в потолок.
   const [carrier, setCarrier] = useState(org.carrier ?? "GLS");
+  const [kepgeoKey, setKepgeoKey] = useState("");
   const [aiLimit, setAiLimit] = useState(String(org.ai_monthly_limit));
   const [aiTokenLimit, setAiTokenLimit] = useState(String(org.ai_token_limit));
   const [subForm, setSubForm] = useState<SubForm>(() => initialSubForm(subscription, org.timezone));
@@ -616,6 +622,91 @@ export function OrgRow({
             </button>
           </form>
         </Category>
+
+        {/* KEPgeo (180): включает платформа, фирме по одной. Только у компании:
+            подключение живёт у неё, депо наследуют. Три состояния, не два:
+            выключен / включён и подключён / включён, но фирма погасила
+            подключение. Чужой провайдер (Reveal/Geotab) не перебивается молча. */}
+        {kepgeo && (() => {
+          const kgOn = kepgeo.enabled && kepgeo.connected;
+          const kgPaused = kepgeo.enabled && !kepgeo.connected;
+          const otherProvider = kepgeo.provider && kepgeo.provider !== "kepgeo" && kepgeo.provider !== "none" ? kepgeo.provider : null;
+          const keyTyped = Boolean(kepgeoKey.trim());
+          const canEnable = !pending && (keyTyped || (kepgeo.hasKey && !otherProvider));
+          return (
+          <Category
+            icon="map"
+            label={t("orgKepgeo")}
+            summary={
+              <span className={kgOn ? "text-success" : kgPaused ? "text-warning" : "text-muted-foreground"}>
+                {kgOn ? t("orgKepgeoOn") : kgPaused ? t("orgKepgeoPaused") : t("orgKepgeoOff")}
+              </span>
+            }
+          >
+            <form className="space-y-2" onSubmit={(e) => e.preventDefault()}>
+              {/* Этап H (26.09): комнату, ключ и трекеры ведёт хост-кабинет — ключ
+                  руками больше не копируют. Ручной ввод остаётся резервным путём под
+                  спойлером на случай недоступного Telematic. */}
+              <p className="text-xs text-muted-foreground">
+                {t("orgKepgeoHostHint")}{" "}
+                <Link prefetch={false} href="/platform/kepgeo" className="text-accent hover:underline">
+                  {t("orgKepgeoHostLink")}
+                </Link>
+              </p>
+              {kepgeo.enabled && (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => start(async () => {
+                    const r = await setOrgKepgeo(org.id, { enabled: false });
+                    if (!r.ok) alert(tError(r.error));
+                  })}
+                  className="min-h-9 rounded-lg px-2 text-xs text-danger hover:underline disabled:opacity-50"
+                >
+                  {t("orgKepgeoDisable")}
+                </button>
+              )}
+              <details className="rounded-lg border border-border bg-muted/30 p-2">
+              <summary className="cursor-pointer text-xs text-muted-foreground">{t("orgKepgeoManualKey")}</summary>
+              <div className="mt-2 space-y-2">
+              <p className="text-xs text-muted-foreground">{t("orgKepgeoHint")}</p>
+              {otherProvider && !kgOn && (
+                <p className="text-xs text-warning">{fill(t("orgKepgeoOtherProvider"), { provider: otherProvider })}</p>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {kepgeo.hasKey && !otherProvider && <span className="text-xs text-success">{t("orgKepgeoKeyKept")}</span>}
+                <input
+                  type="password"
+                  value={kepgeoKey}
+                  onChange={(e) => setKepgeoKey(e.target.value)}
+                  placeholder={kepgeo.hasKey && !otherProvider ? t("orgKepgeoReplaceKey") : t("secretPlaceholder")}
+                  autoComplete="off"
+                  className="min-h-9 min-w-0 flex-1 rounded-lg border border-border bg-card px-2 text-sm"
+                />
+                <button
+                  type="button"
+                  disabled={!canEnable}
+                  onClick={async () => {
+                    // Замена чужого провайдера — только с подтверждением: его
+                    // реквизиты стираются, и это надо сказать до нажатия.
+                    if (otherProvider && !(await confirm(fill(t("orgKepgeoOtherProvider"), { provider: otherProvider })))) return;
+                    start(async () => {
+                      const r = await setOrgKepgeo(org.id, { enabled: true, apiKey: kepgeoKey, replace: Boolean(otherProvider) });
+                      if (!r.ok) alert(tError(r.error));
+                      else setKepgeoKey("");
+                    });
+                  }}
+                  className="min-h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-50"
+                >
+                  {otherProvider ? t("orgKepgeoReplace") : kgOn && !keyTyped ? t("save") : t("orgKepgeoEnable")}
+                </button>
+              </div>
+              </div>
+              </details>
+            </form>
+          </Category>
+          );
+        })()}
 
         {/* Опасная зона */}
         <Category icon="trash" label={t("catDangerZone")} danger>

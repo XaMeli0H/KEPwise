@@ -29,6 +29,8 @@ import { buildBoard } from "@/lib/tourenplanung/board";
 import { todayIn } from "@/lib/i18n/datetime";
 import { pickDriver, type DriverSuggestion } from "./suggest";
 import { openMarkIds } from "@/lib/fleet/damage-sessions";
+import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { isAccidentPhotoPath } from "./accident-photos";
 import type { SessionContext } from "@/types/database";
 
 export interface IncidentVehicle {
@@ -459,4 +461,56 @@ export async function incidentsOpenMarkIds(
   const closedMarkIds = (closedRes.data ?? []).map((r) => r.mark_id as string);
 
   return openMarkIds(allMarkIds, closedMarkIds);
+}
+
+/**
+ * Локации КОМПАНИИ сессии — граница служебного ключа для файлов раздела. Не одна
+ * текущая организация: после переезда машины снимки и подписи ДТП остаются под
+ * префиксом старого депо (находка прогулки 26.09, A5).
+ */
+export async function incidentsCompanyOrgIds(session: SessionContext | null): Promise<string[]> {
+  const s = requireIncidents(session);
+  const org = s.organization as { id: string; parent_id?: string | null };
+  const companyId = org.parent_id ?? org.id;
+  // Тот же источник, что у KEPgeo (`scopeOrgIds`) и синка точек — функция
+  // `company_org_ids` (127). Правило здесь другое и нарочно: раздел ДТП у депо
+  // тоже видит всю компанию — файлы старого депо после переезда машины.
+  const { data, error } = await createAdminClient().rpc("company_org_ids", { p_company: companyId });
+  const ids = (data ?? []) as string[];
+  // Без списка — хотя бы своя организация: экран и бланк не должны падать из-за него.
+  if (error || !ids.length) return [org.id];
+  return ids;
+}
+
+/**
+ * Подписанные ссылки на снимки ДТП (185).
+ *
+ * Строки снимков вызывающий уже прочитал ПОЛЬЗОВАТЕЛЬСКИМ клиентом (RLS модуля
+ * incidents), а подписывает ссылки служебный ключ: после переезда машины файл
+ * лежит под префиксом старого депо, и политика бакета не дала бы ссылку
+ * человеку, у которого членства там нет. Граница ключа — путь в папке этого
+ * ДТП и под локацией своей компании; остальное молча пропускается (миниатюра
+ * покажет «файл не найден», а не чужой файл).
+ */
+export async function incidentsPhotoUrls(
+  session: SessionContext | null,
+  accidentId: string,
+  paths: string[],
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  if (!paths.length) return map;
+  const orgIds = await incidentsCompanyOrgIds(session);
+  const allowed = [...new Set(paths)].filter(
+    // Формат пути строгий (isAccidentPhotoPath), поэтому первый сегмент — это
+    // id организации; сверяем его со списком локаций компании.
+    (p) => isAccidentPhotoPath(p, accidentId) && orgIds.includes(p.split("/")[0]),
+  );
+  if (!allowed.length) return map;
+  const { data } = await createAdminClient()
+    .storage.from(STORAGE_BUCKETS.documents)
+    .createSignedUrls(allowed, 3600);
+  for (const item of data ?? []) {
+    if (item.path && item.signedUrl) map.set(item.path, item.signedUrl);
+  }
+  return map;
 }

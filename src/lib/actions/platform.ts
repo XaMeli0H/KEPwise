@@ -10,12 +10,13 @@ import { buildAuditEvent } from "@/lib/audit/event";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { probeEmailRegistered } from "@/lib/auth/admin-users";
 import { siteUrl } from "@/lib/site";
-import { adminHost, cabinetHref, isAdminHost, requestHost } from "@/lib/auth/admin-host";
+import { cabinetHref, requestHost } from "@/lib/auth/admin-host";
+import { requirePlatform, requirePlatformRole } from "@/lib/auth/platform-guard";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { sendEmail } from "@/lib/email/send";
-import { getSessionContext } from "@/lib/auth/session";
 import {
   SECRET_NAMES,
+  getOrgSecret,
   invalidateSecretCache,
   invalidateOrgSecretCache,
 } from "@/lib/platform/secrets";
@@ -28,31 +29,13 @@ import {
 } from "@/lib/ai/feature-models";
 import { setSubscriptionState, type SubscriptionPatch } from "@/lib/billing/mutate-server";
 import { extendedPeriodEnd, trialEndsAtFrom } from "@/lib/billing/access";
+import { hasKepgeoKey } from "@/lib/telematics/kepgeo-key";
+import { clearCompanyPositions } from "@/lib/telematics/positions-sync";
 import type { BriefingTemplate, BillingCycle, DiscountKind, SubscriptionStatus } from "@/types/database";
 
-// Роль + 2FA, без хоста: только для clearActiveOrg, который с клиентского хоста
-// уводит в кабинет на админском (кука активной организации — на хост, где нажали).
-// Без проверки хоста: «В кабинет» и кнопки поддержки в баннере рисуются
-// платформенному на любом хосте (кука активной компании живёт 30 дней).
-async function requirePlatformRole() {
-  const session = await getSessionContext();
-  if (!session?.isPlatformAdmin) throw new ActionError("Forbidden");
-  // Второй фактор платформенные действия больше не требуют (решение владельца
-  // 20.09): он стал рекомендацией, а не условием входа. Здесь это стоит дороже
-  // всего в продукте — кабинет открывает данные ВСЕХ фирм, — поэтому решение
-  // записано и в реестр, чтобы следующий проверяющий не счёл это упущением.
-  return session;
-}
-
-async function requirePlatform() {
-  const session = await requirePlatformRole();
-  // Второе условие — запрос с админского хоста. Хост читаем прямо из заголовков,
-  // а не из метки middleware: `/api/*` и пути с точкой middleware не трогает, там
-  // такую метку подделали бы снаружи. Хост без роли и роль без хоста — отказ.
-  const admin = adminHost();
-  if (admin && !isAdminHost(requestHost(await headers()), admin)) throw new ActionError("Forbidden");
-  return session;
-}
+// Гарды `requirePlatformRole` / `requirePlatform` живут в `@/lib/auth/platform-guard`:
+// их делят два файла действий (этот и `platform-kepgeo.ts`), а экспорт из файла
+// с «use server» сделал бы гард вызываемым из браузера.
 
 // Кука активной организации платформенного админа (30 дней: после входа
 // админ попадает туда, где был).
@@ -819,6 +802,93 @@ export async function setOrgCarrier(orgId: string, carrier: string) {
     action: "set_carrier",
   });
   revalidatePath("/platform");
+}
+
+/** Адрес KEPgeo по умолчанию: фирме адрес не показываем, ключ — единственное, что нужно. */
+const KEPGEO_BASE_URL = "https://api.kepgeo.de";
+
+/**
+ * KEPgeo фирме включает платформа (180): у кого нет нашей телематики — нет и
+ * KEPgeo. Одно действие делает всё, что иначе фирма собирала бы руками в
+ * «Настройки → Телематика»: флаг на компании, ключ `/v1` в секрете фирмы,
+ * подключение провайдера. Выключение снимает флаг и гасит подключение, ключ
+ * остаётся — включить обратно можно без повторной выдачи ключа в KEPgeo.
+ *
+ * Границы (прогон 25.09):
+ *  - у фирмы живой Reveal/Geotab — не перебиваем молча: отказ, пока кабинет
+ *    не подтвердит замену явно (`replace`) и не даст ключ; прежние креды при
+ *    замене стираются, и это сказано словами;
+ *  - «ключ есть» значит именно ключ KEPgeo в секрете, а не логин Reveal;
+ *  - новый ключ или выключение стирают точки: они принадлежат ключу, с
+ *    которым их получили, и могли оказаться чужой фирмой.
+ *
+ * Только компании: подключение живёт у неё, депо наследуют (спек 25.09).
+ */
+export async function setOrgKepgeo(
+  orgId: string,
+  input: { enabled: boolean; apiKey?: string; replace?: boolean },
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  const admin = createAdminClient();
+  const { data: org } = await admin.from("organizations").select("id, parent_id").eq("id", orgId).maybeSingle();
+  if (!org) return { ok: false, error: "error" };
+  if (org.parent_id) return { ok: false, error: "orgKepgeoDepot" };
+  const { data: conn } = await admin
+    .from("telematics_connections")
+    .select("provider, enabled")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  const otherProvider = Boolean(conn && conn.provider !== "kepgeo" && conn.provider !== "none");
+
+  if (input.enabled) {
+    const key = (input.apiKey ?? "").trim();
+    if (key.length > 500) return { ok: false, error: "error" };
+    if (otherProvider && !input.replace) return { ok: false, error: "orgKepgeoOtherProvider" };
+    // Без ключа включаем только там, где ключ KEPgeo уже лежит (повторное
+    // включение); чужой провайдер заменяем только с новым ключом.
+    if (!key && (otherProvider || !hasKepgeoKey(await getOrgSecret(orgId, "TELEMATICS_CREDENTIALS")))) {
+      return { ok: false, error: "orgKepgeoNeedKey" };
+    }
+    if (key) {
+      const { error } = await admin.from("organization_secrets").upsert(
+        {
+          organization_id: orgId,
+          name: "TELEMATICS_CREDENTIALS",
+          value: JSON.stringify({ apiKey: key }),
+          updated_by: session.userId,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "organization_id,name" },
+      );
+      if (error) return { ok: false, error: error.message };
+      invalidateOrgSecretCache();
+      // Точки прежнего ключа — не этого: стираем до первого синка новым.
+      await clearCompanyPositions(orgId);
+    }
+    // Подключение — как из настроек фирмы, но статус синка не трогаем: если
+    // оно уже было, история «последний синк» остаётся.
+    const { error: connError } = await admin.from("telematics_connections").upsert(
+      { organization_id: orgId, provider: "kepgeo", enabled: true, config: { baseUrl: KEPGEO_BASE_URL } },
+      { onConflict: "organization_id" },
+    );
+    if (connError) return { ok: false, error: connError.message };
+  } else {
+    // Гасим, не удаляем: привязки машин и статусы переживут паузу. Точки —
+    // нет: выключенная фирма не должна держать координаты, которые ей
+    // больше не показывают.
+    await admin.from("telematics_connections").update({ enabled: false }).eq("organization_id", orgId).eq("provider", "kepgeo");
+    await clearCompanyPositions(orgId);
+  }
+
+  const { error } = await admin.from("organizations").update({ kepgeo_enabled: input.enabled }).eq("id", orgId);
+  if (error) return { ok: false, error: error.message };
+  await admin.from("platform_access_log").insert({
+    admin_user_id: session.userId,
+    organization_id: orgId,
+    action: input.enabled ? (input.replace ? "kepgeo_replace" : "kepgeo_enable") : "kepgeo_disable",
+  });
+  revalidatePath("/platform");
+  return { ok: true };
 }
 
 // Ключ внешнего сервиса из кабинета владельца. Значение никогда не логируем и

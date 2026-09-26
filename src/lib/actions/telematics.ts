@@ -7,7 +7,10 @@
 // отдаёт сообщение провайдера, это отладка админом СВОЕЙ интеграции.
 
 import { revalidatePath } from "next/cache";
+import { isLiveProvider } from "@/lib/telematics/types";
 import { ActionError } from "@/lib/actions/action-error";
+import { kepgeoFlagFor } from "@/lib/telematics/positions-query";
+import { clearCompanyPositions } from "@/lib/telematics/positions-sync";
 import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -19,6 +22,7 @@ import { validGeotabServer, validKepgeoBaseUrl, validRevealBaseUrl } from "@/lib
 import type {
   TelematicsConfig,
   TelematicsCredentials,
+  TelematicsProblem,
   TelematicsProviderId,
   TelematicsVehicle,
 } from "@/lib/telematics/types";
@@ -28,7 +32,6 @@ const MANUAL_SYNC_COOLDOWN_MS = 10 * 60_000;
 // Что можно выбрать в настройках: «нет» (пробеги вручную) или живой провайдер.
 // Стаб-драйвер существует только для юнит-тестов и снаружи недоступен.
 const SETTABLE_PROVIDERS = ["none", "reveal", "geotab", "kepgeo"] as const;
-const LIVE_PROVIDERS = new Set(["reveal", "geotab", "kepgeo"]);
 
 // Гард раздела (B2, прогон 14.09): админ ИЛИ право «Телематика: изменять». Раньше тут
 // стоял только админ, а страница уже пускала по праву — человек получал отказ
@@ -68,16 +71,35 @@ export async function saveTelematicsSettings(input: {
   if (!(SETTABLE_PROVIDERS as readonly string[]).includes(input.provider)) {
     return { ok: false, error: "error" };
   }
+  const supabase = await createClient();
+  const { data: prev } = await supabase
+    .from("telematics_connections")
+    .select("provider, config")
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  // KEPgeo — только у компании и только с флагом платформы (180). Депо
+  // писало подключение «в никуда»: крон и карта смотрят на компанию.
+  const companyId = session.company?.id ?? orgId;
+  const kepgeoAllowed = await kepgeoFlagFor(companyId);
+  if (input.provider === "kepgeo") {
+    if (session.organization!.parent_id) return { ok: false, error: "orgKepgeoDepot" };
+    if (!kepgeoAllowed) return { ok: false, error: "telemKepgeoOffByPlatform" };
+  }
 
   // «Нет» = телематика отключена, пробеги вручную: фиксируем и выходим —
-  // ключи и хосты не трогаем.
+  // ключи и хосты не трогаем. Фирме с KEPgeo от платформы «Нет» — это пауза:
+  // провайдер остаётся, гаснет только «включено», и вернуться можно галочкой
+  // без ключа (ключ вставляла платформа, у фирмы его нет — прогон 25.09).
   if (input.provider === "none") {
-    const sb = await createClient();
-    const { error } = await sb.from("telematics_connections").upsert(
-      { organization_id: orgId, provider: "none", enabled: false, config: {} },
+    const pause = kepgeoAllowed && prev?.provider === "kepgeo";
+    const { error } = await supabase.from("telematics_connections").upsert(
+      pause
+        ? { organization_id: orgId, provider: "kepgeo", enabled: false, config: prev?.config ?? {} }
+        : { organization_id: orgId, provider: "none", enabled: false, config: {} },
       { onConflict: "organization_id" },
     );
     if (error) return { ok: false, error: "error" };
+    if (prev?.provider === "kepgeo") await clearCompanyPositions(companyId);
     revalidatePath("/settings/telematics");
     return { ok: true };
   }
@@ -100,16 +122,9 @@ export async function saveTelematicsSettings(input: {
     database: cleanField(input.database) || undefined,
   };
 
-  const supabase = await createClient();
-
   // Сменился провайдер или адрес — сохранённый ключ к новому адресу не относится.
   // Без ввода заново «пустое поле = оставить прежний» отправляло бы старый ключ
   // туда, куда его не выдавали.
-  const { data: prev } = await supabase
-    .from("telematics_connections")
-    .select("provider, config")
-    .eq("organization_id", orgId)
-    .maybeSingle();
   const prevCfg = (prev?.config ?? {}) as TelematicsConfig;
   const targetChanged =
     !prev ||
@@ -138,6 +153,11 @@ export async function saveTelematicsSettings(input: {
     .select("organization_id");
   if (error) return { ok: false, error: "error" };
   if (!saved?.length) return { ok: false, error: "errNoRightsHere" };
+  // Точки принадлежат ключу и провайдеру, с которыми их получили: сменился
+  // провайдер, адрес или ключ — стираем, новый синк наполнит заново.
+  if ((prev?.provider === "kepgeo" || input.provider === "kepgeo") && (targetChanged || cleanField(input.apiKey))) {
+    await clearCompanyPositions(companyId);
+  }
 
   // Креды: пустые поля означают «оставить как есть» — пароль не перепечатывают
   // при каждом сохранении. Непустые — перезаписывают своё поле.
@@ -187,6 +207,8 @@ export async function testTelematicsConnection(): Promise<{
   ok: boolean;
   message: string;
   vehicles: TelematicsVehicle[];
+  /** Машины провайдера вне связи (без госномера и т. п.) — чтобы их не искали. */
+  problems: TelematicsProblem[];
 }> {
   const session = await requireAdmin();
   const orgId = session.organization!.id;
@@ -196,8 +218,8 @@ export async function testTelematicsConnection(): Promise<{
     .select("provider, config")
     .eq("organization_id", orgId)
     .maybeSingle();
-  if (!conn || !LIVE_PROVIDERS.has(conn.provider as string)) {
-    return { ok: false, message: "notFound", vehicles: [] };
+  if (!conn || !isLiveProvider(conn.provider)) {
+    return { ok: false, message: "notFound", vehicles: [], problems: [] };
   }
 
   let creds: TelematicsCredentials = {};
@@ -215,12 +237,14 @@ export async function testTelematicsConnection(): Promise<{
       creds,
     );
     const vehicles = await driver.listVehicles();
-    return { ok: true, message: "", vehicles };
+    const problems = driver.listProblems ? await driver.listProblems() : [];
+    return { ok: true, message: "", vehicles, problems };
   } catch (e) {
     return {
       ok: false,
       message: String(e instanceof Error ? e.message : e).slice(0, 300),
       vehicles: [],
+      problems: [],
     };
   }
 }

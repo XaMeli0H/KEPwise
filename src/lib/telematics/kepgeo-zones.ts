@@ -1,0 +1,383 @@
+// Зоны и отчёты KEPgeo (спек 2026-09-26, этап 5) — чистая логика без сервера:
+// разбор ответов `/v1/zones` и `/v1/summary`, проверка ввода зоны, круг →
+// многоугольник GeoJSON для MapLibre, пресеты периода в поясе фирмы и CSV
+// сводки по парку. Всё, что здесь, тестируется без базы и без Telematic.
+import { buildCsv } from "@/lib/export/csv";
+import type { Cell } from "@/lib/export/workbook";
+
+// ── Зоны ─────────────────────────────────────────────────────────────────────
+
+/** Пределы радиуса — правило Telematic (409 `bad-zone` вне них). */
+export const ZONE_RADIUS_MIN_M = 50;
+export const ZONE_RADIUS_MAX_M = 100_000;
+/** Радиус по умолчанию в форме — типичный двор депо. */
+export const ZONE_RADIUS_DEFAULT_M = 300;
+export const ZONE_NAME_MAX = 80;
+
+export interface KepgeoZone {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+  /** Машины (veh_N), для которых зона действует. */
+  vehicleIds: string[];
+}
+
+export interface ZoneInput {
+  name: string;
+  lat: number;
+  lon: number;
+  radiusM: number;
+}
+
+export type ZoneValidation = { ok: true; value: ZoneInput } | { ok: false; code: "kgZoneNameRequired" | "kgZoneBadCoords" | "kgZoneBadRadius" };
+
+function finite(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
+  return null;
+}
+
+/** Координата на Земле: число в пределах ±90/±180. */
+export function isCoord(lat: unknown, lon: unknown): boolean {
+  const a = finite(lat);
+  const b = finite(lon);
+  return a !== null && b !== null && Math.abs(a) <= 90 && Math.abs(b) <= 180;
+}
+
+export function isZoneRadius(v: unknown): v is number {
+  const n = finite(v);
+  return n !== null && n >= ZONE_RADIUS_MIN_M && n <= ZONE_RADIUS_MAX_M;
+}
+
+/**
+ * Проверка ввода зоны — одна и та же на клиенте (подсказка до отправки) и в
+ * action (второй слой). Радиус округляется до метра: провайдер хранит целые.
+ */
+export function validateZoneInput(raw: unknown): ZoneValidation {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const name = typeof o.name === "string" ? o.name.trim().slice(0, ZONE_NAME_MAX) : "";
+  if (!name) return { ok: false, code: "kgZoneNameRequired" };
+  if (!isCoord(o.lat, o.lon)) return { ok: false, code: "kgZoneBadCoords" };
+  if (!isZoneRadius(o.radiusM)) return { ok: false, code: "kgZoneBadRadius" };
+  return {
+    ok: true,
+    value: { name, lat: finite(o.lat) as number, lon: finite(o.lon) as number, radiusM: Math.round(finite(o.radiusM) as number) },
+  };
+}
+
+/** Одна зона из ответа провайдера; кривая строка — null, не падение всего списка. */
+export function parseZone(raw: unknown): KepgeoZone | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const id = typeof o.id === "string" ? o.id : typeof o.id === "number" ? String(o.id) : "";
+  const lat = finite(o.lat);
+  const lon = finite(o.lon);
+  const radiusM = finite(o.radiusM);
+  if (!id || lat === null || lon === null || radiusM === null) return null;
+  const vehicleIds = Array.isArray(o.vehicleIds) ? o.vehicleIds.filter((v): v is string => typeof v === "string") : [];
+  return { id, name: typeof o.name === "string" ? o.name : "", lat, lon, radiusM, vehicleIds };
+}
+
+/** `GET /v1/zones` — `{zones:[…]}` по контракту; голый массив тоже принимаем. */
+export function parseZones(body: unknown): KepgeoZone[] {
+  const list = Array.isArray(body) ? body : body && typeof body === "object" ? (body as { zones?: unknown }).zones : null;
+  if (!Array.isArray(list)) return [];
+  return list.map(parseZone).filter((z): z is KepgeoZone => z !== null);
+}
+
+export type CirclePolygon = {
+  type: "Feature";
+  properties: Record<string, string | number>;
+  geometry: { type: "Polygon"; coordinates: [number, number][][] };
+};
+
+/**
+ * Круг радиуса `radiusM` вокруг точки — многоугольник для MapLibre (у него
+ * нет «круга в метрах», только в пикселях). 64 вершин хватает и на 100 км.
+ * Долгота растягивается на cos(широты): у полюсов не работаем.
+ */
+export function circlePolygon(lat: number, lon: number, radiusM: number, properties: Record<string, string | number> = {}, steps = 64): CirclePolygon {
+  const dLat = radiusM / 111_320;
+  const cos = Math.max(Math.cos((lat * Math.PI) / 180), 1e-6);
+  const dLon = radiusM / (111_320 * cos);
+  const ring: [number, number][] = [];
+  for (let i = 0; i < steps; i++) {
+    const a = (i / steps) * 2 * Math.PI;
+    ring.push([lon + dLon * Math.cos(a), lat + dLat * Math.sin(a)]);
+  }
+  ring.push(ring[0]);
+  return { type: "Feature", properties, geometry: { type: "Polygon", coordinates: [ring] } };
+}
+
+export function zonesGeoJson(zones: readonly KepgeoZone[]): { type: "FeatureCollection"; features: CirclePolygon[] } {
+  return {
+    type: "FeatureCollection",
+    features: zones.map((z) => circlePolygon(z.lat, z.lon, z.radiusM, { id: z.id, name: z.name })),
+  };
+}
+
+/** Ползунок радиуса — логарифмический: 0…1000 → 50 м…100 км, иначе первые 2 км сжаты в один пиксель. */
+export const RADIUS_SLIDER_MAX = 1000;
+
+export function radiusFromSlider(v: number): number {
+  const t = Math.min(Math.max(v, 0), RADIUS_SLIDER_MAX) / RADIUS_SLIDER_MAX;
+  const raw = ZONE_RADIUS_MIN_M * Math.pow(ZONE_RADIUS_MAX_M / ZONE_RADIUS_MIN_M, t);
+  // Круглые числа: до километра — по 10 м, до 10 км — по 100 м, дальше — по километру.
+  const step = raw < 1000 ? 10 : raw < 10_000 ? 100 : 1000;
+  return Math.min(ZONE_RADIUS_MAX_M, Math.max(ZONE_RADIUS_MIN_M, Math.round(raw / step) * step));
+}
+
+export function sliderFromRadius(radiusM: number): number {
+  const r = Math.min(Math.max(radiusM, ZONE_RADIUS_MIN_M), ZONE_RADIUS_MAX_M);
+  return Math.round((Math.log(r / ZONE_RADIUS_MIN_M) / Math.log(ZONE_RADIUS_MAX_M / ZONE_RADIUS_MIN_M)) * RADIUS_SLIDER_MAX);
+}
+
+/** Подпись радиуса: до километра — метры, дальше — километры с одной десятой. */
+export function radiusLabel(radiusM: number, num: (n: number, digits: number) => string): string {
+  return radiusM < 1000 ? `${num(Math.round(radiusM), 0)} m` : `${num(radiusM / 1000, radiusM % 1000 === 0 ? 0 : 1)} km`;
+}
+
+// ── Период отчёта ────────────────────────────────────────────────────────────
+
+/** Предел Telematic для `/v1/summary` (400 `bad-range` сверх него). */
+export const SUMMARY_MAX_DAYS = 366;
+
+export type RangePreset = "7d" | "month" | "quarter" | "custom";
+export const RANGE_PRESETS: readonly RangePreset[] = ["7d", "month", "quarter", "custom"];
+
+const DAY_MS = 86_400_000;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function utcDay(date: string): number | null {
+  if (!DATE_RE.test(date)) return null;
+  const [y, m, d] = date.split("-").map(Number);
+  const t = Date.UTC(y, m - 1, d);
+  // «2026-02-31» пролезает через регэксп — сверяем, что дата не перекатилась.
+  const back = new Date(t);
+  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== m - 1 || back.getUTCDate() !== d) return null;
+  return t;
+}
+
+function isoDate(t: number): string {
+  return new Date(t).toISOString().slice(0, 10);
+}
+
+/**
+ * Границы пресета по календарю фирмы: `today` — YYYY-MM-DD в её поясе
+ * (`todayIn(tz)` на сервере), чтобы в час ночи по Берлину «этот месяц» не
+ * оказался прошлым. «7 дней» — сегодня и шесть до него.
+ */
+export function presetRange(preset: RangePreset, today: string): { since: string; until: string } {
+  const t = utcDay(today) ?? Date.UTC(1970, 0, 1);
+  const d = new Date(t);
+  if (preset === "7d") return { since: isoDate(t - 6 * DAY_MS), until: today };
+  if (preset === "month") return { since: isoDate(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)), until: today };
+  if (preset === "quarter") return { since: isoDate(Date.UTC(d.getUTCFullYear(), Math.floor(d.getUTCMonth() / 3) * 3, 1)), until: today };
+  return { since: isoDate(t - 6 * DAY_MS), until: today };
+}
+
+/** Часовые границы: ноль часов `date` в поясе `tz` как момент UTC. */
+export function zonedMidnight(date: string, tz: string | null): Date | null {
+  const guess = utcDay(date);
+  if (guess === null) return null;
+  const zone = tz || "Europe/Berlin";
+  let parts: Record<string, string>;
+  try {
+    parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    })
+      .formatToParts(new Date(guess))
+      .reduce((acc, x) => {
+        acc[x.type] = x.value;
+        return acc;
+      }, {} as Record<string, string>);
+  } catch {
+    return new Date(guess);
+  }
+  const wall = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second));
+  // Стена «впереди» UTC → пояс восточнее → полночь там наступает раньше.
+  return new Date(guess - (wall - guess));
+}
+
+export type RangeValidation =
+  | { ok: true; sinceIso: string; untilIso: string; days: number }
+  | { ok: false; code: "kgRepRangeBad" | "kgRepRangeTooLong" };
+
+/**
+ * Даты формы → момент начала первого дня и КОНЕЦ последнего (ноль часов
+ * следующего дня) в поясе фирмы. Больше 366 дней провайдер откажет — говорим
+ * заранее и словами.
+ */
+export function summaryRange(since: string, until: string, tz: string | null): RangeValidation {
+  const a = utcDay(since);
+  const b = utcDay(until);
+  if (a === null || b === null || a > b) return { ok: false, code: "kgRepRangeBad" };
+  const days = Math.round((b - a) / DAY_MS) + 1;
+  if (days > SUMMARY_MAX_DAYS) return { ok: false, code: "kgRepRangeTooLong" };
+  const start = zonedMidnight(since, tz);
+  const end = zonedMidnight(isoDate(b + DAY_MS), tz);
+  if (!start || !end) return { ok: false, code: "kgRepRangeBad" };
+  return { ok: true, sinceIso: start.toISOString(), untilIso: end.toISOString(), days };
+}
+
+// ── Сводка по парку ──────────────────────────────────────────────────────────
+
+export interface SummaryRow {
+  vehicleId: string;
+  distanceKm: number;
+  maxSpeedKmh: number | null;
+  averageSpeedKmh: number | null;
+  engineHours: number | null;
+  spentFuelLiters: number | null;
+}
+
+export interface FleetSummary {
+  rows: SummaryRow[];
+  /** veh_N → ISO: начало периода сдвинуто к назначению трекера (история прежней фирмы не показывается). */
+  clamped: Record<string, string>;
+}
+
+/** `GET /v1/summary` → строки по машинам. Машина может встретиться дважды (порции по 50) — складываем. */
+export function parseSummary(body: unknown): FleetSummary {
+  const o = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const list = Array.isArray(o.summary) ? o.summary : [];
+  const byId = new Map<string, SummaryRow>();
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const r = raw as Record<string, unknown>;
+    const vehicleId = typeof r.vehicleId === "string" ? r.vehicleId : "";
+    if (!vehicleId) continue;
+    const row: SummaryRow = {
+      vehicleId,
+      distanceKm: finite(r.distanceKm) ?? 0,
+      maxSpeedKmh: finite(r.maxSpeedKmh),
+      averageSpeedKmh: finite(r.averageSpeedKmh),
+      engineHours: finite(r.engineHours),
+      spentFuelLiters: finite(r.spentFuelLiters),
+    };
+    const prev = byId.get(vehicleId);
+    byId.set(vehicleId, prev ? mergeRows(prev, row) : row);
+  }
+  const clamped: Record<string, string> = {};
+  if (o.clamped && typeof o.clamped === "object") {
+    for (const [k, v] of Object.entries(o.clamped as Record<string, unknown>)) if (typeof v === "string") clamped[k] = v;
+  }
+  return { rows: [...byId.values()], clamped };
+}
+
+function sumOrNull(a: number | null, b: number | null): number | null {
+  if (a === null && b === null) return null;
+  return (a ?? 0) + (b ?? 0);
+}
+
+/** Две порции одной машины: км, часы и литры складываются; средняя — по километрам. */
+function mergeRows(a: SummaryRow, b: SummaryRow): SummaryRow {
+  return {
+    vehicleId: a.vehicleId,
+    distanceKm: a.distanceKm + b.distanceKm,
+    maxSpeedKmh: a.maxSpeedKmh === null && b.maxSpeedKmh === null ? null : Math.max(a.maxSpeedKmh ?? 0, b.maxSpeedKmh ?? 0),
+    averageSpeedKmh: weightedAverage([a, b]),
+    engineHours: sumOrNull(a.engineHours, b.engineHours),
+    spentFuelLiters: sumOrNull(a.spentFuelLiters, b.spentFuelLiters),
+  };
+}
+
+/** Средняя скорость парка — взвешенная по километрам, не среднее средних. */
+function weightedAverage(rows: readonly SummaryRow[]): number | null {
+  let km = 0;
+  let acc = 0;
+  for (const r of rows) {
+    if (r.averageSpeedKmh === null || r.distanceKm <= 0) continue;
+    km += r.distanceKm;
+    acc += r.averageSpeedKmh * r.distanceKm;
+  }
+  return km > 0 ? acc / km : null;
+}
+
+export interface SummaryTotals {
+  vehicles: number;
+  distanceKm: number;
+  maxSpeedKmh: number | null;
+  averageSpeedKmh: number | null;
+  engineHours: number | null;
+  spentFuelLiters: number | null;
+}
+
+export function summaryTotals(rows: readonly SummaryRow[]): SummaryTotals {
+  const max = rows.map((r) => r.maxSpeedKmh).filter((v): v is number => v !== null);
+  return {
+    vehicles: rows.length,
+    distanceKm: rows.reduce((s, r) => s + r.distanceKm, 0),
+    maxSpeedKmh: max.length ? Math.max(...max) : null,
+    averageSpeedKmh: weightedAverage(rows),
+    engineHours: rows.reduce<number | null>((s, r) => sumOrNull(s, r.engineHours), null),
+    spentFuelLiters: rows.reduce<number | null>((s, r) => sumOrNull(s, r.spentFuelLiters), null),
+  };
+}
+
+/** Строки отчёта — по километрам вниз: кто больше ездил, тот сверху. */
+export function sortSummary(rows: readonly SummaryRow[], plateOf: (vehicleId: string) => string): SummaryRow[] {
+  return [...rows].sort((a, b) => b.distanceKm - a.distanceKm || plateOf(a.vehicleId).localeCompare(plateOf(b.vehicleId)));
+}
+
+export interface SummaryCsvLabels {
+  sheet: string;
+  vehicle: string;
+  km: string;
+  max: string;
+  avg: string;
+  hours: string;
+  fuel: string;
+  from: string;
+  total: string;
+}
+
+/**
+ * CSV сводки: разделитель «;», числа — в языке документа (`num`), итоговая
+ * строка последней. Колонка «данные с» — дата зажима по назначению трекера,
+ * пустая у тех, кого не зажимали.
+ */
+export function buildSummaryCsv(
+  summary: FleetSummary,
+  labels: SummaryCsvLabels,
+  plateOf: (vehicleId: string) => string,
+  num: (n: number) => string,
+  dateOf: (iso: string) => string,
+): string {
+  const rows = sortSummary(summary.rows, plateOf);
+  const totals = summaryTotals(rows);
+  const line = (r: SummaryRow): Cell[] => [
+    plateOf(r.vehicleId),
+    r.distanceKm,
+    r.maxSpeedKmh,
+    r.averageSpeedKmh,
+    r.engineHours,
+    r.spentFuelLiters,
+    summary.clamped[r.vehicleId] ? dateOf(summary.clamped[r.vehicleId]) : "",
+  ];
+  return buildCsv(
+    {
+      sheetName: labels.sheet,
+      headers: [labels.vehicle, labels.km, labels.max, labels.avg, labels.hours, labels.fuel, labels.from],
+      rows: [
+        ...rows.map(line),
+        [labels.total, totals.distanceKm, totals.maxSpeedKmh, totals.averageSpeedKmh, totals.engineHours, totals.spentFuelLiters, ""],
+      ],
+    },
+    num,
+  );
+}
+
+/** Имя файла: `kepgeo-2026-09-01_2026-09-26.csv` — по датам формы, без пояса. */
+export function summaryFileName(since: string, until: string): string {
+  return `kepgeo-${since}_${until}.csv`;
+}

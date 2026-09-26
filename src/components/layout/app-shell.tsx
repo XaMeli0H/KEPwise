@@ -26,6 +26,7 @@ function minutesLeft(iso?: string | null): number {
 // хаба /tools (см. HubLink в app/(app)/tools/page.tsx) — они больше не
 // корневые, иначе из них некуда вернуться кнопкой «назад» в хаб.
 const ROOT_PATHS = new Set([
+  "/kepgeo",
   "/fleet",
   "/fuel",
   "/cards",
@@ -54,6 +55,7 @@ export function AppShell({
   canFleet = true,
   canFuel = false,
   canWorkshop = false,
+  canKepgeo = false,
   isPlatformAdmin = false,
   activeOrgName = null,
   observerMode = false,
@@ -73,6 +75,8 @@ export function AppShell({
   canFleet?: boolean;
   canFuel?: boolean;
   canWorkshop?: boolean;
+  /** Карта KEPgeo вместо «Мастерской» (та уезжает в «Инструменты»). */
+  canKepgeo?: boolean;
   isPlatformAdmin?: boolean;
   activeOrgName?: string | null;
   observerMode?: boolean;
@@ -95,7 +99,9 @@ export function AppShell({
   const router = useRouter();
   const { t, tError } = useI18n();
   const [exiting, startExit] = useTransition();
-  const canGoBack = !ROOT_PATHS.has(pathname);
+  // «Мастерская» без своей вкладки живёт в хабе «Инструменты» — из неё нужен «назад».
+  const canGoBack = !ROOT_PATHS.has(pathname) || (pathname === "/workshop" && !canWorkshop);
+  const fullBleed = pathname === "/kepgeo";
 
   // Баннер платформенного админа: живой отсчёт минут support-сессии. Тик раз
   // в 30 с форсит ререндер, минуты считаются при рендере. По нулю баннер сам
@@ -160,6 +166,7 @@ export function AppShell({
     { href: "/fleet", label: t("fleet"), icon: "truck", show: canFleet, match: ["/fleet"] },
     { href: "/cards", label: t("cardsNav"), icon: "fuel", show: canFuel, match: ["/cards", "/fuel"] },
     { href: "/workshop", label: t("workshopNav"), icon: "wrench", show: canWorkshop, match: ["/workshop", "/maintenance"] },
+    { href: "/kepgeo", label: t("kepgeoNav"), icon: "map", show: canKepgeo, match: ["/kepgeo"] },
   ];
   const modules = allModules.filter((m) => m.show);
   // Платформенный без открытой компании видит только кабинет: вкладок
@@ -171,7 +178,9 @@ export function AppShell({
   // Индекс активной вкладки считаем один раз на рендер; направление — по
   // сравнению с предыдущим индексом (ref, чтобы не перерисовывать лишний раз).
   const cabinetTabs = [
-    { href: "/platform", label: t("platform"), icon: "globe" as AppIconName, active: !pathname.startsWith("/platform/stats") },
+    { href: "/platform", label: t("platform"), icon: "globe" as AppIconName, active: !pathname.startsWith("/platform/stats") && !pathname.startsWith("/platform/kepgeo") },
+    // Хост-управление KEPgeo (этап H, спек 2026-09-26): фирмы, ключи, склад трекеров.
+    { href: "/platform/kepgeo", label: t("orgKepgeo"), icon: "map" as AppIconName, active: pathname.startsWith("/platform/kepgeo") },
     { href: "/platform/stats", label: t("statsTitle"), icon: "clock" as AppIconName, active: pathname.startsWith("/platform/stats") && !pathname.startsWith("/platform/stats/load") },
     { href: "/platform/stats/load", label: t("statsLoad"), icon: "gauge" as AppIconName, active: pathname.startsWith("/platform/stats/load") },
   ];
@@ -401,7 +410,10 @@ export function AppShell({
       <main
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
-        className="relative flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-20"
+        // Карта KEPgeo занимает всю область без полей и не прокручивается:
+        // прокручивается её шторка. Обёртка вкладки на ней — absolute inset-0:
+        // h-full у ребёнка flex-1 без явной высоты main схлопывается в ноль.
+        className={`relative flex-1 overscroll-contain ${fullBleed ? "overflow-hidden" : "overflow-y-auto px-4 pt-4 pb-20"}`}
       >
         {switching && (
           <div className="tab-switch-overlay absolute inset-0 z-20 flex items-center justify-center bg-background" aria-hidden="true">
@@ -411,7 +423,7 @@ export function AppShell({
         {/* Ключ только по вкладке: перемонтирование после оверлея давало вспышку.
             Пока идёт логотип, анимация въезда стоит на первом кадре (tab-wait)
             и стартует, когда оверлей исчезает. */}
-        <div key={sectionKey} className={`tab-enter ${direction > 0 ? "from-right" : direction < 0 ? "from-left" : ""} ${switching ? "tab-wait" : ""}`}>
+        <div key={sectionKey} className={`tab-enter ${direction > 0 ? "from-right" : direction < 0 ? "from-left" : ""} ${switching ? "tab-wait" : ""} ${fullBleed ? "kg-full absolute inset-0 flex flex-col" : ""}`}>
           {children}
         </div>
       </main>

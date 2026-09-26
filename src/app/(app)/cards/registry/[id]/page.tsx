@@ -165,7 +165,9 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
               <span className="min-w-0 flex-1 text-xs text-muted-foreground">
                 {formatDate(h.occurred_on, null, locale)}
                 {h.employeeName && ` · ${h.employeeName}`}
-                {h.signature_path && " · ✓"}
+                {/* Две подписи (181): водитель и кто выдал/принял; у старых строк — одна. */}
+                {h.signature_path && ` · ✓ ${t(locale, "handoverRoleDriver")}`}
+                {h.company_signature_path && ` · ✓ ${h.company_signer_name || t(locale, "handoverRoleCompany")}`}
                 {/* У системной записи автора нет по устройству (161): показываем,
                     ЧТО её оформило, иначе на месте подписи было бы пустое место —
                     «неизвестно кто» в документе, который живёт 10 лет. */}

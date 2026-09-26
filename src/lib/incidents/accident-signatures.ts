@@ -54,14 +54,58 @@ export function damageStepDone(d: DamageStep): boolean {
 }
 
 /**
- * Причина отказа — ПЕРВЫЙ незакрытый шаг по порядку потока: повреждения идут
- * раньше подписей, поэтому человек чинит их в том порядке, в каком оформлял.
- * Без второго аргумента шаг повреждений не проверяется (старые вызовы).
+ * Шаг «Фото» — обязательный для БЛАНКА (решение владельца 26.09, миграция 185):
+ * хотя бы один снимок ДТП ИЛИ отметка «Фото нет» с причиной (виновник скрылся,
+ * телефон разбит, галерея стёрта). Фото меток акта повреждений сюда НЕ
+ * считаются — они показывают только нашу машину, а страховой нужны место,
+ * чужая машина и её номер. Поэтому на входе число строк `accident_photos` и
+ * отметка, и ничего больше. Добавленный позже снимок отметку не снимает:
+ * шаг закрыт любым из двух.
  */
-export function reportReadiness(rows: SignatureLite[], damage?: DamageStep): ReportReadiness {
+export interface PhotoStep {
+  photos: number;
+  noPhotos: boolean;
+}
+
+export function photoStepDone(p: PhotoStep): boolean {
+  return p.photos > 0 || p.noPhotos;
+}
+
+/**
+ * Что закрывает ПОДПИСЬ — только шаг «Повреждения» (решение владельца 26.09):
+ * фото подписи не держат. Подпись весит килобайты и берётся за минуту, пока
+ * вторая сторона ещё здесь, а снимки на плохой сети грузятся долго — ждать их
+ * значило бы отпустить вторую сторону неподписанной. Одна функция для экрана и
+ * сервера: кнопка подписи и гард signAccident говорят одно и то же.
+ */
+export function signStepReason(damage?: DamageStep): string | null {
+  if (damage && !damageStepDone(damage)) return "accNeedDamageStep";
+  return null;
+}
+
+/**
+ * Какой обязательный шаг ещё держит БЛАНК — ключ отказа или `null`. Порядок —
+ * порядок потока на карточке: фото раньше повреждений (фото снимают на обочине
+ * первыми, пока машины не разъехались). Одна функция для экрана и сервера:
+ * кнопка «Собрать Unfallbericht» и гард buildUnfallbericht говорят одно и то же.
+ */
+export function openStepReason(damage?: DamageStep, photo?: PhotoStep): string | null {
+  if (photo !== undefined && !photoStepDone(photo)) return "accNeedPhotoStep";
+  return signStepReason(damage);
+}
+
+/**
+ * Причина отказа — ПЕРВЫЙ незакрытый шаг по порядку потока: фото и повреждения
+ * идут раньше подписей, поэтому человек чинит их в том порядке, в каком
+ * оформлял. Без аргумента шаг не проверяется (старые вызовы и тесты подписей).
+ */
+export function reportReadiness(
+  rows: SignatureLite[],
+  damage?: DamageStep,
+  photo?: PhotoStep,
+): ReportReadiness {
   const latest = latestSignatures(rows);
-  const damageOpen = damage ? !damageStepDone(damage) : false;
-  const reasonKey = damageOpen ? "accNeedDamageStep" : latest.driver ? null : "accNeedDriverSignature";
+  const reasonKey = openStepReason(damage, photo) ?? (latest.driver ? null : "accNeedDriverSignature");
   return {
     ready: reasonKey === null,
     reasonKey,

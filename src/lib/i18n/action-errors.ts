@@ -28,6 +28,11 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errTeamGrantAdminOnly",
   "errAccountAdminOnly",
   "errOwnAccess",
+  // Удаление аккаунта (deleteMember): не админ — свой отказ, а не «Ошибка»;
+  // членство снято, а GoTrue отказал удалить сам аккаунт — полусделанное
+  // называем прямо, иначе экран врал бы «Ошибка» при уже снятом доступе.
+  "errDeleteAccountAdminOnly",
+  "errAccountDeleteHalfDone",
   "errOwnerProtected",
   "errAdminProtected",
   "errMemberOtherLocation",
@@ -146,6 +151,12 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   // Шаг «Повреждения» обязателен (решение владельца 20.09): без акта и без
   // отметки «своих повреждений нет» ни подпись, ни бланк не собираются.
   accNeedDamageStep: "errNeedDamageStep",
+  // Шаг «Фото» обязателен (решение владельца 26.09, 185): без снимка или
+  // отметки «Фото нет» не собирается бланк; подписи от фото не зависят (26.09).
+  accNeedPhotoStep: "errNeedPhotoStep",
+  // Страж 185: снимок, вшитый в собранный Unfallbericht, — улика.
+  accident_photo_in_report: "errAccidentPhotoInReport",
+  too_many_photos: "errTooManyPhotos",
   // Импорт: у каждого отказа своя причина, и каждая объяснима человеку.
   already_rolled_back: "errRollbackAlready",
   rollback_expired: "errRollbackExpired",

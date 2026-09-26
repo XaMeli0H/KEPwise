@@ -12,6 +12,7 @@ import { MemberAccessForm } from "@/components/team/member-access-form";
 import { AddAccountForm } from "@/components/team/add-account-form";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { summarizeAccess } from "@/lib/team/module-access";
+import { kepgeoFlagFor } from "@/lib/telematics/positions-query";
 import type { OrganizationMember, Profile } from "@/types/database";
 
 export default async function TeamSettingsPage() {
@@ -19,6 +20,9 @@ export default async function TeamSettingsPage() {
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "team")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
+  // Право «KEPgeo» предлагаем только фирме, которую включила платформа (180):
+  // иначе админ раздаёт право, которое ничего не открывает.
+  const hiddenModules = (await kepgeoFlagFor(session.company?.id ?? session.organization.id)) ? [] : ["kepgeo"];
 
   const supabase = await createClient();
 
@@ -132,7 +136,7 @@ export default async function TeamSettingsPage() {
       <fieldset disabled={readOnly} className="contents">
       {canEdit && (
         <div className="mb-4">
-          <AddAccountForm viewerIsOwner={viewerIsOwner} depots={session.depots} currentDepotId={session.organization.id} />
+          <AddAccountForm viewerIsOwner={viewerIsOwner} depots={session.depots} currentDepotId={session.organization.id} hiddenModules={hiddenModules} />
         </div>
       )}
 
@@ -206,6 +210,7 @@ export default async function TeamSettingsPage() {
                   inviteAccepted={accepted}
                   depots={session.depots}
                   depotIds={member.depotIds}
+                  hiddenModules={hiddenModules}
                 />
               </div>
             </details>

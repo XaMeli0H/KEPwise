@@ -9,6 +9,10 @@ export const SECRET_NAMES = [
   "ANTHROPIC_API_KEY",
   "DEEPL_API_KEY",
   "RESEND_API_KEY",
+  // Хост-ключ `/h1` Telematic (KEPgeo, спек 2026-09-26 § 9): им платформа
+  // заводит фирмы, выпускает ключи и раздаёт трекеры. Не ключ фирмы и не
+  // токен пульта — свой, 32 байта, только сервер.
+  "KEPGEO_HOST_KEY",
 ] as const;
 export type SecretName = (typeof SECRET_NAMES)[number];
 
@@ -147,7 +151,7 @@ export async function orgSecretConfigured(
 
 /** Маски per-org ключей для карточек /platform (значения не отдаём никогда). */
 export async function getOrgSecretMasks(
-  name: SecretName,
+  name: OrgSecretName,
 ): Promise<Map<string, string>> {
   const masks = new Map<string, string>();
   try {

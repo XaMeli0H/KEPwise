@@ -71,7 +71,10 @@ function collectActions() {
       if (/\.insert\(/.test(part)) ops.push("insert");
       if (/\.update\(/.test(part)) ops.push("update");
       if (/\.delete\(\s*\)/.test(part)) ops.push("delete");
-      const guard = part.match(/await\s+(require\w+|getSessionContext|load\w+)\(/)?.[1] ?? null;
+      // Гарды KEPgeo (`firmContext`, `vehicleContext` из kepgeo-guard) — те же
+      // require*, только с контекстом: без них все действия карты числились
+      // «без гарда», а `listZones` — «делегирует:run» (стыки 26.09).
+      const guard = part.match(/await\s+(require\w+|getSessionContext|load\w+|firmContext|vehicleContext)\(/)?.[1] ?? null;
       // Помощники (первым аргументом идёт клиент базы) действиями не являются:
       // их зовёт другое действие, которое уже прошло гард.
       const helper = /^\w+\(\s*\n?\s*supabase\s*:/.test(part) || /^\w+\(\s*\n?\s*supabase\b/.test(part);
@@ -127,7 +130,9 @@ for (const file of readdirSync(ACTIONS_DIR).filter((f) => f.endsWith(".ts") && !
   const src = read(join(ACTIONS_DIR, file));
   for (const m of src.matchAll(/(?:async function|const)\s+(\w+)\s*[=(]/g)) {
     const body = src.slice(m.index, m.index + 1200);
-    if (/await\s+(require\w+|getSessionContext)\(/.test(body)) guarded.add(m[1]);
+    // Гарды KEPgeo зовут и внутри `Promise.all([vehicleContext(…), firmContext(…)])`
+    // (история машины) — там `await` стоит перед Promise.all, а не перед гардом.
+    if (/await\s+(require\w+|getSessionContext)\(|\b(firmContext|vehicleContext)\(/.test(body)) guarded.add(m[1]);
   }
 }
 for (const a of actions) {

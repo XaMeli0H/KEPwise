@@ -64,6 +64,8 @@ interface VehicleReplaceWizardProps {
   fixedVehicleId?: string
   fixedReason?: HandoverReason
   archivedVehicleId?: string
+  /** Кто проводит замену — подставляется в имя под второй подписью. */
+  performerName: string
 }
 
 const inputCls = 'w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm'
@@ -77,6 +79,7 @@ export function VehicleReplaceWizard({
   fixedVehicleId,
   fixedReason,
   archivedVehicleId,
+  performerName,
 }: VehicleReplaceWizardProps) {
   const { t, tError } = useI18n()
   const router = useRouter()
@@ -108,6 +111,9 @@ export function VehicleReplaceWizard({
   const [newDamageMarks, setNewDamageMarks] = useState<DamageMark[]>([])
   const [photoUploading, setPhotoUploading] = useState(false)
   const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null)
+  // Вторая подпись — кто машину выдал (25.09): акт без неё не уходит.
+  const [companySignature, setCompanySignature] = useState<string | null>(null)
+  const [companyName, setCompanyName] = useState(performerName)
   const [error, setError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
 
@@ -197,11 +203,13 @@ export function VehicleReplaceWizard({
       newLeg.odometerKm &&
       !newOdometerZero &&
       (!hasOldVehicle || (oldLeg.odometerKm && !oldOdometerZero)) &&
-      signatureDataUrl,
+      signatureDataUrl &&
+      companySignature &&
+      companyName.trim(),
   )
 
   function submit() {
-    if (!employee || !vehicle || !reason || !signatureDataUrl) return
+    if (!employee || !vehicle || !reason || !signatureDataUrl || !companySignature) return
     if (reason === 'other' && !reasonNote.trim()) return
     setError(null)
     startTransition(async () => {
@@ -224,6 +232,7 @@ export function VehicleReplaceWizard({
           newMarks: newDamageMarks,
         },
         signature: { name: employee.full_name, dataUrl: signatureDataUrl },
+        companySignature: { name: companyName.trim(), dataUrl: companySignature },
         archivedVehicleId,
       })
       if (result.success) {
@@ -452,10 +461,28 @@ export function VehicleReplaceWizard({
           <h3 className="mb-1 text-sm font-semibold">{t('handoverStepSignatures')}</h3>
           <p className="mb-3 text-sm text-muted-foreground">{t('replaceSignHint')}</p>
           <div className="mb-1 flex items-center justify-between text-sm">
-            <b>{employee.full_name}</b>
+            <b>
+              {t('handoverRoleDriver')}: {employee.full_name}
+            </b>
             {signatureDataUrl && <span className="text-xs font-semibold text-success">✓ {t('dmgSigned')}</span>}
           </div>
           <SignaturePad value={signatureDataUrl} onChange={setSignatureDataUrl} />
+
+          <div className="mb-1 mt-4 flex items-center justify-between text-sm">
+            <b>{t('handoverRoleCompany')}</b>
+            {companySignature && <span className="text-xs font-semibold text-success">✓ {t('dmgSigned')}</span>}
+          </div>
+          <input
+            type="text"
+            value={companyName}
+            onChange={(e) => setCompanyName(e.target.value)}
+            aria-label={t('handoverRoleCompany')}
+            placeholder={t('handoverCompanyNamePh')}
+            className={`${inputCls} mb-2`}
+          />
+          <SignaturePad value={companySignature} onChange={setCompanySignature} />
+          {/* Профиль без имени (владелец по приглашению платформы) — кнопка молча серая; говорим, чего не хватает. */}
+          {!companyName.trim() && <p className="mt-2 text-xs text-warning">{t('handoverCompanyNameMissing')}</p>}
         </div>
       )}
 

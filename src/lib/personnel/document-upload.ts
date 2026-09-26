@@ -17,6 +17,13 @@ import { compressImage } from "@/lib/fleet/photo-upload";
 
 export const DOC_MAX_BYTES = 15 * 1024 * 1024;
 
+/**
+ * Папка в бакете documents. employee-docs/ — документы сотрудника (121, читают
+ * hr/fleet/scheduling/compliance); sick-notes/ — сканы Krankenschein (182):
+ * данные о здоровье, читают только hr и scheduling, провайдер — никогда.
+ */
+export type EmployeeFilePrefix = "employee-docs" | "sick-notes";
+
 function isImage(file: File): boolean {
   if (file.type.startsWith("image/")) return true;
   return /\.(heic|heif|jpe?g|png|webp)$/i.test(file.name);
@@ -27,6 +34,7 @@ export async function uploadEmployeeDocumentFile(
   orgId: string,
   employeeId: string,
   file: File,
+  prefix: EmployeeFilePrefix = "employee-docs",
 ): Promise<string> {
   if (file.size > DOC_MAX_BYTES) throw new Error("file_too_large");
   const supabase = createClient();
@@ -42,7 +50,7 @@ export async function uploadEmployeeDocumentFile(
   } else {
     contentType = "application/pdf";
   }
-  const path = `${orgId}/employee-docs/${employeeId}/${Date.now()}-${name}`;
+  const path = `${orgId}/${prefix}/${employeeId}/${Date.now()}-${name}`;
   const { error } = await supabase.storage
     .from("documents")
     .upload(path, blob, { contentType, upsert: false });

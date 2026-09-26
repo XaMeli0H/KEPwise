@@ -155,11 +155,13 @@ export function HandoverWizard({
       odometerKm &&
       !odometerZero &&
       driverSignature &&
-      (!companySignature || companyName.trim()),
+      // Вторая подпись обязательна (25.09): кто выдал или принял, расписывается тоже.
+      companySignature &&
+      companyName.trim(),
   );
 
   function submit() {
-    if (!employee || !vehicle || !reason || !driverSignature) return;
+    if (!employee || !vehicle || !reason || !driverSignature || !companySignature) return;
     setError(null);
     startTransition(async () => {
       const result = await handOverVehicle({
@@ -175,9 +177,7 @@ export function HandoverWizard({
           newMarks,
         },
         driverSignature: { name: employee.full_name, dataUrl: driverSignature },
-        companySignature: companySignature
-          ? { name: companyName.trim(), dataUrl: companySignature }
-          : null,
+        companySignature: { name: companyName.trim(), dataUrl: companySignature },
       });
       if (result.success) {
         router.push(`/fleet/${vehicle.id}`);
@@ -400,9 +400,12 @@ export function HandoverWizard({
             type="text"
             value={companyName}
             onChange={(e) => setCompanyName(e.target.value)}
+            aria-label={t("handoverRoleCompany")}
+            placeholder={t("handoverCompanyNamePh")}
             className={`${inputCls} mb-2`}
           />
           <SignaturePad value={companySignature} onChange={setCompanySignature} />
+          {!companyName.trim() && <p className="mt-2 text-xs text-warning">{t("handoverCompanyNameMissing")}</p>}
         </div>
       )}
 
