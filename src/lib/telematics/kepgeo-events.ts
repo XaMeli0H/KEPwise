@@ -25,7 +25,9 @@ export interface KepgeoEvent {
  */
 export const EVENT_KEYS: Record<string, string> = {
   deviceOnline: "kgEvOnline",
-  deviceOffline: "kgEvOffline",
+  // «Трекер затих», а не «offline» (решение владельца 28.09): так FMC150
+  // ведёт себя на каждой стоянке.
+  deviceOffline: "kgEvQuiet",
   deviceMoving: "kgEvMoving",
   deviceStopped: "kgEvStopped",
   deviceOverspeed: "kgEvOverspeed",
@@ -40,7 +42,7 @@ export const EVENT_KEYS: Record<string, string> = {
 /** Иконка ленты по типу; незнакомый тип — «bell». */
 export const EVENT_ICONS: Record<string, string> = {
   deviceOnline: "ok",
-  deviceOffline: "warn",
+  deviceOffline: "clock",
   deviceMoving: "truck",
   deviceStopped: "clock",
   deviceOverspeed: "gauge",

@@ -33,7 +33,7 @@ import type { EventsRange } from "@/lib/telematics/kepgeo-events";
 import { KEPGEO_TABS, kepgeoHref, parseKepgeoView, rememberEventsFilter, type EventsFilter, type KepgeoTab, type KepgeoView } from "@/lib/telematics/kepgeo-view";
 import { zoomForRadius, type KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { whenLabel } from "@/lib/telematics/when";
-import type { MapData, MapPoint, MapPointState } from "@/lib/telematics/map";
+import { pointChip, pointLook, type MapData, type MapPoint, type PointChip } from "@/lib/telematics/map";
 import type { KepgeoStatus } from "@/lib/telematics/positions-query";
 import { SCREEN_POLL_MS, STALE_AFTER_MS, freshnessStamp } from "@/lib/telematics/positions-cadence";
 import { deviceOf } from "@/lib/activity/names";
@@ -65,12 +65,13 @@ const SYNC_STALE_MS = STALE_AFTER_MS;
 const SHEET_STORAGE_KEY = "kepgeo.sheet.v1";
 const BODY_ID = "kg-sheet-body";
 
-type Filter = "all" | MapPointState | "none";
+type Filter = "all" | PointChip | "none";
 
+// «Давно без данных» — серая точка, не жёлтая: это не тревога (решение 28.09).
 const CHIP_DOT: Record<Exclude<Filter, "all">, string> = {
   moving: "bg-success",
   parked: "bg-blue-500",
-  stale: "bg-warning",
+  long: "bg-muted-foreground/60",
   none: "bg-border",
 };
 
@@ -398,7 +399,7 @@ export function KepgeoScreen({
     !q || plate.toLowerCase().includes(q) || (driver ?? "").toLowerCase().includes(q);
 
   const points = useMemo(
-    () => map.points.filter((p) => filter !== "none" && (filter === "all" || filter === p.state) && matches(p.plate, p.driverName)),
+    () => map.points.filter((p) => filter !== "none" && (filter === "all" || filter === pointChip(p)) && matches(p.plate, p.driverName)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [map.points, filter, q],
   );
@@ -426,9 +427,9 @@ export function KepgeoScreen({
   const counts = {
     all: map.points.length,
     matched: map.points.filter((p) => !p.unmatched).length,
-    moving: map.points.filter((p) => p.state === "moving" && !p.unmatched).length,
-    parked: map.points.filter((p) => p.state === "parked" && !p.unmatched).length,
-    stale: map.points.filter((p) => p.state === "stale" && !p.unmatched).length,
+    moving: map.points.filter((p) => pointChip(p) === "moving" && !p.unmatched).length,
+    parked: map.points.filter((p) => pointChip(p) === "parked" && !p.unmatched).length,
+    long: map.points.filter((p) => pointChip(p) === "long" && !p.unmatched).length,
     none: firstSyncPending ? 0 : map.withoutPosition.length,
   };
   const filtered = Boolean(q) || filter !== "all";
@@ -442,7 +443,9 @@ export function KepgeoScreen({
     { key: "all", label: t("all"), n: counts.all },
     { key: "moving", label: t("kgChipMoving"), n: counts.moving },
     { key: "parked", label: t("kgChipParked"), n: counts.parked },
-    { key: "stale", label: t("kgChipStale"), n: counts.stale },
+    // «Давно без данных» — только когда такие есть (или чип уже выбран):
+    // пустой чип про молчащие трекеры сам по себе звучал бы тревожно.
+    ...(counts.long > 0 || filter === "long" ? [{ key: "long" as const, label: t("kgChipLongSilence"), n: counts.long }] : []),
     { key: "none", label: t("kgChipNone"), n: counts.none },
   ];
 
@@ -804,15 +807,18 @@ function PointRow({
   onOpenEvents: (externalId: string) => void;
   onOpenHistory: (externalId: string) => void;
 }) {
+  // Слов «нет связи» здесь нет и не будет (решение владельца 28.09): стоящая
+  // машина — «стоит с …», молчащий трекер — серое «нет свежих данных с …».
+  const look = pointLook(p);
   const stateText =
-    p.state === "moving"
+    look === "moving"
       ? `${t("kgStateMoving")}${p.speedKmh != null ? ` · ${tf("kgSpeed", { v: Math.round(p.speedKmh) })}` : ""}`
-      : p.state === "parked"
+      : look === "parked"
         ? tf("kgStateParked", { time: time(p.at) })
         : p.at
           ? tf("kgStateStale", { time: time(p.at) })
           : t("kgStateNoFix");
-  const stateColor = p.state === "moving" ? "text-success" : p.state === "parked" ? "text-blue-400" : "text-warning";
+  const stateColor = look === "moving" ? "text-success" : look === "parked" ? "text-blue-400" : "text-muted-foreground";
   const reason =
     p.unmatched === "fleet_dup" ? t("kgFleetDup") : p.unmatched === "provider_dup" ? t("kgProviderDup") : p.unmatched === "unknown" ? t("kgUnknownHint") : null;
   const relayUp = p.telemetry.relay === true;
@@ -837,9 +843,6 @@ function PointRow({
           <span className={`font-medium ${stateColor}`}>{stateText}</span>
           {!p.unmatched && <span className="text-muted-foreground"> · {p.driverName ?? t("noDriver")}</span>}
         </p>
-        {/* И у «нет связи» тоже: трекер, умерший в поездке, иначе неделями
-            показывал «нет связи с 14:37» без единого признака давности. */}
-        {p.silentLong && <p className="mt-0.5 text-xs text-warning">{t("kgLongSilence")}</p>}
         {reason && <p className="mt-0.5 text-xs text-muted-foreground">{reason}</p>}
       </button>
       {picked && (

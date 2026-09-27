@@ -35,7 +35,7 @@ import {
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import type { KepgeoBlockResult, KepgeoShare } from "@/lib/telematics/kepgeo";
-import { canFuelText, canRows, cardOdometer, etaParts, isRepeatTooSoon, refusalKey, relayOpensAt, relayState, routeLinks, SHARE_HOUR_OPTIONS, unblockVisible, type CanRow } from "@/lib/telematics/kepgeo-card";
+import { canFuelText, canRows, cardOdometer, etaParts, isRepeatTooSoon, refusalKey, refusalTone, relayOpensAt, relayState, routeLinks, SHARE_HOUR_OPTIONS, unblockVisible, type CanRow } from "@/lib/telematics/kepgeo-card";
 import { weekdayLabels, type NightSchedule } from "@/lib/telematics/kepgeo-events";
 import type { MapPoint } from "@/lib/telematics/map";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -49,7 +49,8 @@ const lastCommandAt = new Map<string, number>();
 const SHARE_LABEL: Record<number, string> = { 0.5: "kgShare30m", 1: "kgShare1h", 4: "kgShare4h", 24: "kgShare24h" };
 
 type Busy = "address" | "refresh" | "block" | "unblock" | "eta" | "share" | "shares" | "revoke" | null;
-type Note = { tone: "ok" | "warn" | "err"; text: string } | null;
+// `info` — серое, без тревоги: молчащий на стоянке трекер и очередь команды (28.09).
+type Note = { tone: "ok" | "info" | "warn" | "err"; text: string } | null;
 
 function addressKey(p: MapPoint): string {
   return `${p.externalId}:${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
@@ -159,7 +160,7 @@ export function VehicleSheet({
       const r = await refreshVehicle(p.externalId);
       if (r.ok) setNote({ tone: "ok", text: t("kgRefreshSent") });
       else if (r.reason === "cooldown") setNote({ tone: "warn", text: tf("kgRefuseCooldown", { s: r.retryAfterS ?? 60 }) });
-      else setNote({ tone: "warn", text: t(refusalKey(r.reason)) });
+      else setNote({ tone: refusalTone(r.reason), text: t(refusalKey(r.reason)) });
     });
 
   const relayOutcome = (r: KepgeoBlockResult, cmd: "block" | "unblock"): Note => {
@@ -168,9 +169,9 @@ export function VehicleSheet({
         if (cmd === "unblock") return { tone: "ok", text: t(tm.blockedByScheduleAt ? "kgUnblockedNight" : "kgUnblocked") };
         return { tone: "ok", text: t("kgBlocked") };
       case "queued":
-        return { tone: "warn", text: t("kgQueued") };
+        return { tone: "info", text: t("kgQueued") };
       case "refused":
-        return { tone: "warn", text: t(refusalKey(r.reason)) };
+        return { tone: refusalTone(r.reason), text: t(refusalKey(r.reason)) };
       case "unconfirmed":
         return { tone: "warn", text: t("kgUnconfirmed") };
     }
@@ -254,7 +255,14 @@ export function VehicleSheet({
   const links = routeLinks(p.lat, p.lon);
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   const btn = "inline-flex items-center gap-1.5 rounded-full border border-foreground/15 bg-foreground/[0.07] px-3 py-1.5 text-[13px] text-foreground active:scale-95 disabled:opacity-50";
-  const noteTone = note?.tone === "ok" ? "border-success/40 bg-success/10" : note?.tone === "err" ? "border-danger/40 bg-danger/10" : "border-warning/40 bg-warning/10";
+  const noteTone =
+    note?.tone === "ok"
+      ? "border-success/40 bg-success/10"
+      : note?.tone === "err"
+        ? "border-danger/40 bg-danger/10"
+        : note?.tone === "info"
+          ? "border-foreground/15 bg-foreground/[0.05]"
+          : "border-warning/40 bg-warning/10";
 
   return (
     <div className="mt-3 space-y-3 border-t border-foreground/10 pt-3" onClick={stop}>
@@ -269,11 +277,9 @@ export function VehicleSheet({
         )}
         <Row label={t("kgRowPower")} value={tm.powerV != null ? `${nf.format(tm.powerV)} V` : dash} />
         <Row label={t("kgRowIgnition")} value={p.ignition === null ? dash : t(p.ignition ? "kgIgnitionOn" : "kgIgnitionOff")} />
-        <Row
-          label={t("kgRowOnline")}
-          value={tm.online === null ? t("kgOnlineUnknown") : t(tm.online ? "kgOnline" : "kgOffline")}
-          tone={tm.online === false ? "warn" : undefined}
-        />
+        {/* Строки «Связь» (online/offline по Traccar) нет — решение владельца 28.09:
+            трекер на стоянке молчит по замыслу, а «нет связи» пугало. Давность
+            видна по «Последнему контакту». */}
         <Row label={t("kgRowFix")} value={time(p.at)} />
         <Row label={t("kgRowLastUpdate")} value={tm.lastUpdateAt ? time(tm.lastUpdateAt) : dash} />
       </dl>
@@ -490,11 +496,11 @@ export function VehicleSheet({
   );
 }
 
-function Row({ label, value, tone }: { label: string; value: string; tone?: "warn" }) {
+function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
       <dt className="text-[10.5px] uppercase tracking-[0.06em] text-muted-foreground">{label}</dt>
-      <dd className={`truncate ${tone === "warn" ? "text-warning" : "text-foreground"}`}>{value}</dd>
+      <dd className="truncate text-foreground">{value}</dd>
     </div>
   );
 }

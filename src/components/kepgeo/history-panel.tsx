@@ -297,9 +297,13 @@ export function HistoryPanel({
           )}
           {track && trackSlot?.status === "ok" && trackSlot.data.points.length === 0 && <p className="text-xs text-muted-foreground">{t("kgHistNoTrack")}</p>}
 
-          {/* Офлайн — словами. Зажим истории по дате выдачи трекера фирме молча: данные прежней
-              фирмы не показываем, а фразу «до этого трекер был у другой фирмы» владелец убрал (28.09). */}
-          {vehicle.online === false && <Note tone="warn">{tf("kgHistOffline", { time: time(vehicle.lastUpdateAt ?? vehicle.at) })}</Note>}
+          {/* Трекер молчит — серой строкой, без «офлайн» (решение владельца 28.09: на стоянке
+              FMC150 не пишет по замыслу, и тревога была ложной). Зажим истории по дате выдачи
+              трекера фирме молча: данные прежней фирмы не показываем, а фразу «до этого трекер
+              был у другой фирмы» владелец убрал (28.09). */}
+          {vehicle.online === false && (
+            <p className="text-xs text-muted-foreground">{tf("kgHistLastData", { time: time(vehicle.lastUpdateAt ?? vehicle.at) })}</p>
+          )}
 
           {/* Вид: поездки, стоянки, сводка. */}
           <div className="flex gap-2 overflow-x-auto [scrollbar-width:none]">

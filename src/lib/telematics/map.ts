@@ -19,15 +19,21 @@ import { parseCan, type VehicleCan } from "./can";
  * трекера (Telematic, docs/fmc150-config.md): в движении запись раз в 60 с,
  * на стоянке плановой записи НЕТ вовсе — только события. Отсюда:
  *
- *  - едущая машина, от которой нет замера MOVING_SILENCE_MIN, — «нет связи»:
+ *  - едущая машина, от которой нет замера MOVING_SILENCE_MIN, — `stale`:
  *    трекер замолчал в поездке;
  *  - стоящая машина молчит по замыслу: время её последнего замера — это
  *    момент остановки, и возраст сам по себе ничего не значит;
- *  - замер старше LONG_SILENCE_HOURS — мягкая пометка «нет данных больше
- *    суток», без слова «нет связи»: выходные — норма.
+ *  - замер старше LONG_SILENCE_HOURS (72 ч, решение владельца 28.09) —
+ *    `silentLong`. До трёх суток стоянка с выключенным зажиганием остаётся
+ *    «стоит с …»: выходные и праздники — обычная стоянка.
+ *
+ * Слов «нет связи» / «offline» клиент не видит НИКОГДА (решение владельца
+ * 28.09): FMC150 на стоянке по замыслу не пишет, Traccar через 10 минут
+ * зовёт его offline, и честная стоянка пугала людей. Как точку назвать —
+ * решает `pointLook`: стоит, едет или нейтральное «нет свежих данных с …».
  */
 export const MOVING_SILENCE_MIN = 10;
-export const LONG_SILENCE_HOURS = 24;
+export const LONG_SILENCE_HOURS = 72;
 
 /** Машина нашего парка в том виде, в каком карте она нужна. */
 export interface MapVehicle {
@@ -97,7 +103,7 @@ export function telemetryOf(r: StoredPosition): PointTelemetry {
 }
 
 /**
- * Состояние точки. «Стоит» и «нет связи» — разные вопросы: машина может стоять
+ * Состояние точки. «Стоит» и «замолчал в поездке» — разные вопросы: машина может стоять
  * честно, а может молчать в поездке, и на карте это обязано выглядеть
  * по-разному, иначе «стоит на базе» превращается во враньё.
  */
@@ -123,7 +129,7 @@ export interface MapPoint {
   courseDeg: number | null;
   speedKmh: number | null;
   state: MapPointState;
-  /** Замер старше суток: подпись «нет данных больше суток», без обвинений. */
+  /** Замер старше LONG_SILENCE_HOURS: серое «нет свежих данных с …», без обвинений. */
   silentLong: boolean;
   at: string | null;
   /** Возраст замера в минутах; null — времени замера нет вовсе. */
@@ -185,6 +191,35 @@ export function pointState(
   }
   // Зажигание выключено: стоянка по замыслу, время замера = момент остановки.
   return "parked";
+}
+
+/**
+ * Как точку показать человеку (решение владельца 28.09). Внутреннее `stale`
+ * остаётся для логики, но наружу — без тревоги:
+ *  - `moving` — едет;
+ *  - `parked` — стоит: трекер на стоянке молчит по замыслу;
+ *  - `quiet` — серое «нет свежих данных с …»: трекер замолчал при включённом
+ *    зажигании или в движении, либо замер старше 72 ч. Не красное и не
+ *    жёлтое — это не авария, а отсутствие новостей.
+ */
+export type PointLook = "moving" | "parked" | "quiet";
+
+export function pointLook(p: Pick<MapPoint, "state"> & { silentLong?: boolean }): PointLook {
+  if (p.silentLong || p.state === "stale") return "quiet";
+  return p.state;
+}
+
+/**
+ * Чип списка. Бывший чип «Нет связи» влит в «Стоят» (решение 28.09): молчащая
+ * машина — не отдельная беда. Отдельно — только «Давно без данных» (> 72 ч),
+ * чтобы умерший трекер не прятался среди стоящих навсегда. Чипы не
+ * пересекаются: сумма равна «Все».
+ */
+export type PointChip = "moving" | "parked" | "long";
+
+export function pointChip(p: Pick<MapPoint, "state" | "silentLong">): PointChip {
+  if (p.silentLong) return "long";
+  return p.state === "moving" ? "moving" : "parked";
 }
 
 /**
@@ -317,7 +352,10 @@ function compareFleet(a: string | null, b: string | null): number {
  * мигание. Теперь маркер с той же подписью только переезжает (`setLngLat`), а
  * пересоздаётся лишь тот, у кого сменился вид.
  */
-export function markerSignature(p: Pick<MapPoint, "state" | "unmatched" | "fleetNumber" | "plate" | "courseDeg">, picked: boolean): string {
+export function markerSignature(
+  p: Pick<MapPoint, "state" | "unmatched" | "fleetNumber" | "plate" | "courseDeg"> & { silentLong?: boolean },
+  picked: boolean,
+): string {
   const arrow = p.state === "moving" && p.courseDeg !== null && !p.unmatched ? Math.round(p.courseDeg) : "";
-  return [p.unmatched ? "u" : p.state, p.fleetNumber ?? p.plate, p.plate, arrow, picked ? 1 : 0].join("|");
+  return [p.unmatched ? "u" : pointLook(p), p.fleetNumber ?? p.plate, p.plate, arrow, picked ? 1 : 0].join("|");
 }

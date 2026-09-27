@@ -386,8 +386,10 @@ function TrackerCard({
   return (
     <li className={card}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        {/* Молчащий трекер — серый, не красный, и без слова «offline» (решение владельца
+            28.09): на стоянке FMC150 не пишет по замыслу. */}
         <span
-          className={`inline-block size-2 shrink-0 rounded-full ${online ? "bg-success" : live?.online === false ? "bg-danger/70" : "bg-muted-foreground/40"}`}
+          className={`inline-block size-2 shrink-0 rounded-full ${online ? "bg-success" : "bg-muted-foreground/40"}`}
           aria-hidden
         />
         <span className="text-sm font-semibold">{v.plate || t("kgHostNoPlate")}</span>
@@ -398,7 +400,7 @@ function TrackerCard({
         )}
         <span className="grow" />
         <span className="text-xs tabular-nums text-muted-foreground">
-          {live ? (online ? t("kgTrkOnline") : live.online === false ? t("kgTrkOffline") : t("kgTrkNoContact")) : t("kgTrkNoContact")}
+          {live ? (online ? t("kgTrkOnline") : live.online === false ? t("kgTrkQuiet") : t("kgTrkNoContact")) : t("kgTrkNoContact")}
           {live?.lastUpdateAt ? ` · ${ago(live.lastUpdateAt)}` : ""}
         </span>
       </div>

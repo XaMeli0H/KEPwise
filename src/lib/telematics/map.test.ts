@@ -7,6 +7,8 @@ import {
   assignVehicles,
   buildMapData,
   plateKey,
+  pointChip,
+  pointLook,
   pointState,
   type MapVehicle,
   type StoredPosition,
@@ -179,11 +181,18 @@ describe("сшивка при чтении", () => {
     expect(withoutPosition).toHaveLength(1);
   });
 
-  it("замер старше суток помечен мягко, состояние при этом «стоит»", () => {
-    const { points } = buildMapData([row({ fixed_at: "2026-09-22T10:00:00Z" })], [veh()], NOW);
+  it("замер старше 72 ч помечен мягко, состояние при этом «стоит»", () => {
+    const { points } = buildMapData([row({ fixed_at: "2026-09-21T10:00:00Z" })], [veh()], NOW);
     expect(points[0].state).toBe("parked");
     expect(points[0].silentLong).toBe(true);
-    expect(LONG_SILENCE_HOURS).toBe(24);
+    expect(LONG_SILENCE_HOURS).toBe(72);
+  });
+
+  it("стоянка на выходные (50 ч) — ещё «стоит», не «давно без данных» (решение 28.09)", () => {
+    const { points } = buildMapData([row({ fixed_at: "2026-09-22T10:00:00Z", ignition: false, moving: false })], [veh()], NOW);
+    expect(points[0].silentLong).toBe(false);
+    expect(pointLook(points[0])).toBe("parked");
+    expect(pointChip(points[0])).toBe("parked");
   });
 
   it("точка на номер архивной машины — «в архиве», а не «проверь номер»; в «без трекера» архив не считается", () => {
@@ -239,5 +248,31 @@ describe("подпись маркера — пересоздаём только 
     expect(markerSignature({ ...base, fleetNumber: "13" }, false)).not.toBe(s);
     const moving = { ...base, state: "moving" as const };
     expect(markerSignature({ ...moving, courseDeg: 10 }, false)).not.toBe(markerSignature(moving, false));
+  });
+});
+
+// Решение владельца 28.09: «нет связи» клиент не видит. Молчащий трекер на
+// стоянке — «стоит», замолчавший в поездке или давно — серое «нет свежих данных».
+describe("вид точки и чип списка — без «нет связи»", () => {
+  it("стоянка с выключенным зажиганием — «стоит», сколько бы ни молчал до 72 ч", () => {
+    expect(pointLook({ state: pointState({ moving: false, ignition: false, speed_kmh: 0 }, 600), silentLong: false })).toBe("parked");
+  });
+  it("замолчал в поездке — «нет свежих данных», но в чипе «Стоят», а не отдельной бедой", () => {
+    const p = { state: pointState({ moving: true, ignition: true, speed_kmh: 40 }, MOVING_SILENCE_MIN + 1), silentLong: false };
+    expect(pointLook(p)).toBe("quiet");
+    expect(pointChip(p)).toBe("parked");
+  });
+  it("старше 72 ч — «нет свежих данных» и чип «Давно без данных», даже на честной стоянке", () => {
+    const p = { state: "parked" as const, silentLong: true };
+    expect(pointLook(p)).toBe("quiet");
+    expect(pointChip(p)).toBe("long");
+  });
+  it("едет — едет", () => {
+    expect(pointLook({ state: "moving", silentLong: false })).toBe("moving");
+    expect(pointChip({ state: "moving", silentLong: false })).toBe("moving");
+  });
+  it("маркер перерисовывается, когда стоящая машина переходит в «давно без данных»", () => {
+    const base = { state: "parked" as const, unmatched: null, fleetNumber: "12", plate: "B-KW 1", courseDeg: 90 };
+    expect(markerSignature({ ...base, silentLong: true }, false)).not.toBe(markerSignature({ ...base, silentLong: false }, false));
   });
 });

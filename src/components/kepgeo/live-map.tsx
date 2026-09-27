@@ -17,7 +17,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { AttributionControl, LngLatBounds, Map as MlMap, Marker, setWorkerUrl, type GeoJSONSource, type MapMouseEvent } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
-import { markerSignature, type MapPoint, type MapPointState } from "@/lib/telematics/map";
+import { markerSignature, pointLook, type MapPoint, type PointLook } from "@/lib/telematics/map";
 import { circlePolygon, zonesGeoJson, type KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { trackBounds, trackCameraMove, type TrackPoint } from "@/lib/telematics/kepgeo-history";
 
@@ -30,10 +30,12 @@ export const WORKER_URL = "/maplibre/maplibre-gl-worker.mjs";
 // Берлин: пока нет ни одной точки — так карта не пустая серая, а город.
 export const FALLBACK_CENTER: [number, number] = [13.405, 52.52];
 
-const COLOR: Record<MapPointState, string> = {
+// «Нет свежих данных» — серый, не жёлтый (решение владельца 28.09): молчащий
+// трекер — не тревога.
+const COLOR: Record<PointLook, string> = {
   moving: "#10b981",
   parked: "#2563eb",
-  stale: "#f59e0b",
+  quiet: "#7b8494",
 };
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -73,9 +75,10 @@ export interface MapFocus {
 function markerElement(p: MapPoint, picked: boolean): HTMLElement {
   const el = document.createElement("button");
   el.type = "button";
-  const color = p.unmatched ? "#9aa7bd" : COLOR[p.state];
+  const look = pointLook(p);
+  const color = p.unmatched ? "#9aa7bd" : COLOR[look];
   el.className = "kg-marker";
-  el.dataset.state = p.unmatched ? "unknown" : p.state;
+  el.dataset.state = p.unmatched ? "unknown" : look;
   if (picked) el.dataset.on = "1";
   el.style.setProperty("--kg", color);
   // Подпись — номер парка, у чужой точки — госномер провайдера.

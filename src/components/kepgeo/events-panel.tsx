@@ -132,7 +132,7 @@ export function EventsPanel({
                   const key = eventLabelKey(e.type);
                   const detail = eventDetail(e, data?.zones);
                   const plate = data?.plates[e.vehicleId] ?? e.vehicleId;
-                  const tone = e.type === "alarm" || e.type === "deviceOverspeed" ? "text-danger" : e.type === "deviceOffline" ? "text-warning" : "text-muted-foreground";
+                  const tone = e.type === "alarm" || e.type === "deviceOverspeed" ? "text-danger" : "text-muted-foreground";
                   const body = (
                     <>
                       <AppIcon name={eventIcon(e.type) as AppIconName} className={`mt-0.5 size-4 shrink-0 ${tone}`} />

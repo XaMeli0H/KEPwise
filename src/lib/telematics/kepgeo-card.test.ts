@@ -15,6 +15,7 @@ import {
   isRepeatTooSoon,
   isShareHours,
   refusalKey,
+  refusalTone,
   relayOpensAt,
   relayState,
   routeLinks,
@@ -83,6 +84,14 @@ describe("маршрут и ETA", () => {
     expect(validCoord(52.5, -181)).toBe(false);
     expect(validCoord("52.5", 13.4)).toBe(false);
     expect(validCoord(Number.NaN, 13.4)).toBe(false);
+  });
+});
+
+describe("молчащий трекер — серая записка, не тревога (28.09)", () => {
+  it("offline — info, остальные отказы — warn", () => {
+    expect(refusalTone("offline")).toBe("info");
+    expect(refusalTone("moving")).toBe("warn");
+    expect(refusalTone("stale")).toBe("warn");
   });
 });
 
