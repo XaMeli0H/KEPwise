@@ -7,7 +7,6 @@
 // Суммы штрафов в ленте не печатаются — они в своём разделе, как деньги у машины.
 import { ACCIDENT_FAULT_KEY } from "@/lib/incidents/accident-labels";
 import { FINE_KIND_KEY } from "@/lib/incidents/fine-labels";
-import { BRIEFING_CATEGORY_KEY } from "@/lib/briefings/labels";
 import { TERMINATION_KEY } from "@/lib/personnel/termination";
 import type { AccidentFault, TerminationType } from "@/types/database";
 import type { ReportSection, TimelineItem } from "@/lib/reports/document";
