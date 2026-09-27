@@ -318,9 +318,6 @@ export function AppShell({
                   {headerLocation && (
                     <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground">{headerLocation}</span>
                   )}
-                  {/* Стрелка снизу — единственный знак, что название нажимается;
-                      без неё кнопку не находят. */}
-                  <span aria-hidden="true" className="ml-1 text-[10px] text-muted-foreground">▾</span>
                 </button>
               ) : (
                 <>
