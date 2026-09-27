@@ -1,23 +1,20 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
-import { createClient } from "@/lib/supabase/server";
-import { todayIn } from "@/lib/i18n/datetime";
-import { resolveLocale, t } from "@/lib/i18n/messages";
-import { getCoverage } from "@/lib/briefings/query";
-import { coverageMap } from "@/lib/briefings/coverage";
-import { groupCounters } from "@/lib/briefings/group-status";
-import { BriefingGroupTiles } from "@/components/briefings/group-tiles";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import { BRIEFING_GROUPS, BRIEFING_GROUP_TITLE_KEY } from "@/lib/briefings/groups";
+import { HubLink } from "@/components/ui/hub-link";
+import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 
 // «Compliance requirements» (по-английски во всех локалях, кроме русской —
 // «Требования по соблюдению законодательства и нормативов», решение владельца
 // 13.09).
 //
-// Решение владельца 28.09: первым экраном раздела — сразу ДВЕ крупные кнопки
-// инструктажей, «Einarbeitung» и «Jährliche Unterweisung», с теми же цифрами,
-// что на обзоре инструктажей (`groupCounters` по той же карте покрытия), а не
-// одна плитка «Инструктажи». Обзор (карта охвата и журнал ведомостей) остаётся
-// маленькой ссылкой ниже, «Свой инструктаж» — тоже.
+// Решение владельца 28.09: первым экраном раздела — сразу ДВЕ строки инструктажей,
+// «Einarbeitung» и «Jährliche Unterweisung», в виде строк хаба (как «Werkstatt»):
+// значок, название, подпись, стрелка. Цифры — уже внутри группы («туда заходим и
+// видим инфу»), поэтому страница не читает охват и открывается сразу. Обзор (карта
+// охвата и журнал ведомостей) и «Свой инструктаж» — маленькими ссылками ниже.
 //
 // Плитку «Защита данных» («в разработке») владелец убрал 22.09: инструктаж по
 // защите данных уже лежит в библиотеке шаблонов. Страница открыта любому
@@ -29,15 +26,10 @@ export default async function ComplianceManagementPage() {
   const canBriefings = isAdmin(session) || hasModuleAccess(session, "compliance");
   const canEdit = canEditModule(session, "compliance");
 
-  // Один запрос охвата (внутри — одной волной: штат, подписи, ведомости) и
-  // только с правом: без него цифры не показываются, а чужие данные читать
-  // незачем.
-  let counters: ReturnType<typeof groupCounters> | null = null;
-  if (canBriefings) {
-    const today = todayIn(session.organization.timezone);
-    const coverage = await getCoverage(await createClient(), session.organization.id, today);
-    counters = groupCounters(coverageMap(coverage.employees, coverage.rows, today));
-  }
+  const rows: { group: "einarbeitung" | "jaehrlich"; icon: AppIconName; hintKey: string }[] = [
+    { group: "einarbeitung", icon: "user", hintKey: "briefingGroupEinarbeitungHint" },
+    { group: "jaehrlich", icon: "calendar", hintKey: "briefingGroupJaehrlichHint" },
+  ];
 
   return (
     <div className="space-y-3">
@@ -46,9 +38,25 @@ export default async function ComplianceManagementPage() {
         <p className="text-sm text-muted-foreground">{t(locale, "toolsComplianceMgmtDesc")}</p>
       </div>
 
-      {/* Без права раздела — те же две карточки, но без ссылок и цифр, с
-          объяснением: живая ссылка обещала бы то, чего клик не даст. */}
-      <BriefingGroupTiles locale={locale} counters={counters} />
+      {/* Без права раздела — те же строки, но без ссылок и стрелки, с объяснением
+          ниже: живая ссылка обещала бы то, чего клик не даст. */}
+      {rows.map(({ group, icon, hintKey }) => {
+        const title = t(locale, BRIEFING_GROUP_TITLE_KEY[group]);
+        const desc = tFormat(locale, hintKey, { n: BRIEFING_GROUPS[group].length });
+        return canBriefings ? (
+          <HubLink key={group} href={`/compliance-management/briefings/${group}`} icon={icon} title={title} desc={desc} />
+        ) : (
+          <div key={group} className="flex items-center gap-3 rounded-2xl bg-card p-4 opacity-70 shadow-sm">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+              <AppIcon name={icon} className="size-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium text-foreground">{title}</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">{desc}</span>
+            </span>
+          </div>
+        );
+      })}
 
       {canBriefings ? (
         <div className="flex flex-col items-start gap-1">
