@@ -15,6 +15,7 @@ export function AddAccountForm({
   depots = [],
   currentDepotId,
   hiddenModules = [],
+  grantCeiling = null,
 }: {
   viewerIsOwner: boolean;
   /** Модули, которых у фирмы нет (180) — пикер их не предлагает. */
@@ -22,6 +23,8 @@ export function AddAccountForm({
   /** Депо компании (127): выбор показываем, когда их больше одного. */
   depots?: DepotInfo[];
   currentDepotId?: string;
+  /** Потолок «Выдать все права» — права выдающего; null — админ или владелец. */
+  grantCeiling?: ModuleAccess | null;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -131,7 +134,7 @@ export function AddAccountForm({
       )}
 
       <div className="space-y-2 border-t border-border pt-3">
-        <ModuleAccessPicker value={access} onChange={setAccess} hidden={hiddenModules} />
+        <ModuleAccessPicker value={access} onChange={setAccess} hidden={hiddenModules} ceiling={grantCeiling} />
         {viewerIsOwner && (
           <label className="flex items-center justify-between gap-3 border-t border-border pt-3 text-sm font-medium">
             <span><AppIcon name="shield" className="inline size-4 -translate-y-px" /> {t("adminArea")}</span>

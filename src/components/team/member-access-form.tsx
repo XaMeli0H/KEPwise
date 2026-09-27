@@ -29,6 +29,7 @@ export function MemberAccessForm({
   depots = [],
   depotIds = [],
   hiddenModules = [],
+  grantCeiling = null,
 }: {
   /** Модули, которых у фирмы нет (180) — пикер их не предлагает. */
   hiddenModules?: readonly string[];
@@ -52,6 +53,8 @@ export function MemberAccessForm({
   depots?: DepotInfo[];
   /** Депо с доступом у этого человека. */
   depotIds?: string[];
+  /** Потолок «Выдать все права» — права выдающего; null — админ или владелец. */
+  grantCeiling?: ModuleAccess | null;
 }) {
   const { t, tError } = useI18n();
   const [pending, start] = useTransition();
@@ -144,7 +147,7 @@ export function MemberAccessForm({
 
   return (
     <div className="space-y-2">
-      <ModuleAccessPicker value={access} onChange={(next) => apply(next)} disabled={pending} hidden={hiddenModules} />
+      <ModuleAccessPicker value={access} onChange={(next) => apply(next)} disabled={pending} hidden={hiddenModules} ceiling={grantCeiling} />
 
       {depots.length > 1 && (
         <div className="border-t border-border pt-3">

@@ -16,6 +16,7 @@ export function ModuleAccessPicker({
   onChange,
   disabled,
   hidden = [],
+  ceiling = null,
 }: {
   value: ModuleAccess;
   onChange: (next: ModuleAccess) => void;
@@ -25,6 +26,12 @@ export function ModuleAccessPicker({
    * предлагаем, иначе админ раздаст право, которое ничего не открывает.
    */
   hidden?: readonly string[];
+  /**
+   * Потолок кнопки «Выдать все права»: права самого выдающего, если он не админ
+   * (grant-limits.ts — выдать можно только то, что есть у тебя, и не выше).
+   * null — владелец или админ, потолка нет.
+   */
+  ceiling?: ModuleAccess | null;
 }) {
   const { t } = useI18n();
   const [help, setHelp] = useState<string | null>(null);
@@ -37,8 +44,60 @@ export function ModuleAccessPicker({
     onChange(next);
   }
 
+  // «Все права» одной кнопкой (просьба владельца 28.09): все РАБОЧИЕ разделы — на
+  // высший уровень (у «только просмотр» — просмотр) и счётчик ИИ. Разделы настроек
+  // не трогаем: «Команда и права» с правом изменять раздаёт доступы и себе, то есть
+  // это уже админ — для этого есть отдельная галочка «Администрирование».
+  const workModules = shown.filter((m) => !SETTINGS.has(m));
+  // Выше потолка не поднимаем, но и то, что у человека уже есть, не понижаем.
+  const RANK: Record<string, number> = { view: 1, edit: 2 };
+  function target(m: string): "" | ModuleLevel {
+    const top: "" | ModuleLevel = VIEW_ONLY_MODULES.has(m) ? "view" : "edit";
+    const cap = ceiling ? ((ceiling as Record<string, string | undefined>)[m] ?? "") : top;
+    const capped = (RANK[cap] ?? 0) < (RANK[top] ?? 0) ? (cap as "" | ModuleLevel) : top;
+    const cur = (value as Record<string, string | undefined>)[m] ?? "";
+    return (RANK[cur] ?? 0) > (RANK[capped] ?? 0) ? (cur as ModuleLevel) : capped;
+  }
+  function grantAll() {
+    const next: ModuleAccess = { ...value };
+    for (const m of workModules) {
+      const lvl = target(m);
+      if (lvl) (next as Record<string, ModuleLevel>)[m] = lvl;
+    }
+    if (!ceiling || ceiling.ai !== "none") delete next.ai;
+    if (!ceiling || ceiling.ai_usage === "view") next.ai_usage = "view";
+    onChange(next);
+  }
+  function clearAll() {
+    const next: ModuleAccess = { ...value };
+    for (const m of workModules) delete next[m as keyof ModuleAccess];
+    delete next.ai_usage;
+    onChange(next);
+  }
+  const allGranted = workModules.every((m) => (value[m] ?? "") === target(m));
+  const noneGranted = workModules.every((m) => !value[m]);
+
   return (
     <>
+      <div className="flex flex-wrap gap-2 pb-1">
+        <button
+          type="button"
+          onClick={grantAll}
+          disabled={disabled || allGranted}
+          className="min-h-9 rounded-full bg-accent/15 px-3 text-sm font-medium text-accent disabled:opacity-40"
+        >
+          {t("accessGrantAll")}
+        </button>
+        <button
+          type="button"
+          onClick={clearAll}
+          disabled={disabled || noneGranted}
+          className="min-h-9 rounded-full border border-border px-3 text-sm text-muted-foreground disabled:opacity-40"
+        >
+          {t("accessClearAll")}
+        </button>
+      </div>
+      <p className="-mt-1 text-[11px] text-muted-foreground">{t("accessGrantAllHint")}</p>
       {shown.map((m, i) => (
         <div key={m}>
           {/* Разделы настроек — отдельной группой: раньше они все были закрыты

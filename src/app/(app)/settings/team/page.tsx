@@ -124,6 +124,8 @@ export default async function TeamSettingsPage() {
   const acceptedById = new Map([...accounts].map(([id, a]) => [id, a.confirmed]));
 
   const viewerIsOwner = isOwner(session);
+  // Потолок кнопки «Выдать все права»: у не-админа — его собственные права.
+  const grantCeiling = full ? null : (session.membership?.module_access ?? {});
 
   return (
     <div>
@@ -139,7 +141,7 @@ export default async function TeamSettingsPage() {
       <fieldset disabled={readOnly} className="contents">
       {canEdit && (
         <div className="mb-4">
-          <AddAccountForm viewerIsOwner={viewerIsOwner} depots={session.depots} currentDepotId={session.organization.id} hiddenModules={hiddenModules} />
+          <AddAccountForm viewerIsOwner={viewerIsOwner} depots={session.depots} currentDepotId={session.organization.id} hiddenModules={hiddenModules} grantCeiling={grantCeiling} />
         </div>
       )}
 
@@ -219,6 +221,7 @@ export default async function TeamSettingsPage() {
                   depots={session.depots}
                   depotIds={member.depotIds}
                   hiddenModules={hiddenModules}
+                  grantCeiling={grantCeiling}
                 />
               </div>
             </details>
