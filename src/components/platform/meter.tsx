@@ -14,7 +14,6 @@ export function Meter({
   usedText,
   limitText,
   advice,
-  provisional = false,
 }: {
   label: React.ReactNode;
   hint?: React.ReactNode;
@@ -26,14 +25,8 @@ export function Meter({
   limitText: string;
   /** Что сделать, чтобы поднять лимит или снять нагрузку; показывается в жёлтой и красной зоне. */
   advice?: string;
-  /**
-   * Замеров слишком мало, чтобы красить. Цифру показываем, но серую и без
-   * совета: на трёх замерах p95 — это просто худший из трёх, и красная полоса
-   * на ровном месте отучает смотреть на экран.
-   */
-  provisional?: boolean;
 }) {
-  const level: Level = used == null || provisional ? "ok" : usageLevel(used, limit);
+  const level: Level = used == null ? "ok" : usageLevel(used, limit);
   const width = used == null || limit <= 0 ? 0 : Math.min(100, Math.round((used / limit) * 100));
   return (
     <div className="py-2">
@@ -43,7 +36,7 @@ export function Meter({
           {hint && <span className="ml-1 text-xs text-muted-foreground">{hint}</span>}
         </span>
         <span className="shrink-0 tabular-nums">
-          <span className={`font-semibold ${provisional ? "text-muted-foreground" : TEXT[level]}`}>
+          <span className={`font-semibold ${TEXT[level]}`}>
             {usedText}
           </span>
           <span className="text-muted-foreground"> / {limitText}</span>
@@ -51,12 +44,12 @@ export function Meter({
       </div>
       <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
         <div
-          className={`h-full rounded-full ${provisional ? "bg-border" : BAR[level]}`}
+          className={`h-full rounded-full ${BAR[level]}`}
           style={{ width: `${width}%` }}
         />
       </div>
       {note && <p className="mt-1.5 text-xs text-muted-foreground">{note}</p>}
-      {advice && !provisional && level !== "ok" && (
+      {advice && level !== "ok" && (
         <p className={`mt-1.5 text-xs ${TEXT[level]}`}>{advice}</p>
       )}
     </div>

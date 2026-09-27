@@ -133,6 +133,29 @@ export function formatTime(iso: string | null | undefined, tz?: string | null, l
   }).format(d);
 }
 
+// Короткие дата и время без года: «28.06., 14:30» — для плотных списков (статистика).
+export function formatShortDateTime(iso: string | null | undefined, tz?: string | null, locale = "de"): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat(intlLocale(locale), {
+    timeZone: tzOr(tz),
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
+// Календарный день (YYYY-MM-DD) → «Mo 28» / «пн 28» для подписей графиков. Строка —
+// уже готовый день, не «сейчас»: разбираем в UTC, без часового пояса.
+export function formatWeekdayDay(dayIso: string, locale = "de"): string {
+  const d = new Date(`${dayIso}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return dayIso;
+  const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(intlLocale(locale), { timeZone: "UTC", ...o }).format(d);
+  return `${f({ weekday: "short" }).replace(/\.$/, "")} ${f({ day: "numeric" }).replace(/\.$/, "")}`;
+}
+
 // Дата (YYYY-MM-DD) момента `iso` в часовом поясе компании — для сравнения с date-колонками.
 export function dateIn(iso: string, tz?: string | null): string {
   return new Intl.DateTimeFormat("en-CA", {

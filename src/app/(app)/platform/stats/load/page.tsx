@@ -3,10 +3,10 @@ import { getDbStats, getHealth, getPerfPages } from "@/lib/activity/query";
 import { isCronStale } from "@/lib/activity/cron-health";
 import { POSITIONS_CRON_JOB } from "@/lib/telematics/positions-cron";
 import { pathLabelKey } from "@/lib/activity/aggregate";
-import { CRONS_USED, LIMITS_VERIFIED_ON, MIN_PERF_SAMPLES, NORMS, PLANS, formatBytes } from "@/lib/platform/limits";
+import { CRONS_USED, LIMITS_VERIFIED_ON, MIN_PERF_SAMPLES, NORMS, PLANS, formatBytes, usageLevel } from "@/lib/platform/limits";
 import { formatDateTime } from "@/lib/i18n/datetime";
 import { t, tFormat } from "@/lib/i18n/messages";
-import { OnlineRefresh } from "@/components/platform/online-refresh";
+import { Segmented, StatsHeader } from "@/components/platform/stats-ui";
 import { Meter } from "@/components/platform/meter";
 import { AppIcon } from "@/components/ui/app-icon";
 
@@ -31,71 +31,88 @@ export default async function StatsLoadPage({
   const cacheMiss = db.cache_hit == null ? null : Math.max(0, 1 - db.cache_hit);
   const cronStale = health.cron ? isCronStale(health.cron.created_at) : false;
 
+  const good = pages.filter((r) => r.samples >= MIN_PERF_SAMPLES);
+  const levels = good.map((r) => (r.p95_nav == null ? "ok" : usageLevel(r.p95_nav, NORMS.navMs)));
+  const slowLevel = levels.includes("crit") ? "crit" : levels.includes("warn") ? "warn" : "ok";
+  const few = pages.filter((r) => r.samples < MIN_PERF_SAMPLES);
+  const device = (d: string) => t(locale, d === "phone" ? "statsDevicePhone" : "statsDeviceDesktop");
+  const pageLabel = (path: string) => { const key = pathLabelKey(path); return key ? t(locale, key) : path; };
+  const chevron = <AppIcon name="chevron" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />;
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold"><AppIcon name="gauge" className="inline size-5 -translate-y-px" /> {t(locale, "statsLoad")}</h1>
-          <p className="text-sm text-muted-foreground">
-            {t(locale, "statsBerlinNote")}{" "}
-            <span className="text-xs">
-              {t(locale, "loadLive")}
-              {db.measured_at && ` · ${formatDateTime(db.measured_at, "Europe/Berlin", locale)}`}
-            </span>
-          </p>
-        </div>
-        {/* Сами раз в десять минут + «Обновить сейчас» (решение владельца 13.09). */}
-        <OnlineRefresh />
-      </div>
+      <StatsHeader
+        icon="gauge"
+        title={t(locale, "statsLoad")}
+        subtitle={
+          <>
+            {t(locale, "loadLive")}
+            {db.measured_at && <span className="tabular-nums"> · {formatDateTime(db.measured_at, "Europe/Berlin", locale)}</span>}
+          </>
+        }
+      />
 
       {/* Скорость: p95 перехода по страницам против нормы 1,5 с */}
       <section className="space-y-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold">{t(locale, "loadSpeed")}</h2>
-          <div className="flex gap-2">
-            {[1, 7].map((d) => (
-              <a
-                key={d}
-                href={`/platform/stats/load?days=${d}`}
-                className={`min-h-9 rounded-full px-3 py-1.5 text-sm ${days === d ? "bg-accent text-accent-foreground" : "border border-border"}`}
-              >
-                {d === 1 ? t(locale, "statsPeriod24h") : t(locale, "statsPeriod7")}
-              </a>
-            ))}
-          </div>
+          <Segmented
+            items={[1, 7].map((d) => ({
+              href: `/platform/stats/load?days=${d}`,
+              label: d === 1 ? t(locale, "statsPeriod24h") : t(locale, "statsPeriod7"),
+              active: days === d,
+            }))}
+          />
         </div>
         <p className="text-xs text-muted-foreground">{t(locale, "loadSpeedHint")}</p>
         {pages.length === 0 ? (
           <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">{t(locale, "loadNoSamples")}</p>
         ) : (
-          <div className={card}>
-            {pages.map((r) => {
-              const key = pathLabelKey(r.path);
-              // Мало замеров — p95 это просто худший из них: цифру показываем,
-              // но серой и без совета, иначе экран краснеет на ровном месте.
-              const few = r.samples < MIN_PERF_SAMPLES;
-              return (
-                <Meter
-                  key={`${r.path}:${r.device}`}
-                  label={key ? t(locale, key) : r.path}
-                  hint={t(locale, r.device === "phone" ? "statsDevicePhone" : "statsDeviceDesktop")}
-                  note={
-                    few
-                      ? t(locale, "loadSamplesFew")
-                          .replace("{n}", String(r.samples))
-                          .replace("{min}", String(MIN_PERF_SAMPLES))
-                      : `${r.path} · ${t(locale, "loadSamples").toLowerCase()}: ${r.samples}`
-                  }
-                  provisional={few}
-                  used={r.p95_nav}
-                  limit={NORMS.navMs}
-                  usedText={ms(r.p95_nav)}
-                  limitText={ms(NORMS.navMs)}
-                  advice={t(locale, "loadAdviceNav")}
-                />
-              );
-            })}
-          </div>
+          <>
+            {good.length > 0 && (
+              <div className={card}>
+                {good.map((r) => (
+                  <Meter
+                    key={`${r.path}:${r.device}`}
+                    label={pageLabel(r.path)}
+                    hint={device(r.device)}
+                    note={`${r.path} · ${t(locale, "loadSamples").toLowerCase()}: ${r.samples}`}
+                    used={r.p95_nav}
+                    limit={NORMS.navMs}
+                    usedText={ms(r.p95_nav)}
+                    limitText={ms(NORMS.navMs)}
+                  />
+                ))}
+                {/* Совет один на весь список, а не под каждой медленной страницей. */}
+                {slowLevel !== "ok" && (
+                  <p className={`py-2 text-xs ${slowLevel === "crit" ? "text-danger" : "text-warning"}`}>{t(locale, "loadAdviceNav")}</p>
+                )}
+              </div>
+            )}
+            {/* Мало замеров — p95 это просто худший из них: цифры не красим и
+                прячем одним свёрнутым списком, а не серой строкой под каждой. */}
+            {few.length > 0 && (
+              <details className="group rounded-2xl bg-card px-4 py-3 shadow-sm">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                  {tFormat(locale, "loadFewSummary", { n: few.length })}
+                  {chevron}
+                </summary>
+                <p className="mt-2 text-xs text-muted-foreground">{tFormat(locale, "loadFewHint", { min: MIN_PERF_SAMPLES })}</p>
+                <ul className="mt-1 divide-y divide-border text-sm">
+                  {few.map((r) => (
+                    <li key={`${r.path}:${r.device}`} className="flex items-baseline justify-between gap-3 py-2">
+                      <span className="min-w-0 truncate">
+                        {pageLabel(r.path)} <span className="text-xs text-muted-foreground">{device(r.device)}</span>
+                      </span>
+                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                        {t(locale, "loadSamples")}: {r.samples} · p95 {ms(r.p95_nav)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </>
         )}
       </section>
 
@@ -131,7 +148,7 @@ export default async function StatsLoadPage({
           />
           <Meter
             label={t(locale, "loadCacheMiss")}
-            hint={db.cache_hit != null ? `${t(locale, "loadCacheHit")} ${pct(db.cache_hit)}` : undefined}
+            note={db.cache_hit != null ? `${t(locale, "loadCacheHit")} ${pct(db.cache_hit)}` : undefined}
             used={cacheMiss}
             limit={NORMS.cacheMiss}
             usedText={cacheMiss != null ? pct(cacheMiss) : "—"}
@@ -140,8 +157,11 @@ export default async function StatsLoadPage({
           />
         </div>
         {(db.slow?.length ?? 0) > 0 && (
-          <details className="rounded-2xl bg-card p-4 shadow-sm">
-            <summary className="cursor-pointer text-sm font-medium">{t(locale, "loadSlowQueries")}</summary>
+          <details className="group rounded-2xl bg-card px-4 py-3 shadow-sm">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+              {t(locale, "loadSlowQueries")}
+              {chevron}
+            </summary>
             <ul className="mt-2 space-y-1 text-xs">
               {db.slow!.map((q, i) => (
                 <li key={i} className="flex justify-between gap-3">
@@ -153,8 +173,11 @@ export default async function StatsLoadPage({
           </details>
         )}
         {(db.tables?.length ?? 0) > 0 && (
-          <details className="rounded-2xl bg-card p-4 shadow-sm">
-            <summary className="cursor-pointer text-sm font-medium">{t(locale, "loadBigTables")}</summary>
+          <details className="group rounded-2xl bg-card px-4 py-3 shadow-sm">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+              {t(locale, "loadBigTables")}
+              {chevron}
+            </summary>
             <ul className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
               {db.tables!.map((tb) => (
                 <li key={tb.name} className="flex justify-between gap-2"><span className="truncate font-mono">{tb.name}</span><span className="tabular-nums text-muted-foreground">{formatBytes(tb.bytes, locale)}</span></li>
@@ -170,7 +193,7 @@ export default async function StatsLoadPage({
         <div className={card}>
           <Meter
             label={t(locale, "loadDbRoundtrip")}
-            hint={health.db && health.db.samples > 0 ? `p50 ${ms(health.db.p50_ms)} · ${health.db.samples} · ${t(locale, "loadFailures").toLowerCase()}: ${health.db.failures}` : t(locale, "loadNoSamples")}
+            note={health.db && health.db.samples > 0 ? `p50 ${ms(health.db.p50_ms)} · ${health.db.samples} · ${t(locale, "loadFailures").toLowerCase()}: ${health.db.failures}` : t(locale, "loadNoSamples")}
             used={health.db?.p95_ms ?? null}
             limit={NORMS.dbRoundtripMs}
             usedText={ms(health.db?.p95_ms)}
@@ -211,11 +234,14 @@ export default async function StatsLoadPage({
       </section>
 
       {/* Лимиты тарифов: что не меряем — цифра и ссылка */}
-      <section className="space-y-2">
-        <h2 className="text-base font-semibold">{t(locale, "loadLimits")}</h2>
-        <p className="text-xs text-muted-foreground">{tFormat(locale, "loadLimitsHint", { date: LIMITS_VERIFIED_ON })}</p>
+      <details className="group space-y-2">
+        <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+          <h2 className="text-base font-semibold">{t(locale, "loadLimits")}</h2>
+          {chevron}
+        </summary>
+        <p className="mb-2 text-xs text-muted-foreground">{tFormat(locale, "loadLimitsHint", { date: LIMITS_VERIFIED_ON })}</p>
         {PLANS.map((plan) => (
-          <div key={plan.key} className={card}>
+          <div key={plan.key} className={`${card} mb-2`}>
             <div className="flex items-baseline justify-between gap-2 py-2">
               <p className="font-semibold">{plan.name}</p>
               <a href={plan.dashboardUrl} target="_blank" rel="noreferrer" className="text-xs underline">{t(locale, "loadInDashboard")}</a>
@@ -244,7 +270,7 @@ export default async function StatsLoadPage({
             {plan.noteKey && <p className="py-2 text-xs text-muted-foreground">{t(locale, plan.noteKey)}</p>}
           </div>
         ))}
-      </section>
+      </details>
     </div>
   );
 }

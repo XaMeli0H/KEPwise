@@ -3,11 +3,13 @@ import { requirePlatformPage } from "@/lib/auth/platform-page";
 import { getAccounts, getAccountsDay, getOnline, getPeaks } from "@/lib/activity/query";
 import { formatOnlineMinutes, isCalendarDay, pathLabelKey, shiftDayIso, todayInStatsTz } from "@/lib/activity/aggregate";
 import { SAMPLES_RETENTION_DAYS } from "@/lib/activity/sweep";
-import { formatDate, formatDateTime, formatTime } from "@/lib/i18n/datetime";
-import { t } from "@/lib/i18n/messages";
+import { formatDate, formatShortDateTime, formatTime, formatWeekdayDay } from "@/lib/i18n/datetime";
+import { t, tFormat } from "@/lib/i18n/messages";
 import { StatsNav } from "@/components/platform/stats-nav";
-import { OnlineRefresh } from "@/components/platform/online-refresh";
-import { AppIcon } from "@/components/ui/app-icon";
+import { AutoSubmitForm } from "@/components/platform/auto-submit-form";
+import { Avatar, DayStepper, Segmented, StatTile, StatsHeader } from "@/components/platform/stats-ui";
+
+const TZ = "Europe/Berlin";
 
 // «Люди»: сейчас онлайн (пинг моложе 15 минут), пик онлайна по дням, аккаунты
 // с последним входом, последней активностью, временем в приложении за период
@@ -33,17 +35,51 @@ export default async function StatsPeoplePage({
     getOnline(), getPeaks(7), getAccounts(days), getAccountsDay(day),
   ]);
   const section = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
+  const href = (d: number, dayIso: string) => `/platform/stats?days=${d}&day=${dayIso}`;
+
+  // Плитки сверху. Пик — из той же функции, что и график ниже.
+  const onlineIds = new Set(online.map((r) => r.user_id));
+  const phones = online.filter((r) => r.device === "phone").length;
+  const peakToday = peaks.find((p) => p.day === today) ?? null;
+  const activeInPeriod = accounts.filter((a) => a.active_minutes > 0).length;
+  const dayMinutes = [...dayOnline.values()].reduce((s, d) => s + d.minutes, 0);
+
+  // График пика: семь дней подряд, дни без пингов — нулевой столбик, а не дыра.
+  const peakByDay = new Map(peaks.map((p) => [p.day, p]));
+  const chart = Array.from({ length: 7 }, (_, i) => {
+    const d = shiftDayIso(today, i - 6);
+    return { day: d, row: peakByDay.get(d) ?? null };
+  });
+  const peakMax = Math.max(1, ...chart.map((c) => c.row?.peak ?? 0));
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold"><AppIcon name="globe" className="inline size-5 -translate-y-px" /> {t(locale, "statsTitle")}</h1>
-          <p className="text-sm text-muted-foreground">{t(locale, "statsBerlinNote")}</p>
-        </div>
-        <OnlineRefresh />
-      </div>
+      <StatsHeader icon="globe" title={t(locale, "statsTitle")} subtitle={t(locale, "statsBerlinNote")} />
       <StatsNav />
+
+      <div className="grid grid-cols-2 gap-2">
+        <StatTile
+          label={t(locale, "statsOnline")}
+          value={online.length}
+          tone={online.length > 0 ? "success" : undefined}
+          sub={online.length > 0 ? `${t(locale, "statsDevicePhone")} ${phones} · ${t(locale, "statsDeviceDesktop")} ${online.length - phones}` : undefined}
+        />
+        <StatTile
+          label={t(locale, "statsKpiPeakToday")}
+          value={peakToday?.peak ?? "—"}
+          sub={peakToday ? formatTime(peakToday.at_slot, TZ, locale) : undefined}
+        />
+        <StatTile
+          label={t(locale, "statsKpiActive")}
+          value={activeInPeriod}
+          sub={t(locale, days === 7 ? "statsPeriod7" : "statsPeriod30")}
+        />
+        <StatTile
+          label={t(locale, "statsKpiDayTime")}
+          value={<span className="text-xl">{dayMinutes > 0 ? formatOnlineMinutes(dayMinutes) : "—"}</span>}
+          sub={formatDate(day, TZ, locale)}
+        />
+      </div>
 
       {/* Сейчас онлайн */}
       <section className="rounded-2xl bg-card p-4 shadow-sm">
@@ -51,20 +87,21 @@ export default async function StatsPeoplePage({
         {online.length === 0 ? (
           <p className="mt-2 text-sm text-muted-foreground">{t(locale, "statsNobodyOnline")}</p>
         ) : (
-          <ul className="mt-2 divide-y divide-border text-sm">
+          <ul className="mt-1 divide-y divide-border">
             {online.map((r) => {
               const sectionKey = pathLabelKey(r.path);
               return (
-                <li key={r.user_id} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
-                  <span className="min-w-0">
-                    <span className="mr-2 inline-block size-2 rounded-full bg-success" aria-hidden />
-                    <span className="font-medium">{r.full_name || "—"}</span>
-                    <span className="ml-2 text-xs text-muted-foreground">
+                <li key={r.user_id} className="flex items-center gap-3 py-2.5">
+                  <Avatar name={r.full_name || "?"} online />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{r.full_name || "—"}</span>
+                    <span className="block truncate text-xs text-muted-foreground">
                       {r.company_name}{r.organization_id !== r.company_id ? ` · ${r.organization_name}` : ""} · {t(locale, r.device === "phone" ? "statsDevicePhone" : "statsDeviceDesktop")}
                     </span>
                   </span>
-                  <span className="text-xs text-muted-foreground">
-                    {sectionKey ? t(locale, sectionKey) : r.path} · <span className="tabular-nums">{formatTime(r.last_seen_at, "Europe/Berlin", locale)}</span>
+                  <span className="max-w-[40%] shrink-0 text-right">
+                    <span className="block truncate text-xs font-medium">{sectionKey ? t(locale, sectionKey) : r.path}</span>
+                    <span className="block text-xs tabular-nums text-muted-foreground">{formatTime(r.last_seen_at, TZ, locale)}</span>
                   </span>
                 </li>
               );
@@ -73,90 +110,121 @@ export default async function StatsPeoplePage({
         )}
       </section>
 
-      {/* Пик онлайна */}
+      {/* Пик онлайна: столбики за 7 дней */}
       {peaks.length > 0 && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
           <p className={section}>{t(locale, "statsPeak")}</p>
-          <p className="mb-2 text-xs text-muted-foreground">{t(locale, "statsPeakHint")}</p>
-          <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-            {peaks.map((p) => (
-              <li key={p.day} className="flex items-baseline justify-between gap-2">
-                <span className="text-muted-foreground">{formatDate(p.day, "Europe/Berlin", locale)}</span>
-                <span className="tabular-nums"><span className="font-semibold">{p.peak}</span> <span className="text-xs text-muted-foreground">{formatTime(p.at_slot, "Europe/Berlin", locale)}</span></span>
-              </li>
-            ))}
+          <p className="text-xs text-muted-foreground">{t(locale, "statsPeakHint")}</p>
+          <ul className="mt-3 flex items-end gap-1.5">
+            {chart.map(({ day: d, row }) => {
+              const isToday = d === today;
+              const h = row ? Math.max(6, Math.round((row.peak / peakMax) * 88)) : 3;
+              const at = row ? formatTime(row.at_slot, TZ, locale) : "";
+              return (
+                <li key={d} className="flex min-w-0 flex-1 flex-col items-center" title={row ? `${formatDate(d, TZ, locale)} · ${row.peak} · ${at}` : formatDate(d, TZ, locale)}>
+                  <span className={`text-xs font-semibold tabular-nums ${row ? "" : "text-muted-foreground"}`}>{row?.peak ?? 0}</span>
+                  <span
+                    className={`mt-1 w-full max-w-9 rounded-md ${row ? (isToday ? "bg-accent" : "bg-accent/45") : "bg-muted"}`}
+                    style={{ height: `${h}px` }}
+                    aria-hidden
+                  />
+                  <span className={`mt-1.5 truncate text-[11px] ${isToday ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
+                    {formatWeekdayDay(d, locale)}
+                  </span>
+                  <span className="h-3.5 text-[10px] tabular-nums text-muted-foreground">{at}</span>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
 
       {/* Аккаунты */}
       <section className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className={section}>{t(locale, "statsAccounts")}</p>
-          {[7, 30].map((d) => (
-            <Link prefetch="auto" replace key={d} href={`/platform/stats?days=${d}&day=${day}`} className={`min-h-8 rounded-full px-3 py-1 text-xs ${days === d ? "bg-accent text-accent-foreground" : "border border-border"}`}>
-              {t(locale, d === 7 ? "statsPeriod7" : "statsPeriod30")}
-            </Link>
-          ))}
-          <span className="text-xs text-muted-foreground">{t(locale, "statsTimeSpentHint")}</span>
+        <div className="flex items-baseline justify-between gap-2 px-1">
+          <p className={section}>{t(locale, "statsAccounts")} · {accounts.length}</p>
+          <p className="text-xs text-muted-foreground">{t(locale, "statsOnlineDay")}</p>
         </div>
-        <form method="get" className="flex flex-wrap items-end gap-2 rounded-2xl bg-card p-3 shadow-sm">
+        <AutoSubmitForm className="space-y-2 rounded-2xl bg-card p-3 shadow-sm">
           <input type="hidden" name="days" value={days} />
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            {t(locale, "statsDay")}
-            <input
-              type="date" name="day" defaultValue={day} min={minDay} max={today}
-              className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm text-foreground"
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Segmented
+              items={[7, 30].map((d) => ({
+                href: href(d, day),
+                label: t(locale, d === 7 ? "statsPeriod7" : "statsPeriod30"),
+                active: days === d,
+              }))}
             />
-          </label>
-          <button type="submit" className="min-h-11 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground">
-            {t(locale, "statsShow")}
-          </button>
-          <span className="text-xs text-muted-foreground">{t(locale, "statsOnlineDayHint")}</span>
-        </form>
+            <DayStepper
+              day={day}
+              prev={shiftDayIso(day, -1)}
+              next={shiftDayIso(day, 1)}
+              min={minDay}
+              max={today}
+              hrefFor={(d) => href(days, d)}
+              prevLabel={t(locale, "statsPrevDay")}
+              nextLabel={t(locale, "statsNextDay")}
+              dayLabel={t(locale, "statsDay")}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t(locale, "statsOnlineDayHint")}
+          </p>
+          <noscript>
+            <button type="submit" className="min-h-9 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground">
+              {t(locale, "statsShow")}
+            </button>
+          </noscript>
+        </AutoSubmitForm>
         {accounts.length === 0 ? (
           <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">{t(locale, "statsNoEvents")}</p>
         ) : (
-          <div className="overflow-x-auto rounded-2xl bg-card shadow-sm">
-            <table className="w-full min-w-[920px] text-sm">
-              <thead className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-                <tr>
-                  <th className="p-3">{t(locale, "statsAccounts")}</th>
-                  <th className="p-3">{t(locale, "statsCompanies")}</th>
-                  <th className="p-3">{t(locale, "statsLastLogin")}</th>
-                  <th className="p-3">{t(locale, "statsLastActive")}</th>
-                  <th className="p-3 text-right">{t(locale, "statsTimeSpent")}</th>
-                  <th className="p-3 text-right">{t(locale, "statsDaysActive")}</th>
-                  <th className="p-3 text-right">{t(locale, "statsOnlineDay")}</th>
-                  <th className="p-3 text-right">{t(locale, "statsOnlineRange")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {accounts.map((r) => {
-                  const onDay = dayOnline.get(r.user_id) ?? null;
-                  return (
-                    <tr key={r.user_id} className="border-t border-border">
-                      <td className="p-3">
-                        <Link prefetch={false} href={`/platform/stats/people?company=${r.company_id}&user=${r.user_id}&day=${day}`} className="font-medium underline-offset-2 hover:underline">
-                          {r.full_name || r.email}
+          <ul className="divide-y divide-border rounded-2xl bg-card px-4 shadow-sm">
+            {accounts.map((r) => {
+              const onDay = dayOnline.get(r.user_id) ?? null;
+              const name = r.full_name || r.email;
+              const facts = [
+                r.last_seen_at && tFormat(locale, "statsAccSeen", { at: formatShortDateTime(r.last_seen_at, TZ, locale) }),
+                r.active_minutes > 0 && tFormat(locale, "statsAccPeriod", { time: formatOnlineMinutes(r.active_minutes), days }),
+                r.days_active > 0 && tFormat(locale, "statsAccDays", { n: r.days_active }),
+                r.last_sign_in_at
+                  ? tFormat(locale, "statsAccLogin", { at: formatShortDateTime(r.last_sign_in_at, TZ, locale) })
+                  : `${t(locale, "statsLastLogin")}: ${t(locale, "statsNever")}`,
+              ].filter(Boolean);
+              return (
+                <li key={r.user_id} className="flex gap-3 py-3">
+                  <Avatar name={name} online={onlineIds.has(r.user_id)} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <Link
+                          prefetch={false}
+                          href={`/platform/stats/people?company=${r.company_id}&user=${r.user_id}&day=${day}`}
+                          className="block truncate text-sm font-medium underline-offset-2 hover:underline"
+                        >
+                          {name}
                         </Link>
-                        {r.full_name && <span className="ml-2 text-xs text-muted-foreground">{r.email}</span>}
-                      </td>
-                      <td className="p-3">{r.company_name}</td>
-                      <td className="p-3 tabular-nums">{r.last_sign_in_at ? formatDateTime(r.last_sign_in_at, "Europe/Berlin", locale) : t(locale, "statsNever")}</td>
-                      <td className="p-3 tabular-nums">{r.last_seen_at ? formatDateTime(r.last_seen_at, "Europe/Berlin", locale) : "—"}</td>
-                      <td className="p-3 text-right tabular-nums">{r.active_minutes ? formatOnlineMinutes(r.active_minutes) : "—"}</td>
-                      <td className="p-3 text-right tabular-nums">{r.days_active || "—"}</td>
-                      <td className="p-3 text-right tabular-nums">{onDay ? formatOnlineMinutes(onDay.minutes) : "—"}</td>
-                      <td className="p-3 text-right tabular-nums">
-                        {onDay ? `${formatTime(onDay.first, "Europe/Berlin", locale)}–${formatTime(onDay.last, "Europe/Berlin", locale)}` : "—"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {r.company_name}{r.full_name ? ` · ${r.email}` : ""}
+                        </span>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <span className={`block text-base font-semibold leading-tight tabular-nums ${onDay ? "" : "text-muted-foreground"}`}>
+                          {onDay ? formatOnlineMinutes(onDay.minutes) : "—"}
+                        </span>
+                        {onDay && (
+                          <span className="block text-xs tabular-nums text-muted-foreground">
+                            {formatTime(onDay.first, TZ, locale)}–{formatTime(onDay.last, TZ, locale)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">{facts.join(" · ")}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
     </div>
