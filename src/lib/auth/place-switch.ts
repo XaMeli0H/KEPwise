@@ -12,6 +12,8 @@ export type PlaceSwitchInput = {
   cabinetOnly: boolean;
   /** Платформенный в чужой фирме без членства. */
   observerMode: boolean;
+  /** У наблюдателя живая сессия поддержки — локации этой фирмы ему доступны. */
+  supportMode?: boolean;
   /** Название компании в шапке; нет — и нажимать не на что. */
   companyName: string | null;
   activeOrgId: string | null;
@@ -26,15 +28,17 @@ export type PlaceSwitchOptions = { companies: boolean; depots: boolean };
  * из чего (больше одного): у большинства людей одна фирма и одна локация, и
  * лишняя кнопка в шапке им только мешает.
  *
- * Наблюдатель платформы локации здесь не меняет: в чужую фирму он входит из
- * кабинета, с причиной и журналом, а не по cookie из шапки. Фирмы — как было
- * до 27.09 (свои членства).
+ * Наблюдатель платформы без сессии поддержки локации здесь не меняет: в чужую
+ * фирму он входит из кабинета, с причиной и журналом, а не по cookie из шапки.
+ * С живой сессией поддержки — меняет, но только локации ЭТОЙ фирмы (сессия
+ * переносится на целевую, `switchDepot`). Фирмы — как было до 27.09 (свои
+ * членства): другую фирму клиента провайдер открывает только из кабинета.
  */
 export function placeSwitchOptions(i: PlaceSwitchInput): PlaceSwitchOptions {
   if (i.cabinetOnly || !i.companyName) return { companies: false, depots: false };
   return {
     companies: i.companies.length > 1,
-    depots: !i.observerMode && Boolean(i.activeOrgId) && i.depots.length > 1,
+    depots: (!i.observerMode || Boolean(i.supportMode)) && Boolean(i.activeOrgId) && i.depots.length > 1,
   };
 }
 

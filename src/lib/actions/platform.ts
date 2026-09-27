@@ -14,6 +14,7 @@ import { probeEmailRegistered } from "@/lib/auth/admin-users";
 import { siteUrl } from "@/lib/site";
 import { cabinetHref, requestHost } from "@/lib/auth/admin-host";
 import { requirePlatform, requirePlatformRole } from "@/lib/auth/platform-guard";
+import { ensureSupportSession } from "@/lib/platform/support-session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { sendEmail } from "@/lib/email/send";
 import {
@@ -70,46 +71,8 @@ async function supportEnabledFor(
 // спрашиваем её у оператора. Пустую строку БД не примет (check в миграции 060).
 const DEFAULT_ACCESS_REASON = "Доступ открыт клиентом";
 
-/**
- * Открыть режим поддержки, если активного нет. Идемпотентно: повторный вызов
- * при живой сессии ничего не делает, поэтому годится и для входа, и для
- * автопродления из оболочки.
- */
-async function ensureSupportSession(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  adminUserId: string,
-  orgId: string,
-  reason: string,
-): Promise<void> {
-  const { data: live } = await supabase
-    .from("platform_support_sessions")
-    .select("id")
-    .eq("admin_user_id", adminUserId)
-    .eq("organization_id", orgId)
-    .is("ended_at", null)
-    .gt("expires_at", new Date().toISOString())
-    .limit(1)
-    .maybeSingle();
-  if (live) return;
-
-  const { error } = await supabase.from("platform_support_sessions").insert({
-    admin_user_id: adminUserId,
-    organization_id: orgId,
-    reason,
-  });
-  // Молчать нельзя: без сессии запись в чужой орге тихо отвергается RLS, и это
-  // выглядит как «кнопка не срабатывает».
-  if (error) {
-    console.error("[platform/ensureSupportSession] insert failed:", orgId, error.message);
-    return;
-  }
-  await supabase.from("platform_access_log").insert({
-    admin_user_id: adminUserId,
-    organization_id: orgId,
-    action: "support_start",
-    reason,
-  });
-}
+// `ensureSupportSession` — в `@/lib/platform/support-session` (общий со сменой
+// локации из шапки в `actions/depots.ts`).
 
 export async function setActiveOrg(
   orgId: string,
@@ -279,24 +242,34 @@ export async function startSupportSession(
 export async function endSupportSession(orgId: string): Promise<{ ok: boolean; error?: string }> {
   const session = await requirePlatformRole();
   const supabase = await createClient();
+  // Сессии могли открыться и на соседних локациях — сменой локации из шапки
+  // (`carrySupportSession`). «Завершить» закрывает режим во ВСЕЙ компании:
+  // иначе запись в соседней локации оставалась бы открытой до конца часа.
+  const { data: org } = await supabase.from("organizations").select("id, parent_id").eq("id", orgId).maybeSingle();
+  // id уходит в строку фильтра `or` — только прочитанный из базы, не из аргумента.
+  const companyId = org ? ((org.parent_id as string | null) ?? (org.id as string)) : null;
+  const { data: siblings } = companyId
+    ? await supabase.from("organizations").select("id").or(`id.eq.${companyId},parent_id.eq.${companyId}`)
+    : { data: [] };
+  const orgIds = [...new Set([orgId, ...((siblings ?? []) as { id: string }[]).map((r) => r.id)])];
   const { data: ended, error } = await supabase
     .from("platform_support_sessions")
     .update({ ended_at: new Date().toISOString() })
     .eq("admin_user_id", session.userId)
-    .eq("organization_id", orgId)
+    .in("organization_id", orgIds)
     .is("ended_at", null)
-    .select("id");
+    .select("id, organization_id");
   if (error) return { ok: false, error: error.message };
   // Нечего завершать (двойной клик / TTL истёк) — не пишем ложный support_end в журнал.
   if (!ended?.length) {
     revalidatePath("/", "layout");
     return { ok: true };
   }
-  await supabase.from("platform_access_log").insert({
-    admin_user_id: session.userId,
-    organization_id: orgId,
-    action: "support_end",
-  });
+  // По строке журнала на каждую локацию: клиент видит журнал своей локации.
+  const endedOrgs = [...new Set((ended as { organization_id: string }[]).map((r) => r.organization_id))];
+  await supabase.from("platform_access_log").insert(
+    endedOrgs.map((id) => ({ admin_user_id: session.userId, organization_id: id, action: "support_end" })),
+  );
   revalidatePath("/", "layout");
   return { ok: true };
 }

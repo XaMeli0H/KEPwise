@@ -44,10 +44,22 @@ function readCachedSuggestions(userKey: string, locale: string): string[] | null
   }
 }
 
-export function AssistantWidget({ userKey = "" }: { userKey?: string }) {
+/**
+ * Панель ассистента. Своей кнопки у неё больше нет (чат фирмы, 202): синей
+ * кнопкой владеет `ChatLauncher` — он рисуется и у фирмы без ключа ИИ, где
+ * ассистента нет, а чат есть. Открывает панель лепесток «Ассистент».
+ */
+export function AssistantWidget({
+  userKey = "",
+  open,
+  onClose,
+}: {
+  userKey?: string;
+  open: boolean;
+  onClose: () => void;
+}) {
   const { t, locale } = useI18n();
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
   // Ленивая загрузка из sessionStorage: содержимое рендерится только в открытой
   // панели (после гидрации), расхождения SSR/клиент не возникает.
   const [entries, setEntries] = useState<Entry[]>(() => {
@@ -97,11 +109,7 @@ export function AssistantWidget({ userKey = "" }: { userKey?: string }) {
   }, [open, aiSuggestions, userKey, locale]);
   // Переход по вкладкам/ссылкам — панель закрывается, чтобы не загораживать
   // контент. Разговор в sessionStorage, ничего не теряется.
-  const [prevPathname, setPrevPathname] = useState(pathname);
-  if (prevPathname !== pathname) {
-    setPrevPathname(pathname);
-    setOpen(false);
-  }
+  // (Панель закрывает ChatLauncher — он владеет состоянием «открыто».)
   useEffect(() => {
     try {
       sessionStorage.setItem(STORE_KEY, JSON.stringify(entries));
@@ -249,25 +257,6 @@ export function AssistantWidget({ userKey = "" }: { userKey?: string }) {
 
   return (
     <>
-      {/* Кнопка ассистента («вариант 3»): строгий синий FAB с «искрой» ИИ */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg">
-        <button
-          type="button"
-          aria-label={t("assistTitle")}
-          onClick={() => setOpen((v) => !v)}
-          className="pointer-events-auto absolute bottom-24 right-4 flex size-12 items-center justify-center rounded-full bg-accent text-accent-foreground shadow-[0_4px_14px_rgba(37,99,235,0.5)] transition-transform active:scale-90"
-        >
-          {open ? (
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-5">
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          ) : (
-            <AppIcon name="sparkles" className="size-5.5" />
-          )}
-        </button>
-      </div>
-
       {open && (
         // pointer-events-none на обёртке: прозрачная зона (в т.ч. под шаром)
         // не должна перехватывать клики — иначе ассистент не закрыть.
@@ -326,7 +315,7 @@ export function AssistantWidget({ userKey = "" }: { userKey?: string }) {
                     <p className="whitespace-pre-wrap">{e.text}</p>
                     <Link
                       href={e.href}
-                      onClick={() => setOpen(false)}
+                      onClick={onClose}
                       className="mt-2 inline-block rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground"
                     >
                       {e.label} →

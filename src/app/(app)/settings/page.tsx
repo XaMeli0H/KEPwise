@@ -15,6 +15,9 @@ import { TimezoneForm } from "@/components/settings/timezone-form";
 import { VacationWeekForm } from "@/components/settings/vacation-week-form";
 import { OrgNameForm } from "@/components/settings/org-name-form";
 import { SupportSection } from "@/components/settings/support-section";
+import { PushSettingsSection } from "@/components/settings/push-settings-section";
+import { pushPublicKey } from "@/lib/push/vapid-server";
+import { PUSH_DEVICE_COOKIE } from "@/lib/push/cookie";
 import { AvvAcceptForm } from "@/components/settings/avv-accept-form";
 import { CredentialField } from "@/components/settings/credential-field";
 import { ChangePasswordForm } from "@/components/settings/change-password-form";
@@ -28,11 +31,13 @@ import type { Theme, UiStyle } from "@/lib/actions/theme";
 // доступ к его данным: вход в организацию, сессия поддержки, запрос доступа.
 // Административные действия провайдера (лимиты, подписка, промокоды, ключи,
 // настройки орг) к данным клиента не относятся и сюда НЕ попадают.
-const DATA_ACCESS_ACTIONS = ["enter_org", "support_start", "support_end", "request_access"];
+const DATA_ACCESS_ACTIONS = ["enter_org", "support_start", "support_end", "request_access", "chat_read"];
 const ACCESS_ACTION_KEY: Record<string, string> = {
   enter_org: "accessEnterOrg",
   support_start: "accessSupportStart",
   support_end: "accessSupportEnd",
+  // Чат фирмы (202): каждый заход поддержки KEPwise в чат фирмы.
+  chat_read: "accessChatRead",
   request_access: "accessRequestAccess",
 };
 
@@ -123,8 +128,35 @@ export default async function SettingsPage() {
     }
   }
 
-  // 2FA: есть ли у пользователя подтверждённый аутентификатор
-  const { data: factors } = await supabase.auth.mfa.listFactors();
+  // 2FA: есть ли у пользователя подтверждённый аутентификатор. Той же волной —
+  // свои устройства с push (203; RLS: только свои строки).
+  // «Уведомления чата» по каждой фирме человека — выключатель только здесь
+  // (решение владельца 28.09); `company_chat_reads` отдаёт по RLS лишь свои строки.
+  const pushKey = pushPublicKey();
+  const [{ data: factors }, pushDevicesRes, chatMutesRes] = await Promise.all([
+    supabase.auth.mfa.listFactors(),
+    pushKey
+      ? supabase
+          .from("push_subscriptions")
+          .select("id, user_agent, created_at")
+          .order("created_at", { ascending: false })
+          .limit(20)
+      : Promise.resolve({ data: null }),
+    pushKey && session.companies.length
+      ? supabase
+          .from("company_chat_reads")
+          .select("organization_id, muted")
+          .eq("user_id", session.userId)
+          .in("organization_id", session.companies.map((c) => c.id))
+          .limit(session.companies.length)
+      : Promise.resolve({ data: null }),
+  ]);
+  const pushDevices = (pushDevicesRes.data ?? []) as { id: string; user_agent: string; created_at: string }[];
+  const mutedCompanies = new Set(
+    ((chatMutesRes.data ?? []) as { organization_id: string; muted: boolean }[])
+      .filter((r) => r.muted)
+      .map((r) => r.organization_id),
+  );
   const verifiedTotp = (factors?.totp ?? []).find((f) => f.status === "verified");
   const { data: accessLog } = isAdmin(session)
     ? await supabase
@@ -152,6 +184,17 @@ export default async function SettingsPage() {
           <TwoFactorEnroll hintKey="twoFaEnrollHintUser" />
         )}
       </section>
+      {pushKey && (
+        <section id="push" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium"><AppIcon name="chat" className="inline size-4 -translate-y-px" /> {t(locale, "pushSettingsTitle")}</p>
+          <PushSettingsSection
+            pushKey={pushKey}
+            devices={pushDevices}
+            thisDeviceId={store.get(PUSH_DEVICE_COOKIE)?.value ?? null}
+            companies={session.companies.map((c) => ({ id: c.id, name: c.name, muted: mutedCompanies.has(c.id) }))}
+          />
+        </section>
+      )}
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-2 text-sm font-medium">{t(locale, "language")}</p>
         <LanguageSwitcher />

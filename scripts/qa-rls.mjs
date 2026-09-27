@@ -63,6 +63,15 @@ const ownCompany = psql(`select coalesce(parent_id, id) from public.organization
 
 const problems = [];
 
+/** Таблицы, чей organization_id — всегда головная организация (компания). */
+const COMPANY_HEAD_TABLES = new Set([
+  "company_chat_messages",
+  "company_chat_attachments",
+  "company_chat_message_events",
+  "company_chat_reads",
+  "company_chat_reactions",
+]);
+
 // 1. Ни одной чужой строки.
 for (const table of checked) {
   const asUser = `begin;
@@ -78,7 +87,9 @@ for (const table of checked) {
     continue;
   }
   const column = tenantColumns.get(table);
-  const ownId = column === "company_id" ? ownCompany : ownOrg;
+  // Чат фирмы (202) лежит на ГОЛОВНОЙ организации: сотрудник локации видит его
+  // по членству в компании, и «свои» строки для него — строки компании.
+  const ownId = column === "company_id" || COMPANY_HEAD_TABLES.has(table) ? ownCompany : ownOrg;
   const own = Number(psql(`select count(*) from public.${table} where ${column} = '${ownId}'`));
   if (visible > own) {
     problems.push(`${table}: сотруднику видно ${visible} строк, своих у него ${own} — утечка между организациями`);
@@ -140,6 +151,174 @@ for (const [t, n] of noFactor) {
   if (verified.get(t) !== n) problems.push(`2FA: ${t} — на aal2 видно ${verified.get(t)}, без фактора ${n}; должно совпасть`);
 }
 console.log(`2FA в базе: без фактора видно ${seen} строк; aal1 с фактором — ${[...pending.values()].reduce((a, b) => a + b, 0)}; aal2 — ${[...verified.values()].reduce((a, b) => a + b, 0)}`);
+
+// 4. Приватный канал чата (202): свой топик `chat:<компания>` сотрудник слушает,
+// чужой — нет; отметиться «в сети» (presence) — только в своём, а писать
+// broadcast клиенту нельзя нигде. Проверяем политику realtime.messages тем же
+// способом, что и сервис Realtime: realtime.topic() из настройки, запрос под ролью.
+const foreignCompany = psql(`select id from public.organizations where parent_id is null and id <> '${ownCompany}' limit 1`);
+if (foreignCompany && psql("select to_regclass('realtime.messages') is not null") === "t") {
+  // Отказ политики здесь ожидаем — его текст в stderr не печатаем.
+  const quiet = (sql) =>
+    execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", "postgres", "-t", "-A", "-v", "ON_ERROR_STOP=1", "-c", sql], {
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+  const channel = (topicCompany, sql) =>
+    quiet(`begin;
+      set local role authenticated;
+      set local request.jwt.claims to '{"sub":"${userId}","role":"authenticated"}';
+      select set_config('realtime.topic', 'chat:${topicCompany}', true);
+      ${sql};
+      rollback;`).split("\n").filter(Boolean).pop();
+  const seed = (c) => `insert into realtime.messages (topic, extension, event, payload, private) values ('chat:${c}', 'broadcast', 'msg', '{}', true)`;
+  // Строки канала кладёт суперпользователь в той же транзакции — у сотрудника права insert нет.
+  const listen = (c) =>
+    Number(psql(`begin; ${seed(c)};
+      set local role authenticated;
+      set local request.jwt.claims to '{"sub":"${userId}","role":"authenticated"}';
+      select set_config('realtime.topic', 'chat:${c}', true);
+      select count(*) from realtime.messages where topic = realtime.topic();
+      rollback;`).split("\n").filter((l) => /^\d+$/.test(l)).pop());
+  // В своём канале уже бывают настоящие события — важно «хотя бы одно», в чужом — ноль.
+  if (!(listen(ownCompany) >= 1)) problems.push("чат: сотрудник не слушает канал своей компании");
+  if (listen(foreignCompany) !== 0) problems.push("чат: сотрудник слушает канал ЧУЖОЙ компании");
+  const tryInsert = (c, ext) => {
+    try {
+      channel(c, `insert into realtime.messages (topic, extension, event, payload, private) values ('chat:${c}', '${ext}', 'x', '{}', true)`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!tryInsert(ownCompany, "presence")) problems.push("чат: сотрудник не может отметиться «в сети» в своей компании");
+  if (tryInsert(foreignCompany, "presence")) problems.push("чат: сотрудник отмечается «в сети» в ЧУЖОЙ компании");
+  if (tryInsert(ownCompany, "broadcast")) problems.push("чат: клиент может писать broadcast в канал — писать должна только база");
+}
+
+// 5. Поддержка KEPwise в чате (решение владельца 28.09): хост читает чат чужой
+// фирмы ТОЛЬКО с активной сессией поддержки и не отмечается «в сети».
+const [host] = rows(`select p.user_id from public.platform_admins p limit 1`);
+const hostForeign = host
+  ? psql(`select o.id from public.organizations o where o.parent_id is null and not exists (
+      select 1 from public.organization_members m join public.organizations x on x.id = m.organization_id
+       where m.user_id = '${host[0]}' and m.is_active and coalesce(x.parent_id, x.id) = o.id) limit 1`)
+  : "";
+if (host && hostForeign) {
+  const hostSees = (withSession) =>
+    Number(
+      psql(`begin;
+        -- Настоящие сессии хоста (зашёл в фирму руками) в этой транзакции гасим — проверка о правиле, не о состоянии стенда.
+        update public.platform_support_sessions set ended_at = now() where admin_user_id = '${host[0]}' and ended_at is null;
+        insert into public.company_chat_messages (organization_id, client_id, body) values ('${hostForeign}', gen_random_uuid(), 'qa');
+        ${withSession ? `insert into public.platform_support_sessions (admin_user_id, organization_id, reason) values ('${host[0]}', '${hostForeign}', 'qa-rls');` : ""}
+        set local role authenticated;
+        set local request.jwt.claims to '{"sub":"${host[0]}","role":"authenticated"}';
+        select count(*) from public.company_chat_messages where organization_id = '${hostForeign}';
+        rollback;`).split("\n").filter((l) => /^\d+$/.test(l)).pop(),
+    );
+  if (hostSees(false) !== 0) problems.push("чат: хост без сессии поддержки читает чат чужой фирмы");
+  if (!(hostSees(true) >= 1)) problems.push("чат: хост в сессии поддержки не видит чат фирмы");
+  let hostTracks = false;
+  try {
+    execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", "postgres", "-t", "-A", "-v", "ON_ERROR_STOP=1", "-c", `begin;
+      insert into public.platform_support_sessions (admin_user_id, organization_id, reason) values ('${host[0]}', '${hostForeign}', 'qa-rls');
+      set local role authenticated;
+      set local request.jwt.claims to '{"sub":"${host[0]}","role":"authenticated"}';
+      select set_config('realtime.topic', 'chat:${hostForeign}', true);
+      insert into realtime.messages (topic, extension, event, payload, private) values ('chat:${hostForeign}', 'presence', 'x', '{}', true);
+      rollback;`], { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+    hostTracks = true;
+  } catch {
+    /* отказ политики — так и должно быть */
+  }
+  if (hostTracks) problems.push("чат: хост в сессии поддержки отмечается «в сети» — в «В сети» его быть не должно");
+}
+
+// 6. Push-подписки (203) — без organization_id (исключение в qa/decisions.md), поэтому
+// проверка 1 их не видит. Сотрудник видит и удаляет только СВОИ устройства, записать
+// напрямую не может (только push_subscribe), anon не видит ничего, до ввода кода 2FA —
+// ноль строк даже своих.
+{
+  const [other] = rows(`select m.user_id from public.organization_members m
+    where m.is_active and m.user_id <> '${userId}' limit 1`);
+  const pushProbe = (claims, body) =>
+    psql(`begin;
+      insert into public.push_subscriptions (user_id, endpoint, p256dh, auth) values
+        ('${userId}', 'https://push.qa/own-' || gen_random_uuid(), 'k', 'a')
+        ${other ? `, ('${other[0]}', 'https://push.qa/other-' || gen_random_uuid(), 'k', 'a')` : ""};
+      ${claims}
+      ${body};
+      rollback;`)
+      .split("\n")
+      .filter((l) => /^-?\d+$/.test(l))
+      .pop();
+  const asMe = `set local role authenticated;
+      set local request.jwt.claims to '{"sub":"${userId}","role":"authenticated"}';`;
+  const seenAll = Number(pushProbe(asMe, "select count(*) from public.push_subscriptions where endpoint like 'https://push.qa/%'"));
+  if (seenAll !== 1) problems.push(`push_subscriptions: сотрудник видит ${seenAll} подписок стенда, ждали 1 (только свою)`);
+  if (other) {
+    const removed = Number(
+      pushProbe(asMe, `with d as (delete from public.push_subscriptions where endpoint like 'https://push.qa/other-%' returning 1) select count(*) from d`),
+    );
+    if (removed !== 0) problems.push("push_subscriptions: сотрудник удалил чужую подписку");
+  }
+  let inserted = false;
+  try {
+    execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", "postgres", "-t", "-A", "-v", "ON_ERROR_STOP=1", "-c", `begin;
+      ${asMe}
+      insert into public.push_subscriptions (user_id, endpoint, p256dh, auth) values ('${userId}', 'https://push.qa/direct', 'k', 'a');
+      rollback;`], { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+    inserted = true;
+  } catch {
+    /* нет права insert — так и должно быть */
+  }
+  if (inserted) problems.push("push_subscriptions: сотрудник пишет подписку напрямую, в обход push_subscribe");
+  let anonSees = 0;
+  try {
+    anonSees = Number(pushProbe("set local role anon;", "select count(*) from public.push_subscriptions"));
+  } catch {
+    anonSees = 0; // нет права select — строже нуля
+  }
+  if (anonSees > 0) problems.push(`push_subscriptions: анонимному видно ${anonSees} строк`);
+  const pendingSees = Number(
+    pushProbe(
+      `delete from auth.mfa_factors where user_id = '${userId}';
+       insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret)
+         values (gen_random_uuid(), '${userId}', 'qa-rls', 'totp', 'verified', now(), now(), 'QA');
+       set local role authenticated;
+       set local request.jwt.claims to '{"sub":"${userId}","role":"authenticated","aal":"aal1"}';`,
+      "select count(*) from public.push_subscriptions",
+    ),
+  );
+  if (pendingSees !== 0) problems.push(`push_subscriptions: на aal1 при включённом факторе видно ${pendingSees} строк (ждали 0)`);
+  // push_subscribe пускает только адреса push-сервисов браузеров (SSRF).
+  let foreignAccepted = false;
+  try {
+    execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", "postgres", "-t", "-A", "-v", "ON_ERROR_STOP=1", "-c", `begin;
+      ${asMe}
+      select public.push_subscribe('https://169.254.169.254/latest', 'k', 'a', 'qa');
+      rollback;`], { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+    foreignAccepted = true;
+  } catch {
+    /* push_endpoint_invalid — так и должно быть */
+  }
+  if (foreignAccepted) problems.push("push_subscriptions: push_subscribe принял адрес не push-сервиса (SSRF)");
+  // Доступ закрыт и других членств нет — подписки уходят сразу (триггер 203).
+  const [lone] = rows(`select m.user_id from public.organization_members m where m.is_active
+    group by m.user_id having count(*) = 1 limit 1`);
+  if (lone) {
+    const left = Number(
+      psql(`begin;
+        insert into public.push_subscriptions (user_id, endpoint, p256dh, auth) values ('${lone[0]}', 'https://push.qa/lone', 'k', 'a');
+        update public.organization_members set is_active = false where user_id = '${lone[0]}';
+        select count(*) from public.push_subscriptions where user_id = '${lone[0]}';
+        rollback;`).split("\n").filter((l) => /^\d+$/.test(l)).pop(),
+    );
+    if (left !== 0) problems.push(`push_subscriptions: после закрытия доступа у человека осталось ${left} подписок (ждали 0)`);
+  }
+  console.log(`Push-подписки: своих видно ${seenAll}, чужие не видны и не удаляются, запись напрямую закрыта, чужие адреса не принимаются, закрытый доступ снимает подписки`);
+}
 
 const byCompany = checked.filter((t) => tenantColumns.get(t) === "company_id").length;
 console.log(`Проверено таблиц с привязкой к арендатору: ${checked.length} (из них только к компании: ${byCompany})`);

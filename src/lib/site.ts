@@ -13,6 +13,7 @@ export const APP_SECTIONS = [
   "/api/",
   "/auth/",
   "/cards",
+  "/chat",
   "/complaints",
   "/compliance-management",
   "/daily",

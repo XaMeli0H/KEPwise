@@ -27,6 +27,11 @@ describe("placeSwitchOptions — когда название в шапке на�
     expect(placeSwitchOptions({ ...base, observerMode: true, depots: [{}, {}] })).toEqual({ companies: false, depots: false });
     expect(placeSwitchOptions({ ...base, observerMode: true, companies: [{}, {}], depots: [{}, {}] })).toEqual({ companies: true, depots: false });
   });
+  it("провайдер с живой сессией поддержки — локации этой фирмы меняет из шапки", () => {
+    expect(placeSwitchOptions({ ...base, observerMode: true, supportMode: true, depots: [{}, {}] })).toEqual({ companies: false, depots: true });
+    // Одна локация — выбирать не из чего, и с сессией тоже.
+    expect(placeSwitchOptions({ ...base, observerMode: true, supportMode: true })).toEqual({ companies: false, depots: false });
+  });
   it("кабинет без компании или шапка без названия — кнопки нет вовсе", () => {
     const many = { companies: [{}, {}], depots: [{}, {}] };
     expect(placeSwitchOptions({ ...base, ...many, cabinetOnly: true })).toEqual({ companies: false, depots: false });

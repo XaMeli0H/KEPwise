@@ -1,0 +1,170 @@
+// Сторожа чата фирмы (202). Держат решения, которые не видны ни типам, ни
+// сборке: права только на чтение, журнал без содержимого, роль — из членства
+// при чтении, поддержка KEPwise — только в сессии и без «в сети», оболочка —
+// без новых ожиданий, биллинг-гейт — только на запись и правку.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const DIR = "supabase/migrations";
+const m202 = readFileSync(join(DIR, readdirSync(DIR).find((f) => f.includes("_202_"))!), "utf8");
+const layout = readFileSync("src/app/(app)/layout.tsx", "utf8");
+const launcher = readFileSync("src/components/chat/chat-launcher.tsx", "utf8");
+const page = readFileSync("src/app/(app)/chat/page.tsx", "utf8");
+const actions = readFileSync("src/lib/actions/chat.ts", "utf8");
+const TABLES = [
+  "company_chat_messages",
+  "company_chat_attachments",
+  "company_chat_message_events",
+  "company_chat_reads",
+  "company_chat_reactions",
+];
+
+/** Тело SQL-функции по имени. */
+function fn(name: string): string {
+  const start = m202.indexOf(`create or replace function public.${name}(`);
+  expect(start, `функции ${name} нет в 202`).toBeGreaterThan(-1);
+  return m202.slice(start, m202.indexOf("$$;", m202.indexOf("$$", start) + 2));
+}
+
+describe("чат: запись только функциями", () => {
+  it.each(TABLES)("%s: у клиентов только select, политик записи нет", (table) => {
+    expect(m202).toContain(`revoke all on public.${table} from anon, authenticated;`);
+    expect(m202).toContain(`grant select on public.${table} to authenticated;`);
+    expect(m202).not.toMatch(new RegExp(`grant (insert|update|delete)[^;]*on public\\.${table}`));
+    expect(m202).not.toMatch(new RegExp(`on public\\.${table}\\s+for (insert|update|delete|all)`));
+  });
+
+  it("журнал действий не хранит содержимого (решение владельца 28.09)", () => {
+    const table = m202.slice(m202.indexOf("create table public.company_chat_message_events"));
+    const cols = table.slice(0, table.indexOf(");"));
+    expect(cols).not.toMatch(/body|attachments|file_name|storage_path/);
+    expect(m202).not.toMatch(/company_chat_message_versions/);
+  });
+
+  it("окна: правка 1 час, удаление 3 часа (и админу тоже)", () => {
+    expect(fn("chat_edit_message")).toContain("interval '1 hour'");
+    expect(fn("chat_delete_message")).toContain("interval '3 hours'");
+    expect(fn("chat_erase_user")).not.toMatch(/interval/);
+  });
+});
+
+describe("чат: роли и поддержка KEPwise", () => {
+  it("роль — из членства при чтении, в сообщении не хранится", () => {
+    const messages = m202.slice(m202.indexOf("create table public.company_chat_messages"));
+    expect(messages.slice(0, messages.indexOf(");"))).not.toMatch(/role|is_admin|is_owner|is_support/);
+    expect(fn("chat_directory")).toMatch(/bool_or\(m\.is_owner\)[\s\S]*bool_or\(\(m\.module_access ->> 'admin'\) = 'edit'\)/);
+    // Поддержка — вычисляется при чтении: хост, который в этой компании не член.
+    expect(fn("chat_author_names")).toMatch(/platform_admins[\s\S]*and not exists/);
+  });
+
+  it("хост проходит только через активную сессию поддержки", () => {
+    const support = fn("chat_support_company_ids");
+    expect(support).toContain("public.is_platform_admin()");
+    expect(support).toContain("s.ended_at is null and s.expires_at > now()");
+    // Членство — прямое: `member_org_ids()` отдаёт платформе все организации.
+    expect(fn("chat_company_ids")).not.toContain("member_org_ids()");
+  });
+
+  it("«в сети» — только участники; ✓✓ ставят только участники", () => {
+    const presence = m202.slice(m202.indexOf('"chat participants track presence"'));
+    expect(presence.slice(0, 600)).toMatch(/extension = 'presence'[\s\S]*chat_company_ids\(\)/);
+    expect(presence.slice(0, 600)).not.toContain("chat_reader_company_ids");
+    expect(fn("chat_read_horizon")).toMatch(/organization_members mm[\s\S]*mm\.is_active/);
+    // Приложение не отмечает поддержку «в сети».
+    expect(layout).toMatch(/presence=\{Boolean\(session\.membership\)\}/);
+    expect(launcher).toMatch(/presence \? \{ presenceKey: userId \} : \{\}/);
+  });
+
+  it("каждый заход поддержки в чат пишется в журнал доступа", () => {
+    expect(page).toMatch(/if \(isSupport\) \{[\s\S]{0,200}from\("platform_access_log"\)\.insert\([\s\S]{0,160}action: "chat_read"/);
+  });
+});
+
+describe("чат: оболочка и биллинг", () => {
+  it("в оболочке нет запросов чата — только пропсы из сессии", () => {
+    expect(layout).toContain("<ChatLauncher");
+    expect(layout).not.toMatch(/chat_unread_counts|company_chat_|chat_directory/);
+  });
+
+  it("писать и править — с canWrite; удалять и стирать — без биллинг-гейта", () => {
+    const body = (name: string) => actions.slice(actions.indexOf(`export async function ${name}(`), actions.indexOf("\n}\n", actions.indexOf(`export async function ${name}(`)));
+    expect(body("sendChatMessage")).toContain("canWrite(session)");
+    expect(body("editChatMessage")).toContain("canWrite(session)");
+    expect(body("deleteChatMessage")).not.toContain("canWrite");
+    expect(body("eraseChatUser")).not.toContain("canWrite");
+  });
+
+  it("точка рассылки push (этап 2) — через after(), ответ её не ждёт", () => {
+    expect(actions).toMatch(/after\(\(\) =>\s+notifyChatMessage\(/);
+  });
+});
+
+describe("чат: эмодзи и реакции", () => {
+  it("текст сообщения не нормализуется и не чистится от эмодзи", () => {
+    expect(actions).not.toMatch(/\.normalize\(/);
+    expect(fn("chat_post_message")).not.toMatch(/normalize|regexp_replace\(v_body/);
+    // Видимая длина — графемами в действии; база держит запас в кодовых точках.
+    expect(actions).toMatch(/graphemeCount\(input\.body\) > CHAT_MAX_BODY/);
+    expect(m202).toContain("char_length(body) between 1 and 8000");
+  });
+  it("реакции — только функцией, одна эмодзи от человека, снимаются повтором", () => {
+    const toggle = fn("chat_toggle_reaction");
+    expect(toggle).toContain("chat_reader_company_ids()");
+    expect(toggle).toMatch(/delete from public\.company_chat_reactions[\s\S]*return false/);
+    expect(actions).toMatch(/isReactionEmoji\(emoji\)/);
+  });
+  it("текст сообщений и реакций — шрифтом с эмодзи устройства", () => {
+    const css = readFileSync("src/app/globals.css", "utf8");
+    expect(css).toMatch(/\.chat-text \{\s+font-family:[^;]*"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;/);
+  });
+});
+
+describe("чат: замечания migration-guard 28.09", () => {
+  it("журнал переживает удаление сообщения и защищён стражем", () => {
+    expect(m202).toMatch(/foreign key \(message_id, organization_id\)\s+references public\.company_chat_messages \(id, organization_id\) on delete set null \(message_id\)/);
+    expect(m202).toMatch(/before update or delete on public\.company_chat_message_events\s+for each row execute function public\.chat_events_append_only\(\)/);
+    expect(fn("chat_events_append_only")).toContain("pg_trigger_depth() > 1");
+    expect(fn("chat_purge_events")).toContain("interval '24 months'");
+  });
+  it("дети ссылаются на сообщение своей же компании (составной ключ)", () => {
+    expect(m202).toContain("unique (id, organization_id)");
+    expect(m202.match(/references public\.company_chat_messages \(id, organization_id\)/g)?.length).toBe(3);
+  });
+  it("отправка: замок от гонки, повтор client_id без 23505, строгие поля вложения", () => {
+    const post = fn("chat_post_message");
+    expect(post).toContain("pg_advisory_xact_lock(hashtext(");
+    expect(post).toMatch(/exception when unique_violation then/);
+    expect(post).toContain("v_kind is null or");
+    expect(post).toContain("!~ '^[0-9]{1,5}$'");
+  });
+  it("лимиты: правки 30 за 10 минут; «прочитано» рассылается только при сдвиге горизонта", () => {
+    expect(fn("chat_edit_message")).toContain("interval '10 minutes') >= 30");
+    expect(fn("chat_mark_read")).toMatch(/v_member and \(v_prev is null or v_at > v_prev\)/);
+  });
+  it("бакет: читать можно только вложение неудалённого сообщения (без ветки «своя папка»)", () => {
+    const pol = m202.slice(m202.indexOf('create policy "chat participants read files"'));
+    expect(pol.slice(0, pol.indexOf(");"))).not.toContain("verified_uid");
+  });
+  it("сбой рассылки в канал — предупреждение в логе, а не тишина", () => {
+    expect(m202).not.toMatch(/exception when others then\s+null;/);
+  });
+});
+
+// Проверка стыков 28.09: три расхождения, которые не видны ни типам, ни тестам потока.
+describe("чат: стыки с командой, ст. 17 и журналом доступа", () => {
+  it("удаление аккаунта: страж журнала пропускает каскад actor_id → null (иначе deleteMember падает на полпути)", () => {
+    expect(fn("chat_events_append_only")).toMatch(
+      /pg_trigger_depth\(\) > 1 and old\.actor_id is not null and new\.actor_id is null\s+and new\.message_id is not distinct from old\.message_id/,
+    );
+  });
+  it("бывшие участники с сообщениями — в справочнике у админа, чтобы стереть их переписку", () => {
+    const dir = fn("chat_directory");
+    expect(dir).toContain("'former', case when exists (select 1 from public.chat_admin_company_ids()");
+    expect(readFileSync("src/components/chat/chat-screen.tsx", "utf8")).toContain("directory.former!.map");
+  });
+  it("заход поддержки в чат пишется на локацию сеанса — её журнал читают «Настройки»", () => {
+    expect(page).toContain("organization_id: session.organization.id,\n      action: \"chat_read\"");
+    expect(page).not.toContain('reason: "chat"');
+  });
+});

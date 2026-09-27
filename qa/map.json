@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-27T12:27:39.887Z",
+  "generatedAt": "2026-09-27T15:57:17.577Z",
   "routes": [
     {
       "route": "/cards",
@@ -54,6 +54,13 @@
       "modules": [
         "fuel"
       ],
+      "redirects": true
+    },
+    {
+      "route": "/chat",
+      "file": "src/app/(app)/chat/page.tsx",
+      "params": [],
+      "modules": [],
       "redirects": true
     },
     {
@@ -1817,6 +1824,14 @@
       "helper": false
     },
     {
+      "name": "deleteChatMessage",
+      "file": "chat.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireChatAccess",
+      "helper": false
+    },
+    {
       "name": "deleteComplaint",
       "file": "complaints.ts",
       "tables": [
@@ -1848,7 +1863,8 @@
         "employees",
         "employee_documents",
         "employee_ausweis_notices",
-        "audit_log"
+        "audit_log",
+        "organizations"
       ],
       "ops": [
         "update",
@@ -2171,6 +2187,16 @@
       "helper": false
     },
     {
+      "name": "discardChatUpload",
+      "file": "chat.ts",
+      "tables": [
+        "company_chat_attachments"
+      ],
+      "ops": [],
+      "guard": "requireChatAccess",
+      "helper": false
+    },
+    {
       "name": "discardDirectUpload",
       "file": "uploads.ts",
       "tables": [],
@@ -2212,6 +2238,14 @@
       "helper": false
     },
     {
+      "name": "editChatMessage",
+      "file": "chat.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireChatAccess",
+      "helper": false
+    },
+    {
       "name": "employeeErasurePreview",
       "file": "employee-data.ts",
       "tables": [
@@ -2237,6 +2271,7 @@
       "name": "endSupportSession",
       "file": "platform.ts",
       "tables": [
+        "organizations",
         "platform_support_sessions",
         "platform_access_log"
       ],
@@ -2245,6 +2280,14 @@
         "update"
       ],
       "guard": "requirePlatformRole",
+      "helper": false
+    },
+    {
+      "name": "eraseChatUser",
+      "file": "chat.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireChatAccess",
       "helper": false
     },
     {
@@ -2908,6 +2951,26 @@
       "helper": false
     },
     {
+      "name": "removePushDevice",
+      "file": "push.ts",
+      "tables": [
+        "push_subscriptions"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireUser",
+      "helper": false
+    },
+    {
+      "name": "removeThisDevicePush",
+      "file": "push.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireUser",
+      "helper": false
+    },
+    {
       "name": "renameDepot",
       "file": "depots.ts",
       "tables": [
@@ -3085,14 +3148,6 @@
       "helper": false
     },
     {
-      "name": "restoreDefaultOnboardingItems",
-      "file": "onboarding.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "requireAdmin",
-      "helper": false
-    },
-    {
       "name": "restoreEmployee",
       "file": "personnel.ts",
       "tables": [
@@ -3262,6 +3317,14 @@
       "helper": false
     },
     {
+      "name": "savePushSubscription",
+      "file": "push.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireUser",
+      "helper": false
+    },
+    {
       "name": "saveRepair",
       "file": "maintenance.ts",
       "tables": [
@@ -3332,6 +3395,14 @@
         "update"
       ],
       "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "sendChatMessage",
+      "file": "chat.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireChatAccess",
       "helper": false
     },
     {
@@ -3446,6 +3517,14 @@
         "update"
       ],
       "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "setChatMuted",
+      "file": "push.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireUser",
       "helper": false
     },
     {
@@ -3632,12 +3711,9 @@
       "name": "setOnboardingItem",
       "file": "personnel.ts",
       "tables": [
-        "onboarding_items",
-        "employees"
+        "onboarding_items"
       ],
-      "ops": [
-        "update"
-      ],
+      "ops": [],
       "guard": "requirePersonnelAccess",
       "helper": false
     },
@@ -4017,8 +4093,12 @@
     {
       "name": "signOut",
       "file": "auth.ts",
-      "tables": [],
-      "ops": [],
+      "tables": [
+        "push_subscriptions"
+      ],
+      "ops": [
+        "delete"
+      ],
       "guard": null,
       "helper": false
     },
@@ -4162,6 +4242,14 @@
       ],
       "ops": [],
       "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "toggleChatReaction",
+      "file": "chat.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireChatAccess",
       "helper": false
     },
     {
@@ -4451,6 +4539,14 @@
       "helper": false
     },
     {
+      "name": "upgradeOnboardingToStandard",
+      "file": "onboarding.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireAdmin",
+      "helper": false
+    },
+    {
       "name": "validateCoupon",
       "file": "billing.ts",
       "tables": [
@@ -4640,6 +4736,31 @@
     {
       "name": "briefing_templates",
       "migration": "20260920190000_166_briefing_template_library.sql",
+      "rls": true
+    },
+    {
+      "name": "company_chat_attachments",
+      "migration": "20260928070000_202_company_chat.sql",
+      "rls": true
+    },
+    {
+      "name": "company_chat_message_events",
+      "migration": "20260928070000_202_company_chat.sql",
+      "rls": true
+    },
+    {
+      "name": "company_chat_messages",
+      "migration": "20260928070000_202_company_chat.sql",
+      "rls": true
+    },
+    {
+      "name": "company_chat_reactions",
+      "migration": "20260928070000_202_company_chat.sql",
+      "rls": true
+    },
+    {
+      "name": "company_chat_reads",
+      "migration": "20260928070000_202_company_chat.sql",
       "rls": true
     },
     {
@@ -4930,6 +5051,11 @@
     {
       "name": "profiles",
       "migration": "20250607160000_001_organizations_and_auth.sql",
+      "rls": true
+    },
+    {
+      "name": "push_subscriptions",
+      "migration": "20260928080000_203_push_subscriptions.sql",
       "rls": true
     },
     {
@@ -5490,6 +5616,38 @@
     },
     {
       "file": "src/lib/cards/units.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/chat/attachments.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/chat/emoji.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/chat/feed.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/chat/live-client.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/chat/notify-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/chat/push-rules.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/chat/retention-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/chat/rules.ts",
       "tested": true
     },
     {
@@ -6257,6 +6415,14 @@
       "tested": false
     },
     {
+      "file": "src/lib/personnel/onboarding-standard-labels.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/personnel/onboarding-standard.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/personnel/onboarding.ts",
       "tested": true
     },
@@ -6309,8 +6475,28 @@
       "tested": true
     },
     {
+      "file": "src/lib/platform/support-session.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/platform/weekly-report.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/push/client.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/push/cookie.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/push/device.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/push/vapid-server.ts",
+      "tested": false
     },
     {
       "file": "src/lib/pwa/install-prompt-store.ts",
@@ -6964,6 +7150,9 @@
       "src/lib/cards/labels.ts",
       "src/lib/cards/pins.ts",
       "src/lib/cards/query.ts",
+      "src/lib/chat/feed.ts",
+      "src/lib/chat/live-client.ts",
+      "src/lib/chat/retention-server.ts",
       "src/lib/complaints/labels.ts",
       "src/lib/complaints/photo.ts",
       "src/lib/complaints/query.ts",
@@ -7031,10 +7220,15 @@
       "src/lib/personnel/document-upload.ts",
       "src/lib/personnel/onboarding-items.ts",
       "src/lib/personnel/onboarding-query.ts",
+      "src/lib/personnel/onboarding-standard-labels.ts",
       "src/lib/personnel/photo-crop-client.ts",
       "src/lib/personnel/sick-notes-server.ts",
       "src/lib/platform/provider-alert.ts",
       "src/lib/platform/secrets.ts",
+      "src/lib/platform/support-session.ts",
+      "src/lib/push/client.ts",
+      "src/lib/push/cookie.ts",
+      "src/lib/push/vapid-server.ts",
       "src/lib/pwa/install-prompt-store.ts",
       "src/lib/reminders/personal.ts",
       "src/lib/reminders/query.ts",

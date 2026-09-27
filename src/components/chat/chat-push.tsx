@@ -1,0 +1,243 @@
+"use client";
+
+// Push чата фирмы в самом чате (203; спек § 12.4):
+//  * `ChatPushCard` — карточка вверху ленты: «Включить уведомления» (системный
+//    запрос разрешения — только по этому нажатию), на iPhone в Safari —
+//    инструкция «Добавь KEPwise на экран „Домой“», отказ в системе — где
+//    включить. «Не сейчас» прячет карточку на 14 дней (память устройства).
+//  * Выключатель «Уведомления чата» по фирме — НЕ здесь, а только в
+//    «Настройках» (решение владельца 28.09: в чате никаких колокольчиков,
+//    колокольчик в приложении один — напоминания).
+//  * `useChatViewingPulse` — «читает сейчас»: пока чат открыт в видимой вкладке,
+//    раз в 30 с отмечается `viewing_at`, и рассылка ему push не шлёт.
+//  * `ChatCompanySwitch` / `ChatSwitchedBanner` — тап по push другой фирмы
+//    (`/chat?company=B`): фирма переключается, и плашка говорит «Ты в фирме B» (Р6).
+import { useEffect, useState } from "react";
+import { useI18n } from "@/lib/i18n/context";
+import { chatClient } from "@/lib/chat/live-client";
+import { currentBrowserSubscription, enablePush, readPushMode } from "@/lib/push/client";
+import { switchCompany } from "@/lib/actions/depots";
+import { AppIcon } from "@/components/ui/app-icon";
+import { isDismissed } from "@/lib/pwa/install";
+
+const CARD_DISMISS_KEY = "kw-push-card-dismissed";
+const SWITCHED_KEY = "kw-chat-switched";
+const PULSE_MS = 30_000;
+
+type CardState = "hidden" | "offer" | "ios" | "ios-old" | "denied" | "enabled" | "failed";
+
+function cardDismissed(): boolean {
+  try {
+    return isDismissed(localStorage.getItem(CARD_DISMISS_KEY), Date.now());
+  } catch {
+    return false;
+  }
+}
+
+/** Эта подписка браузера уже записана за вошедшим? (RLS: видны только свои строки) */
+async function savedForMe(endpoint: string): Promise<boolean> {
+  try {
+    const supabase = await chatClient();
+    const { data } = await supabase.from("push_subscriptions").select("id").eq("endpoint", endpoint).limit(1);
+    return Boolean(data && data.length);
+  } catch {
+    return false;
+  }
+}
+
+export function ChatPushCard({ pushKey, disabled }: { pushKey: string | null; disabled?: boolean }) {
+  const { t } = useI18n();
+  const [state, setState] = useState<CardState>("hidden");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!pushKey || disabled) return;
+    let alive = true;
+    void (async () => {
+      const mode = readPushMode();
+      let next: CardState = "hidden";
+      if (mode === "supported") {
+        const sub = await currentBrowserSubscription();
+        const on = Boolean(sub && Notification.permission === "granted" && (await savedForMe(sub.endpoint)));
+        next = on ? "hidden" : "offer";
+      } else if (mode === "ios-home-screen") next = "ios";
+      else if (mode === "ios-too-old") next = "ios-old";
+      else if (mode === "denied") next = "denied";
+      if (next !== "hidden" && cardDismissed()) next = "hidden";
+      if (alive) setState(next);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [pushKey, disabled]);
+
+  if (state === "hidden") return null;
+
+  const later = () => {
+    try {
+      localStorage.setItem(CARD_DISMISS_KEY, String(Date.now()));
+    } catch {
+      /* память устройства недоступна — просто прячем до перезагрузки */
+    }
+    setState("hidden");
+  };
+
+  const enable = () => {
+    if (!pushKey || busy) return;
+    setBusy(true);
+    // enablePush сам первым делом зовёт Notification.requestPermission —
+    // синхронно из этого нажатия (iOS без жеста не спросит).
+    void enablePush(pushKey).then((r) => {
+      setBusy(false);
+      setState(r === "ok" ? "enabled" : r === "denied" ? "denied" : "failed");
+      if (r === "ok") setTimeout(() => setState("hidden"), 4000);
+    });
+  };
+
+  const text =
+    state === "ios"
+      ? t("pushIosHomeScreen")
+      : state === "ios-old"
+        ? t("pushIosTooOld")
+        : state === "denied"
+          ? /iPhone|iPad/.test(typeof navigator === "undefined" ? "" : navigator.userAgent)
+            ? t("pushDeniedIos")
+            : t("pushDeniedOther")
+          : state === "enabled"
+            ? t("pushEnabled")
+            : state === "failed"
+              ? t("pushEnableFailed")
+              : t("pushCardTitle");
+
+  return (
+    <div className="mx-2 mt-2 flex shrink-0 items-start gap-3 rounded-3xl border border-accent/30 bg-accent/10 px-4 py-3" data-testid="chat-push-card">
+      <AppIcon name="bell" className="mt-0.5 size-4 shrink-0 text-accent" />
+      <div className="min-w-0 flex-1">
+        <p className="text-xs leading-snug">{text}</p>
+        {(state === "offer" || state === "failed") && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={enable}
+              disabled={busy}
+              className="rounded-full bg-accent px-3 py-1 text-xs font-medium text-accent-foreground disabled:opacity-60"
+            >
+              {busy ? "…" : t("pushCardEnable")}
+            </button>
+            <button type="button" onClick={later} className="rounded-full px-3 py-1 text-xs text-muted-foreground hover:bg-muted">
+              {t("pushCardLater")}
+            </button>
+          </div>
+        )}
+      </div>
+      {state !== "offer" && state !== "failed" && state !== "enabled" && (
+        <button
+          type="button"
+          onClick={later}
+          aria-label={t("pushCardLater")}
+          className="shrink-0 rounded-full px-1 text-muted-foreground hover:text-foreground"
+        >
+          ×
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** «Читает сейчас»: пульс, пока чат открыт в видимой вкладке. */
+export function useChatViewingPulse(companyId: string, enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const send = (on: boolean) => {
+      void chatClient()
+        .then((s) => s.rpc("chat_set_viewing", { p_company: companyId, p_on: on }))
+        .catch(() => undefined);
+    };
+    const start = () => {
+      if (timer) return;
+      send(true);
+      timer = setInterval(() => send(true), PULSE_MS);
+    };
+    const stop = () => {
+      if (timer) clearInterval(timer);
+      timer = null;
+      send(false);
+    };
+    const onVis = () => (document.visibilityState === "visible" ? start() : stop());
+    onVis();
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("pagehide", stop);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pagehide", stop);
+      stop();
+    };
+  }, [companyId, enabled]);
+}
+
+/** Push другой фирмы: переключить фирму и открыть её чат. */
+export function ChatCompanySwitch({ companyId, name }: { companyId: string; name: string }) {
+  const { tf } = useI18n();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(SWITCHED_KEY, name);
+    } catch {
+      /* без плашки — фирма всё равно видна в шапке */
+    }
+    // switchCompany сам уводит на /chat уже новой фирмы.
+    switchCompany(companyId, "/chat").catch((e) => {
+      // redirect() из действия — не ошибка.
+      if (e && typeof e === "object" && "digest" in e && String((e as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")) return;
+      setFailed(true);
+    });
+  }, [companyId, name]);
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
+      <p>{tf("chatSwitching", { name })}</p>
+      {failed && (
+        <a href="/chat" className="text-accent underline">
+          /chat
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** Плашка «Ты в фирме B» после перехода из push другой фирмы. */
+export function ChatSwitchedBanner({ companyName }: { companyName: string }) {
+  const { tf } = useI18n();
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => {
+    let name: string | null = null;
+    try {
+      name = sessionStorage.getItem(SWITCHED_KEY);
+    } catch {
+      name = null;
+    }
+    if (!name) return;
+    // Метку снимаем вместе с показом, а не при чтении: эффект может отработать
+    // дважды (строгий режим), и второй прогон иначе не нашёл бы её.
+    const id = setTimeout(() => {
+      try {
+        sessionStorage.removeItem(SWITCHED_KEY);
+      } catch {
+        /* нечего снимать */
+      }
+      setShown(companyName);
+    }, 0);
+    return () => clearTimeout(id);
+  }, [companyName]);
+  if (!shown) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => setShown(null)}
+      className="shrink-0 bg-accent/15 px-4 py-1.5 text-center text-xs font-medium text-accent"
+      data-testid="chat-switched"
+    >
+      {tf("chatSwitchedTo", { name: shown })}
+    </button>
+  );
+}

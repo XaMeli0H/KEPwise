@@ -14,6 +14,7 @@
 // Без I/O: те же правила нужны карточке сотрудника, списку и напоминаниям.
 import { NO_GROUP_ROLES, type OnboardingGroup, type OnboardingGroupRoles } from "./onboarding-items";
 import type { OnboardingProgress } from "./onboarding";
+import { parseMark } from "./onboarding-marks";
 
 export interface OnboardingItemDef {
   /** Ключ отметки в `employees.onboarding`. Ключи шаблона не переименовываем. */
@@ -22,6 +23,11 @@ export interface OnboardingItemDef {
   active: boolean;
   /** Колонка чек-листа: от неё зависит, положен ли пункт этой должности. */
   group?: OnboardingGroup;
+  /**
+   * Когда пункт появился в списке фирмы (204, ISO). Пусто — пункт был в списке
+   * всегда (заведён до 204) и положен каждому. См. `exemptItemKeys`.
+   */
+  introducedAt?: string | null;
 }
 
 /**
@@ -76,4 +82,76 @@ export function progressFor(
   // пунктов компании ключ — обычная строка. Приведение вместо второго типа
   // осознанно: форма прогресса одна на всех.
   return { done, total, percent, missing: missing as OnboardingProgress["missing"] };
+}
+
+/**
+ * Время отметки для сравнения с появлением пункта.
+ *   • ISO-время (ручная галочка, акт машины, акт карты с 204 — полдень дня передачи в
+ *     поясе фирмы) — как есть;
+ *   • голый день `YYYY-MM-DD` (так 204 до правки писал день выдачи карты; сейчас не пишется,
+ *     разбираем на случай) — полдень UTC: середина того же дня для любого пояса Европы;
+ *   • самые старые галочки (`true`, без даты) и нечитаемая дата — «давно», раньше любого
+ *     пункта, заведённого после 204: они и правда старше.
+ */
+function markTime(value: unknown): number | null {
+  const mark = parseMark(value);
+  if (!mark) return null;
+  if (!mark.at) return Number.NEGATIVE_INFINITY;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(mark.at) ? `${mark.at}T12:00:00Z` : mark.at;
+  const time = Date.parse(iso);
+  return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
+}
+
+/**
+ * Пункты, которые человеку НЕ положены, потому что появились в списке фирмы
+ * ПОСЛЕ того, как он был оформлен полностью (решение владельца 28.09: новые
+ * пункты — только для новых приёмов; оформленный на 100 % остаётся на 100 %,
+ * напоминаний у него не появляется). Фальшивых отметок в `employees.onboarding`
+ * не пишем — правило считается здесь, одинаково для карточки, списка и ленты.
+ *
+ * «Был оформлен полностью к моменту T» определяется детерминированно, только по
+ * данным: каждый пункт, который был в списке ДО T (появился раньше T или был
+ * всегда) и которого человек сам не освобождён, отмечен СТРОГО раньше T. Пустой
+ * набор «до T» — не «оформлен»: оформлять было нечего, значит и оформлен он не был.
+ *
+ * Волны появления идут по времени: освобождение от волны T1 учитывается, когда
+ * решается волна T2 > T1 — иначе человек, освобождённый от пункта A, «не
+ * оформлен» к T2 из-за того же A и получал бы пункт B.
+ *
+ * `items` — уже применимые человеку (результат `applicableItems`): должность
+ * решает раньше, чем время.
+ */
+export function exemptItemKeys(state: Record<string, unknown>, items: OnboardingItemDef[]): Set<string> {
+  const exempt = new Set<string>();
+  const introduced = (item: OnboardingItemDef): number | null => {
+    if (!item.introducedAt) return null;
+    const time = Date.parse(item.introducedAt);
+    return Number.isNaN(time) ? null : time;
+  };
+  const waves = [...new Set(items.map(introduced).filter((t): t is number => t !== null))].sort((a, b) => a - b);
+  for (const wave of waves) {
+    const before = items.filter((item) => {
+      if (exempt.has(item.key)) return false;
+      const at = introduced(item);
+      return at === null || at < wave;
+    });
+    if (before.length === 0) continue;
+    const completeBefore = before.every((item) => {
+      const time = markTime(state[item.key]);
+      return time !== null && time < wave;
+    });
+    if (!completeBefore) continue;
+    for (const item of items) if (introduced(item) === wave) exempt.add(item.key);
+  }
+  return exempt;
+}
+
+/**
+ * Пункты, которые человек обязан пройти: применимые по должности минус
+ * освобождённые по времени появления. Этим списком считают процент карточка,
+ * список сотрудников и лента напоминаний — один расчёт на три экрана.
+ */
+export function requiredItems<T extends OnboardingItemDef>(items: T[], state: Record<string, unknown>): T[] {
+  const exempt = exemptItemKeys(state, items);
+  return exempt.size === 0 ? items : items.filter((item) => !exempt.has(item.key));
 }

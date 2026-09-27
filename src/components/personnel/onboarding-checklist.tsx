@@ -5,16 +5,23 @@
 // и прогресс «2 из 8» у полностью оформленного человека — не мелочь, по нему
 // решают, кого ещё дооформить.
 //
-// Клиентский компонент и `useOptimistic` — не украшение. Раньше пункт был
-// обычной `<form action={сервер-экшен}>`: галочка меняла цвет только когда
-// назад приходил весь RSC-пейлоад карточки (документы, периоды, туры,
-// страховки — десяток запросов), а это 3-4 секунды без единого признака, что
-// нажатие вообще замечено. Теперь галочка и полоса прогресса откликаются
-// сразу, а `setOnboardingItem` дописывает базу и обновляет карточку следом;
-// ошибка (чужой пункт, отказ права) откатывает галочку назад и показывает причину.
-import { useOptimistic, useState, useTransition } from "react";
+// Галочка откликается сразу и не ждёт сервера (28.09, жалоба владельца: «пять
+// галочек подряд — задержка между нажатиями, часть не засчитывается»). Раньше было
+// три причины сразу: общий `useTransition` гасил ВСЕ пункты, пока сохранялся один;
+// сервер читал jsonb и писал его целиком, и две быстрые записи затирали друг друга;
+// каждое нажатие перерисовывало всю карточку (`revalidatePath`, 3–4 секунды).
+// Теперь:
+//   • состояние пункта — своё: `local[key]` поверх серверного, и занятость одного
+//     пункта не трогает соседние;
+//   • по одному ключу в полёте не больше одного запроса: пока он летит, нажатия лишь
+//     меняют желаемое значение, а по возвращении уходит последнее (дребезг «вкл-выкл»
+//     не рождает гонки двух ответов);
+//   • сервер меняет один ключ одним UPDATE (`set_onboarding_mark`, 204) и карточку
+//     не перерисовывает — подпись «кто · когда» возвращает сам;
+//   • отказ откатывает только этот пункт и показывает причину.
+import { useRef, useState } from "react";
 import { setOnboardingItem } from "@/lib/actions/personnel";
-import { applicableItems, progressFor } from "@/lib/personnel/onboarding-config";
+import { applicableItems, exemptItemKeys, progressFor } from "@/lib/personnel/onboarding-config";
 import {
   ONBOARDING_GROUPS,
   ONBOARDING_GROUP_KEY,
@@ -50,18 +57,24 @@ export function OnboardingChecklist({
   markLabels?: Record<string, string>;
 }) {
   const { t, tError } = useI18n();
-  const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  // Оптимистичное состояние живёт поверх серверного: пока экшен летит, галочка
-  // уже переключена; когда придёт свежий `onboarding` с сервера (или экшен
-  // упадёт и React откатит патч сам), значения совпадут без мигания.
-  const [optimistic, applyPatch] = useOptimistic(
-    onboarding,
-    (state, patch: { key: string; done: boolean }) => ({ ...state, [patch.key]: patch.done }),
-  );
+  // Желаемое состояние пунктов поверх серверного: то, что человек нажал в этой
+  // карточке, и есть правда до следующего открытия (сервер подтвердил или откатили).
+  const [local, setLocal] = useState<Record<string, boolean>>({});
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  const inFlight = useRef<Set<string>>(new Set());
+  const wanted = useRef<Record<string, boolean>>({});
+  const confirmed = useRef<Record<string, boolean>>({});
 
+  const state: Record<string, unknown> = { ...onboarding, ...local };
   const mine = applicableItems(items, jobRole, groupRoles);
-  const progress = progressFor(optimistic, mine);
+  // Пункты, появившиеся после полного оформления человека (204), ему не положены:
+  // в процент не входят, в карточке видны отдельной пометкой. Освобождение считается
+  // по СЕРВЕРНЫМ отметкам — галочка, поставленная сейчас, не может сделать человека
+  // «оформленным в прошлом».
+  const exempt = exemptItemKeys(onboarding, mine);
+  const required = mine.filter((item) => !exempt.has(item.key));
+  const progress = progressFor(state, required);
   // Ноль пунктов — не «оформлен», а «оформлять нечего». Расчёт это предвидел
   // (`total === 0`), интерфейс — нет: рисовал «0/0 · 100% ✓».
   const complete = progress.total > 0 && progress.percent >= 100;
@@ -69,16 +82,36 @@ export function OnboardingChecklist({
   // Отмечает любой кадровик или админ: ответственных за пункт больше нет.
   const canMark = () => canEdit;
 
+  async function flush(key: string) {
+    inFlight.current.add(key);
+    try {
+      while (true) {
+        const done = wanted.current[key];
+        try {
+          const res = await setOnboardingItem({ employee_id: employeeId, item: key, done });
+          confirmed.current[key] = done;
+          setLabels((prev) => ({ ...prev, [key]: res?.label ?? "" }));
+        } catch (e) {
+          // Откат ТОЛЬКО этого пункта — к последнему подтверждённому значению.
+          const back = key in confirmed.current ? confirmed.current[key] : Boolean(onboarding[key]);
+          wanted.current[key] = back;
+          setLocal((prev) => ({ ...prev, [key]: back }));
+          setError(tError(errorCode(e)));
+          return;
+        }
+        // Пока летел запрос, человек передумал — отправляем последнее желание.
+        if (wanted.current[key] === done) return;
+      }
+    } finally {
+      inFlight.current.delete(key);
+    }
+  }
+
   function toggle(item: OnboardingItemRow, done: boolean) {
     setError(null);
-    startTransition(async () => {
-      applyPatch({ key: item.key, done });
-      try {
-        await setOnboardingItem({ employee_id: employeeId, item: item.key, done });
-      } catch (e) {
-        setError(tError(errorCode(e)));
-      }
-    });
+    wanted.current[item.key] = done;
+    setLocal((prev) => ({ ...prev, [item.key]: done }));
+    if (!inFlight.current.has(item.key)) void flush(item.key);
   }
 
   const body = (
@@ -104,13 +137,17 @@ export function OnboardingChecklist({
               </p>
               <ul className="space-y-1">
                 {rows.map((item) => {
-                  const done = Boolean(optimistic[item.key]);
-                  const editable = canMark() && !pending;
+                  const done = Boolean(state[item.key]);
+                  const editable = canMark();
+                  const isExempt = exempt.has(item.key);
+                  const label = item.key in labels ? labels[item.key] : markLabels[item.key];
                   return (
                     <li key={item.key}>
                       <button
                         type="button"
                         disabled={!editable}
+                        aria-pressed={done}
+                        data-key={item.key}
                         onClick={() => toggle(item, !done)}
                         className={`flex w-full items-start gap-2 rounded-xl px-2 py-2 text-left text-sm ${canMark() ? "hover:bg-background" : "cursor-default"} disabled:opacity-70`}
                       >
@@ -125,8 +162,11 @@ export function OnboardingChecklist({
                         </span>
                         <span className={`min-w-0 ${done ? "text-foreground" : "text-muted-foreground"}`}>
                           {onboardingItemLabel(item, t)}
-                          {done && markLabels[item.key] && (
-                            <span className="block text-[11px] text-muted-foreground">{markLabels[item.key]}</span>
+                          {done && label && (
+                            <span className="block text-[11px] text-muted-foreground">{label}</span>
+                          )}
+                          {isExempt && !done && (
+                            <span className="block text-[11px] text-muted-foreground">{t("onboardingExemptHint")}</span>
                           )}
                         </span>
                       </button>
@@ -171,7 +211,9 @@ export function OnboardingChecklist({
   if (complete) {
     return (
       <section className="rounded-2xl bg-card p-4 shadow-sm">
-        <details className="group">
+        {/* Только что закрыл последний пункт — список не схлопывается из-под пальца:
+            человек может захотеть снять ошибочную галочку. */}
+        <details className="group" open={Object.keys(local).length > 0 || undefined}>
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
             {header}
             <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>

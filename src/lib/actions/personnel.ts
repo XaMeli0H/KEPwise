@@ -4,7 +4,7 @@ import { explainDbError } from "./explain-error";
 
 import { revalidatePath } from "next/cache";
 import { isOwnedObjectPath } from "@/lib/storage/owned-path";
-import { newMark } from "@/lib/personnel/onboarding-marks";
+import { newMark, onboardingMarkLabel } from "@/lib/personnel/onboarding-marks";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -265,7 +265,7 @@ export async function setOnboardingItem(input: {
   employee_id: string;
   item: string;
   done: boolean;
-}) {
+}): Promise<{ label: string }> {
   const session = await requirePersonnelAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
@@ -276,45 +276,45 @@ export async function setOnboardingItem(input: {
   // с 12.09 нет: отмечает любой кадровик. Кому пункт ПОЛОЖЕН, решает колонка (171) —
   // применимость считает `applicableItems`, и отметка по неприменимому пункту в
   // процент не входит и в карточке не видна.
-  const [{ data: item }, { data: employee, error: readError }] = await Promise.all([
-    supabase
-      .from("onboarding_items")
-      .select("is_active")
-      .eq("organization_id", orgId)
-      .eq("key", input.item)
-      .maybeSingle(),
-    supabase
-      .from("employees")
-      .select("onboarding")
-      .eq("id", input.employee_id)
-      .eq("organization_id", orgId)
-      .single<{ onboarding: Record<string, unknown> }>(),
-  ]);
+  const { data: item } = await supabase
+    .from("onboarding_items")
+    .select("is_active")
+    .eq("organization_id", orgId)
+    .eq("key", input.item)
+    .maybeSingle();
   if (!item || !item.is_active) throw new ActionError("onboardingUnknownItem");
-  if (readError) throw new ActionError(explainDbError(readError));
 
-  // Read-modify-write on the onboarding jsonb. Two concurrent toggles on the
-  // same employee can lose one update — acceptable for a few office users; if it
-  // ever matters, move to a jsonb_set RPC.
-  //
-  // Значение — кто и когда (12.09): в карточке под галочкой видно автора и
-  // дату; старые значения (дата строкой, true) читаются как раньше.
-  const onboarding: Record<string, unknown> = { ...(employee.onboarding ?? {}) };
-  if (input.done) {
-    onboarding[input.item] = newMark(session.userId);
-  } else {
-    delete onboarding[input.item];
-  }
-
-  const { error } = await supabase
-    .from("employees")
-    .update({ onboarding })
-    .eq("id", input.employee_id)
-    .eq("organization_id", orgId);
+  // Один ключ — один UPDATE в базе (204, `set_onboarding_mark`). Раньше здесь было
+  // «прочитать jsonb → поменять ключ в JS → записать целиком»: две быстрые галочки
+  // подряд (жалоба владельца 28.09) читали одно и то же состояние, и вторая запись
+  // стирала первую. Теперь строка блокируется на время UPDATE, и каждая галочка меняет
+  // только свой ключ. Значение — кто и когда (12.09).
+  const mark = input.done ? newMark(session.userId) : null;
+  const { data: ok, error } = await supabase.rpc("set_onboarding_mark", {
+    p_org: orgId,
+    p_employee: input.employee_id,
+    p_key: input.item,
+    p_mark: mark,
+  });
   if (error) throw new ActionError(explainDbError(error));
+  // Ноль строк без ошибки — отказ политики или чужой сотрудник.
+  if (!ok) throw new ActionError("errNoRightsHere");
 
   await trackAction(session, "setOnboardingItem", "ok");
-  revalidatePath(`/employees/${input.employee_id}`);
+  // Без revalidatePath: карточка отвечает на галочку сама (оптимистично, по пункту), а
+  // перерисовка всей карточки на каждое нажатие стоила 3–4 секунды и гасила соседние
+  // галочки. Список и лента напоминаний динамические — прочитают свежее при переходе.
+  // Подпись под галочкой отдаём готовой: имя и дата в поясе фирмы — на сервере.
+  const locale = resolveLocale(session.profile?.locale);
+  const label = mark
+    ? onboardingMarkLabel(mark, {
+        author: (session.profile?.full_name as string | undefined) ?? null,
+        tz: session.organization!.timezone,
+        locale,
+        t: (key) => t(locale, key),
+      })
+    : "";
+  return { label };
 }
 
 export async function setEmploymentType(input: {

@@ -14,6 +14,7 @@ import { AccessReasonDialog } from "@/components/platform/access-reason-dialog";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 import { FitText } from "@/components/layout/fit-text";
+import { useChatUnread } from "@/components/chat/use-chat-unread";
 
 // Минут до конца support-сессии (округление вверх; 0 — сессии нет/истекла).
 function minutesLeft(iso?: string | null): number {
@@ -71,6 +72,7 @@ export function AppShell({
   companyName = null,
   companyId = null,
   companies = [],
+  userId = "",
 }: {
   children: React.ReactNode;
   canEmployees?: boolean;
@@ -98,6 +100,8 @@ export function AppShell({
   companyId?: string | null;
   /** Фирмы человека (23.09): две и больше — название в шапке становится кнопкой. */
   companies?: { id: string; name: string }[];
+  /** Для точки непрочитанного чата у других фирм в панели фирм (202). */
+  userId?: string;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -106,6 +110,9 @@ export function AppShell({
   // «Мастерская» без своей вкладки живёт в хабе «Инструменты» — из неё нужен «назад».
   const canGoBack = !ROOT_PATHS.has(pathname) || (pathname === "/workshop" && !canWorkshop);
   const fullBleed = pathname === "/kepgeo";
+  // Чат фирмы (202) тоже занимает всю область под шапкой: лента прокручивается
+  // сама, поле ввода стоит над нижним меню. Шапка при этом остаётся.
+  const fillMain = fullBleed || pathname === "/chat";
 
   // Баннер платформенного админа: живой отсчёт минут support-сессии. Тик раз
   // в 30 с форсит ререндер, минуты считаются при рендере. По нулю баннер сам
@@ -229,9 +236,10 @@ export function AppShell({
   // Смена фирмы (23.09) и локации (27.09) — по названию в шапке: там человек
   // и так смотрит, где он сейчас. Фирмы и локации — каждые при двух и больше;
   // правила в placeSwitchOptions.
-  const placeShow = placeSwitchOptions({ cabinetOnly, observerMode, companyName: headerCompany, activeOrgId, companies, depots });
+  const placeShow = placeSwitchOptions({ cabinetOnly, observerMode, supportMode: supportActive, companyName: headerCompany, activeOrgId, companies, depots });
   const canSwitchPlace = placeShow.companies || placeShow.depots;
   const [placeOpen, setPlaceOpen] = useState(false);
+  const chatUnread = useChatUnread(userId);
   // Смена прошла — активная организация другая: панель закрывается сама.
   const [placeFor, setPlaceFor] = useState(activeOrgId);
   if (placeFor !== activeOrgId) {
@@ -346,6 +354,7 @@ export function AppShell({
         companyId={companyId}
         companyName={companyName}
         pathname={pathname}
+        unreadCompanies={chatUnread}
       />
 
       {/* Переключатель локаций в «Инструментах» (13.09) остаётся; с 27.09 то же
@@ -447,7 +456,7 @@ export function AppShell({
         // Карта KEPgeo занимает всю область без полей и не прокручивается:
         // прокручивается её шторка. Обёртка вкладки на ней — absolute inset-0:
         // h-full у ребёнка flex-1 без явной высоты main схлопывается в ноль.
-        className={`relative flex-1 overscroll-contain ${fullBleed ? "overflow-hidden" : "overflow-y-auto px-4 pt-4 pb-20"}`}
+        className={`relative flex-1 overscroll-contain ${fillMain ? "overflow-hidden" : "overflow-y-auto px-4 pt-4 pb-20"}`}
         // Без шапки верх карты сам отступает от «чёлки» и часов телефона.
         style={fullBleed ? { paddingTop: "env(safe-area-inset-top)" } : undefined}
       >
@@ -459,7 +468,7 @@ export function AppShell({
         {/* Ключ только по вкладке: перемонтирование после оверлея давало вспышку.
             Пока идёт логотип, анимация въезда стоит на первом кадре (tab-wait)
             и стартует, когда оверлей исчезает. */}
-        <div key={sectionKey} className={`tab-enter ${direction > 0 ? "from-right" : direction < 0 ? "from-left" : ""} ${switching ? "tab-wait" : ""} ${fullBleed ? "kg-full absolute inset-0 flex flex-col" : ""}`}>
+        <div key={sectionKey} className={`tab-enter ${direction > 0 ? "from-right" : direction < 0 ? "from-left" : ""} ${switching ? "tab-wait" : ""} ${fillMain ? "kg-full absolute inset-0 flex flex-col" : ""}`}>
           {children}
         </div>
       </main>

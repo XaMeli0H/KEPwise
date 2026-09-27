@@ -8,7 +8,7 @@ export async function getOnboardingItems(orgId: string): Promise<OnboardingItemR
   const supabase = await createClient();
   const { data } = await supabase
     .from("onboarding_items")
-    .select("id, key, title, sort_order, is_active, is_default, item_group")
+    .select("id, key, title, sort_order, is_active, is_default, item_group, introduced_at")
     .eq("organization_id", orgId)
     .order("sort_order", { ascending: true });
 
@@ -20,6 +20,8 @@ export async function getOnboardingItems(orgId: string): Promise<OnboardingItemR
     active: Boolean(row.is_active),
     isDefault: Boolean(row.is_default),
     group: row.item_group === "office" ? "office" : "field",
+    // Когда пункт появился у фирмы (204): освобождает оформленных раньше — `exemptItemKeys`.
+    introducedAt: (row.introduced_at as string | null) ?? null,
   }));
 }
 

@@ -11,14 +11,16 @@ import { useCallback, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/lib/i18n/context";
 
-type Pending = { message: string; resolve: (v: boolean) => void };
+type Pending = { message: string; confirmLabel?: string; resolve: (v: boolean) => void };
 
 export function useConfirm() {
   const { t } = useI18n();
   const [pending, setPending] = useState<Pending | null>(null);
 
   const confirm = useCallback(
-    (message: string) => new Promise<boolean>((resolve) => setPending({ message, resolve })),
+    // `confirmLabel` — своя подпись кнопки («Удалить» вместо «Подтвердить»).
+    (message: string, confirmLabel?: string) =>
+      new Promise<boolean>((resolve) => setPending({ message, confirmLabel, resolve })),
     [],
   );
 
@@ -77,7 +79,7 @@ export function useConfirm() {
             onClick={() => settle(true)}
             className="min-h-9 rounded-lg bg-danger px-3 text-sm font-medium text-white hover:opacity-90"
           >
-            {t("confirm")}
+            {pending.confirmLabel ?? t("confirm")}
           </button>
         </div>
       </div>

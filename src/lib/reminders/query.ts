@@ -4,7 +4,7 @@
 // signals from modules they can access.
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
-import { applicableItems } from "@/lib/personnel/onboarding-config";
+import { applicableItems, requiredItems } from "@/lib/personnel/onboarding-config";
 import { hasServiceBase } from "@/lib/maintenance/calc";
 import { isJobRole } from "@/lib/personnel/job-roles";
 import type { OnboardingGroup, OnboardingGroupRoles } from "@/lib/personnel/onboarding-items";
@@ -602,7 +602,7 @@ export const getReminders = cache(
     Promise.all([
       supabase
         .from("onboarding_items")
-        .select("key, item_group")
+        .select("key, item_group, introduced_at")
         .eq("organization_id", orgId)
         .eq("is_active", true),
       supabase.from("onboarding_group_roles").select("item_group, roles").eq("organization_id", orgId),
@@ -1377,6 +1377,7 @@ export const getReminders = cache(
     key: i.key as string,
     active: true,
     group: (i.item_group === "office" ? "office" : "field") as OnboardingGroup,
+    introducedAt: (i.introduced_at as string | null) ?? null,
   }));
   const obGroupRoles: OnboardingGroupRoles = { field: [], office: [] };
   for (const row of obGroups ?? []) {
@@ -1403,7 +1404,9 @@ export const getReminders = cache(
     if (until && until < today) continue;
 
     const state = (e.onboarding as Record<string, unknown>) ?? {};
-    const open = applicableItems(obDefs, (e.job_role as string | null) ?? null, obGroupRoles).filter(
+    // Пункт, появившийся после полного оформления человека (204), ему не положен —
+    // иначе у оформленного на 100 % выросло бы «не закрыто 1» (решение владельца 28.09).
+    const open = requiredItems(applicableItems(obDefs, (e.job_role as string | null) ?? null, obGroupRoles), state).filter(
       (d) => !state[d.key],
     ).length;
     if (!open) continue;

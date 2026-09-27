@@ -223,6 +223,42 @@ export async function deleteEmployeeData(
     return { ok: false, error: "errSaveFailed" };
   }
 
+  // Чат фирмы (202): у человека с аккаунтом его сообщения в ЭТОЙ компании —
+  // надгробия «erasure» (текст уходит), автор снимается, файлы — из
+  // бакета. Без этого стирание прошло бы «успешно», а переписка осталась
+  // (прогулка спека чата, Р10). Служебным ключом после гарда выше — стирает и
+  // сессия поддержки, у которой прямого членства (а значит, и прав чата) нет.
+  // До удаления строки: user_id ещё известен, сбой оставляет всё как было.
+  if (employee.user_id) {
+    // Компания — головная организация локации сотрудника, прочитанная из базы:
+    // id локации база отвергнет (`not_a_company`), а «запасной» id депо стёр бы
+    // ничего и отчитался «успешно» (migration-guard 28.09, B2).
+    const { data: empOrg, error: orgErr } = await admin
+      .from("organizations")
+      .select("id, parent_id")
+      .eq("id", orgId)
+      .maybeSingle();
+    if (orgErr || !empOrg) {
+      console.error("[employee-data] erase: chat company:", orgErr?.message ?? "not found");
+      return { ok: false, error: "errSaveFailed" };
+    }
+    const companyId = (empOrg.parent_id as string | null) ?? (empOrg.id as string);
+    const { data: chatPaths, error: chatErr } = await admin.rpc("chat_erase_user", {
+      p_company: companyId,
+      p_user: employee.user_id as string,
+    });
+    if (chatErr) {
+      console.error("[employee-data] erase: chat:", chatErr.message);
+      return { ok: false, error: "errSaveFailed" };
+    }
+    const files = ((chatPaths as string[] | null) ?? []).filter((p) => typeof p === "string");
+    if (files.length) {
+      const { error: rmErr } = await admin.storage.from(STORAGE_BUCKETS.chat).remove(files);
+      // Сирот доберёт ночная уборка (chat_orphan_paths): строки вложений уже сняты.
+      if (rmErr) console.error("[employee-data] erase: chat files:", rmErr.message);
+    }
+  }
+
   let mode: "deleted" | "anonymized";
 
   if (!mustKeepEmployeeRow(counts.map((c) => c.count))) {

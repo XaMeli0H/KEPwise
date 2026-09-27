@@ -448,6 +448,8 @@ export interface Organization {
   parent_id: string | null;
   /** Имя основной локации у компании (133); у депо не используется. Пусто → «Основная». */
   location_name: string | null;
+  /** Срок хранения чата компании в месяцах (202, по умолчанию 12); у депо не используется. */
+  chat_retention_months?: number;
   created_at: string;
 }
 
@@ -2007,4 +2009,59 @@ export interface AccidentDamageLink {
   inspection_id: string;
   linked_by: string | null;
   linked_at: string;
+}
+
+// ===== Чат фирмы (202) =====
+
+/** Как подписано надгробие удалённого сообщения. */
+export type ChatDeleteKind = "author" | "admin" | "erasure";
+
+/**
+ * Сообщение чата компании. `organization_id` — головная организация (компания),
+ * `posted_from_org_id` — локация автора для подписи. Удалённое — надгробие:
+ * `body` null, `deleted_at` стоит. Запись только функциями `chat_*`.
+ */
+export interface ChatMessage {
+  id: string;
+  organization_id: string;
+  posted_from_org_id: string | null;
+  /** null — автор стёрт по ст. 17 или аккаунт удалён («Gelöschte Person»). */
+  author_id: string | null;
+  client_id: string;
+  body: string | null;
+  attachment_count: number;
+  created_at: string;
+  edited_at: string | null;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  delete_kind: ChatDeleteKind | null;
+  updated_at: string;
+}
+
+/** Вложение: фото (JPEG, сжато телефоном) или любой файл до 15 МБ (только загрузкой). */
+export interface ChatAttachment {
+  id: string;
+  organization_id: string;
+  message_id: string;
+  kind: "image" | "file";
+  storage_path: string;
+  file_name: string;
+  size_bytes: number;
+  width: number | null;
+  height: number | null;
+  created_at: string;
+}
+
+/**
+ * Журнал действий с сообщением (читают только админы компании): кто и когда
+ * изменил или удалил. Содержимого нет — прежний текст и файлы не хранятся
+ * (решение владельца 28.09).
+ */
+export interface ChatMessageEvent {
+  id: string;
+  organization_id: string;
+  message_id: string;
+  actor_id: string | null;
+  action: "edit" | "delete_author" | "delete_admin" | "erasure";
+  created_at: string;
 }

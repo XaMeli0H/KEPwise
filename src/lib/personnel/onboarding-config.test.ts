@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applicableItems, progressFor, type OnboardingItemDef } from "./onboarding-config";
+import { applicableItems, exemptItemKeys, progressFor, requiredItems, type OnboardingItemDef } from "./onboarding-config";
 import type { OnboardingGroupRoles } from "./onboarding-items";
 import type { JobRole } from "@/types/database";
 
@@ -86,5 +86,99 @@ describe("progressFor", () => {
 
   it("ноль пунктов — 100%, а не деление на ноль", () => {
     expect(progressFor({}, [])).toEqual({ done: 0, total: 0, percent: 100, missing: [] });
+  });
+});
+
+describe("exemptItemKeys — новые пункты только для новых приёмов (204)", () => {
+  const T = "2026-09-28T10:00:00.000Z";
+  const at = (iso: string) => ({ at: iso, by: "u1" });
+  // Два старых пункта (были всегда) и один новый, появившийся в момент T.
+  const items = [def("contract"), def("scanner"), def("contract_change", { introducedAt: T })];
+
+  it("всё прежнее отмечено раньше T — новый пункт не положен, прогресс 100 %", () => {
+    const state = { contract: at("2026-09-01T08:00:00Z"), scanner: at("2026-09-02T08:00:00Z") };
+    expect([...exemptItemKeys(state, items)]).toEqual(["contract_change"]);
+    const p = progressFor(state, requiredItems(items, state));
+    expect(p).toMatchObject({ done: 2, total: 2, percent: 100 });
+  });
+
+  it("граница: последняя отметка РОВНО в T — ещё не был оформлен, пункт положен", () => {
+    const state = { contract: at("2026-09-01T08:00:00Z"), scanner: at(T) };
+    expect(exemptItemKeys(state, items).size).toBe(0);
+    expect(progressFor(state, requiredItems(items, state))).toMatchObject({ done: 2, total: 3 });
+  });
+
+  it("граница: за миллисекунду до T — оформлен", () => {
+    const state = { contract: at("2026-09-01T08:00:00Z"), scanner: at("2026-09-28T09:59:59.999Z") };
+    expect([...exemptItemKeys(state, items)]).toEqual(["contract_change"]);
+  });
+
+  it("не хватало одного прежнего пункта — новый положен, даже если прежний отмечен потом", () => {
+    const state = { contract: at("2026-09-01T08:00:00Z"), scanner: at("2026-09-29T08:00:00Z") };
+    expect(exemptItemKeys(state, items).size).toBe(0);
+  });
+
+  it("новичок без отметок получает полный список", () => {
+    expect(requiredItems(items, {}).map((i) => i.key)).toEqual(["contract", "scanner", "contract_change"]);
+  });
+
+  it("самые старые галочки (true, дата строкой) считаются поставленными до T", () => {
+    const state = { contract: true, scanner: "2026-09-10T08:00:00.000Z" };
+    expect([...exemptItemKeys(state, items)]).toEqual(["contract_change"]);
+  });
+
+  it("пункты без даты появления (до 204) никого не освобождают", () => {
+    const old = [def("contract"), def("scanner")];
+    expect(exemptItemKeys({}, old).size).toBe(0);
+    expect(exemptItemKeys({ contract: true, scanner: true }, old).size).toBe(0);
+  });
+
+  it("новая фирма: весь список появился разом — «до» пусто, никто не освобождён", () => {
+    const fresh = [def("contract", { introducedAt: T }), def("scanner", { introducedAt: T })];
+    expect(exemptItemKeys({}, fresh).size).toBe(0);
+    expect(exemptItemKeys({ contract: at("2026-09-01T00:00:00Z") }, fresh).size).toBe(0);
+  });
+
+  it("волны: освобождённый от A не становится «неоформленным» к появлению B", () => {
+    const T2 = "2026-10-05T10:00:00.000Z";
+    const waves = [...items, def("parenthood_proof", { introducedAt: T2 })];
+    const state = { contract: at("2026-09-01T08:00:00Z"), scanner: at("2026-09-02T08:00:00Z") };
+    expect([...exemptItemKeys(state, waves)].sort()).toEqual(["contract_change", "parenthood_proof"]);
+  });
+
+  it("волны: оформился между T и T2 — A положен, B нет", () => {
+    const T2 = "2026-10-05T10:00:00.000Z";
+    const waves = [...items, def("parenthood_proof", { introducedAt: T2 })];
+    const state = {
+      contract: at("2026-09-01T08:00:00Z"),
+      scanner: at("2026-09-30T08:00:00Z"),
+      contract_change: at("2026-10-01T08:00:00Z"),
+    };
+    expect([...exemptItemKeys(state, waves)]).toEqual(["parenthood_proof"]);
+  });
+
+  it("должность решает раньше времени: чужая колонка не мешает быть оформленным", () => {
+    const mixed = [def("contract"), def("scanner", { group: "office" }), def("contract_change", { introducedAt: T })];
+    const mine = applicableItems(mixed, "accountant", { field: [], office: ["driver"] });
+    const state = { contract: at("2026-09-01T08:00:00Z") };
+    expect([...exemptItemKeys(state, mine)]).toEqual(["contract_change"]);
+  });
+
+  it("граница полуночи по Берлину: пункт появился в 00:00 28.09 (22:00Z)", () => {
+    const T0 = "2026-09-27T22:00:00.000Z";
+    const list = [def("contract"), def("card"), def("briefings", { introducedAt: T0 })];
+    // Карта выдана 27.09 — 204 пишет полдень по Берлину (10:00Z): раньше полуночи, освобождён.
+    const before = { contract: at("2026-09-01T08:00:00Z"), card: { at: "2026-09-27T10:00:00+00:00", by: "u", source: "handover" } };
+    expect([...exemptItemKeys(before, list)]).toEqual(["briefings"]);
+    // Ручная галочка в 23:59:59 по Берлину — ещё 27.09, освобождён; в 00:00 — уже нет.
+    expect([...exemptItemKeys({ ...before, card: at("2026-09-27T21:59:59.999Z") }, list)]).toEqual(["briefings"]);
+    expect(exemptItemKeys({ ...before, card: at(T0) }, list).size).toBe(0);
+  });
+
+  it("голый день (ранний формат) — середина дня: 27.09 до полуночи 28.09, 28.09 уже нет", () => {
+    const T0 = "2026-09-27T22:00:00.000Z";
+    const list = [def("card"), def("briefings", { introducedAt: T0 })];
+    expect([...exemptItemKeys({ card: { at: "2026-09-27", by: null, source: "handover" } }, list)]).toEqual(["briefings"]);
+    expect(exemptItemKeys({ card: { at: "2026-09-28", by: null, source: "handover" } }, list).size).toBe(0);
   });
 });

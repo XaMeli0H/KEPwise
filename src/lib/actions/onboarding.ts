@@ -23,6 +23,9 @@ import { assertCanWrite, canEditModule, getSessionContext, hasModuleAccess } fro
 import { explainDbError } from "./explain-error";
 import type { OnboardingGroup } from "@/lib/personnel/onboarding-items";
 import { isJobRole } from "@/lib/personnel/job-roles";
+import { getOnboardingItems } from "@/lib/personnel/onboarding-query";
+import { cleanMerges, planStandardUpgrade } from "@/lib/personnel/onboarding-standard";
+import { standardLabelsAllLocales } from "@/lib/personnel/onboarding-standard-labels";
 import type { JobRole } from "@/types/database";
 
 // Гард раздела (B2, прогон 14.09): админ ИЛИ право «Чек-лист приёма: изменять». Раньше тут
@@ -257,16 +260,45 @@ export async function deleteOnboardingItem(itemId: string) {
 }
 
 /**
- * Вернуть исходный набор. Восстанавливает удалённые пункты шаблона и не
- * трогает пункты компании — «вернуть» здесь значит «доложить недостающее», а
- * не «стереть всё и начать заново».
+ * Перейти на стандартный список (204): недостающие стандартные пункты, колонки и
+ * порядок стандарта, объединение своих пунктов с новыми стандартными — отметки
+ * сотрудников переносятся со своего ключа на стандартный в той же транзакции, след — в
+ * журнале. Переименованные фирмой стандартные пункты сохраняют своё название.
+ *
+ * План пересчитывается здесь же: предпросмотр мог устареть (кто-то удалил пункт в
+ * соседней вкладке), и объединение с тем, чего уже нет, отбрасывается. База проверит то
+ * же ещё раз и откажет целиком, а не применит половину.
+ *
+ * Заменяет прежнюю «Вернуть исходный набор»: та докладывала недостающие пункты молча,
+ * рядом со своими пунктами фирмы под тем же смыслом — дубли в каждой карточке.
  */
-export async function restoreDefaultOnboardingItems() {
+export async function upgradeOnboardingToStandard(input: {
+  merges: { from: string; to: string }[];
+}): Promise<{ added: number; moved: number; merged: number }> {
   const session = await requireAdmin();
+  const orgId = session.organization!.id;
+  const items = await getOnboardingItems(orgId);
+  const plan = planStandardUpgrade(items, standardLabelsAllLocales());
+  const ownKeys = new Set(items.filter((i) => !i.isDefault).map((i) => i.key));
+  const merges = cleanMerges(plan, ownKeys, Array.isArray(input?.merges) ? input.merges : []);
+
   const supabase = await createClient();
-  const { error } = await supabase.rpc("restore_default_onboarding_items", {
-    p_org: session.organization!.id,
+  const { data, error } = await supabase.rpc("upgrade_onboarding_to_standard", {
+    p_org: orgId,
+    p_merges: merges,
   });
-  if (error) throw new ActionError(explainDbError(error));
+  if (error) {
+    if (error.message.includes("onboarding_merge_invalid")) throw new ActionError("onboardingMergeInvalid");
+    throw new ActionError(explainDbError(error));
+  }
+  const result = (data ?? {}) as { added?: string[]; moved?: string[]; merged?: unknown[] };
   revalidatePath("/settings/onboarding");
+  // Новые пункты меняют знаменатель прогресса у всех, кто ещё не оформлен.
+  revalidatePath("/employees", "layout");
+  revalidatePath("/reminders");
+  return {
+    added: result.added?.length ?? 0,
+    moved: result.moved?.length ?? 0,
+    merged: result.merged?.length ?? 0,
+  };
 }

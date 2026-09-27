@@ -87,9 +87,28 @@ describe("кнопка на названии компании", () => {
     expect(current.map((b) => b.textContent)).toEqual([`Demo Nord${ru.companyCurrent}`, `${ru.depotHead}${ru.companyCurrent}`]);
   });
 
-  it("наблюдатель платформы — локации из шапки не меняет", () => {
+  it("наблюдатель платформы без сессии поддержки — локации из шапки не меняет", () => {
     shell({ companies: [two[0]], depots: [head, nord], isPlatformAdmin: true, observerMode: true, activeOrgName: "Demo Nord" });
     expect(headerButton()).toBeNull();
+  });
+
+  it("провайдер в режиме поддержки — локации этой фирмы в шапке, чужих фирм нет", async () => {
+    const soon = new Date(Date.now() + 45 * 60_000).toISOString();
+    shell({
+      companies: [],
+      depots: [head, nord],
+      isPlatformAdmin: true,
+      observerMode: true,
+      supportMode: true,
+      supportExpiresAt: soon,
+      activeOrgName: "Demo Nord",
+    });
+    fireEvent.click(screen.getByRole("button", { name: ru.depotSwitch }));
+    const dialog = screen.getByRole("dialog", { name: ru.depotSwitch });
+    expect(dialog).toHaveTextContent("Hamburg");
+    expect(dialog).not.toHaveTextContent(ru.placeCompanies);
+    fireEvent.click(screen.getByRole("button", { name: /Hamburg/ }));
+    await vi.waitFor(() => expect(switchDepot).toHaveBeenCalledWith("org-nord", "/fleet"));
   });
 
   it("кабинет платформы без компании — кнопки нет", () => {

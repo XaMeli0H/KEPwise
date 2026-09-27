@@ -17,6 +17,7 @@ import { assertCanWrite, canEditModule, getSessionContext, isAdmin } from "@/lib
 import { homePath } from "@/lib/auth/home";
 import { stayPathAfterSwitch } from "@/lib/auth/place-switch";
 import { entryOrgInCompany } from "@/lib/auth/active-org";
+import { carrySupportSession } from "@/lib/platform/support-session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -469,18 +470,26 @@ export async function switchCompany(orgId: string, stayOn?: string) {
 export async function switchDepot(orgId: string, stayOn?: string) {
   const session = await getSessionContext();
   if (!session?.organization) throw new ActionError("Forbidden");
-  // Наблюдатель платформы (и в режиме поддержки) локации по cookie не меняет —
-  // так же, как шапка (`placeSwitchOptions`): в чужую локацию он входит из
-  // кабинета, с причиной и записью в журнал (L12, 27.09).
-  if (session.observerMode) throw new ActionError("Forbidden");
+  // Наблюдатель платформы без сессии поддержки локации по cookie не меняет (L12,
+  // 27.09): в чужую фирму он входит из кабинета, с причиной и журналом. С живой
+  // сессией поддержки — меняет, но только внутри ЭТОЙ компании (`session.depots`
+  // у провайдера — строки компании активной локации, других фирм там нет), и
+  // сессия переносится на целевую локацию с той же причиной и сроком, со
+  // строками в журнале клиента: построчный RLS депо требует сессию на нём самом.
+  if (session.observerMode && !session.supportMode) throw new ActionError("Forbidden");
   if (!session.depots.some((d) => d.id === orgId)) throw new ActionError("Forbidden");
+  if (session.observerMode) {
+    const carried = await carrySupportSession(await createClient(), session.userId, session.organization.id, orgId);
+    if (!carried) throw new ActionError("Forbidden");
+  }
   const store = await cookies();
   store.set(ACTIVE_ORG_COOKIE, orgId, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
     // Год с лишним: через 30 дней тихий возврат в первое депо путал людей.
-    maxAge: 60 * 60 * 24 * 400,
+    // Провайдеру — 30 дней, как при входе из кабинета (`setActiveOrgCookie`).
+    maxAge: session.observerMode ? 60 * 60 * 24 * 30 : 60 * 60 * 24 * 400,
   });
   revalidatePath("/", "layout");
   // Права одни на компанию, поэтому домашний раздел тот же, что и в текущем депо.

@@ -38,17 +38,24 @@ import {
   moveOnboardingItem,
   renameOnboardingItem,
   reorderOnboardingItem,
-  restoreDefaultOnboardingItems,
   setOnboardingGroupRoles,
 } from "@/lib/actions/onboarding";
+import type { StandardUpgradePlan } from "@/lib/personnel/onboarding-standard";
+import { OnboardingStandardUpgrade } from "./onboarding-standard-upgrade";
 
 export function OnboardingItemsForm({
   items,
   groupRoles,
+  plan,
+  ownUsage,
 }: {
   items: OnboardingItemRow[];
   /** Кому положена каждая колонка (171); пусто — всем. */
   groupRoles: OnboardingGroupRoles;
+  /** Переход на стандартный список (204). */
+  plan: StandardUpgradePlan;
+  /** Свой ключ → у скольких сотрудников отмечен (для предпросмотра объединения). */
+  ownUsage: Record<string, number>;
 }) {
   const { t, tError } = useI18n();
   const { confirm, dialog } = useConfirm();
@@ -351,24 +358,10 @@ export function OnboardingItemsForm({
         })}
       </div>
 
-      <section className="rounded-2xl bg-card p-4 shadow-sm">
-        <p className="text-sm text-muted-foreground">{t("onboardingRestoreHint")}</p>
-        <Button
-          variant="secondary"
-          disabled={pending}
-          onClick={async () => {
-            // Спрашиваем: с 172 в шаблоне девятнадцать пунктов, и у фирмы, которая
-            // завела такие же своими строками, они встанут рядом дублями — знаменатель
-            // прогресса вырастет у каждого новичка. Отмены у восстановления нет,
-            // убирать придётся по одному.
-            if (!(await confirm(t("onboardingRestoreConfirm")))) return;
-            run(() => restoreDefaultOnboardingItems());
-          }}
-          className="mt-2 min-h-9 px-3"
-        >
-          {t("onboardingRestore")}
-        </Button>
-      </section>
+      {/* Переход на стандартный список (204) — на месте прежней «Вернуть исходный
+          набор»: та же задача «доложить недостающее», но с предпросмотром и
+          объединением своих пунктов вместо дублей. */}
+      <OnboardingStandardUpgrade plan={plan} items={items} ownUsage={ownUsage} groupRoles={groupRoles} />
 
       {dialog}
     </div>

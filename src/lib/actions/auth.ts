@@ -13,6 +13,7 @@ import { verifyOwnPassword } from "@/lib/auth/verify-password";
 import { sendEmail } from "@/lib/email/send";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { siteUrl } from "@/lib/site";
+import { PUSH_DEVICE_COOKIE } from "@/lib/push/cookie";
 import { adminHost, cabinetHref, isAdminHost, requestHost } from "@/lib/auth/admin-host";
 
 export async function signIn(formData: FormData) {
@@ -159,6 +160,17 @@ export async function completeLoginConsent(): Promise<{ ok: boolean }> {
 
 export async function signOut() {
   const supabase = await createClient();
+  // Push этого устройства (203, Р14): подписку удаляем ДО выхода, пока сессия
+  // ещё своя, — на общем планшете следующий вошедший не получит чужих
+  // уведомлений. Не удалилось — ночная уборка и переход подписки к вошедшему
+  // (`push_subscribe`) доберут; выход из-за этого не задерживаем.
+  const store = await cookies();
+  const pushDevice = store.get(PUSH_DEVICE_COOKIE)?.value;
+  if (pushDevice) {
+    const { error: pushErr } = await supabase.from("push_subscriptions").delete().eq("id", pushDevice).select("id");
+    if (pushErr) console.error("[auth] push subscription not removed on sign-out:", pushErr.message);
+    store.delete(PUSH_DEVICE_COOKIE);
+  }
   await supabase.auth.signOut();
   // Cookie активного депо/компании не переживает выход: на общем браузере
   // следующий вошедший начинал бы с чужой организации.

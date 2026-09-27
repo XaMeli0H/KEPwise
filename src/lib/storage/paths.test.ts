@@ -34,6 +34,7 @@ describe("STORAGE_BUCKETS", () => {
       "invoices",
       "imports",
       "signatures",
+      "chat",
     ]);
   });
 });

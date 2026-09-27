@@ -33,6 +33,8 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   enter_org: "accessEnterOrg",
   support_start: "accessSupportStart",
   support_end: "accessSupportEnd",
+  // Чат фирмы (202): каждый заход поддержки KEPwise в чат фирмы.
+  chat_read: "accessChatRead",
   create_org: "accessCreateOrg",
   delete_org: "accessDeleteOrg",
   // Лимита по машинам больше нет (14.09), но записи в журнале доступа остались.

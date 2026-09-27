@@ -30,6 +30,7 @@ export function PlaceSheet({
   companyId,
   companyName,
   pathname,
+  unreadCompanies = {},
 }: {
   open: boolean;
   onClose: () => void;
@@ -42,6 +43,8 @@ export function PlaceSheet({
   companyId: string | null;
   companyName: string | null;
   pathname: string;
+  /** Непрочитанное в чате по фирмам (202, Р6): у другой фирмы — своя красная точка. */
+  unreadCompanies?: Record<string, number>;
 }) {
   const { t, tError } = useI18n();
   const [pending, start] = useTransition();
@@ -113,6 +116,7 @@ export function PlaceSheet({
                   busy={pending && target === c.id}
                   disabled={pending}
                   currentLabel={t("companyCurrent")}
+                  unread={c.id !== companyActiveId && (unreadCompanies[c.id] ?? 0) > 0}
                   onPick={() => go(c.id, switchCompany)}
                 />
               ))}
@@ -170,8 +174,10 @@ function PlaceRow({
   busy,
   disabled,
   currentLabel,
+  unread = false,
   onPick,
 }: {
+  unread?: boolean;
   label: string;
   icon: "globe" | "grid";
   current: boolean;
@@ -205,6 +211,7 @@ function PlaceRow({
         <AppIcon name={current ? "ok" : icon} className="size-4 shrink-0 text-muted-foreground" />
       )}
       <span className="min-w-0 flex-1 truncate">{label}</span>
+      {unread && <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-red-600" />}
       {current && <span className="shrink-0 text-xs text-muted-foreground">{currentLabel}</span>}
     </button>
   );

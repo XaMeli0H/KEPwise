@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
-import { applicableItems, progressFor } from "@/lib/personnel/onboarding-config";
+import { applicableItems, progressFor, requiredItems } from "@/lib/personnel/onboarding-config";
 import { getOnboardingGroupRoles, getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { isIntern } from "@/lib/personnel/internship";
 import { dueForArchive, isLeaving } from "@/lib/personnel/leaving";
@@ -156,7 +156,11 @@ export default async function EmployeesPage({
   // иначе список пугал «онбординг не завершён» у бухгалтера, которому положены
   // два пункта, и у фирмы, выключившей чек-лист вовсе. Ноль пунктов — не долг.
   const onboardingOf = (e: Employee) =>
-    progressFor(e.onboarding, applicableItems(onboardingItems, e.job_role, onboardingGroupRoles));
+    progressFor(
+      e.onboarding,
+      // Новые пункты — только для новых приёмов (204): оформленный раньше остаётся на 100 %.
+      requiredItems(applicableItems(onboardingItems, e.job_role, onboardingGroupRoles), e.onboarding),
+    );
   const obList = active.filter((e) => {
     const p = onboardingOf(e);
     return p.total > 0 && p.percent < 100;

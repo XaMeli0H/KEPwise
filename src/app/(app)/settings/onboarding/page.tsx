@@ -8,6 +8,9 @@ import { getSessionContext, isAdmin, canWrite, canEditModule, hasModuleAccess } 
 import { getOnboardingGroupRoles, getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { OnboardingItemsForm } from "@/components/personnel/onboarding-items-form";
+import { planStandardUpgrade } from "@/lib/personnel/onboarding-standard";
+import { standardLabelsAllLocales } from "@/lib/personnel/onboarding-standard-labels";
+import { createClient } from "@/lib/supabase/server";
 
 export default async function OnboardingSettingsPage() {
   const session = await getSessionContext();
@@ -27,6 +30,24 @@ export default async function OnboardingSettingsPage() {
     getOnboardingGroupRoles(session.organization.id),
   ]);
 
+  // Переход на стандарт (204): план и, для своих пунктов, у скольких людей они
+  // отмечены — предпросмотр объединения называет число, а не «отметки перейдут».
+  const plan = planStandardUpgrade(items, standardLabelsAllLocales());
+  const own = items.filter((i) => !i.isDefault);
+  const supabase = await createClient();
+  const ownUsage = plan.add.length && own.length
+    ? await Promise.all(
+        own.map(async (i) => {
+          const { count } = await supabase
+            .from("employees")
+            .select("id", { count: "exact", head: true })
+            .eq("organization_id", session.organization!.id)
+            .not(`onboarding->>${i.key}`, "is", null);
+          return [i.key, count ?? 0] as const;
+        }),
+      )
+    : [];
+
   return (
     <div>
       <h1 className="mb-1 text-xl font-semibold">{t(locale, "onboardingSettings")}</h1>
@@ -40,7 +61,12 @@ export default async function OnboardingSettingsPage() {
         <p className="mb-3 text-sm text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
       )}
       <fieldset disabled={!canEdit} className="contents">
-        <OnboardingItemsForm items={items} groupRoles={groupRoles} />
+        <OnboardingItemsForm
+          items={items}
+          groupRoles={groupRoles}
+          plan={plan}
+          ownUsage={Object.fromEntries(ownUsage)}
+        />
       </fieldset>
     </div>
   );

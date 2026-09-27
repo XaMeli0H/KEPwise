@@ -47,10 +47,31 @@ describe("аккаунт в двух фирмах", () => {
     expect(fn).not.toContain("store.set(ACTIVE_ORG_COOKIE, orgId");
   });
 
-  it("наблюдатель платформы не меняет локацию по cookie — ни в шапке, ни в «Инструментах» (L12)", () => {
+  it("наблюдатель платформы без сессии поддержки не меняет локацию по cookie — ни в шапке, ни в «Инструментах» (L12)", () => {
     const fn = depots.slice(depots.indexOf("export async function switchDepot"));
-    expect(fn.slice(0, 900)).toContain("session.observerMode");
+    expect(fn.slice(0, 1500)).toContain("session.observerMode && !session.supportMode");
     expect(shell).toMatch(/pathname === "\/tools" && !observerMode/);
+  });
+
+  it("в режиме поддержки смена локации — только внутри фирмы и с переносом сессии в журнал", () => {
+    const fn = depots.slice(depots.indexOf("export async function switchDepot"), depots.indexOf("async function requireCompanyAdmin"));
+    // Цель — среди локаций ЭТОЙ компании, проверка до переноса сессии.
+    expect(fn.indexOf("session.depots.some")).toBeLessThan(fn.indexOf("carrySupportSession("));
+    const lib = readFileSync("src/lib/platform/support-session.ts", "utf8");
+    // Без живой сессии на текущей локации переносить нечего — отказ.
+    expect(lib).toMatch(/if \(!current\) return false/);
+    expect(lib).toContain('action: "enter_org"');
+    expect(lib).toContain('action: "support_start"');
+    // Файл без «use server»: помощники доверяют adminUserId и не должны стать действиями.
+    expect(lib).not.toContain('"use server"');
+    expect(shell).toContain("supportMode: supportActive");
+  });
+
+  it("«Завершить» закрывает поддержку во всей компании, а не на одной локации", () => {
+    const platform = readFileSync("src/lib/actions/platform.ts", "utf8");
+    const fn = platform.slice(platform.indexOf("export async function endSupportSession"), platform.indexOf("export async function clearActiveOrg"));
+    expect(fn).toContain('.in("organization_id", orgIds)');
+    expect(fn).toContain("parent_id.eq.${companyId}");
   });
 
   it("переключатель в шапке появляется только при двух фирмах", () => {

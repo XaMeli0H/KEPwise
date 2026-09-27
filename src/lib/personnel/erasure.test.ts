@@ -121,3 +121,36 @@ describe("больничные при стирании — без дат в жу
     expect(m186).toMatch(/grant execute on function public\.sick_leaves_delete_quiet\([^)]*\) to service_role;/);
   });
 });
+
+describe("стирание доходит до чата фирмы (202, Р10)", () => {
+  const code = readFileSync("src/lib/actions/employee-data.ts", "utf8");
+  const m202 = readFileSync(join(DIR, files.find((f) => f.includes("_202_"))!), "utf8");
+
+  it("стирание сотрудника с аккаунтом зовёт chat_erase_user по его user_id и убирает файлы из бакета chat", () => {
+    expect(code).toMatch(/if \(employee\.user_id\) \{[\s\S]{0,1200}rpc\("chat_erase_user",[\s\S]{0,120}p_user: employee\.user_id/);
+    expect(code).toMatch(/storage\.from\(STORAGE_BUCKETS\.chat\)\.remove\(/);
+    // Компания — головная из базы, без запасного id локации (B2).
+    expect(code).toMatch(/const companyId = \(empOrg\.parent_id as string \| null\) \?\? \(empOrg\.id as string\);/);
+    expect(code).not.toMatch(/session\.company\?\.id \?\? orgId;\s+const \{ data: chatPaths/);
+  });
+
+  it("вызов — до удаления или обезличивания строки: иначе user_id уже null", () => {
+    const erase = code.indexOf('rpc("chat_erase_user"');
+    const scrub = code.indexOf("erasedEmployeePatch(session.userId");
+    const del = code.indexOf('.from("employees")\n      .delete()');
+    expect(erase).toBeGreaterThan(0);
+    expect(erase).toBeLessThan(scrub);
+    expect(erase).toBeLessThan(del);
+  });
+
+  it("функция в базе делает надгробия erasure, снимает автора и вложения, доступна серверу", () => {
+    expect(m202).toMatch(/create or replace function public\.chat_erase_user\(p_company uuid, p_user uuid\)/);
+    expect(m202).toMatch(/set body = null, attachment_count = 0,[\s\S]{0,200}delete_kind = 'erasure',\s+author_id = null/);
+    expect(m202).toMatch(/delete from public\.company_chat_attachments ca\s+using public\.company_chat_messages m/);
+    // Журнал действий содержимого не хранит вовсе (решение владельца 28.09).
+    expect(m202).not.toMatch(/previous_body|previous_attachments/);
+    expect(m202).toMatch(/grant execute on function public\.chat_erase_user\(uuid, uuid\) to authenticated, service_role;/);
+    expect(m202).toMatch(/o\.id = p_company and o\.parent_id is null\) then\s+raise exception 'not_a_company'/);
+    expect(m202).toMatch(/set deleted_by = null\s+where organization_id = p_company and deleted_by = p_user/);
+  });
+});

@@ -61,7 +61,15 @@ body {
 
 body {
   color: var(--foreground);
-  font-family: var(--font-sans), system-ui, sans-serif;
+  /* Эмодзи — родным шрифтом устройства (Apple на iOS, Noto на Android, Segoe на
+     Windows): у Geist их нет, и без явного хвоста часть браузеров брала
+     монохромный или пустой глиф (чат фирмы, 28.09). */
+  font-family: var(--font-sans), system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
+}
+
+/* Текст чата и реакции (202): тот же стек, явно — на случай утилиты font-* у предка. */
+.chat-text {
+  font-family: var(--font-sans), system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
 }
 
 /* Лендинг: нижней навигации приложения нет, поэтому cookie-баннер прижимаем

@@ -69,10 +69,10 @@ import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
 import { formatLicenceCategories } from "@/lib/personnel/licence";
 import { TERMINATION_KEY } from "@/lib/personnel/termination";
-import { formatDate, formatDateTime, formatDays, todayIn } from "@/lib/i18n/datetime";
+import { formatDate, formatDays, todayIn } from "@/lib/i18n/datetime";
 import { monthsBack } from "@/lib/incidents/period";
 import { authorNames } from "@/lib/auth/authors";
-import { parseMark } from "@/lib/personnel/onboarding-marks";
+import { onboardingMarkLabel, parseMark } from "@/lib/personnel/onboarding-marks";
 import { formatIban, formatSvNumber, formatTaxId } from "@/lib/personnel/ids";
 import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
@@ -1021,16 +1021,18 @@ export default async function EmployeeDetailPage({
   // не отличить, кто отметил пункт при приёме, а кто задним числом вечером.
   // Показываем строкой, а не подсказкой при наведении: на телефоне наведения нет.
   // Старые отметки без автора — только дата; отметки-галочки без времени (до 107)
-  // не показывают ничего.
+  // не показывают ничего. Отметка из акта передачи (204) — «автоматически по акту
+  // передачи от ДД.ММ.ГГГГ».
   const markLabels: Record<string, string> = {};
   for (const [key, value] of Object.entries((e.onboarding as Record<string, unknown>) ?? {})) {
     const mark = parseMark(value);
     if (!mark) continue;
-    const parts = [
-      mark.by ? markAuthors.get(mark.by) : null,
-      mark.at ? formatDateTime(mark.at, session.organization.timezone, locale) : null,
-    ];
-    const label = parts.filter(Boolean).join(" · ");
+    const label = onboardingMarkLabel(mark, {
+      author: mark.by ? markAuthors.get(mark.by) : null,
+      tz: session.organization.timezone,
+      locale,
+      t: (k) => t(locale, k),
+    });
     if (label) markLabels[key] = label;
   }
 

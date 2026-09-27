@@ -11,6 +11,8 @@ export const STORAGE_BUCKETS = {
   // до сих пор каждый вызов писал голую строку "signatures". Путь строит
   // сервер из organization_id сессии, никогда из формы.
   signatures: "signatures",
+  // Чат фирмы (202): <company>/<user>/<файл>, приватный, 15 МБ.
+  chat: "chat",
 } as const;
 
 export type StorageBucket =

@@ -5,6 +5,10 @@ import type { ReactNode } from "react";
 
 export type AppIconName =
   | "truck"
+  | "chat"
+  | "messages"
+  | "paperclip"
+  | "send"
   | "fuel"
   | "calendar"
   | "users"
@@ -64,6 +68,24 @@ export type AppIconName =
   | "crash";
 
 const PATHS: Record<AppIconName, ReactNode> = {
+  // Чат фирмы (202): пузырь сообщения.
+  chat: <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />,
+  // Общая кнопка «чат + ассистент»: два пузыря, чтобы не путать с искрами ассистента.
+  messages: (
+    <>
+      <path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z" />
+      <path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1" />
+    </>
+  ),
+  paperclip: (
+    <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+  ),
+  send: (
+    <>
+      <path d="m5 12 7-7 7 7" />
+      <path d="M12 19V5" />
+    </>
+  ),
   truck: (
     <>
       <path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" />

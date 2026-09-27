@@ -44,6 +44,9 @@ const GROWING = [
   // Журнал команд KEPgeo (183): строка на каждую команду, append-only, без
   // потолка; экран журнала (26.09) читает его — только с `.limit`.
   "kepgeo_command_log",
+  // Чат фирмы (202): сотни сообщений в день у фирмы на 60 человек, хранится год.
+  // Лента — только страницами по курсору с `.limit()`, никакого readAll.
+  "company_chat_messages", "company_chat_attachments", "company_chat_message_events", "company_chat_reactions",
 ];
 
 const BOUNDED = /\.(range|limit|single|maybeSingle)\(|head:\s*true/;

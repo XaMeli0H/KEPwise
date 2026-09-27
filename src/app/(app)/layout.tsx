@@ -17,7 +17,7 @@ import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { AvvGate } from "@/components/legal/avv-gate";
 import { BillingBanner } from "@/components/layout/billing-banner";
 import { SupportRequestBanner } from "@/components/layout/support-request-banner";
-import { AssistantWidget } from "@/components/assistant/assistant-widget";
+import { ChatLauncher } from "@/components/chat/chat-launcher";
 import { orgSecretConfigured } from "@/lib/platform/secrets";
 import { ReminderBell } from "@/components/layout/reminder-bell";
 import { kepgeoEnabledFor } from "@/lib/telematics/positions-query";
@@ -200,6 +200,7 @@ export default async function AppLayout({
         companyName={session.company?.name ?? session.organization?.name ?? null}
         companyId={session.company?.id ?? null}
         companies={session.companies}
+        userId={session.userId}
         feedbackCount={feedbackCount}
         bell={
           // Ожидающий запрос доступа — это уведомление: +1 к бейджу, чтобы
@@ -238,7 +239,17 @@ export default async function AppLayout({
       <Suspense fallback={null}>
         <NavProgress />
       </Suspense>
-      {assistantOn && <AssistantWidget userKey={session.userId.slice(0, 8)} />}
+      {/* Синяя кнопка: ассистент и чат фирмы (202). Только пропсы из уже
+          собранной сессии — цифру непрочитанного кнопка спрашивает сама из
+          браузера после гидратации, в оболочке нет ни одного нового ожидания. */}
+      <ChatLauncher
+        userId={session.userId}
+        userKey={session.userId.slice(0, 8)}
+        companyId={session.organization ? (session.company?.id ?? session.organization.id) : null}
+        assistantOn={Boolean(assistantOn)}
+        canRead={Boolean(session.membership) || session.supportMode}
+        presence={Boolean(session.membership)}
+      />
       </CanEditProvider>
     </I18nProvider>
   );

@@ -41,6 +41,16 @@ export interface GlossaryBanned {
 
 export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
   {
+    key: "pushIosHomeScreen",
+    de: "Home-Bildschirm",
+    why: "Push чата на iPhone (203): iOS пишет «Zum Home-Bildschirm» и «Mitteilungen» — по другим словам человек пункт в меню «Teilen» не найдёт.",
+  },
+  {
+    key: "chatTitle",
+    de: "Chat",
+    why: "Чат фирмы (202): в немецком офисе и у водителей это «Chat» — «Unterhaltung» звучит как развлечение или отдельный разговор.",
+  },
+  {
     key: "incFines",
     de: "Bußgeld",
     why: "Штраф по OWiG называется Bußgeld; «Strafe» — это уголовное наказание, и диспетчер с этим словом процесс не узнает.",
@@ -123,6 +133,11 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
 ];
 
 export const GLOSSARY_BANNED: GlossaryBanned[] = [
+  {
+    word: "Unterhaltung",
+    instead: "Chat",
+    why: "Чат фирмы (202) называется «Chat»; «Unterhaltung» — развлечение или отдельная беседа, раздел по нему не узнают.",
+  },
   // Тон приложения — «ты» (решение языкового аудита 31.08). Заглавные
   // притяжательные бывают только вежливой формой: «ihre» со строчной — «их».
   {
